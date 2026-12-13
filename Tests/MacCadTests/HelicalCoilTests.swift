@@ -6,6 +6,66 @@ import XCTest
 @testable import MacCadCore
 
 final class HelicalCoilTests: XCTestCase {
+    func testVariablePitchChecksBothEndsAndKeepsASharedEndFormulaAtEqualPitch() throws {
+        func coil(_ end: Double, _ count: Double = 4) throws -> HelicalCoilParameters {
+            try .init(meanDiameter: 20, wireDiameter: 4, pitch: 6, turns: count, endPitch: end)
+        }
+        XCTAssertThrowsError(try coil(3)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.coilEndPitch, .coilWire])
+        }
+        XCTAssertThrowsError(try coil(200, 0.25))
+        XCTAssertThrowsError(try coil(500, 40))
+        XCTAssertEqual(try coil(6.0.nextUp).wireLength, try coil(6).wireLength, accuracy: 1e-10)
+        let values: [String: ParameterValue] = ["opening": .init(kind: .length, value: 6)]
+        var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
+        draft.loadHelicalCoil(try coil(6), unit: .mm)
+        draft.coilEndPitch = "opening"
+        let feature = try draft.feature(unit: .mm)
+        draft = draft.usingParameters(["opening": .init(kind: .length, value: 18)], expressions: feature.expressions)
+        XCTAssertEqual(try draft.resolvedHelicalCoil(unit: .mm).rise, 48)
+        draft.setCoilVariablePitch(false, unit: .mm)
+        XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
+        XCTAssertEqual(try draft.resolvedHelicalCoil(unit: .mm).rise, 24)
+        draft.setCoilVariablePitch(true, unit: .mm)
+        XCTAssertEqual(try draft.resolvedHelicalCoil(unit: .mm).endPitch, 18)
+    }
+
+    func testVariablePitchRampsIndependentlyOfTaperAndPreservesTheSection() async throws {
+        let service = geometry
+        for tapered in [false, true] {
+            let start = tapered ? 34.0 : 6.0, end = tapered ? 6.0 : 34.0
+            let p = try HelicalCoilParameters(meanDiameter: 32, wireDiameter: 4, pitch: start, turns: 2.5,
+                                              hand: tapered ? .left : .right, wallThickness: tapered ? 0.5 : nil,
+                                              endMeanDiameter: tapered ? 14 : nil, endPitch: end)
+            let solid = try await service.helicalCoil(p, id: CADID())
+            let props = try await service.properties(of: solid)
+            let delta = tapered ? -9.0 : 0
+            var length = 0.0
+            for i in 0..<10_000 {
+                let t = (Double(i) + 0.5) / 10_000
+                let circumferential = 5 * Double.pi * (16 + delta * t)
+                let axial = 2.5 * (start + (end - start) * t)
+                length += hypot(circumferential, hypot(delta, axial)) / 10_000
+            }
+            XCTAssertEqual(p.wireLength, length, accuracy: 1e-6)
+            XCTAssertEqual(p.rise, 50)
+            XCTAssertEqual(props.maximum.z - props.minimum.z, p.overallHeight, accuracy: 0.001)
+            let volume = length * .pi * (tapered ? 1.75 : 4)
+            assertSolid(props, volume: volume, volumeAccuracy: volume * 1e-5)
+            let mesh = try await service.mesh(for: solid)
+            XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+            for key in mesh.planarFaceKeys {
+                let cap = try await service.planarFaceCentroid(of: XCTUnwrap(mesh.faceReferences[key]), on: solid)
+                let last = cap.centroid.z > 25
+                let r = last ? 16 + delta : 16
+                let k = (last ? end : start) / (2 * Double.pi)
+                let axial = k / hypot(hypot(r, delta / (5 * .pi)), k)
+                XCTAssertEqual(cap.normal.z, last ? axial : -axial, accuracy: 1e-6)
+                XCTAssertEqual(cap.centroid.z, last ? 50 : 0, accuracy: 1e-6)
+            }
+        }
+    }
+
     func testConicalSpacingAllowsNestedTurnsAndRejectsUnsafeEnds() throws {
         func winding(_ end: Double) throws -> HelicalCoilParameters {
             try .init(meanDiameter: 50, wireDiameter: 4, pitch: 1, turns: 4, endMeanDiameter: end)

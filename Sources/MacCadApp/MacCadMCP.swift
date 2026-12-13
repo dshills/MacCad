@@ -1923,6 +1923,8 @@ struct MacCadMCP {
             receipt["wallThicknessMM"] = coil.wallThickness
             receipt["tubeInnerDiameterMM"] = coil.tubeInnerDiameter
             receipt["pitchMM"] = coil.pitch
+            receipt["endPitchMM"] = coil.endPitch
+            receipt["averagePitchMM"] = coil.averagePitch
             receipt["turns"] = coil.turns
             receipt["hand"] = coil.hand.rawValue
             receipt["phaseDegrees"] = coil.phase * 180 / .pi

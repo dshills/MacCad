@@ -237,6 +237,11 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
                                            double pitch, double turns, int32_t leftHand, double phase,
                                            double wallThickness, const char *seed, MCGShouldCancel shouldCancel,
                                            const void *context, MCGShape **out);
+/* Pitch is local axial advance per turn, interpolated independently of the mean diameter. */
+MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endMeanDiameter, double wireDiameter,
+                                               double pitch, double endPitch, double turns, int32_t leftHand,
+                                               double phase, double wallThickness, const char *seed,
+                                               MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
 MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
                                          int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
                                          const void *context, MCGShape **out);

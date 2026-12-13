@@ -77,7 +77,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if let end = p.endMeanDiameter { fields.append((.coilEndDiameter, "End Mean Diameter", end)) }
             fields.append((.coilWire, p.wallThickness == nil ? "Wire Diameter" : "Tube Outer Diameter", p.wireDiameter))
             if let wall = p.wallThickness { fields.append((.coilWall, "Wall Thickness", wall)) }
-            fields += [(.coilPitch, "Pitch", p.pitch), (.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
+            fields.append((.coilPitch, p.endPitch == nil ? "Pitch" : "Start Pitch", p.pitch))
+            if let end = p.endPitch { fields.append((.coilEndPitch, "End Pitch", end)) }
+            fields += [(.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
             return fields
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]

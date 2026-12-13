@@ -2153,8 +2153,14 @@ struct WorkspaceView: View {
                 values.append(.init("Wall Thickness", .length(wall), input: .coilWall))
                 values.append(.init("Tube Inner Diameter", .length(bore)))
             }
+            if let end = p.endPitch {
+                values.append(.init("Start Pitch", .length(p.pitch), input: .coilPitch))
+                values.append(.init("End Pitch", .length(end), input: .coilEndPitch))
+                values.append(.init("Average Pitch", .length(p.averagePitch)))
+            } else {
+                values.append(.init("Pitch", .length(p.pitch), input: .coilPitch))
+            }
             return values + [
-                .init("Pitch", .length(p.pitch), input: .coilPitch),
                 .init("Turns", .number(p.turns), input: .coilTurns),
                 .init("Hand", .text(p.hand.title)),
                 .init("Phase", .angle(p.phase), input: .coilPhase),
@@ -6001,6 +6007,27 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var coilPitchFields: some View {
+        let unit = document.unit
+        Picker("Pitch", selection: Binding(get: { command.coilVariablePitch }, set: { enabled in
+            document.changeCommand(livePreview: true) { $0.setCoilVariablePitch(enabled, unit: unit) }
+        })) {
+            Text("Constant").tag(false)
+            Text("Variable").tag(true)
+        }.pickerStyle(.segmented).accessibilityIdentifier("coil-pitch-mode")
+        if command.coilVariablePitch {
+            labeledDimension("Start Pitch (\(unit.rawValue))", label: "Start pitch", input: .coilPitch, maxWidth: 130)
+                .help("Local rise per turn at the first section, at Z = 0.")
+            labeledDimension("End Pitch (\(unit.rawValue))", label: "End pitch", input: .coilEndPitch, maxWidth: 130)
+                .help("Local rise per turn at the last section. Increase this to spread the turns apart near the top.")
+            Text("Pitch changes linearly with turn count. Rise equals the average pitch times the number of turns.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            labeledDimension("Pitch (\(unit.rawValue))", label: "Coil pitch", input: .coilPitch, maxWidth: 130)
+                .help("Rise per turn along +Z. Leave space between adjacent turns.")
+        }
+    }
+
     private var helicalCoilFields: some View {
         let unit = document.unit
         let hollow = command.coilHollow
@@ -6023,8 +6050,7 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Wire Diameter (\(unit.rawValue))", label: "Wire diameter", input: .coilWire, maxWidth: 130)
                     .help(command.coilTapered ? "Use round wire up to half the smaller mean diameter." : "Use round wire up to half the mean diameter.")
             }
-            labeledDimension("Pitch (\(unit.rawValue))", label: "Coil pitch", input: .coilPitch, maxWidth: 130)
-                .help("Rise per turn along +Z. Leave space between adjacent turns.")
+            coilPitchFields
             labeledDimension("Turns", label: "Coil turns", input: .coilTurns, maxWidth: 130)
                 .help("Use 0.25 to 40 turns. Fractional turns set the end position.")
             Picker("Hand", selection: field(\.coilHand)) {
@@ -6049,6 +6075,9 @@ private struct ModelingInspectorView: View {
                     } else {
                         LabeledContent(hollow ? "Coil Inner Diameter" : "Inner Diameter", value: unit.formatEditableLength(p.innerDiameter))
                         LabeledContent(hollow ? "Coil Outer Diameter" : "Outer Diameter", value: unit.formatEditableLength(p.outerDiameter))
+                    }
+                    if p.endPitch != nil {
+                        LabeledContent("Average Pitch", value: unit.formatEditableLength(p.averagePitch))
                     }
                     LabeledContent("Rise", value: unit.formatEditableLength(p.rise))
                         .help("Axial distance between the centers of the end faces.")

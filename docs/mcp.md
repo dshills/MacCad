@@ -822,7 +822,8 @@ The **mean diameter** runs through the center of the wire. This coil has an 18 m
 | [`endMeanDiameter`](#taper-a-coil) | Optional final centerline diameter, 2–500 mm. Omit for a cylindrical coil. |
 | `wireDiameter` | Outside diameter of the wire or tube, 0.2–50 mm and at most half the smaller mean diameter |
 | `wallThickness` | Omit for solid wire. For tubing, use 0.01 mm through `wireDiameter / 2 − 0.01` mm. |
-| `pitch` | 0.25–500 mm per turn |
+| `pitch` | Starting axial advance, 0.25–500 mm per turn |
+| [`endPitch`](#vary-coil-pitch) | Optional final axial advance, 0.25–500 mm per turn. Omit for constant pitch. |
 | `turns` | 0.25–40, including fractions |
 | `hand` | `right` (default) winds counterclockwise viewed from +Z as the wire rises. `left` winds clockwise. |
 | `phaseDegrees` | −360° to +360° from +X, positive counterclockwise. Defaults to zero. |
@@ -871,6 +872,30 @@ The preview reports `meanDiameterMM` of 20 and `endMeanDiameterMM` of 12. Change
 On a taper, use `innerDiameterMM` and `outerDiameterMM` as conservative limits for a coaxial shaft and housing. The inner limit is the smaller mean diameter minus the stock OD. The outer limit is the larger mean diameter plus the stock OD. In this example the limits change from 10 and 22 mm to 18 and 30 mm. The tube bore, `tubeInnerDiameterMM`, stays at 1.5 mm.
 
 For solid wire, omit `wallThickness`. To return to a cylindrical winding on replacement, omit `endMeanDiameter` and remove its formula.
+
+#### Vary coil pitch
+
+Supply `endPitch` to change the local axial advance linearly over the turns. A larger final pitch spreads the turns out toward the top. A smaller value brings them closer together. You can vary the pitch on cylindrical or tapered coils, with solid wire or tubing.
+
+This plan winds a tapered tube with a starting pitch of 5 mm per turn and a final pitch of 13 mm per turn. Include a numeric `endPitch` when using `formulas.endPitch`.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"exit_pitch","kind":"length","formula":{"text":"13 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_helical_coil","as":"coil","arguments":{
+    "meanDiameter":20,"endMeanDiameter":12,"wireDiameter":2,"wallThickness":0.25,
+    "pitch":5,"endPitch":13,"turns":1.25,"formulas":{"endPitch":"exit_pitch"}
+  }}
+]
+```
+
+The preview reports `pitchMM` of 5, `endPitchMM` of 13 and `averagePitchMM` of 9. Multiply the average by 1.25 turns to get `riseMM` of 11.25 mm. Change `exit_pitch` to 3 mm with `maccad_set_parameters`. The rise drops to 5 mm, moving the final center from [0, 6, 11.25] to [0, 6, 5] mm. The end diameter and wall thickness stay fixed.
+
+MacCad checks turn clearance using the smaller pitch. For a steep change over a short winding, keep `abs(endPitch − pitch) / (4π² × turns)` at or below the smaller mean radius. Increase the turn count or reduce the pitch change if you exceed that limit.
+
+Equal pitches keep the end dimension available for later edits. To use a single pitch again, omit `endPitch` when replacing the feature and remove the corresponding formula. Include the taper and wall dimensions if you want to keep them.
 
 ### Match fasteners and holes
 

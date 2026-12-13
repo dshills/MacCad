@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 163 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 164 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Change spacing along a winding
+
+[Variable pitch](solid-modeling.md#vary-the-pitch-of-a-coil) lets the turns of a spring or tube tighten or spread out. On [Diphda Spring Strut](../Examples/README.md#164-diphda-spring-strut), move the tight turns from the bottom to the top without moving either end.
 
 ## Wind a tapered spring or tube
 

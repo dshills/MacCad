@@ -7936,14 +7936,15 @@ MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter
 }
 
 namespace {
-// The radius varies linearly in unsigned turn angle t. The horizontal
-// section axis is perpendicular to the XY projection of the tangent. The
-// other axis is T cross X, so the frame stays normal for either hand.
-class ConicalCoilFrame final : public AdvApprox_EvaluatorFunction {
+// Radius and local axial advance vary linearly in unsigned turn angle t.
+// X is horizontal and perpendicular to the XY projection of the tangent.
+// Y is T cross X, so the frame stays normal for either hand.
+class VariableCoilFrame final : public AdvApprox_EvaluatorFunction {
 public:
-    ConicalCoilFrame(double initial, double slope, double rise, double hand, double phase,
-                     MCGShouldCancel shouldCancel, const void *context)
-        : initial(initial), slope(slope), rise(rise), hand(hand), phase(phase), shouldCancel(shouldCancel), context(context) {}
+    VariableCoilFrame(double initial, double slope, double rise, double riseSlope, double hand, double phase,
+                      MCGShouldCancel shouldCancel, const void *context)
+        : initial(initial), slope(slope), rise(rise), riseSlope(riseSlope), hand(hand), phase(phase),
+          shouldCancel(shouldCancel), context(context) {}
 
     gp_Ax2 frame(double t) const {
         const auto basis = evaluate(t, false);
@@ -7984,34 +7985,45 @@ public:
     bool interrupted = false;
 
 private:
-    double initial, slope, rise, hand, phase;
+    double initial, slope, rise, riseSlope, hand, phase;
     MCGShouldCancel shouldCancel;
     const void *context;
 
     std::array<gp_Vec, 3> evaluate(double t, bool derivative) const {
         const double r = initial + slope * t, a = phase + hand * t;
         const gp_Vec radial(std::cos(a), std::sin(a), 0), azimuth(-radial.Y(), radial.X(), 0);
-        const gp_Vec velocity = radial * slope + azimuth * (hand * r) + gp_Vec(0, 0, rise);
+        const gp_Vec velocity = radial * slope + azimuth * (hand * r) + gp_Vec(0, 0, rise + riseSlope * t);
         const gp_Vec transverse = radial * r - azimuth * (hand * slope);
         const auto tangent = velocity.Normalized(), x = transverse.Normalized();
         if (!derivative) {
-            return {radial * r + gp_Vec(0, 0, rise * t), x, tangent.Crossed(x)};
+            return {radial * r + gp_Vec(0, 0, (rise + 0.5 * riseSlope * t) * t), x, tangent.Crossed(x)};
         }
         const auto unitDerivative = [](const gp_Vec &unit, double length, const gp_Vec &change) {
             return (change - unit * unit.Dot(change)) / length;
         };
-        const auto dt = unitDerivative(tangent, velocity.Magnitude(), azimuth * (2 * hand * slope) - radial * r);
+        const auto acceleration = azimuth * (2 * hand * slope) - radial * r + gp_Vec(0, 0, riseSlope);
+        const auto dt = unitDerivative(tangent, velocity.Magnitude(), acceleration);
         const auto dx = unitDerivative(x, transverse.Magnitude(), radial * (2 * slope) + azimuth * (hand * r));
         return {velocity, dx, dt.Crossed(x) + tangent.Crossed(dx)};
     }
 };
 
-// Integrate sqrt(R(t)^2 + q^2) without subtracting nearly equal primitives
-// when the end diameters differ by only a few floating-point steps.
-double conicalCoilLength(double first, double last, double angle, double q) {
+// Integrate sqrt(p(t)^2 + q^2) for a linear p. Retain the original change
+// rather than subtracting the nearly equal projected endpoints.
+double coilLengthIntegral(double first, double last, double delta, double angle, double q) {
     const double sum = std::hypot(first, q) + std::hypot(last, q);
-    const double radii = first + last, delta = last - first;
-    return angle * (0.25 * (sum + radii * radii / sum) + q * q * std::atanh(delta / sum) / delta);
+    const double projection = first + last;
+    return angle * (0.25 * (sum + projection * projection / sum) + q * q * std::atanh(delta / sum) / delta);
+}
+
+// Speed is the norm of (radius, radial slope, axial advance). Project
+// onto its direction of change and integrate with constant offset q.
+double progressiveCoilLength(double first, double last, double slope, double rise, double change, double angle) {
+    const double distance = std::hypot(last - first, change);
+    const double u = (last - first) / distance, w = change / distance;
+    const double p0 = first * u + rise * w, p1 = last * u + (rise + change) * w;
+    const double q = std::hypot(slope, first * w - rise * u);
+    return coilLengthIntegral(p0, p1, distance, angle, q);
 }
 }
 
@@ -8026,14 +8038,22 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
                                            double pitch, double turns, int32_t leftHand, double phase,
                                            double wallThickness, const char *seed, MCGShouldCancel shouldCancel,
                                            const void *context, MCGShape **out) {
+    return mcg_make_progressive_coil_cancellable(meanDiameter, endMeanDiameter, wireDiameter, pitch, pitch, turns,
+                                                leftHand, phase, wallThickness, seed, shouldCancel, context, out);
+}
+
+MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endMeanDiameter, double wireDiameter,
+                                               double pitch, double endPitch, double turns, int32_t leftHand,
+                                               double phase, double wallThickness, const char *seed,
+                                               MCGShouldCancel shouldCancel, const void *context, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A helical coil feature seed is required."); }
     const double minimumDiameter = std::min(meanDiameter, endMeanDiameter);
     if (!(meanDiameter >= 2 && meanDiameter <= 500 && endMeanDiameter >= 2 && endMeanDiameter <= 500
           && wireDiameter >= 0.2 && wireDiameter <= 50 && wireDiameter <= minimumDiameter / 2
-          && pitch >= 0.25 && pitch <= 500 && turns >= 0.25 && turns <= 40
-          && pitch * turns <= 10000 && std::abs(phase) <= kTwoPi && (leftHand == 0 || leftHand == 1))) {
+          && pitch >= 0.25 && pitch <= 500 && endPitch >= 0.25 && endPitch <= 500 && turns >= 0.25 && turns <= 40
+          && (pitch + endPitch) / 2 * turns <= 10000 && std::abs(phase) <= kTwoPi && (leftHand == 0 || leftHand == 1))) {
         return status(MCG_INVALID_INPUT, "The helical coil dimensions, hand or phase are invalid.", MCG_INPUT_AMOUNT);
     }
     const double radius = meanDiameter / 2, wire = wireDiameter / 2, rise = pitch / kTwoPi;
@@ -8043,12 +8063,17 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
     const double bore = wallThickness == 0 ? 0 : wire - wallThickness;
     const double angle = turns * kTwoPi, hand = leftHand ? -1 : 1, speed = std::hypot(radius, rise);
     const double endRadius = endMeanDiameter / 2, slope = (endRadius - radius) / angle;
-    const double effectivePitch = std::hypot(pitch, (endRadius - radius) / turns);
+    const double riseChange = (endPitch - pitch) / kTwoPi, riseSlope = riseChange / angle;
+    if (std::abs(riseSlope) > minimumDiameter / 2) {
+        return status(MCG_INVALID_INPUT, "Reduce the pitch change or add turns to keep the winding curvature within range.",
+                      MCG_INPUT_AMOUNT);
+    }
+    const double effectivePitch = std::hypot(std::min(pitch, endPitch), (endRadius - radius) / turns);
     const double advance = effectivePitch / kTwoPi;
-    const bool tapered = meanDiameter != endMeanDiameter;
+    const bool variable = meanDiameter != endMeanDiameter || pitch != endPitch;
     if (turns > 0.75 && effectivePitch < 2 * wireDiameter) {
-        // The axial and radial advances are orthogonal. Using the smaller
-        // radius for both points bounds their actual separation from below.
+        // The axial and radial advances are orthogonal. Using minimum
+        // pitch and radius bounds the actual separation from below.
         const double minimumRadius = minimumDiameter / 2;
         // The minimum separation can occur just before a full turn. Locate
         // the stationary point of squared distance, clipped to the actual arc.
@@ -8065,9 +8090,9 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
     const auto stopped = status(MCG_CANCELLED, "Helical coil generation was canceled.");
     return guarded([&] {
         if (cancelled()) { return stopped; }
-        ConicalCoilFrame conical(radius, slope, rise, hand, phase, shouldCancel, context);
+        VariableCoilFrame winding(radius, slope, rise, riseSlope, hand, phase, shouldCancel, context);
         const auto frame = [&](double t) {
-            if (tapered) { return conical.frame(t); }
+            if (variable) { return winding.frame(t); }
             const double a = phase + hand * t, x = std::cos(a), y = std::sin(a);
             const gp_Dir tangent(-hand * radius * y, hand * radius * x, rise);
             return gp_Ax2(gp_Pnt(radius * x, radius * y, rise * t), tangent, gp_Dir(x, y, 0));
@@ -8076,8 +8101,8 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
         const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not construct the helical centerline.");
         double start = 0, end = angle;
         occ::handle<Geom_BSplineCurve> spine, xAxis, yAxis;
-        if (tapered) {
-            if (!conical.fit(angle, spine, xAxis, yAxis)) { return conical.interrupted ? stopped : invalid; }
+        if (variable) {
+            if (!winding.fit(angle, spine, xAxis, yAxis)) { return winding.interrupted ? stopped : invalid; }
         } else {
             const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1), first.XDirection()), radius);
             const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
@@ -8093,7 +8118,7 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
             const double t = double(i) / checks, parameter = start + (end - start) * t;
             const auto expected = frame(angle * t);
             if (spine->Value(parameter).Distance(expected.Location()) > Precision::Confusion()) { return invalid; }
-            if (tapered && (wire * xAxis->Value(parameter).Distance(gp_Pnt(expected.XDirection().XYZ())) > Precision::Confusion()
+            if (variable && (wire * xAxis->Value(parameter).Distance(gp_Pnt(expected.XDirection().XYZ())) > Precision::Confusion()
                             || wire * yAxis->Value(parameter).Distance(gp_Pnt(expected.YDirection().XYZ())) > Precision::Confusion())) {
                 return invalid;
             }
@@ -8126,7 +8151,7 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
                 const double z = -hand * radius * scale * point.Y() / speed;
                 for (int v = 1; v <= spine->NbPoles(); ++v) {
                     const auto &p = spine->Pole(v);
-                    if (tapered) {
+                    if (variable) {
                         poles(u, v) = gp_Pnt(p.XYZ() + xAxis->Pole(v).XYZ() * (scale * point.X())
                                                       + yAxis->Pole(v).XYZ() * (scale * point.Y()));
                     } else {
@@ -8146,7 +8171,12 @@ MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanD
             faces.push_back({wall, subshapeKey("helical-coil", sectionRadius == bore ? "bore" : "wire", seed)});
         }
         const double area = kPi * (wire + bore) * (bore > 0 ? wallThickness : wire);
-        const double volume = tapered ? area * conicalCoilLength(radius, endRadius, angle, advance) : area * speed * angle;
+        double volume = area * speed * angle;
+        if (pitch != endPitch) {
+            volume = area * progressiveCoilLength(radius, endRadius, slope, rise, riseChange, angle);
+        } else if (radius != endRadius) {
+            volume = area * coilLengthIntegral(radius, endRadius, endRadius - radius, angle, advance);
+        }
         MCGShape *built = nullptr;
         // Keep the independent OCCT measurement after checking it against
         // the wire volume. Avoid another integration of every helical span.

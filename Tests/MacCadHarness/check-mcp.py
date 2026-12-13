@@ -250,6 +250,7 @@ def check(client, scratch):
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
     check_conical_coil(client, scratch)
+    check_variable_pitch_coil(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -3783,6 +3784,45 @@ def check_hollow_coil(client, scratch):
     call("close_document")
 
 
+def assert_coil_geometry(call, model, definition, receipt=None):
+    (body,) = model["bodies"]
+    assert body["solidCount"] == 1
+    turns, radius = definition["turns"], definition["wireDiameter"] / 2
+    bore = radius - definition.get("wallThickness", radius)
+    start_d = definition["meanDiameter"]
+    end_d = definition.get("endMeanDiameter", start_d)
+    pitch = definition["pitch"]
+    end_pitch = definition.get("endPitch", pitch)
+    average = (pitch + end_pitch) / 2
+    rise = turns * average
+    radial = (end_d - start_d) / (2 * turns)
+
+    # Integrate axial, radial and tangential travel per turn at interval midpoints.
+    def speed(fraction):
+        diameter = start_d + (end_d - start_d) * fraction
+        return math.hypot(pitch + (end_pitch - pitch) * fraction, radial, math.pi * diameter)
+
+    samples = 2048
+    length = turns * math.fsum(speed((i + 0.5) / samples) for i in range(samples)) / samples
+    assert math.isclose(body["volumeMM3"], math.pi * (radius**2 - bore**2) * length, rel_tol=2e-4), body
+
+    # Each end is cut normal to the local tangent.
+    lower = -radius * math.hypot(math.pi * start_d, radial) / speed(0)
+    upper = rise + radius * math.hypot(math.pi * end_d, radial) / speed(1)
+    assert math.isclose(body["minimumMM"][2], lower, abs_tol=0.002)
+    assert math.isclose(body["maximumMM"][2], upper, abs_tol=0.002)
+    sign = -1 if definition.get("hand") == "left" else 1
+    angle = math.radians(definition.get("phaseDegrees", 0)) + sign * 2 * math.pi * turns
+    end = [end_d / 2 * math.cos(angle), end_d / 2 * math.sin(angle), rise]
+    call("get_topology", body=body["id"], kind="face", expectedCount=1,
+         filter=dict(surface="plane", nearPointMM=end, withinMM=0.002))
+    if receipt:
+        assert math.isclose(receipt["wireLengthMM"], length, rel_tol=1e-7)
+        assert math.isclose(receipt["overallHeightMM"], upper - lower, abs_tol=1e-7)
+        assert math.isclose(receipt["averagePitchMM"], average) and math.isclose(receipt["riseMM"], rise)
+    return body
+
+
 def check_conical_coil(client, scratch):
     doc = client.call("new_document")["id"]
     coil = dict(meanDiameter=20, wireDiameter=2, pitch=5, turns=1.25)
@@ -3807,36 +3847,21 @@ def check_conical_coil(client, scratch):
     assert tube["meanDiameterMM"] == 20 and tube["endMeanDiameterMM"] == 12
     assert tube["innerDiameterMM"] == 10 and tube["outerDiameterMM"] == 22 and tube["riseMM"] == 6.25
 
-    def check(model, end, bore, receipt=None):
-        (body,) = model["bodies"]
-        assert body["id"] == tube["bodyID"] and body["featureID"] == tube["featureID"] and body["solidCount"] == 1
-        # Independently integrate the axial, radial and tangential travel per turn at interval midpoints.
-        radial = (end - 20) / (2 * 1.25)
-        samples = 2048
-        length = 1.25 * math.fsum(math.hypot(5, radial, math.pi * (20 + (end - 20) * (i + 0.5) / samples))
-                                  for i in range(samples)) / samples
-        assert math.isclose(body["volumeMM3"], math.pi * (1 - (bore / 2)**2) * length, rel_tol=2e-4), body
-        # Each cut is perpendicular to the local tangent, so its axial projection depends on its own diameter.
-        def reach(d):
-            horizontal = math.hypot(math.pi * d, radial)
-            return horizontal / math.hypot(horizontal, 5)
+    def check(model, end, wall, receipt=None):
+        definition = dict(coil, endMeanDiameter=end)
+        if wall:
+            definition["wallThickness"] = wall
+        body = assert_coil_geometry(call, model, definition, receipt)
+        assert body["id"] == tube["bodyID"] and body["featureID"] == tube["featureID"]
 
-        assert math.isclose(body["minimumMM"][2], -reach(20), abs_tol=0.002)
-        assert math.isclose(body["maximumMM"][2], 6.25 + reach(end), abs_tol=0.002)
-        call("get_topology", body=body["id"], kind="face", expectedCount=1,
-             filter=dict(surface="plane", nearPointMM=[0, end / 2, 6.25], withinMM=0.002))
-        if receipt:
-            assert math.isclose(receipt["wireLengthMM"], length, rel_tol=1e-7)
-            assert math.isclose(receipt["overallHeightMM"], 6.25 + reach(20) + reach(end), abs_tol=1e-7)
-
-    check(call("apply_plan", planId=plan["planId"]), 12, 1.5, tube)
+    check(call("apply_plan", planId=plan["planId"]), 12, 0.25, tube)
     path = str(scratch / "Tapered coil.maccad")
     call("save_document", path=path)
     call("close_document")
     saved = client.call("open_document", path=path)
     doc = saved["id"]
     wider = call("set_parameters", revision=saved["revision"], parameters=[diameter(28)])
-    check(wider, 28, 1.5)
+    check(wider, 28, 0.25)
     preview = call("helical_coil", revision=wider["revision"], replace=tube["featureID"], **coil,
                    endMeanDiameter=28, formulas={})
     edit = wait_for_plan(client, doc, preview, "ready")
@@ -3848,6 +3873,57 @@ def check_conical_coil(client, scratch):
     reset = wait_for_plan(client, doc, preview, "ready")
     assert "endMeanDiameterMM" not in reset["results"][0]
     check(call("apply_plan", planId=reset["planId"]), 20, 0)
+    call("save_document")
+    call("close_document")
+
+
+def check_variable_pitch_coil(client, scratch):
+    doc = client.call("new_document")["id"]
+    coil = dict(meanDiameter=20, wireDiameter=2, pitch=5, turns=1.25)
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def pitch(value):
+        return dict(name="exit_pitch", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    # Constant-diameter winding with insufficient end clearance or excessive change over a quarter turn.
+    for bad in [dict(endPitch=2), dict(turns=0.25, endPitch=115), dict(formulas={"endPitch": "13 mm"}),
+                dict(endPitch=13, formulas={"endPitch": "501 mm"})]:
+        trial = call("helical_coil", revision=0, **dict(coil, **bad))
+        wait_for_plan(client, doc, trial, "failed")
+
+    tube = dict(coil, endMeanDiameter=12, wallThickness=0.25)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[pitch(13)])},
+        {"command": "maccad_helical_coil", "arguments": dict(tube, endPitch=9, formulas={"endPitch": "exit_pitch"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    assert record["pitchMM"] == 5 and record["endPitchMM"] == 13 and record["riseMM"] == 11.25
+    applied = call("apply_plan", planId=plan["planId"])
+    original = assert_coil_geometry(call, applied, dict(tube, endPitch=13), record)
+    path = str(scratch / "Variable pitch coil.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    tighter = call("set_parameters", revision=saved["revision"], parameters=[pitch(3)])
+    changed = assert_coil_geometry(call, tighter, dict(tube, endPitch=3))
+    assert changed["id"] == original["id"]
+
+    # Explicit equality keeps the editable end dimension. Omitting it restores a single pitch.
+    preview = call("helical_coil", revision=tighter["revision"], replace=record["featureID"], **tube, endPitch=5, formulas={})
+    equal = wait_for_plan(client, doc, preview, "ready")
+    assert equal["results"][0]["endPitchMM"] == equal["results"][0]["averagePitchMM"] == 5
+    call("cancel_plan", planId=equal["planId"])
+    preview = call("helical_coil", revision=tighter["revision"], replace=record["featureID"], **tube, formulas={})
+    reset = wait_for_plan(client, doc, preview, "ready")
+    receipt = reset["results"][0]
+    assert "endPitchMM" not in receipt and receipt["endMeanDiameterMM"] == 12 and receipt["section"] == "hollowTube"
+    restored = assert_coil_geometry(call, call("apply_plan", planId=reset["planId"]), tube, receipt)
+    assert restored["id"] == original["id"] and restored["featureID"] == record["featureID"]
+    feature = call("get_model")["manifest"]["features"][-1]
+    assert "endPitch" not in feature["parameters"] and not feature.get("expressions")
     call("save_document")
     call("close_document")
 

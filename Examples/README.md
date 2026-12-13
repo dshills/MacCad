@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Change winding spacing | [Reverse the tight end of a spring](#164-diphda-spring-strut) | [Variable pitch](../docs/solid-modeling.md#vary-the-pitch-of-a-coil) |
 | Wind a tapered spring or tube | [Flare two coils from one dimension](#163-almach-twin-helix) | [Tapered coils](../docs/solid-modeling.md#taper-a-coil) |
 | Angle a rounded opening | [Turn two rings of ports](#162-avior-port-rotor) | [Angled Rounded Rectangle](../docs/sketching.md#rotate-a-rounded-rectangle) |
 | Turn a pattern of vanes | [Adjust two rows in opposite directions](#161-mirfak-vane-cascade) | [Angled Rectangle](../docs/sketching.md#rotate-a-rectangle-about-its-anchor) |
@@ -2028,3 +2029,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Model → Parameters…**. The two hollow tubes start **180°** apart on an **80 mm** mean diameter.
 2. Change `crown` from **32 mm to 80 mm**. Both tubes become cylindrical. Change it to **108 mm** and the windings flare outward.
 3. Inspect **Copper winding**. Each tube still has **four turns**, a **26 mm** pitch, a **104 mm** rise and a **6.2 mm** bore. The tube length grows from **712.30 mm** to **1,185.93 mm**.
+
+### 164 Diphda Spring Strut
+
+[Editable spring strut](164%20Diphda%20Spring%20Strut.maccad) · [Variable pitch](../docs/solid-modeling.md#vary-the-pitch-of-a-coil) · [MCP](../docs/mcp.md#vary-coil-pitch)
+
+| Tight at the foot | Tight at the cap |
+| --- | --- |
+| [![Copper spring with tight lower turns around a steel guide](screenshots/164-diphda.png)](screenshots/164-diphda.png) | [![The same spring with tight upper turns beneath the cap](screenshots/164-diphda-reversed.png)](screenshots/164-diphda-reversed.png) |
+
+1. Open a copy and inspect **Progressive spring**. It starts at **7 mm** pitch and finishes at **21 mm**.
+2. In **Model → Parameters…**, change `start_spacing` to **14 mm** for an even winding, then to **21 mm**. The tight turns move to the cap.
+3. The average pitch stays **14 mm**. Both end centers stay put, **84 mm** apart over **six turns**.

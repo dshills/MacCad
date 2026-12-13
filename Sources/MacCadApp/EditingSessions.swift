@@ -47,7 +47,7 @@ private extension ModelInputError.Field {
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .rackBase, .rackTravel,
-             .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilPitch, .coilPhase: true
+             .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
         }
     }
@@ -1433,7 +1433,7 @@ struct ModelCommand: Equatable {
         let externalTeeth, ringTeeth: String
     }
     private var ringSeed: RingSeed?
-    var coilHand = LeadScrewHand.right, coilHollow = false, coilTapered = false
+    var coilHand = LeadScrewHand.right, coilHollow = false, coilTapered = false, coilVariablePitch = false
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
@@ -1606,6 +1606,7 @@ struct ModelCommand: Equatable {
     var coilWire: String { get { fields[.coilWire] } set { fields[.coilWire] = newValue } }
     var coilWall: String { get { fields[.coilWall] } set { fields[.coilWall] = newValue } }
     var coilPitch: String { get { fields[.coilPitch] } set { fields[.coilPitch] = newValue } }
+    var coilEndPitch: String { get { fields[.coilEndPitch] } set { fields[.coilEndPitch] = newValue } }
     var coilTurns: String { get { fields[.coilTurns] } set { fields[.coilTurns] = newValue } }
     var coilPhase: String { get { fields[.coilPhase] } set { fields[.coilPhase] = newValue } }
 
@@ -1622,6 +1623,12 @@ struct ModelCommand: Equatable {
         coilHollow = parameters?.wallThickness != nil
         fields.setLoaded(parameters?.wallThickness ?? min(0.5, diameter / 4), for: .coilWall, unit: unit)
         fields.setLoaded(parameters?.pitch ?? 6, for: .coilPitch, unit: unit)
+        coilVariablePitch = parameters?.endPitch != nil
+        if let end = parameters?.endPitch {
+            fields.setLoaded(end, for: .coilEndPitch, unit: unit)
+        } else {
+            coilEndPitch = ""
+        }
         coilTurns = Self.numberText(parameters?.turns ?? 6)
         coilHand = parameters?.hand ?? .right
         fields.setLoaded(parameters?.phase ?? 0, for: .coilPhase, ofAngle: true, unit: unit)
@@ -1638,6 +1645,21 @@ struct ModelCommand: Equatable {
         let minimum = max(range.lowerBound, 2 * wire)
         let end = start * 2 / 3
         fields.setLoaded(end >= minimum ? end : min(start * 1.5, range.upperBound), for: .coilEndDiameter, unit: unit)
+    }
+
+    mutating func setCoilVariablePitch(_ enabled: Bool, unit: LengthUnit) {
+        guard kind == .helicalCoil, enabled != coilVariablePitch else { return }
+        coilVariablePitch = enabled
+        guard enabled, coilEndPitch.isEmpty else { return }
+        let range = HelicalCoilParameters.pitchRange
+        let start = (try? dimensionValue(.coilPitch, unit: unit)).flatMap { range.contains($0) ? $0 : nil } ?? 6
+        // Prefer opening the winding. Try closing it near the rise limit, then keep the
+        // existing shape if either change would exceed the slope or clearance limits.
+        for end in [min(start * 1.5, range.upperBound), max(start * 2 / 3, range.lowerBound)] where end != start {
+            fields.setLoaded(end, for: .coilEndPitch, unit: unit)
+            if (try? resolvedHelicalCoil(unit: unit)) != nil { return }
+        }
+        fields.setLoaded(start, for: .coilEndPitch, unit: unit)
     }
 
     mutating func setCoilHollow(_ enabled: Bool, unit: LengthUnit) {
@@ -1665,7 +1687,8 @@ struct ModelCommand: Equatable {
                                   turns: coilTurnCount(unit: unit), hand: coilHand,
                                   phase: dimensionValue(.coilPhase, unit: unit),
                                   wallThickness: coilHollow ? dimensionValue(.coilWall, unit: unit) : nil,
-                                  endMeanDiameter: coilTapered ? dimensionValue(.coilEndDiameter, unit: unit) : nil)
+                                  endMeanDiameter: coilTapered ? dimensionValue(.coilEndDiameter, unit: unit) : nil,
+                                  endPitch: coilVariablePitch ? dimensionValue(.coilEndPitch, unit: unit) : nil)
     }
 
     mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
@@ -3126,14 +3149,24 @@ struct ModelNumericInput {
                 guard command.coilHollow else { return nil }
                 let diameter = valid(try? command.dimensionValue(.coilWire, unit: unit), in: Coil.wireDiameterRange)
                 self.init(field, .length, Coil.wallThicknessRange(wireDiameter: diameter ?? Coil.wireDiameterRange.upperBound))
-            case .coilPitch:
+            case .coilPitch, .coilEndPitch:
+                guard field == .coilPitch || command.coilVariablePitch else { return nil }
                 let turns = valid(try? command.coilTurnCount(unit: unit), in: Coil.turnsRange) ?? Coil.turnsRange.lowerBound
                 let range = Coil.pitchRange
-                self.init(field, .length, range.lowerBound...min(range.upperBound, Coil.maximumRise / turns))
+                var upper = Coil.maximumRise / turns
+                if command.coilVariablePitch {
+                    let opposite: ModelInputError.Field = field == .coilPitch ? .coilEndPitch : .coilPitch
+                    let other = valid(try? command.dimensionValue(opposite, unit: unit), in: range) ?? range.lowerBound
+                    upper = 2 * upper - other
+                }
+                self.init(field, .length, range.lowerBound...max(range.lowerBound, min(range.upperBound, upper)))
             case .coilTurns:
                 let pitch = valid(try? command.dimensionValue(.coilPitch, unit: unit), in: Coil.pitchRange) ?? Coil.pitchRange.lowerBound
+                let end = command.coilVariablePitch
+                    ? valid(try? command.dimensionValue(.coilEndPitch, unit: unit), in: Coil.pitchRange) : nil
+                let average = end.map { (pitch + $0) / 2 } ?? pitch
                 let range = Coil.turnsRange
-                self.init(field, .number, range.lowerBound...min(range.upperBound, Coil.maximumRise / pitch))
+                self.init(field, .number, range.lowerBound...min(range.upperBound, Coil.maximumRise / average))
             case .coilPhase:
                 self.init(field, .angle, Coil.phaseRange)
             default: return nil
@@ -3338,7 +3371,7 @@ struct ModelNumericInput {
         case .coilTurns: return 0.25
         case .gearPressure: return .pi / 360
         case .coilWall: return 0.01
-        case .coilPitch, .coilWire, .pathDistance, .gearRim: return 0.1
+        case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .gearRim: return 0.1
         default: break
         }
         if field == .nutClearance || field == .gearThinning { return 0.01 }

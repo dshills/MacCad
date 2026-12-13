@@ -282,7 +282,17 @@ The rack has straight flanks and sharp roots. A parameter edit sets one position
 4. Choose **Hand** and **Phase**. Viewed from +Z, a right-hand coil travels counterclockwise as it rises. Phase rotates the starting point counterclockwise from +X. Set phase to 90° to start on +Y.
 5. Choose **Preview**, then **Apply**. Use **Edit Feature** to change a dimension or bind it to a parameter. Keep the wire at most half the mean diameter. If adjacent turns would touch, increase pitch or decrease wire diameter. A pitch just above the wire diameter can still put the sloping turns in contact.
 
-The ends are cut perpendicular to the wire. The tool models a constant-pitch solid with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
+The ends are cut perpendicular to the wire. The tool models the winding with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
+
+### Vary the pitch of a coil
+
+In **Helical Coil**, choose **Variable** under **Pitch**. **Start Pitch** and **End Pitch** are the local rates of rise in millimeters per turn. The rate changes evenly as the wire winds. Either end can be tighter.
+
+1. Set **Start Pitch** to **7 mm**, **End Pitch** to **21 mm** and **Turns** to **6**. The **Average Pitch** is 14 mm and the end centers are **84 mm** apart.
+2. Swap the two pitch values. The tight turns move to the opposite end while the rise stays fixed. Equal values give evenly spaced turns. Choose **Constant** if you only need one pitch control.
+3. Use **Variable** with either a cylindrical or a tapered winding and with wire or hollow tubing. Both pitch values must fall between **0.25 and 500 mm**. MacCad uses the smaller pitch for a conservative clearance check. If the change is too abrupt, add turns or reduce the pitch difference.
+
+In [Diphda Spring Strut](../Examples/README.md#164-diphda-spring-strut), the end pitch follows `28 mm - start_spacing`. See [Variable pitch through MCP](mcp.md#vary-coil-pitch).
 
 ### Taper a coil
 

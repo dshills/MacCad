@@ -17,6 +17,8 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     /// Outside diameter of the wire or tube, independent of the wall thickness.
     public let wireDiameter: Double
     public let pitch: Double
+    /// Final axial advance per turn. Pitch varies linearly with turn count.
+    public let endPitch: Double?
     public let turns: Double
     public let hand: LeadScrewHand
     /// Start azimuth in radians measured counterclockwise from +X.
@@ -29,22 +31,28 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
 
     public var tubeInnerDiameter: Double? { wallThickness.map { wireDiameter - 2 * $0 } }
 
-    public var rise: Double { pitch * turns }
+    public var averagePitch: Double { (pitch + finalPitch) / 2 }
+    public var rise: Double { averagePitch * turns }
+    private var finalPitch: Double { endPitch ?? pitch }
+    private var pitchChangePerRadian: Double { (finalPitch - pitch) / (2 * .pi) }
     private var finalDiameter: Double { endMeanDiameter ?? meanDiameter }
     private var radialChange: Double { (finalDiameter - meanDiameter) / 2 }
-    private var lengthPerTurn: Double { hypot(.pi * meanDiameter, pitch) }
     public var wireLength: Double {
-        let change = radialChange
-        guard change != 0 else { return lengthPerTurn * turns }
+        let change = hypot(radialChange, pitchChangePerRadian)
+        guard change != 0 else { return hypot(.pi * meanDiameter, pitch) * turns }
         let angle = 2 * Double.pi * turns
-        let step = hypot(change, rise) / angle
         let r0 = meanDiameter / 2, r1 = finalDiameter / 2
-        let sum = hypot(r0, step) + hypot(r1, step)
-        // Integrate sqrt(r² + step²) over the linear radius ramp. Express
-        // the difference of inverse hyperbolic sines as one atanh so nearly
-        // equal diameters retain the same precision as a cylindrical coil.
-        let algebraic = (sum + (r0 + r1) * (r0 + r1) / sum) / 4
-        return angle * (algebraic + step * step * atanh(change / sum) / change)
+        let k0 = pitch / (2 * .pi), k1 = finalPitch / (2 * .pi)
+        // In the rotating frame velocity is (radial slope, radius, axial slope).
+        // Project onto the direction of change to integrate sqrt(p² + q²),
+        // where q is constant and p varies linearly.
+        let u = radialChange / change, v = pitchChangePerRadian / change
+        let p0 = r0 * u + k0 * v, p1 = r1 * u + k1 * v
+        let q = hypot(radialChange / angle, r0 * v - k0 * u)
+        let sum = hypot(p0, q) + hypot(p1, q)
+        // Avoid subtracting nearly equal primitives near a constant winding.
+        let algebraic = (sum + (p0 + p1) * (p0 + p1) / sum) / 4
+        return angle * (algebraic + q * q * atanh(change / sum) / change)
     }
 
     /// Conservative coaxial housing and shaft limits for a tapered winding.
@@ -52,18 +60,17 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     public var innerDiameter: Double { min(meanDiameter, finalDiameter) - wireDiameter }
 
     public var overallHeight: Double {
-        guard radialChange != 0 else { return rise + wireDiameter * (.pi * meanDiameter / lengthPerTurn) }
         // Project each end circle onto Z using its own centerline tangent.
-        func projection(_ d: Double) -> Double {
+        func projection(_ d: Double, _ localPitch: Double) -> Double {
             let horizontal = hypot(.pi * d, radialChange / turns)
-            return horizontal / hypot(horizontal, pitch)
+            return horizontal / hypot(horizontal, localPitch)
         }
-        return rise + wireDiameter / 2 * (projection(meanDiameter) + projection(finalDiameter))
+        return rise + wireDiameter / 2 * (projection(meanDiameter, pitch) + projection(finalDiameter, finalPitch))
     }
 
     public init(meanDiameter: Double, wireDiameter: Double, pitch: Double, turns: Double,
                 hand: LeadScrewHand = .right, phase: Double = 0, wallThickness: Double? = nil,
-                endMeanDiameter: Double? = nil) throws {
+                endMeanDiameter: Double? = nil, endPitch: Double? = nil) throws {
         let section = wallThickness == nil ? "wire diameter" : "tube outer diameter"
         self.meanDiameter = try requireInRange(meanDiameter, Self.meanDiameterRange,
                                                "Enter a mean diameter from 2 to 500 mm.", fields: .coilDiameter)
@@ -73,6 +80,9 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
         self.wireDiameter = try requireInRange(wireDiameter, Self.wireDiameterRange,
                                                "Enter a \(section) from 0.2 to 50 mm.", fields: .coilWire)
         self.pitch = try requireInRange(pitch, Self.pitchRange, "Enter a pitch from 0.25 to 500 mm.", fields: .coilPitch)
+        self.endPitch = try endPitch.map {
+            try requireInRange($0, Self.pitchRange, "Enter an end pitch from 0.25 to 500 mm.", fields: .coilEndPitch)
+        }
         self.turns = try requireInRange(turns, Self.turnsRange, "Enter 0.25 to 40 turns.", fields: .coilTurns)
         self.hand = hand
         self.phase = try requireInRange(phase, Self.phaseRange, "Enter a phase from −360° to 360°.", fields: .coilPhase)
@@ -89,20 +99,30 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
         guard rise <= Self.maximumRise else {
             throw ModelInputError("Reduce the pitch or turn count to keep the rise within 10,000 mm.", fields: .coilPitch, .coilTurns)
         }
+        // Bound the change in axial slope so the section stays below the local
+        // radius of curvature and both Z extrema occur at the end circles.
+        guard abs(pitchChangePerRadian) / (2 * .pi * turns) <= min(meanDiameter, finalDiameter) / 2 else {
+            throw ModelInputError("Reduce the pitch change, increase the smaller diameter or add turns.",
+                                  fields: .coilPitch, .coilEndPitch, .coilTurns)
+        }
         guard adjacentTurnsClear else {
+            if finalPitch < pitch {
+                throw ModelInputError("Increase the end pitch or reduce the section diameter to separate adjacent turns.",
+                                      fields: .coilEndPitch, .coilWire)
+            }
             throw ModelInputError("Increase the pitch or reduce the \(section) to separate adjacent turns.", fields: .coilPitch, .coilWire)
         }
     }
 
     // Two points separated by angle t have squared distance
     // 2 r0 r1 (1 − cos t) + (k t)² where k combines the axial and radial
-    // advance per radian. Using the smaller endpoint radius for both gives
+    // advance per radian. Using the smaller pitch and smaller endpoint radius gives
     // a conservative lower bound. The closest points on neighboring
     // turns are slightly less than one turn apart. On the last quarter
     // turn the derivative is monotone. Earlier points are radially clear
     // since the wire diameter is at most r. Later turns have greater advance.
     private var adjacentTurnsClear: Bool {
-        let advance = hypot(pitch, radialChange / turns)
+        let advance = hypot(min(pitch, finalPitch), radialChange / turns)
         guard turns > 0.75, advance < 2 * wireDiameter else { return true }
         let radius = min(meanDiameter, finalDiameter) / 2, k = advance / (2 * .pi)
         var low = 1.5 * Double.pi, high = min(turns, 1) * 2 * .pi
@@ -115,9 +135,10 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["meanDiameter", "wireDiameter", "pitch", "turns", "hand",
-                                                           "phase", "wallThickness", "endMeanDiameter"])
+                                                           "phase", "wallThickness", "endMeanDiameter", "endPitch"])
         try self.init(meanDiameter: object.get("meanDiameter"), wireDiameter: object.get("wireDiameter"),
                       pitch: object.get("pitch"), turns: object.get("turns"), hand: object.get("hand"), phase: object.get("phase"),
-                      wallThickness: object.getPresent("wallThickness"), endMeanDiameter: object.getPresent("endMeanDiameter"))
+                      wallThickness: object.getPresent("wallThickness"), endMeanDiameter: object.getPresent("endMeanDiameter"),
+                      endPitch: object.getPresent("endPitch"))
     }
 }
