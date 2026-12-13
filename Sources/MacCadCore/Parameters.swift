@@ -625,6 +625,9 @@ extension Feature.Parameters {
             ]
             fields += p.runs.indices.map { (.sheetRun($0), .length) }
             fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            for (i, length) in p.bendDeductions.enumerated() where length != nil {
+                fields.append((.sheetBendDeduction(i), .length))
+            }
             for (i, length) in p.bendAllowances.enumerated() where length != nil {
                 fields.append((.sheetBendAllowance(i), .length))
             }
@@ -873,6 +876,9 @@ extension Feature.Parameters {
                                            }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees,
                                            skippedPositions: punch.skippedPositions)
             }
+            let deductions = p.bendDeductions.enumerated().map { i, length in
+                length.map { value(.sheetBendDeduction(i), $0) }
+            }
             let allowances = p.bendAllowances.enumerated().map { i, length in
                 length.map { value(.sheetBendAllowance(i), $0) }
             }
@@ -886,7 +892,8 @@ extension Feature.Parameters {
                                                         insideRadius: value(.sheetRadius, p.insideRadius),
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
                                                         bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
-                                                        bendKFactors: factors, bendAllowances: allowances))
+                                                        bendKFactors: factors, bendAllowances: allowances,
+                                                        bendDeductions: deductions))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

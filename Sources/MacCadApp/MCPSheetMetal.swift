@@ -11,7 +11,7 @@ extension MacCadMCP {
         let runs = rows(["run": index, "length": modelDimension], requiring: ["run", "length"],
                         limit: SheetMetalParameters.maxBends + 1)
         let bends = rows(["bend": index, "degrees": modelDimension, "insideRadius": modelDimension, "useDefaultRadius": boolean,
-                          "kFactor": modelDimension, "allowance": modelDimension, "useDefaultKFactor": boolean],
+                          "kFactor": modelDimension, "allowance": modelDimension, "deduction": modelDimension, "useDefaultKFactor": boolean],
                          requiring: ["bend"],
                          limit: SheetMetalParameters.maxBends)
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
@@ -19,7 +19,7 @@ extension MacCadMCP {
                             "kind": punchKind, "centerDistance": modelDimension, "rotationDegrees": modelDimension,
                             "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Set degrees, insideRadius and either kFactor or allowance per bend. Setting one replaces the other. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
                      "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -37,7 +37,10 @@ extension MacCadMCP {
         let rows: [Object] = sheet.bendStations.map { bend in
             ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
              "insideRadius": bend.insideRadius, "usesDefaultRadius": sheet.bendRadii[bend.number - 1] == nil,
-             "kFactor": bend.kFactor, "usesDefaultKFactor": sheet.bendKFactors[bend.number - 1] == nil && sheet.bendAllowances[bend.number - 1] == nil,
+             "kFactor": bend.kFactor, "usesDefaultKFactor": sheet.bendKFactors[bend.number - 1] == nil
+                 && sheet.bendAllowances[bend.number - 1] == nil && sheet.bendDeductions[bend.number - 1] == nil,
+             "usesDeduction": sheet.bendDeductions[bend.number - 1] != nil,
+             "deduction": bend.deduction, "outsideSetback": bend.outsideSetback,
              "usesAllowance": sheet.bendAllowances[bend.number - 1] != nil,
              "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
         }
@@ -165,6 +168,17 @@ extension MacCadMCP {
                 allowances[n - 1] = try dimension(item["allowance"], .sheetBendAllowance(n - 1))
             }
         }
+        var deductions = [Double?](repeating: nil, count: angles.count)
+        if args.values["bendDeductions"] != nil {
+            for raw in try args.array("bendDeductions") {
+                guard let item = raw as? Object else { throw MCPFailure("Expected a bend deduction.") }
+                let n: Int = try Arguments(values: item).required("bend")
+                guard n > 0, n <= angles.count, deductions[n - 1] == nil else {
+                    throw MCPFailure("Set a deduction once per existing bend, numbered from 1.")
+                }
+                deductions[n - 1] = try dimension(item["deduction"], .sheetBendDeduction(n - 1))
+            }
+        }
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
@@ -196,7 +210,8 @@ extension MacCadMCP {
             insideRadius: dimension(args.values["insideRadius"], .sheetRadius), kFactor: dimension(args.values["kFactor"], .sheetKFactor, .number),
             runs: runs.enumerated().map { try dimension($1, .sheetRun($0)) },
             bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
-            flat: args.optional("flat") ?? false, punches: punches, bendRadii: radii, bendKFactors: factors, bendAllowances: allowances)
+            flat: args.optional("flat") ?? false, punches: punches, bendRadii: radii, bendKFactors: factors,
+            bendAllowances: allowances, bendDeductions: deductions)
         return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
     }
 
@@ -226,7 +241,7 @@ extension MacCadMCP {
         }
 
         var runs = original.runs, angles = original.bendDegrees, punches = original.punchSeeds, radii = original.bendRadii
-        var factors = original.bendKFactors, allowances = original.bendAllowances
+        var factors = original.bendKFactors, allowances = original.bendAllowances, deductions = original.bendDeductions
         var seenRuns = Set<Int>(), seenBends = Set<Int>(), seenPunches = Set<CADID>()
         for row in try changes("runEdits") {
             let n: Int = try row.required("run")
@@ -243,14 +258,18 @@ extension MacCadMCP {
             let reset: Bool = try row.optional("useDefaultRadius") ?? false
             let resetK: Bool = try row.optional("useDefaultKFactor") ?? false
             let changesK = row.values["kFactor"] != nil, changesAllowance = row.values["allowance"] != nil
-            guard row.values["degrees"] != nil || row.values["insideRadius"] != nil || reset || changesK || changesAllowance || resetK else {
-                throw MCPFailure("Change a bend angle, radius, K-factor or allowance, or restore a sheet default.")
+            let overrides = [resetK, changesK, changesAllowance, row.values["deduction"] != nil].filter { $0 }
+            guard row.values["degrees"] != nil || row.values["insideRadius"] != nil || reset || !overrides.isEmpty else {
+                throw MCPFailure("Change the bend angle, radius, K-factor, allowance or deduction, or restore a sheet default.")
             }
-            if resetK || changesK || changesAllowance {
-                guard [resetK, changesK, changesAllowance].filter({ $0 }).count == 1 else {
-                    throw MCPFailure("Choose a bend allowance, a K-factor or the sheet default.")
+            if !overrides.isEmpty {
+                guard overrides.count == 1 else {
+                    throw MCPFailure("Choose a bend allowance, deduction, K-factor or the sheet default.")
                 }
-                expressions.removeAll { $0.field == .sheetBendKFactor(n - 1) || $0.field == .sheetBendAllowance(n - 1) }
+                expressions.removeAll {
+                    $0.field == .sheetBendKFactor(n - 1) || $0.field == .sheetBendAllowance(n - 1) || $0.field == .sheetBendDeduction(n - 1)
+                }
+                deductions[n - 1] = try row.values["deduction"].map { try dimension($0, .sheetBendDeduction(n - 1), nil) }
                 factors[n - 1] = try row.values["kFactor"].map { try dimension($0, .sheetBendKFactor(n - 1), nil, .number) }
                 allowances[n - 1] = try row.values["allowance"].map { try dimension($0, .sheetBendAllowance(n - 1), nil) }
             }
@@ -353,7 +372,7 @@ extension MacCadMCP {
             insideRadius: dimension(args.values["insideRadius"], .sheetRadius, original.insideRadius),
             kFactor: dimension(args.values["kFactor"], .sheetKFactor, original.kFactor, .number),
             runs: runs, bendDegrees: angles, flat: args.optional("flat") ?? original.flat, punches: punches,
-            bendRadii: radii, bendKFactors: factors, bendAllowances: allowances)
+            bendRadii: radii, bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions)
         guard edited != original || expressions != feature.expressions else { throw MCPFailure("Choose a change to the sheet.") }
         feature.parameters = .sheetMetal(edited)
         feature.expressions = expressions

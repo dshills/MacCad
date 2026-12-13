@@ -4157,3 +4157,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ### Joint orientation edges
 
 - On [Hydrus](../../Examples/README.md#101-hydrus-vision-head), select Aim camera and change Moving Edge from 15 (+X) to 21 (+Y). Preview the quarter-turn and verify no overlaps. Apply, reopen and check the aperture reaches Y = −81.1 mm. Reset to Automatic and confirm the lens points along +X again.
+
+### Per-bend deduction
+
+- On [Fomalhaut](../../Examples/README.md#102-fomalhaut-fan-deck), raise deduct from 3.5 to 4.5 mm. Confirm 5 mm setbacks, 5.5 mm allowances, 254 mm total blank length and the last pair of DXF mounting holes at X = 245 mm. Compare the folded volume and check for interference before and after reopening.

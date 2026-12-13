@@ -1156,6 +1156,18 @@ Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](..
 
 Set `bendEdits` to `[{"bend":2,"kFactor":0.35},{"bend":3,"useDefaultKFactor":true}]` with `maccad_edit_sheet_metal`. Inspect `bends[].kFactor`, `bends[].usesDefaultKFactor` and `flatLength` with `maccad_get_sheet_metal` after applying. A radius override can coexist with a K-factor override on the same bend.
 
+### Apply a bend deduction
+
+Use `bendDeductions` in `maccad_sheet_metal` for stock measured to outside corners. Supply one row per override with a one-based bend number and a deduction in mm or a length expression.
+
+```json
+{"bendDeductions":[{"bend":1,"deduction":"deduct"},{"bend":2,"deduction":3.5}]}
+```
+
+Read `usesDeduction`, `outsideSetback`, `deduction`, `allowance` and the effective `kFactor` from each bend in `maccad_get_sheet_metal`. Setback and deduction are reported in mm for every bend, including bends driven by K or allowance. The CSV appends `OutsideSetback_mm` and `Deduction_mm`.
+
+On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck), set the shared length parameter `deduct` to 4.5 mm. Both sheet features should return `flatLength` of 254 mm. Use `maccad_edit_sheet_metal` with `"bendEdits":[{"bend":1,"useDefaultKFactor":true}]` on one feature to release its first bend from the parameter.
+
 ### Use measured bend allowances
 
 Supply one-based `bendAllowances` in `maccad_sheet_metal` to specify developed lengths for individual bends. In [Alhena](../Examples/README.md#92-alhena-control-pod), the folded and flat features both use these settings.
@@ -1164,7 +1176,7 @@ Supply one-based `bendAllowances` in `maccad_sheet_metal` to specify developed l
 {"bendAllowances":[{"bend":2,"allowance":"die_allowance"},{"bend":3,"allowance":"die_allowance"}]}
 ```
 
-In `maccad_edit_sheet_metal`, send `bendEdits` with one of `allowance`, `kFactor` or `useDefaultKFactor: true` per row. Each replaces the previous choice. An explicit radius remains in effect. After applying, use `maccad_get_sheet_metal` to inspect `usesAllowance`, the effective `kFactor` and `allowance` in mm. An edit that would put the neutral axis outside the stock fails validation.
+In `maccad_edit_sheet_metal`, send `bendEdits` with one of `allowance`, `deduction`, `kFactor` or `useDefaultKFactor: true` per row. Each replaces the previous choice. An explicit radius remains in effect. After applying, use `maccad_get_sheet_metal` to inspect `usesAllowance`, the effective `kFactor` and `allowance` in mm. An edit that would put the neutral axis outside the stock fails validation.
 
 ### Export the developed blank as SVG
 

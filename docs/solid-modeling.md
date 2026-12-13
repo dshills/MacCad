@@ -541,7 +541,7 @@ In the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle), the legs
 
 ### Set a K-factor per bend
 
-**K-factor** sets the default neutral axis position as a fraction of the thickness from the inside surface. Enter a unitless number from 0 to 1 or a parameter in the **K** column to override it for one bend. Clearing the field restores the default. A specified value stays independent even if it currently equals the default.
+**K-factor** sets the default neutral axis position as a fraction of the thickness from the inside surface. Enter a unitless number from 0 to 1 or a parameter under **Value** with **Use** set to **K** to override it for one bend. Clearing the field restores the default. A specified value stays independent even if it currently equals the default.
 
 The bend allowance equals the absolute angle in radians times (inside radius + K × thickness). A change moves the bend center by half the allowance change and later stations by the full change. The folded shape stays fixed. Inspect the effective K values in **Bend Table…**, **Blank Layout…** or the CSV.
 
@@ -551,11 +551,21 @@ Try [Electra](../Examples/README.md#73-electra-relay-bracket). Its two shoulder 
 
 If you have a test coupon, subtract the lengths of both straight runs between their tangencies and the sheet ends from the original blank length. The remainder is the **bend allowance**, the developed length taken up by the bend.
 
-1. Open **Sheet Metal**. On the bend row, clear any **K** override and enter that length or a length parameter in **BA**. Leave both fields empty to follow the sheet K-factor.
+1. Open **Sheet Metal**. On the bend row, choose **BA** under **Use** and enter that length or a length parameter under **Value**. Leave the value blank to follow the sheet K-factor.
 2. Inspect **Bend Table…**. The allowance stays fixed as the sheet K-factor changes. The row shows the equivalent K-factor calculated from the actual bend angle, inside radius and thickness. Keep the allowance between the inner and outer arc lengths so this value falls between 0 and 1.
 3. Use **Blank Layout…** to check the bend centers and punches downstream. The folded geometry stays fixed when only the allowance changes.
 
 In the [Alhena control pod](../Examples/README.md#92-alhena-control-pod), bends 2 and 3 use `die_allowance`. Change it from 5.5 mm to 6.5 mm. The two shoulders add 2 mm to the developed sheet. The last mounting holes move 2 mm along the blank while the display and knobs stay put on the folded part.
+
+### Use a bend deduction
+
+If the shop measures outside legs, add the two outside dimensions of a bent coupon and subtract its original flat length. The result is the bend deduction. Take both dimensions to the imaginary sharp corner where the outside faces would meet.
+
+1. In **Sheet Metal**, keep the straight runs measured between tangencies. Choose **BD** under **Use** for the relevant bend and enter a length or parameter under **Value**.
+2. Open **Bend Table…**. **Setback** measures from one outside tangency to the sharp corner. It equals the outside radius times the tangent of half the absolute bend angle. The allowance equals twice that setback minus the deduction.
+3. Check that the equivalent K-factor lies between 0 and 1. MacCad rejects deductions that put the neutral axis outside the sheet. Clear the value to restore the sheet default.
+
+On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck) the 3 mm inside radius and 2 mm sheet give a 5 mm outside setback at each 90° bend. Raising the deduction from 3.5 to 4.5 mm reduces the allowance from 6.5 to 5.5 mm on all four bends. The blank shortens by 4 mm.
 
 ### Punch holes in a folded sheet
 
@@ -671,7 +681,7 @@ Edit a Sheet Metal feature and open **Bend Table…** beneath the form selector.
 - **Center** is halfway between the tangent lines. It matches the DXF bend line. A positive angle corresponds to BEND_UP and a negative angle to BEND_DOWN.
 - Subtract one row’s end from the next row’s start to recover the intervening straight run.
 
-Choose **Export Bend CSV…** for a row per bend with distances in millimeters, signed angles in degrees, material thickness, inside radius, K-factor and blank dimensions. Rows describe positions along the strip. Plan the order of press operations separately for your tooling.
+Choose **Export Bend CSV…** for a row per bend with distances in millimeters, signed angles in degrees, material thickness, inside radius, K-factor, blank dimensions, outside setback and deduction. Rows describe positions along the strip. Plan the order of press operations separately for your tooling.
 
 ## Join several bodies with one profile
 

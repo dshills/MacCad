@@ -2097,6 +2097,29 @@ def check_bend_radii(client, scratch):
     call("close_document")
     doc = client.call("open_document", path=str(path))["id"]
     assert table()["bends"][1]["usesAllowance"] and table()["bends"][1]["allowance"] == 5
+    row = dict(bend=2, deduction="shoulder - 7 mm")
+    for bad in [dict(row, useDefaultKFactor=True), dict(row, allowance=4), dict(row, kFactor=0.5), dict(row, deduction=7)]:
+        preview("edit_sheet_metal", "failed", featureID=feature, bendEdits=[bad])
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[row])
+    call("apply_plan", planId=plan["planId"])
+    measured = table()["bends"][1]
+    assert measured["usesDeduction"] and not measured["usesAllowance"] and not measured["usesDefaultKFactor"]
+    assert math.isclose(measured["outsideSetback"], 4) and math.isclose(measured["allowance"], 5)
+    edit("set_parameters", parameters=drivers(11))
+    assert math.isclose(table()["bends"][1]["allowance"], 4)
+    call("save_document")
+    call("close_document")
+    doc = client.call("open_document", path=str(path))["id"]
+    assert table()["bends"][1]["deduction"] == 4
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, useDefaultKFactor=True)])
+    call("apply_plan", planId=plan["planId"])
+    assert table()["bends"][1]["usesDefaultKFactor"]
+    assert "sheetBendDeduction" not in json.dumps(call("get_model")["manifest"])
+    edit("sheet_metal", **stock, bendDeductions=[row, row], error=True)
+    edit("sheet_metal", **stock, bendDeductions=[row], bendAllowances=[length], error=True)
+    feature = edit("sheet_metal", **stock, bendDeductions=[row])["feature"]["id"]
+    assert table()["bends"][1]["usesDeduction"] and math.isclose(table()["bends"][1]["allowance"], 4)
+    call("save_document")
     call("close_document")
 
 

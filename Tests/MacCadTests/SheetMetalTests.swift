@@ -73,6 +73,34 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 6.6 * 80 * .pi / 180, accuracy: 1e-6)
     }
 
+    @MainActor func testOutsideDeductionsRecomputeAcrossToolAndAngleChanges() async throws {
+        let cut = SheetMetalParameters.Punch(run: 3, along: 6, across: 15, diameter: 3)
+        func stock(_ values: [Double?], radius: Double = 3, k: Double? = nil, ba: Double? = nil) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 32, thickness: 2, insideRadius: 2, kFactor: 0.4,
+                runs: [24, 42, 20], bendDegrees: [60, -90],
+                punches: [cut],
+                bendRadii: [nil, radius], bendKFactors: [nil, k], bendAllowances: [nil, ba], bendDeductions: values)
+        }
+        for invalid: [Double?] in [[2], [nil, 1], [nil, 6], [nil, .nan]] {
+            XCTAssertThrowsError(try stock(invalid))
+        }
+        XCTAssertThrowsError(try stock([nil, 4], k: 0.4))
+        XCTAssertThrowsError(try stock([nil, 4], ba: 6))
+        let sheet = try stock([1.5, 4])
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(sheet)), sheet)
+        let revised = try stock([1.5, 4], radius: 4)
+        XCTAssertEqual(sheet.bendStations[0].outsideSetback, 4 / sqrt(3.0), accuracy: 1e-12)
+        XCTAssertEqual(sheet.allowances[0], 8 / sqrt(3.0) - 1.5, accuracy: 1e-12)
+        XCTAssertEqual(sheet.allowances[1], 6, accuracy: 1e-12)
+        XCTAssertEqual(revised.flatLength - sheet.flatLength, 2, accuracy: 1e-12)
+        XCTAssertEqual(revised.flatPunchCenters[0].x - sheet.flatPunchCenters[0].x, 2, accuracy: 1e-12)
+        XCTAssertEqual(revised.bendStations[1].kFactor, (16 / .pi - 4) / 2, accuracy: 1e-12)
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .inch), sheet)
+        draft.bends[1].method = .factor
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .inch), try stock([1.5, nil]))
+    }
+
     @MainActor func testMeasuredBendAllowanceControlsTheBlankAndSurvivesReopen() async throws {
         let cut = SheetMetalParameters.Punch(run: 3, along: 6, across: 15, diameter: 3)
         func stock(_ lengths: [Double?]?, _ factors: [Double?]? = nil) throws -> SheetMetalParameters {
@@ -752,7 +780,8 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(sheet.flatLength - stations[1].end, 4, accuracy: 1e-9)
         let csv = String(decoding: sheet.bendCSV(), as: UTF8.self).components(separatedBy: "\r\n")
         XCTAssertEqual(csv.count, 4)
-        XCTAssertEqual(csv[2].components(separatedBy: ",").count, 12)
+        XCTAssertTrue(csv[0].hasSuffix("OutsideSetback_mm,Deduction_mm"))
+        XCTAssertTrue(csv[2].hasSuffix(",5.000000000,3.716814693"))
         XCTAssertTrue(csv[2].hasPrefix("2,Down,-90.000000000,40.141592654,43.283185307,46.424777961,6.283185307,"))
     }
 

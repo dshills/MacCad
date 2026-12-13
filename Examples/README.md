@@ -1222,4 +1222,12 @@ Set **Scan** to **132 mm**, **Gap against** to **Gauge shoe** and **Minimum gap*
 
 Open **Model → Assembly Motion** and choose **Aim camera**. Change **Moving Edge** from **Edge 15 · +X** to **Edge 21 · +Y** and choose **Preview**. The camera, lens stack and rear connector rotate together by 90°. The pedestal stays put and the panel reports **No overlaps**. Choose **Automatic** on the moving side to restore the original direction.
 
+### 102 Fomalhaut Fan Deck
+
+[Editable fan assembly and blank](102%20Fomalhaut%20Fan%20Deck.maccad) · [Use a bend deduction](../docs/solid-modeling.md#use-a-bend-deduction) · [MCP](../docs/mcp.md#apply-a-bend-deduction)
+
+[![Twin fans on the folded cover beside its punched aluminum blank](screenshots/102-fomalhaut-deck.png)](screenshots/102-fomalhaut-deck.png)
+
+Change **Parameters → deduct** from **3.5 mm** to **4.5 mm**. The four deductions shorten **Developed blank** from **258 to 254 mm**. The last mounting holes move 4 mm toward the start of the blank. The folded deck keeps both fans in place.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

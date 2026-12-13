@@ -7,7 +7,9 @@ struct SheetMetalDraft: Equatable {
     struct Bend: Equatable, Identifiable {
         let id = UUID()
         var angle, run: String
-        var radius = "", kFactor = "", allowance = ""
+        enum Method: String, CaseIterable { case factor = "K", allowance = "BA", deduction = "BD" }
+        var method: Method = .factor
+        var radius = "", kFactor = "", allowance = "", deduction = ""
         let degrees, length: Double
         var savedIndex: Int?
 
@@ -98,7 +100,8 @@ struct SheetMetalDraft: Equatable {
             var bend = Bend(degrees: pair.0, length: pair.1, unit: unit)
             if let radius = source?.bendRadii[index] { bend.radius = text(radius) }
             if let factor = source?.bendKFactors[index] { bend.kFactor = Dimensions.format(factor, unit: .mm) }
-            if let allowance = source?.bendAllowances[index] { bend.allowance = text(allowance) }
+            if let allowance = source?.bendAllowances[index] { bend.method = .allowance; bend.allowance = text(allowance) }
+            if let deduction = source?.bendDeductions[index] { bend.method = .deduction; bend.deduction = text(deduction) }
             bend.savedIndex = index
             return bend
         }
@@ -155,6 +158,7 @@ struct SheetMetalDraft: Equatable {
             case .sheetRun(0): firstRun = text
             case .sheetRun(let i) where i > 0 && i <= bends.count: bends[i - 1].run = text
             case .sheetBendKFactor(let i) where bends.indices.contains(i): bends[i].kFactor = text
+            case .sheetBendDeduction(let i) where bends.indices.contains(i): bends[i].deduction = text
             case .sheetBendAllowance(let i) where bends.indices.contains(i): bends[i].allowance = text
             case .sheetBendRadius(let i) where bends.indices.contains(i): bends[i].radius = text
             case .sheetBend(let i) where bends.indices.contains(i): bends[i].angle = text
@@ -176,7 +180,7 @@ struct SheetMetalDraft: Equatable {
             var store = fields
             switch field {
             case .sheetRun(0): break
-            case .sheetBend, .sheetBendRadius, .sheetBendKFactor, .sheetBendAllowance, .sheetRun:
+            case .sheetBend, .sheetBendRadius, .sheetBendKFactor, .sheetBendAllowance, .sheetBendDeduction, .sheetRun:
                 if originalField != field { store.formulas[field] = originalField.flatMap { fields.formulas[$0] } }
             default: break
             }
@@ -195,7 +199,7 @@ struct SheetMetalDraft: Equatable {
         let r = try read(radius, .sheetRadius, .length, original?.insideRadius ?? 2)
         let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
         var runs = [try read(firstRun, .sheetRun(0), .length, original?.runs.first ?? 20)]
-        var angles = [Double](), radii = [Double?](), factors = [Double?](), allowances = [Double?]()
+        var angles = [Double](), radii = [Double?](), factors = [Double?](), allowances = [Double?](), deductions = [Double?]()
         for (i, bend) in bends.enumerated() {
             if bend.radius.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 radii.append(nil)
@@ -204,19 +208,26 @@ struct SheetMetalDraft: Equatable {
                 radii.append(try read(bend.radius, .sheetBendRadius(i), .length, saved,
                                       originalField: bend.savedIndex.map { .sheetBendRadius($0) }))
             }
-            if bend.kFactor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if bend.method != .factor || bend.kFactor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 factors.append(nil)
             } else {
                 let saved = bend.savedIndex.flatMap { original?.bendKFactors[$0] } ?? k
                 factors.append(try read(bend.kFactor, .sheetBendKFactor(i), .number, saved,
                                         originalField: bend.savedIndex.map { .sheetBendKFactor($0) }))
             }
-            if bend.allowance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if bend.method != .allowance || bend.allowance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 allowances.append(nil)
             } else {
                 let saved = bend.savedIndex.flatMap { original?.bendAllowances[$0] } ?? 0
                 allowances.append(try read(bend.allowance, .sheetBendAllowance(i), .length, saved,
                                            originalField: bend.savedIndex.map { .sheetBendAllowance($0) }))
+            }
+            if bend.method != .deduction || bend.deduction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                deductions.append(nil)
+            } else {
+                let saved = bend.savedIndex.flatMap { original?.bendDeductions[$0] } ?? 0
+                deductions.append(try read(bend.deduction, .sheetBendDeduction(i), .length, saved,
+                                           originalField: bend.savedIndex.map { .sheetBendDeduction($0) }))
             }
             angles.append(try read(bend.angle, .sheetBend(i), .angle, bend.degrees,
                                    originalField: bend.savedIndex.map { .sheetBend($0) }))
@@ -252,7 +263,7 @@ struct SheetMetalDraft: Equatable {
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
-                                         bendKFactors: factors, bendAllowances: allowances), expressions)
+                                         bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions), expressions)
     }
 }
 
@@ -339,15 +350,15 @@ struct SheetMetalEditor: View {
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
-        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend. Override K or enter the measured bend allowance (BA). Leave both blank for the sheet K-factor.")
+        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend. Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
             .font(.caption).foregroundStyle(.secondary)
         LabeledContent("First run") { entry("First run", $draft.firstRun) }
         if !draft.bends.isEmpty {
             HStack {
                 Text("Bend (°)").frame(maxWidth: .infinity)
                 Text("Radius").frame(maxWidth: .infinity)
-                Text("K").frame(maxWidth: .infinity)
-                Text("BA").frame(maxWidth: .infinity).help("Bend allowance")
+                Text("Use").frame(maxWidth: .infinity)
+                Text("Value").frame(maxWidth: .infinity)
                 Text("Next run").frame(maxWidth: .infinity)
                 Spacer().frame(width: 24)
             }.font(.caption)
@@ -358,16 +369,24 @@ struct SheetMetalEditor: View {
                 TextField("Bend radius", text: $bend.radius, prompt: Text("Sheet"))
                     .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
                     .help(bend.radius.isEmpty ? "Use the sheet radius or enter a radius for this bend." : "Inside radius: \(bend.radius)")
-                TextField("Bend K-factor", text: $bend.kFactor, prompt: Text(bend.allowance.isEmpty ? "Sheet" : "Auto"))
-                    .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
-                    .help(!bend.allowance.isEmpty ? "Clear the measured allowance to enter a K-factor." :
-                            (bend.kFactor.isEmpty ? "Use the sheet K-factor or enter a number from 0 to 1." : "K-factor: \(bend.kFactor)"))
-                    .disabled(!bend.allowance.trimmingCharacters(in: .whitespaces).isEmpty && bend.kFactor.isEmpty)
-                TextField("Bend allowance", text: $bend.allowance, prompt: Text("Auto"))
-                    .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
-                    .help(!bend.kFactor.isEmpty ? "Clear the K-factor override to enter a measured allowance." :
-                            (bend.allowance.isEmpty ? "Enter the developed length between bend tangencies." : "Bend allowance: \(bend.allowance)"))
-                    .disabled(!bend.kFactor.trimmingCharacters(in: .whitespaces).isEmpty && bend.allowance.isEmpty)
+                Picker("Bend calculation", selection: $bend.method) {
+                    ForEach(SheetMetalDraft.Bend.Method.allCases, id: \.self) { method in
+                        Text(method.rawValue).tag(method)
+                    }
+                }.labelsHidden().frame(maxWidth: 130)
+                Group {
+                    switch bend.method {
+                    case .factor:
+                        TextField("Bend K-factor", text: $bend.kFactor, prompt: Text("Sheet"))
+                            .help("Override the sheet K-factor with a number from 0 to 1.")
+                    case .allowance:
+                        TextField("Bend allowance", text: $bend.allowance, prompt: Text("Sheet"))
+                            .help("Enter the developed length between bend tangencies.")
+                    case .deduction:
+                        TextField("Bend deduction", text: $bend.deduction, prompt: Text("Sheet"))
+                            .help("Enter the sum of the two outside leg lengths minus the flat length.")
+                    }
+                }.labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
                 entry("Next straight run", $bend.run)
                 Button("Remove bend", systemImage: "minus.circle") {
                     draft.removeBend(bend.id)
@@ -598,6 +617,8 @@ struct SheetMetalEditor: View {
                         Text("Center")
                         Text("End")
                         Text("Allowance")
+                        Text("Setback")
+                        Text("Deduction")
                     }.fontWeight(.semibold)
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(stations, id: \.number) { bend in
@@ -612,6 +633,8 @@ struct SheetMetalEditor: View {
                                 .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 3).inset(by: -2))
                             Text(Dimensions.format(bend.end, unit: unit))
                             Text(Dimensions.format(bend.allowance, unit: unit))
+                            Text(Dimensions.format(bend.outsideSetback, unit: unit))
+                            Text(Dimensions.format(bend.deduction, unit: unit))
                         }.accessibilityElement(children: .combine)
                     }
                 }.monospacedDigit().textSelection(.enabled).padding(.bottom, 8)
