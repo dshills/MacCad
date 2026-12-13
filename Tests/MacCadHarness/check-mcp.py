@@ -221,6 +221,7 @@ def check(client, scratch):
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
     check_arc_slot(client, scratch)
+    check_shaft_profile(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
@@ -1894,6 +1895,66 @@ def check_arc_slot(client, scratch):
     assert values[drivers["anchor"]] == [3, -2]
     for field, expected in dict(pathRadius=20, radius=3, startAngle=330, sweep=120).items():
         assert math.isclose(values[drivers[field]], expected), values
+    client.call("close_document", document=saved["id"])
+
+
+def check_shaft_profile(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def sizes(delta):
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm"))
+                for k, v in [("hub_x", 2 + delta), ("hub_y", -3 - delta),
+                             ("shaft_diameter", 12 + 2 * delta), ("across_flats", 8 + delta)]]
+
+    def area(radius, offset, flats):
+        cap = radius**2 * math.acos(offset / radius) - offset * math.sqrt(radius**2 - offset**2)
+        return math.pi * radius**2 - flats * cap
+
+    outer = dict(id="hub", shape="shaft", x=2, y=-3, radius=12, flatOffset=9)
+    for bad in [dict(diameter=24), dict(flatOffset=0), dict(flatOffset=11.9995), dict(axis="horizontal")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(outer, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=sizes(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "outline", "arguments": dict(
+            plane="XY", entities=[], profiles=[dict(outer, x="hub_x", y="hub_y")])},
+        {"command": "maccad_get_sketch", "arguments": dict(sketch="$outline", expectedDegreesOfFreedom=0)},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=8)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    blank = call("apply_plan", planId=plan["planId"])
+    (hub,) = blank["bodies"]
+    assert_body_bounds(hub, [-10, -15, 0], [14, 6, 8], tolerance=1e-5)
+    assert math.isclose(hub["volumeMM3"], 8 * area(12, 9, 1), abs_tol=1e-5)
+
+    bore = dict(id="bore", shape="shaft", x="hub_x", y="hub_y", diameter="shaft_diameter",
+                flatOffset="across_flats / 2", flat="left", doubleFlat=True)
+    edit = call("edit_sketch_geometry", revision=blank["revision"], sketch=sketch, edits=[dict(type="addProfile", profile=bore)])
+    ready = wait_for_plan(client, doc, edit, "ready")
+    profile = ready["results"][0]["profiles"]["bore"]
+    drivers = profile["constraintIDs"]
+    assert len(profile["edgeIDs"]) == 4 and set(drivers) == {"anchor", "radius", "flatOffset"}
+    applied = call("apply_plan", planId=ready["planId"])
+    assert math.isclose(hub["volumeMM3"] - applied["bodies"][0]["volumeMM3"], 8 * area(6, 4, 2), abs_tol=1e-5)
+    (updated,) = call("set_parameters", revision=applied["revision"], parameters=sizes(1))["bodies"]
+    assert updated["id"] == hub["id"]
+    assert_body_bounds(updated, [-9, -16, 0], [15, 5, 8], tolerance=1e-5)
+    assert math.isclose(hub["volumeMM3"] - updated["volumeMM3"], 8 * area(7, 4.5, 2), abs_tol=1e-5)
+
+    dest = str(scratch / "D hub and double-D bore.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    saved = client.call("open_document", path=dest)
+    assert saved["bodies"] == [updated]
+    ledger = client.call("get_sketch", document=saved["id"], sketch=sketch, list="constraints",
+                         limit=100, expectedDegreesOfFreedom=0)
+    values = {c["id"]: c.get("value") for c in ledger["items"]}
+    assert values[drivers["anchor"]] == [3, -4]
+    assert math.isclose(values[drivers["radius"]], 7) and math.isclose(values[drivers["flatOffset"]], 4.5)
     client.call("close_document", document=saved["id"])
 
 

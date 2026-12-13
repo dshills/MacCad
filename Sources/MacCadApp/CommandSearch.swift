@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, dimensionedArcSlot, regularPolygon, roundedRectangle
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
@@ -188,6 +188,7 @@ struct CommandSearch: View {
                 }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
             case .dimensionedArcSlot: Spec("Dimensioned Arc Slot", "curved slot circular radial slotted hole round ends center path radius width start angle sweep precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArcSlot) }
+            case .dimensionedShaft: Spec("Dimensioned D Shaft", "D-shaft D-shaped double-D double D shaft round bar opposing flats diameter bore hub motor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedShaft) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
             case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
@@ -319,7 +320,7 @@ struct CommandSearch: View {
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot, .dimensionedArcSlot,
-                 .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
+                 .dimensionedShaft, .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
             }
@@ -352,7 +353,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArcSlot, .regularPolygon, .roundedRectangle,
+                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArcSlot, .dimensionedShaft, .regularPolygon, .roundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {

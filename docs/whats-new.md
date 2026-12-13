@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 147 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 148 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Make matching D shafts and bores
+
+[Dimensioned D Shaft](sketching.md#sketch-a-d-shaft-or-matching-bore) creates a circular profile with one flat or two opposing flats. Open [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) to deepen both cuts and keep 0.25 mm clearance at all four mating bores.
 
 ## Sketch a curved adjustment slot
 

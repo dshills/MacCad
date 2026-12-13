@@ -1119,6 +1119,95 @@ public struct SketchDraft: Equatable, Sendable {
         return SlotDimensions(anchor: anchor.id, centerDistance: span.id, radius: drivingRadius.id, angle: angleID)
     }
 
+    public enum ShaftFlat: String, CaseIterable, Sendable {
+        case top, right, bottom, left
+
+        fileprivate var normal: Point2 {
+            switch self {
+            case .top: Point2(0, 1)
+            case .right: Point2(1, 0)
+            case .bottom: Point2(0, -1)
+            case .left: Point2(-1, 0)
+            }
+        }
+    }
+
+    public struct ShaftDimensions: Sendable {
+        public let anchor: CADID, radius: CADID, flatOffset: CADID
+    }
+
+    func shaftCurves(center: Point2, radius: Double, flatOffset: Double, normal: Point2, doubleFlat: Bool,
+                     clockwise: Bool = false) throws -> (profile: [Curve], guides: [Curve]) {
+        guard Curve.supportedRadiusRange.contains(radius),
+              SketchConstraint.linearDimensionRange.contains(flatOffset), flatOffset <= radius - 0.001 else {
+            throw SketchError.invalid("Use a shaft radius up to 100,000 mm and leave at least 0.001 mm between the flat and both the center and rim.")
+        }
+        let sign = clockwise ? -1.0 : 1.0
+        let halfWidth = sqrt((radius - flatOffset) * (radius + flatOffset))
+        let halfAngle = sign * atan2(halfWidth, flatOffset)
+        let sweep = sign * ((doubleFlat ? 0 : Double.pi) + 2 * atan2(flatOffset, halfWidth))
+        var profile: [Curve] = [], guides: [Curve] = []
+        for side in doubleFlat ? [normal, -normal] : [normal] {
+            let midpoint = center + flatOffset * side
+            let along = (sign * halfWidth) * Point2(-side.y, side.x)
+            let start = Curve.positiveAngle(atan2(side.y, side.x) + halfAngle)
+            profile.append(.line(midpoint - along, midpoint + along))
+            profile.append(.arc(center: center, radius: radius, startAngle: start, sweep: sweep))
+            guides.append(.line(center, midpoint))
+        }
+        // The line endpoints bound the trimmed sides. Only the remaining
+        // cardinal extrema of the original circle need separate checks.
+        let across = radius * Point2(-normal.y, normal.x)
+        guard (profile + guides).allSatisfy({ $0.isValid(in: coordinateSpace) }),
+              coordinateSpace.contains(center - across), coordinateSpace.contains(center + across),
+              doubleFlat || coordinateSpace.contains(center - radius * normal) else {
+            throw SketchError.invalid("Place the entire shaft profile within the sketch coordinate range.")
+        }
+        return (profile, guides)
+    }
+
+    /// Replaces one or two opposing circular segments with chords. The
+    /// offset is the distance from the shaft center to each flat.
+    @discardableResult
+    public mutating func positionedShaft(center: Point2, radius: Double, flatOffset: Double,
+                                         flat: ShaftFlat, doubleFlat: Bool = false) throws -> ShaftDimensions {
+        let curves = try shaftCurves(center: center, radius: radius, flatOffset: flatOffset,
+                                     normal: flat.normal, doubleFlat: doubleFlat)
+        let profile = curves.profile.map { SketchEntity($0) }
+        let guides = curves.guides.map { SketchEntity($0, construction: true) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A shaft edge would coincide with an existing profile curve.")
+        }
+        let origin = SketchRef(profile[1].id, .center)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(center))
+        let size = SketchConstraint(.radius, [profile[1].wholeReference], .scalar(radius))
+        let offset = SketchConstraint(.length, [guides[0].wholeReference], .scalar(flatOffset))
+        let horizontal = flat.normal.x == 0
+        var additions = [anchor, size, offset] + Self.closedLoopCoincidences(profile.map(\.id))
+        for (i, guide) in guides.enumerated() {
+            let chord = profile[2 * i]
+            additions += [
+                SketchConstraint(.coincident, [origin, SketchRef(guide.id, .start)]),
+                SketchConstraint(horizontal ? .vertical : .horizontal, [guide.wholeReference]),
+                SketchConstraint(horizontal ? .horizontal : .vertical, [chord.wholeReference]),
+                SketchConstraint(horizontal ? .horizontalAlignment : .verticalAlignment,
+                                 [SketchRef(guide.id, .end), SketchRef(chord.id, .start)])
+            ]
+        }
+        if doubleFlat {
+            let arcs = [profile[1].wholeReference, profile[3].wholeReference]
+            additions += [
+                SketchConstraint(.concentric, arcs), SketchConstraint(.equalRadius, arcs),
+                SketchConstraint(.equalLength, guides.map(\.wholeReference))
+            ]
+        }
+        entities += profile + guides
+        constraints += additions
+        return ShaftDimensions(anchor: anchor.id, radius: size.id, flatOffset: offset.id)
+    }
+
     public struct ArcSlotDimensions: Sendable {
         public let anchor: CADID, pathRadius: CADID, radius: CADID, startAngle: CADID, sweep: CADID
     }

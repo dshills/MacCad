@@ -181,6 +181,14 @@ In Command Search you can also type `make this rectangle 60 x 40 mm`, `make sele
 
 In [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) two sketches drive six cuts each. The named angle `track_arc` sets the span between each pair of rounded ends. See [Arc Slot through MCP](mcp.md#sketch-an-arc-slot) to build a track from a plan.
 
+## Sketch a D shaft or matching bore
+
+1. In a sketch, press **Command-K** and choose **Dimensioned D Shaft**. Pick **One Flat** and a side, or **Two Flats** and the orientation of the parallel edges.
+2. Enter **Center X**, **Center Y** and the original round **Diameter**. **Center to flat** measures the perpendicular distance from the shaft axis to the machined surface. A smaller value cuts deeper. Leave at least 0.001 mm between each flat and the center and between each flat and the original rim.
+3. Choose **Add D Shaft** or **Add Double-D Shaft**. Extrude the profile for a shaft or use **Cut** for a socket. To make a matching bore with 0.25 mm clearance, increase the diameter by 0.5 mm and the center-to-flat distance by 0.25 mm.
+
+In [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) the shaft and both sockets share a named dimension. See [D shafts through MCP](mcp.md#sketch-a-d-shaft-or-double-d-bore) for the profile fields.
+
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.

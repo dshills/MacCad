@@ -217,6 +217,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
+| `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
@@ -258,6 +259,25 @@ Pass this profile in `maccad_create_sketch_geometry` or use it as the `profile` 
 The inner and outer arcs have radii of 17 and 23 mm. Two semicircles of radius 3 mm close the ends. Supply `"radius":3` in place of `"width":6` to dimension a cap directly. Keep the cap radius smaller than the path radius. For sweeps over 180°, leave enough space between the caps to avoid contact or overlap.
 
 All six dimensions accept formulas. For example, define a length named `gap` and set `"width":"gap"`. Changing `gap` from 6 to 8 mm grows each cap radius from 3 to 4 mm while the centerline stays fixed. Use `profiles.track.constraintIDs` to look up `anchor`, `pathRadius`, `radius`, `startAngle` and `sweep` in `maccad_get_sketch`.
+
+#### Sketch a D shaft or double-D bore
+
+Use these arguments in `maccad_create_sketch_geometry` with the document and revision. Extruding the sketch produces a D-shaped hub with a double-D bore. To cut the double-D opening into an existing extruded hub, add the bore profile to its original sketch using `addProfile`.
+
+```json
+{
+  "plane":"XY",
+  "entities":[],
+  "profiles":[
+    {"id":"hub","shape":"shaft","x":2,"y":-3,"radius":12,"flat":"top","flatOffset":9},
+    {"id":"bore","shape":"shaft","x":2,"y":-3,"diameter":12,"flat":"left","flatOffset":4,"doubleFlat":true}
+  ]
+}
+```
+
+The hub's flat lies 9 mm above its center. The bore's two vertical flats are 8 mm apart. Keep `flatOffset` at least 0.001 mm from both the center and the circular rim. For a single flat, the distance across the section perpendicular to the flat equals the radius plus the offset. For two opposing flats it equals twice the offset.
+
+To control the bore with named lengths, use `"diameter":"shaft_diameter","flatOffset":"across_flats / 2"`. Changing `across_flats` from 8 to 9 mm moves each flat 0.5 mm away from the center. The center coordinates also accept formulas. Look up the `anchor`, `radius` and `flatOffset` drivers under `profiles.bore.constraintIDs`.
 
 ### Edit a saved sketch
 

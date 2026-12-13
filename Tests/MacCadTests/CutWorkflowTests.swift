@@ -9417,3 +9417,46 @@ extension CutWorkflowTests {
         XCTAssertEqual(doc.sketch?.dimensionFormulas, sketch.dimensionFormulas)
     }
 }
+
+extension CutWorkflowTests {
+    @MainActor func testShaftProfileCommandCutsADoubleFlatAndKeepsItsDriversAcrossEdits() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        func sizes(_ diameter: Int, _ flat: Int) throws -> [DocumentParameter] {
+            try [.init(name: "shaft_size", kind: .length, formula: .init("\(diameter) mm", unit: .mm)),
+                 .init(name: "shaft_flat", kind: .length, formula: .init("\(flat) mm", unit: .mm))]
+        }
+        try await setParameters(sizes(20, 8), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned D Shaft", in: doc).first, .dimensionedShaft)
+        doc.addDimensionedShaft(centerX: .init(value: 30), centerY: .init(value: 20),
+                                diameter: try .init(value: 20, formula: .init("shaft_size", unit: .mm)),
+                                flatOffset: try .init(value: 8, formula: .init("shaft_flat", unit: .mm)),
+                                flat: .right, doubleFlat: true)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
+        XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 2)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(sizes(24, 5), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Double flat bore.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, stock.id)
+        XCTAssertEqual(body.version.featureId, cut.id)
+        let area = 2 * (5 * sqrt(119.0) + 144 * asin(5.0 / 12.0))
+        XCTAssertEqual(body.scene.properties.volume, (2400 - area) * 8, accuracy: 0.0001)
+        let section = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        let flatX = section.sketch.entities.compactMap { edge -> Double? in
+            guard edge.contributesToProfile, case .line(let a, let b) = edge.curve else { return nil }
+            XCTAssertEqual(a.x, b.x, accuracy: 1e-6)
+            return a.x
+        }.sorted()
+        XCTAssertEqual(flatX.count, 2)
+        XCTAssertEqual(try XCTUnwrap(flatX.first), 25, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(flatX.last), 35, accuracy: 1e-6)
+    }
+}

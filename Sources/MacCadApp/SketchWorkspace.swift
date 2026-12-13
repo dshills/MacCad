@@ -691,7 +691,7 @@ final class SketchTools: ObservableObject {
         }
     }
 
-    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArcSlot, regularPolygon, roundedRectangle }
+    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle }
 
     struct PrecisionInputRequest: Equatable {
         let input: PrecisionInput
@@ -3224,6 +3224,20 @@ struct Paper {
 }
 
 extension SceneDocument {
+    func addDimensionedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                             diameter: SketchDimensionInput, flatOffset: SketchDimensionInput,
+                             flat: SketchDraft.ShaftFlat, doubleFlat: Bool = false) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let radius = try diameter.asRadius()
+            let dims = try draft.positionedShaft(center: Point2(centerX.value, centerY.value), radius: radius.value,
+                                                 flatOffset: flatOffset.value, flat: flat, doubleFlat: doubleFlat)
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+            formulas[.scalar(dims.flatOffset)] = flatOffset.formula
+        }
+    }
+
     func addDimensionedArcSlot(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                pathRadius: SketchDimensionInput, width: SketchDimensionInput,
                                startAngle: SketchDimensionInput, sweep: SketchDimensionInput) {
@@ -3247,6 +3261,7 @@ struct SketchInspector: View {
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
+        case shaftX, shaftY, shaftDiameter, shaftOffset
         case polygonX, polygonY, polygonDiameter
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
     }
@@ -3277,6 +3292,12 @@ struct SketchInspector: View {
         var slotX: String, slotY: String, slotDistance: String, slotWidth: String
         var arcSlotX = "0", arcSlotY = "0", arcSlotStart = "30", arcSlotSweep = "90"
         var arcSlotRadius: String, arcSlotWidth: String
+        var shaftX = "0", shaftY = "0", shaftDiameter: String, shaftOffset: String
+        var shaftFlat = SketchDraft.ShaftFlat.top, shaftDouble = false
+        var shaftDirection: SketchDraft.ShaftFlat {
+            guard shaftDouble else { return shaftFlat }
+            return shaftFlat == .top || shaftFlat == .bottom ? .top : .right
+        }
         var polygonSides = 6, polygonOrientation = SketchDraft.PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
         var polygonX = "0", polygonY = "0", polygonDiameter: String
         var roundedPlacement: SketchDraft.RectanglePlacement
@@ -3287,6 +3308,7 @@ struct SketchInspector: View {
             slotX = Dimensions.format(10, unit: unit); slotY = Dimensions.format(20, unit: unit)
             slotDistance = Dimensions.format(25, unit: unit); slotWidth = Dimensions.format(8, unit: unit)
             arcSlotRadius = Dimensions.format(24, unit: unit); arcSlotWidth = Dimensions.format(8, unit: unit)
+            shaftDiameter = Dimensions.format(20, unit: unit); shaftOffset = Dimensions.format(7, unit: unit)
             polygonDiameter = Dimensions.format(24, unit: unit)
             roundedWidth = Dimensions.format(60, unit: unit); roundedHeight = Dimensions.format(40, unit: unit)
             roundedRadius = Dimensions.format(6, unit: unit)
@@ -3300,6 +3322,7 @@ struct SketchInspector: View {
     @State private var inputs: PrecisionInputs
     @State private var slotInputsExpanded = false
     @State private var arcSlotInputsExpanded = false
+    @State private var shaftInputsExpanded = false
     @State private var polygonInputsExpanded = false
     @State private var roundedInputsExpanded = false
     @State private var inputIssue: InputIssue?
@@ -3363,6 +3386,7 @@ struct SketchInspector: View {
                     case .dimensionedRectangle: field = .rectangleX
                     case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
+                    case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
                     case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
                     case .roundedRectangle: roundedInputsExpanded = true; field = .roundedX
                     }
@@ -3602,6 +3626,7 @@ struct SketchInspector: View {
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
             arcSlotInputs
+            shaftInputs
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
                 let diameterLabel = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
                 VStack(alignment: .leading, spacing: 7) {
@@ -3631,6 +3656,100 @@ struct SketchInspector: View {
                     Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
                 }
             }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
+        }
+    }
+
+    private var shaftInputs: some View {
+        DisclosureGroup("Dimensioned D Shaft", isExpanded: $shaftInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                Picker("Profile", selection: $inputs.shaftDouble) {
+                    Text("One Flat").tag(false)
+                    Text("Two Flats").tag(true)
+                }.pickerStyle(.segmented)
+                if inputs.shaftDouble {
+                    Picker("Flats", selection: Binding(get: { inputs.shaftDirection }, set: { inputs.shaftFlat = $0 })) {
+                        Text("Horizontal").tag(SketchDraft.ShaftFlat.top)
+                        Text("Vertical").tag(SketchDraft.ShaftFlat.right)
+                    }.pickerStyle(.segmented)
+                } else {
+                    Picker("Flat on", selection: $inputs.shaftFlat) {
+                        ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { flat in
+                            Text(flat.rawValue.capitalized).tag(flat)
+                        }
+                    }
+                }
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("Center X", label: "Shaft center X", value: $inputs.shaftX, input: .shaftX)
+                    precisionRow("Center Y", label: "Shaft center Y", value: $inputs.shaftY, input: .shaftY)
+                    precisionRow("Diameter", label: "Shaft diameter", value: $inputs.shaftDiameter, input: .shaftDiameter)
+                    precisionRow("Center to flat", label: "Distance from shaft center to flat", value: $inputs.shaftOffset, input: .shaftOffset)
+                }
+                if shaftInputsExpanded { shaftPreview.frame(height: 84) }
+                Text(inputs.shaftDouble ? "Both flats sit the same distance from the center." : "Measure from the shaft center perpendicular to the flat.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(inputs.shaftDouble ? "Add Double-D Shaft" : "Add D Shaft", action: positionedShaft)
+                    .disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.dimensionedShaft).onSubmit(positionedShaft)
+    }
+
+    @ViewBuilder private var shaftPreview: some View {
+        if let shaft = try? shaftGeometry() {
+            let radius = shaft.diameter.value / 2, offset = shaft.offset.value
+            let span = inputs.shaftDouble ? 2 * offset : radius + offset
+            let chord = 2 * sqrt((radius - offset) * (radius + offset))
+            HStack(spacing: 10) {
+                shaftDiagram(offsetRatio: offset / radius, flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
+                    .frame(width: 84).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(inputs.shaftDouble ? "Across flats" : "Overall span", value: document.unit.formatEditableLength(span))
+                    LabeledContent("Flat length", value: document.unit.formatEditableLength(chord))
+                    LabeledContent("Cut depth", value: document.unit.formatEditableLength(radius - offset))
+                }.font(.caption).monospacedDigit()
+            }
+        } else {
+            Text("Enter a positive center-to-flat distance smaller than the shaft radius.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func shaftDiagram(offsetRatio: Double, flat: SketchDraft.ShaftFlat, doubleFlat: Bool) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        let rotation: Double = switch flat {
+        case .right: 0
+        case .bottom: .pi / 2
+        case .left: .pi
+        case .top: -.pi / 2
+        }
+        return Canvas { context, size in
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.rotate(by: .radians(rotation))
+            let radius = (Double(min(size.width, size.height)) - 8) / 2
+            let a = acos(offsetRatio), x = radius * offsetRatio, y = radius * sin(a)
+            let blank = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
+            context.stroke(blank, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            var profile = Path()
+            if doubleFlat {
+                profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(a), delta: .radians(.pi - 2 * a))
+                profile.addLine(to: CGPoint(x: -x, y: -y))
+                profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(.pi + a), delta: .radians(.pi - 2 * a))
+            } else {
+                profile.addRelativeArc(center: .zero, radius: radius, startAngle: .radians(a), delta: .radians(2 * .pi - 2 * a))
+            }
+            profile.closeSubpath()
+            context.fill(profile, with: .color(ink.opacity(0.2)))
+            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            var flats = Path()
+            for side in doubleFlat ? [x, -x] : [x] {
+                flats.move(to: CGPoint(x: side, y: -y))
+                flats.addLine(to: CGPoint(x: side, y: y))
+            }
+            context.stroke(flats, with: .color(highlight), lineWidth: 2)
+            var offset = Path()
+            offset.move(to: .zero)
+            offset.addLine(to: CGPoint(x: x, y: 0))
+            context.stroke(offset, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
         }
     }
 
@@ -4201,6 +4320,27 @@ struct SketchInspector: View {
             throw InputIssue(field: field, message: SketchConstraint.Kind.angle.scalarRangeMessage)
         }
         return input
+    }
+
+    private func shaftGeometry() throws -> (diameter: SketchDimensionInput, offset: SketchDimensionInput) {
+        let r = Curve.supportedRadiusRange
+        let diameter = try length(inputs.shaftDiameter, field: .shaftDiameter, label: "shaft diameter",
+                                  range: (4 * r.lowerBound)...(2 * r.upperBound))
+        let offset = try length(inputs.shaftOffset, field: .shaftOffset, label: "center-to-flat distance",
+                                range: r.lowerBound...(diameter.value / 2 - r.lowerBound))
+        return (diameter, offset)
+    }
+
+    private func positionedShaft() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.shaftX, field: .shaftX, label: "center X", range: -limit...limit)
+            let y = try length(inputs.shaftY, field: .shaftY, label: "center Y", range: -limit...limit)
+            let shaft = try shaftGeometry()
+            document.addDimensionedShaft(centerX: x, centerY: y, diameter: shaft.diameter, flatOffset: shaft.offset,
+                                         flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
+        }
     }
 
     private func arcSlotGeometry() throws -> (path: SketchDimensionInput, width: SketchDimensionInput,

@@ -6,11 +6,12 @@ extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "slot", "arcSlot", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "slot", "arcSlot", "shaft", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
             "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
+            "flat": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "flatOffset": dimension, "doubleFlat": boolean,
             "sides": integer, "orientation": choice(["flatBottom", "vertexRight"]),
             "inscribedDiameter": dimension, "diameter": dimension
         ], requiring: ["id", "shape", "x", "y"])
@@ -35,6 +36,13 @@ extension MacCadMCP {
             }
             let value: Double = try args.required(key)
             return .init(value: kind == .angle ? value * (.pi / 180) : value)
+        }
+        func circularRadius() throws -> SketchDimensionInput {
+            let diameter = args.values["diameter"] != nil
+            guard diameter != (args.values["radius"] != nil) else {
+                throw MCPFailure("Supply exactly one \(shape) radius or diameter.")
+            }
+            return try diameter ? dimension("diameter").asRadius() : dimension("radius")
         }
         let x = try dimension("x"), y = try dimension("y"), origin = Point2(x.value, y.value)
         let count = draft.entities.count
@@ -82,11 +90,18 @@ extension MacCadMCP {
             bind("radius", dimensions.radius, radius)
             bind("startAngle", dimensions.startAngle, start)
             bind("sweep", dimensions.sweep, sweep)
+        case "shaft":
+            try checkFields(["radius", "diameter", "flatOffset", "flat", "doubleFlat"])
+            let radius = try circularRadius(), offset = try dimension("flatOffset")
+            let flat = try args.choice("flat", as: SketchDraft.ShaftFlat.self) ?? .top
+            let dimensions = try draft.positionedShaft(center: origin, radius: radius.value, flatOffset: offset.value,
+                                                        flat: flat, doubleFlat: args.optional("doubleFlat") ?? false)
+            anchor = dimensions.anchor
+            bind("radius", dimensions.radius, radius)
+            bind("flatOffset", dimensions.flatOffset, offset)
         case "circle":
             try checkFields(["radius", "diameter"])
-            let diameter = args.values["diameter"] != nil
-            guard diameter != (args.values["radius"] != nil) else { throw MCPFailure("Supply exactly one circle radius or diameter.") }
-            let radius = try diameter ? dimension("diameter").asRadius() : dimension("radius")
+            let radius = try circularRadius()
             let start = draft.constraints.count
             try draft.positionedCircle(center: origin, radius: radius.value)
             let circleConstraints = draft.constraints.dropFirst(start)
@@ -133,7 +148,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, slot, arcSlot, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, slot, arcSlot, shaft, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

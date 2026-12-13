@@ -111,7 +111,7 @@ public struct SketchSolver: Sendable {
 
     private func solveComponent(_ draft: SketchDraft, drag: Drag?, expired: () -> Bool) throws -> SketchSolution {
         if expired() { return solution(.nonconvergent, draft, Residual()) }
-        var system = Equations(try draft.seedingArcSlots())
+        var system = Equations(try draft.seedingArcProfiles())
         let initial = try system.seededVariables()
         let exactDrag = drag.map { Drag($0.reference, to: $0.position) }
         let exact = try solveBranches(system, from: initial, drag: exactDrag, expired: expired)
@@ -592,22 +592,99 @@ private struct ConstraintTopology {
 }
 
 private extension SketchDraft {
+    func seedingArcProfiles() throws -> Self {
+        guard entities.count >= 3, entities.contains(where: { $0.curve.kind == .arc }),
+              constraints.contains(where: { $0.kind == .radius }) else { return self }
+        let hasSlots = entities.count >= 7 && constraints.contains(where: { $0.kind == .concentric })
+            && constraints.contains(where: { $0.kind == .angle })
+        let hasFlats = constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
+            && constraints.contains(where: { $0.kind == .length })
+        guard hasSlots || hasFlats else { return self }
+        let index = ArcProfileRelations(self)
+        var result = self
+        if hasSlots { try index.seedArcSlots(in: &result) }
+        if hasFlats { try index.seedShaftFlats(in: &result) }
+        return result
+    }
+}
+
+private struct ArcProfileRelations {
+    let positions: [CADID: Int]
+    let byFirst: [SketchRef?: [SketchConstraint]]
+
+    init(_ draft: SketchDraft) {
+        positions = Dictionary(uniqueKeysWithValues: draft.entities.indices.map { (draft.entities[$0].id, $0) })
+        byFirst = Dictionary(grouping: draft.constraints, by: { $0.refs.first })
+    }
+
+    func relation(_ kind: SketchConstraint.Kind, _ refs: [SketchRef]) -> SketchConstraint? {
+        byFirst[refs.first]?.first { $0.kind == kind && $0.refs == refs }
+    }
+
+    func mate(_ kind: SketchConstraint.Kind, _ ref: SketchRef, _ role: SketchRef.Role) -> CADID? {
+        byFirst[ref]?.first { $0.kind == kind && $0.refs.count == 2 && $0.refs[1].role == role }?.refs[1].entityId
+    }
+
+    /// A shallow flat has two nearly coincident arc endpoints. Preserve the
+    /// side and winding when moving that chord far across the circular section.
+    func seedShaftFlats(in draft: inout SketchDraft) throws {
+        func next(_ id: CADID) -> CADID? { mate(.coincident, SketchRef(id, .end), .start) }
+        for length in draft.constraints where length.kind == .length && length.refs.count == 1 {
+            guard let guide = length.refs[0].entityId, let index = positions[guide],
+                  draft.entities[index].construction, case .line(let p, let q) = draft.entities[index].curve,
+                  case .scalar(let offset) = length.value else { continue }
+            let horizontal = relation(.vertical, length.refs) != nil
+            let alignment: SketchConstraint.Kind = horizontal ? .horizontalAlignment : .verticalAlignment
+            let normal = horizontal ? Point2(0, q.y > p.y ? 1 : -1) : Point2(q.x > p.x ? 1 : -1, 0)
+            guard let chord = mate(alignment, SketchRef(guide, .end), .start),
+                  let arc = next(chord), let arcIndex = positions[arc], let following = next(arc),
+                  case .arc(_, _, _, let turn) = draft.entities[arcIndex].curve,
+                  case .scalar(let radius) = relation(.radius, [SketchRef(arc, .entity)])?.value else { continue }
+            let origin = SketchRef(arc, .center)
+            guard case .point(let center) = relation(.fixPoint, [origin])?.value else { continue }
+            func linked(_ spoke: CADID, _ line: CADID) -> Bool {
+                guard let s = positions[spoke], let l = positions[line],
+                      draft.entities[s].construction, draft.entities[s].curve.kind == .line,
+                      draft.entities[l].curve.kind == .line else { return false }
+                return relation(.coincident, [origin, SketchRef(spoke, .start)]) != nil
+                    && relation(horizontal ? .vertical : .horizontal, [SketchRef(spoke, .entity)]) != nil
+                    && relation(horizontal ? .horizontal : .vertical, [SketchRef(line, .entity)]) != nil
+                    && relation(alignment, [SketchRef(spoke, .end), SketchRef(line, .start)]) != nil
+            }
+            guard linked(guide, chord) else { continue }
+            var loop = [chord, arc], guides = [guide]
+            if following == chord {
+                // The complementary minor arc is a circular segment with
+                // the same constraints. It must remain a segment.
+                guard abs(turn) > .pi else { continue }
+            } else {
+                guard let opposite = mate(.equalLength, SketchRef(guide, .entity), .entity),
+                      linked(opposite, following), let otherArc = next(following), next(otherArc) == chord,
+                      let otherIndex = positions[otherArc], case .arc(_, _, _, let otherTurn) = draft.entities[otherIndex].curve,
+                      abs(turn) < .pi, abs(otherTurn) < .pi, otherTurn.sign == turn.sign,
+                      let oppositeIndex = positions[opposite], case .line(let u, let v) = draft.entities[oppositeIndex].curve,
+                      simd_dot(v - u, normal) < 0 else { continue }
+                let pair = [SketchRef(arc, .entity), SketchRef(otherArc, .entity)]
+                guard relation(.equalRadius, pair) != nil, relation(.concentric, pair) != nil else { continue }
+                loop += [following, otherArc]
+                guides.append(opposite)
+            }
+            let ids = loop + guides
+            guard Set(ids).count == ids.count, ids.allSatisfy({ relation(.lockCurve, [SketchRef($0, .entity)]) == nil }) else { continue }
+            let curves = try draft.shaftCurves(center: center, radius: radius, flatOffset: offset,
+                                               normal: normal, doubleFlat: guides.count == 2, clockwise: turn < 0)
+            for (id, curve) in zip(ids, curves.profile + curves.guides) {
+                if let i = positions[id] { draft.entities[i].curve = curve }
+            }
+        }
+    }
+
     /// A large angle edit can carry a tangent arc through the 0° seam and
     /// switch a numerical solve to the complementary arc. Seed only the intact
     /// slot linkage, then let the normal equations check all constraints and rank.
-    func seedingArcSlots() throws -> Self {
-        guard entities.count >= 7, constraints.contains(where: { $0.kind == .concentric }),
-              constraints.contains(where: { $0.kind == .angle }) else { return self }
-        let positions = Dictionary(uniqueKeysWithValues: entities.indices.map { (entities[$0].id, $0) })
-        let byFirst = Dictionary(grouping: constraints, by: { $0.refs.first })
-        func relation(_ kind: SketchConstraint.Kind, _ refs: [SketchRef]) -> SketchConstraint? {
-            byFirst[refs.first]?.first { $0.kind == kind && $0.refs == refs }
-        }
-        func mate(_ kind: SketchConstraint.Kind, _ ref: SketchRef, _ role: SketchRef.Role) -> CADID? {
-            byFirst[ref]?.first { $0.kind == kind && $0.refs.count == 2 && $0.refs[1].role == role }?.refs[1].entityId
-        }
-        var result = self
-        for bearing in constraints where bearing.kind == .angle && bearing.refs.count == 2 {
+    func seedArcSlots(in result: inout SketchDraft) throws {
+        let entities = result.entities
+        for bearing in result.constraints where bearing.kind == .angle && bearing.refs.count == 2 {
             let base = bearing.refs[0], first = bearing.refs[1]
             guard let a = base.entityId, let b = first.entityId, let axis = positions[a],
                   case .line(let p, let q) = entities[axis].curve, relation(.equalLength, [base, first]) != nil,
@@ -640,11 +717,10 @@ private extension SketchDraft {
                       let join = [SketchRef(loop[i], .end), SketchRef(loop[(i + 1) % loop.count], .start)]
                       return relation(.coincident, join) != nil && relation(.tangentAtJoin, join) != nil
                   }) else { continue }
-            let curves = try arcSlotCurves(center: center, pathRadius: pathRadius, radius: radius,
-                                           startAngle: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0)
+            let curves = try result.arcSlotCurves(center: center, pathRadius: pathRadius, radius: radius,
+                                                 startAngle: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0)
             for (index, curve) in zip(indices, curves) { result.entities[index].curve = curve }
         }
-        return result
     }
 }
 

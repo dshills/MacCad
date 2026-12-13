@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Sketch D shafts and bores | [Fit two shaft profiles to their sockets](#148-aldebaran-twin-coupler) | [Dimensioned D Shaft](../docs/sketching.md#sketch-a-d-shaft-or-matching-bore) |
 | Sketch curved adjustment slots | [Lengthen twelve timing tracks](#147-algol-timing-plate) | [Dimensioned Arc Slot](../docs/sketching.md#sketch-a-dimensioned-arc-slot) |
 | Place a wall on a sweep | [Resize three nested return pipes](#146-aries-return-bend) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-sweep-section-grows) |
 | Control both ends of a revolve | [Close a motor housing from one side](#145-dubhe-cutaway-motor) | [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) |
@@ -1819,3 +1820,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Each row has six rounded tracks. The outer row follows a 50 mm radius and the inner row follows a 33 mm radius.
 2. In **Model → Parameters…**, change `track_arc` from **16° to 44°**. All twelve slots lengthen counterclockwise, exposing more of the races beneath them.
 3. Edit **Outer tracks sketch**. The starting angle remains **7°** and the slot stays **8 mm** wide. The rollers still sit at the starts of their tracks.
+
+### 148 Aldebaran Twin Coupler
+
+[Editable twin coupler](148%20Aldebaran%20Twin%20Coupler.maccad) · [Dimensioned D Shaft](../docs/sketching.md#sketch-a-d-shaft-or-matching-bore) · [MCP](../docs/mcp.md#sketch-a-d-shaft-or-double-d-bore)
+
+| Flats 11 mm from center | Flats 6 mm from center |
+| --- | --- |
+| [![Single and double D shafts in blue and copper flanges](screenshots/148-aldebaran.png)](screenshots/148-aldebaran.png) | [![Deeper flats with matching sockets on both shafts](screenshots/148-aldebaran-flat.png)](screenshots/148-aldebaran-flat.png) |
+
+1. Open a copy and choose **Top**. Both drives start with a 28 mm diameter. The left drive has one flat and the right drive has two.
+2. In **Model → Parameters…**, change `flat_offset` from **11 mm to 6 mm**. The left shaft now measures 20 mm from the flat to the opposite rim. The right shaft measures 12 mm across the flats.
+3. Hide the drives to see the matching bores in the pilots and flanges. Each bore follows the deeper flats and keeps the `fit_gap` clearance of 0.25 mm.
