@@ -582,6 +582,8 @@ In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 
 ]
 ```
 
+New bodies from a pattern, mirror or split start with the source appearance. Set the source finish with `maccad_set_body` before copying it. To give one copy its own finish, use its returned ID in a second `maccad_set_body` step. Changing a preset leaves the original STEP color intact.
+
 - **Body Pattern** takes one datum `plane` or a planar `face` selector. Counts include the source. For a circular pattern use `{"type":"circular","count":6,"center":[0,0],"sweepDegrees":360}`. The default `newBody` result returns only the new copies in `copyBodyIDs`. Choose `joinSource` for overlapping copies. The optional `formulas` object accepts `columns`, `rows`, `columnSpacing`, `rowSpacing` for grids or `instances`, `patternCenterX`, `patternCenterY`, `sweep` for circles.
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
 - **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.

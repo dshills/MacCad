@@ -662,4 +662,6 @@ Change `bell_flare` from 30 to 2 mm in **Model → Parameters…** on a copy. Th
 
 On a copy, change `arch_height` from 36 to 18 mm in **Model → Parameters…**. The five rounded straps drop together while their ten ends stay fixed. Inspect a YZ section at X = 60 mm. The middle strap center drops from Z = 60 to 42 mm and the two outside centers from 36 to 18 mm. All five keep a 12 × 6 mm profile with 2.4 mm corner radii.
 
+Try [appearance inheritance](../docs/solid-modeling.md#solid-appearance) on another copy. Split **Strap 3** on the YZ plane with a 60 mm offset and keep both halves. Both start in copper. Select one half and change **Appearance** to **Brass**. Reopen the saved copy to see the two independent finishes.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

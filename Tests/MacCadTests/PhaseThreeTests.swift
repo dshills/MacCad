@@ -2770,6 +2770,7 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor func testBodyPatternKeepsSourceAndRestoresNamedCopyAfterCountChanges() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        XCTAssertTrue(try history.setBodyAppearance(.copper, for: seed.id))
         func definitions(rows: Int, spacing: Int) throws -> [DocumentParameter] {
             [.init(name: "row_count", kind: .number, formula: try ParameterFormula("\(rows)", unit: .mm)),
                 .init(name: "row_pitch", kind: .length, formula: try ParameterFormula("\(spacing) mm", unit: .mm))
@@ -2786,6 +2787,8 @@ final class PhaseThreeTests: XCTestCase {
         let copies = history.current.bodies.filter { $0.version.featureId == pattern.id }
         XCTAssertEqual(copies.map { $0.scene.properties.minimum }, [SIMD3(-15, 0, 0), SIMD3(0, 11, 0), SIMD3(-15, 11, 0)])
         let namedCopy = try XCTUnwrap(copies.last), preservedCopy = try XCTUnwrap(copies.first)
+        XCTAssertTrue(history.current.package.manifest.bodies.allSatisfy { $0.appearance == .copper })
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: seed.id))
         let seedMove = try await add(.transform(.init(translation: SIMD3(0, 0, 2))), inputs: [.target(seed.version)], to: history)
         XCTAssertEqual(history.current.bodies(before: seedMove.id).first?.version, seed.version)
         XCTAssertEqual(history.current.active[seed.id]?.featureId, seedMove.id)
@@ -2793,7 +2796,7 @@ final class PhaseThreeTests: XCTestCase {
         let copyMove = try await add(.transform(.init(translation: SIMD3(0, 0, 6))), inputs: [.target(namedCopy.version)], to: history)
         var smaller = history.current.package
         let nameIndex = try XCTUnwrap(smaller.manifest.bodies.firstIndex { $0.id == namedCopy.id })
-        let reserved = BodyRecord(id: namedCopy.id, name: "Rear fixture", visible: false)
+        let reserved = BodyRecord(id: namedCopy.id, name: "Rear fixture", visible: false, appearance: .brass)
         smaller.manifest.bodies[nameIndex] = reserved
         smaller.manifest.setParameters(try definitions(rows: 1, spacing: 17))
         let reduced = try await history.prepare(smaller)
@@ -2806,6 +2809,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(expanded.result.active[namedCopy.id]?.featureId, copyMove.id)
         XCTAssertEqual(expanded.result.versions[namedCopy.version]?.scene.properties.minimum, SIMD3(-15, 17, 0))
         XCTAssertTrue(expanded.result.package.manifest.bodies.contains(reserved))
+        XCTAssertEqual(expanded.result.package.manifest.bodies.first { $0.id == preservedCopy.id }?.appearance, .copper)
         XCTAssertFalse(expanded.result.visibleBodies.contains { $0.id == namedCopy.id })
     }
 
@@ -3261,12 +3265,13 @@ final class PhaseThreeTests: XCTestCase {
         }
         try await self.edit(history, editing: mirror.id) {
             $0.manifest.features += [imported, mirror]
-            $0.manifest.bodies.append(BodyRecord(id: source.bodyId, name: "Original fixture"))
+            $0.manifest.bodies.append(BodyRecord(id: source.bodyId, name: "Original fixture", appearance: .brass))
             $0.manifest.payloads.append(PayloadRecord(path: source.payloadPath, bytes: payload))
             $0.manifest.setParameters(try [offset(-7)])
             $0.geometry[source.payloadPath] = payload
         }
         let copy = try bodyFor(mirror.id, in: history)
+        XCTAssertEqual(history.current.package.manifest.bodies.first { $0.id == copy.id }?.appearance, .brass)
         XCTAssertEqual(copy.scene.properties.minimum, SIMD3(-18, 0, 0))
         XCTAssertEqual(copy.scene.properties.maximum, SIMD3(-14, 2, 3))
         XCTAssertEqual(history.current.active[seed.bodyId], seed)
@@ -7340,6 +7345,7 @@ final class PhaseThreeTests: XCTestCase {
         let color = [0.2, 0.4, 0.8, 1.0]
         let stock = try await service.box(width: 60, depth: 40, height: 8)
         let (source, _) = try await addImportedBody(stock, name: "Stock", rgba: color, to: history, geometry: service)
+        XCTAssertTrue(try history.setBodyAppearance(.anodizedBlue, for: source.bodyId))
         let formula = try ParameterFormula("parting_line", unit: .mm)
         func offset(_ value: Int) throws -> DocumentParameter {
             .init(name: "parting_line", kind: .length, formula: try ParameterFormula("\(value) mm", unit: .mm))
@@ -7351,7 +7357,7 @@ final class PhaseThreeTests: XCTestCase {
         let reservedOutputs = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == split.id }).outputs
         let positive = BodyVersion(try XCTUnwrap(reservedOutputs.first { $0.disposition == .create }).bodyId, split.id)
         XCTAssertEqual(history.current.active, [negative.bodyId: negative])
-        XCTAssertTrue(history.current.package.manifest.bodies.contains { $0.id == positive.bodyId })
+        XCTAssertEqual(history.current.package.manifest.bodies.first { $0.id == positive.bodyId }?.appearance, .anodizedBlue)
         XCTAssertNil(history.current.versions[positive])
         try await editFeature(split.id, in: history, checkDownstream: true) { $0.parameters = .bodySplit(try .init(offset: 25)) }
 

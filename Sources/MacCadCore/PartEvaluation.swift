@@ -1615,9 +1615,8 @@ public struct PartEvaluator: Sendable {
             let relative = result.relativeComponentPlacement(from: source.version, to: feature.componentID)
             let operand = try await placeSolid(source.scene.solid, with: relative)
             let placed = try await geometry.transformByAxes(operand, by: transform)
-            let appearance = result.package.manifest.bodies.first { $0.id == source.id }?.appearance ?? .default
             try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), try await geometry.scene(for: placed.solid), nil)],
-                              rgba: source.rgba, initialAppearance: appearance, for: feature, at: index, result: &result)
+                              copyingFrom: source, for: feature, at: index, result: &result)
             let recorded = AssemblyRigidPose(rotation: placed.placement.rotation, translation: placed.placement.translation)
                 .composed(with: relative)
             result.resolvedAxisMoves[feature.id] = .init(pivot: placed.placement.pivot, rotation: recorded.rotation, translation: recorded.translation)
@@ -1659,7 +1658,7 @@ public struct PartEvaluator: Sendable {
             case .newBody:
                 let solid = try await geometry.reflect(source.scene.solid, origin: origin, normal: plane.normal)
                 try publishBodies([("mirror/\(source.id)", try await geometry.scene(for: solid), nil)],
-                                  rgba: source.rgba, for: feature, at: index, result: &result)
+                                  copyingFrom: source, for: feature, at: index, result: &result)
                 result.bodyMirrorPlanes[feature.id] = (origin, plane.normal)
             case .joinSource:
                 let mirrored = try await geometry.reflectJoiningWithCopy(source.scene.solid, origin: origin,
@@ -1688,7 +1687,7 @@ public struct PartEvaluator: Sendable {
             let positiveKey = BodySplitParameters.positiveOutputKey(for: source.id)
             let negative = parameters.result == .keepPositive ? nil : try await geometry.scene(for: halves.negative)
             let positive = parameters.result == .keepNegative ? nil : try await geometry.scene(for: halves.positive)
-            try publishBodies(positive.map { [(positiveKey, $0, nil)] } ?? [], rgba: source.rgba,
+            try publishBodies(positive.map { [(positiveKey, $0, nil)] } ?? [], copyingFrom: source,
                               replacing: (source, negative), reserving: parameters.result == .keepNegative ? positiveKey : nil,
                               for: feature, at: index, result: &result)
             result.bodySplitPlanes[feature.id] = (origin, plane.normal)
@@ -2407,7 +2406,7 @@ public struct PartEvaluator: Sendable {
         let placements = parameters.copies(of: source.id, in: frame)
         guard parameters.result == .joinSource else {
             let copies = try await geometry.patternScenes(of: source.scene.solid, placements: placements)
-            try publishBodies(copies.map { ($0.key, $0.scene, nil) }, rgba: source.rgba, for: feature, at: index, result: &result)
+            try publishBodies(copies.map { ($0.key, $0.scene, nil) }, copyingFrom: source, for: feature, at: index, result: &result)
             return
         }
         let copies = try await geometry.patternSolids(of: source.scene.solid, placements: placements)
@@ -2434,7 +2433,7 @@ public struct PartEvaluator: Sendable {
     }
 
     private func publishBodies(_ added: [(key: String, scene: SolidScene, sweepCaps: SweepCapKeys?)],
-                               rgba: [Double]? = nil, initialAppearance: BodyAppearancePreset = .default, initialName: String? = nil,
+                               copyingFrom original: EvaluatedBody? = nil, initialName: String? = nil,
                                replacing source: (body: EvaluatedBody, with: SolidScene?)? = nil,
                                reserving dormantKey: String? = nil,
                                for feature: Feature, at index: Int, result: inout PartEvaluation) throws {
@@ -2447,6 +2446,10 @@ public struct PartEvaluator: Sendable {
                 produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
             }
         }
+        // Seed only new records. Replayed and temporarily suppressed outputs keep their own finish.
+        let initialAppearance = original.flatMap { body in
+            result.package.manifest.bodies.first { $0.id == body.id }?.appearance
+        } ?? .default
         func reserve(_ key: String, sweepCaps: SweepCapKeys?) -> CADID {
             let priorIndex = outputs.firstIndex { $0.provenanceKey == key }
             let prior = priorIndex.map { outputs[$0] }
@@ -2462,7 +2465,7 @@ public struct PartEvaluator: Sendable {
         }
         for item in added {
             let body = reserve(item.key, sweepCaps: item.sweepCaps)
-            produced.append(EvaluatedBody(version: BodyVersion(body, feature.id), scene: item.scene, rgba: rgba))
+            produced.append(EvaluatedBody(version: BodyVersion(body, feature.id), scene: item.scene, rgba: original?.rgba))
         }
         if let dormantKey { _ = reserve(dormantKey, sweepCaps: nil) }
         result.package.manifest.bodies += records

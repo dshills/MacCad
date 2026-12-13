@@ -134,6 +134,8 @@ All three reports screen authored fitted walls, fit clearances, unmodified extru
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
 
+New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance outputs start with the source body's appearance. Each copy keeps its own setting after that. Editing the source finish later leaves existing copies alone. Temporarily removing a pattern row or hiding a split half preserves its finish for when it returns. **Default** still shows the original model or STEP color.
+
 ## Drill a hole or bolt circle
 
 To move an existing hole or pattern to a different entry face, select its feature in History and choose **Replace Face** (**Replace Entry Face** for a To Face hole). Pick a planar face on stock available before the hole. **Preview Repair** rebuilds the part with the saved dimensions and checks downstream features. Choose **Apply Repair** to keep the change in one Undo step. Use **Back to References** to try another face or **Edit Hole** to adjust placement and dimensions. Try [reversing the counterbores on example 02](../Examples/README.md#reverse-the-counterbores-on-example-02).

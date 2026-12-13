@@ -3925,3 +3925,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run the rounded guide tests in `PhaseThreeTests` and `check_guided_loft_and_shell`. Verify matching corner angles, reject an endpoint on the unused part of a corner circle and measure sixteen quarter circles on the reversed hollow taper after reopening.
 - In [Mira](../../Examples/README.md#51-mira-busbar-bridge), change `arch_height` from 36 to 18 mm. Verify the five center heights in a YZ cut at X = 60 mm change from 36, 48, 60, 48, 36 to 18, 30, 42, 30, 18 mm. Reopen the edit. Reimport the original STEP export and check all 47 body volumes and the midspan centers.
+
+## Copy appearance
+
+- On a copy of [Mira](../../Examples/README.md#51-mira-busbar-bridge) split Strap 3 at X = 60 mm. Mirror and pattern the positive half. Verify all new records begin with Copper. Set that half to Brass and reopen. The negative half, mirror and pattern copies stay Copper. Restore a suppressed pattern row with its own saved finish.
