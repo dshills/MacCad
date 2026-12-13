@@ -29,6 +29,8 @@ struct StudioSettings: Equatable, Sendable {
     typealias ShadowQuality = SavedCameraView.Studio.ShadowQuality
     typealias LightRig = SavedCameraView.Studio.LightRig
     typealias Finish = SavedCameraView.Studio.Finish
+    typealias PullDirection = SavedCameraView.Studio.PullDirection
+    enum SurfaceInspection: CaseIterable, Sendable { case off, zebra, draft }
     typealias Backdrop = SavedCameraView.Studio.Backdrop
 
     init(saved: SavedCameraView.Studio) {
@@ -57,7 +59,9 @@ struct StudioSettings: Equatable, Sendable {
         gradientStart = saved.gradientStart
         gradientEnd = saved.gradientEnd
         gradientAngle = saved.gradientAngle
-        zebraStripes = saved.zebraStripes
+        inspection = saved.draftAnalysis ? .draft : (saved.zebraStripes ? .zebra : .off)
+        draftDirection = saved.draftDirection
+        draftAngle = saved.draftAngle
         zebraAngle = saved.zebraAngle
         zebraCount = saved.zebraCount
     }
@@ -75,7 +79,8 @@ struct StudioSettings: Equatable, Sendable {
                   keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
                   keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
                   gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle,
-                  zebraStripes: zebraStripes, zebraAngle: zebraAngle, zebraCount: zebraCount)
+                  zebraStripes: zebraStripes, zebraAngle: zebraAngle, zebraCount: zebraCount,
+                  draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle)
     }
 
     static let intensityRange = 0.0...300.0
@@ -133,7 +138,27 @@ struct StudioSettings: Equatable, Sendable {
     var framesForHD = false
     static let zebraAngleRange = SavedCameraView.Studio.zebraAngleRange
     static let zebraCountRange = SavedCameraView.Studio.zebraCountRange
-    var zebraStripes = false
+    var inspection = SurfaceInspection.off
+    var inspectingSurface: Bool { inspection != .off }
+    var zebraStripes: Bool {
+        get { inspection == .zebra }
+        set {
+            if newValue { inspection = .zebra }
+            else if inspection == .zebra { inspection = .off }
+        }
+    }
+    var draftAnalysis: Bool {
+        get { inspection == .draft }
+        set {
+            if newValue { inspection = .draft }
+            else if inspection == .draft { inspection = .off }
+        }
+    }
+    static let draftAngleRange = SavedCameraView.Studio.draftAngleRange
+    var draftDirection = PullDirection.positiveZ
+    var draftAngle = 3.0 {
+        didSet { draftAngle = draftAngle.isFinite ? Self.bounded(draftAngle, to: Self.draftAngleRange) : 3 }
+    }
     var zebraAngle = 0.0 {
         didSet { zebraAngle = Self.bounded(zebraAngle, to: Self.zebraAngleRange) }
     }
@@ -159,7 +184,7 @@ struct StudioSettings: Equatable, Sendable {
     var colorBounce = 0.0 {
         didSet { colorBounce = Self.bounded(colorBounce, to: Self.colorBounceRange) }
     }
-    var tracesOcclusion: Bool { !zebraStripes && rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
+    var tracesOcclusion: Bool { !inspectingSurface && rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
     var shadowSoftness = 100.0 {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
@@ -234,6 +259,7 @@ struct StudioSettings: Equatable, Sendable {
         var softboxExtents = SIMD4<Float>.zero
         var softboxDirection = SIMD2<Float>(0.8944, -0.4472)
         var zebra = SIMD4<Float>.zero
+        var draft = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {

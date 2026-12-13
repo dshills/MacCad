@@ -52,7 +52,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
-| Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Section measurements](#measure-section-areas) |
+| Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Draft analysis](#inspect-draft-angles), [section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
@@ -1779,6 +1779,35 @@ Follow one stripe across a seam. A sudden step or kink is a reason to inspect th
 The angle ranges from −180° to 180°, with 0° horizontal. Use a whole count from 4 to 64. Higher counts make the bands narrower. The defaults are 0° and 16 bands with inspection off.
 
 [Export a Studio PNG](#render-a-native-studio-image) to share the inspection, or [save the camera](#save-and-recall-a-camera) and the document to recall the stripe settings later. Send `"settings":{"zebraStripes":false}` with `action: "show"` to restore the original lighting.
+
+### Inspect draft angles
+
+Use Draft Analysis to find shallow walls before changing a taper. Open [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) and send these arguments to `maccad_studio`.
+
+```json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "orientation": "Isometric",
+  "projection": "Orthographic",
+  "frameFill": 0.88,
+  "settings": {"draftAnalysis": true, "draftDirection": "+Z", "draftAngle": 3}
+}
+```
+
+The colors show signed draft from the surface normal relative to the selected world axis. A wall parallel to the pull has zero draft. Rotating the camera keeps the pull direction fixed.
+
+| Color | Meaning at a 3° threshold |
+| --- | --- |
+| Teal | Positive draft of +3° or more |
+| Amber | Low draft between −3° and +3° |
+| Coral | Negative draft of −3° or less |
+
+Repeat the call with the same document, `action: "show"` and `"settings":{"draftAngle":6}`. The +4° wall on **Boss 2** changes from teal to amber. Send `"settings":{"draftDirection":"-Z"}` to reverse the pull. Teal and coral swap while amber stays amber. Use any of `+X`, `-X`, `+Y`, `-Y`, `+Z` or `-Z` and a threshold from 0.1° to 30°. The defaults are +Z and 3°.
+
+Enabling Draft Analysis turns off [zebra stripes](#inspect-zebra-stripes) and vice versa. A request that enables both fails. [Save the view](#save-and-recall-a-camera) to recall the inspection later, or [export a Studio PNG](#render-a-native-studio-image). Send `"settings":{"draftAnalysis":false}` to restore the original lighting.
+
+The colors are a visual check of local slope. They cannot establish whether a part clears a mold. To change the actual shape, edit the extrusion or [draft the faces](#draft-faces-before-shell).
 
 ### Set exact camera angles
 

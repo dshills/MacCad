@@ -178,6 +178,7 @@ def check(client, scratch):
     assert pdf_path.read_bytes().startswith(b"%PDF-")
     check_saved_view(client, reopened, model_path)
     check_studio_zebra(client, scratch)
+    check_studio_draft_analysis(client, scratch)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -7225,6 +7226,13 @@ def check_studio(client, scratch, document, revision):
     assert client.call("get_model", document=document)["document"]["revision"] == revision
 
 
+def studio_hd_png(call, output):
+    call("export_image", subject="studio", resolution="hd", path=str(output))
+    data = output.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
+    return data
+
+
 def check_studio_zebra(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -7232,11 +7240,7 @@ def check_studio_zebra(client, scratch):
         return client.call(tool, document=doc, **args)
 
     def capture(name):
-        output = scratch / f"Zebra {name}.png"
-        call("export_image", subject="studio", resolution="hd", path=str(output))
-        data = output.read_bytes()
-        assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
-        return data
+        return studio_hd_png(call, scratch / f"Zebra {name}.png")
 
     sketch = call("create_sketch", revision=0, plane="XY", shape="circle", radius=10)
     solid = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=22)
@@ -7273,6 +7277,51 @@ def check_studio_zebra(client, scratch):
     state = call("studio", action="status")
     assert state["active"] and expected.items() <= state["settings"].items()
     assert call("get_model")["manifest"]["bodies"][0]["appearance"] == "racingEnamel"
+    call("close_document")
+
+
+def check_studio_draft_analysis(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def show(**settings):
+        return call("studio", action="show", settings=settings)["settings"]
+
+    sketch = call("create_sketch", revision=0, plane="XY", shape="circle", radius=12)
+    solid = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=15, draftAngle=5)
+    state = call("studio", action="show", preset="showcase", orientation="Isometric",
+                 projection="Orthographic", frameFill=0.82, settings=dict(rimIntensity=130, zebraStripes=True))
+    defaults = dict(draftAnalysis=False, draftDirection="+Z", draftAngle=3)
+    assert defaults.items() <= state["settings"].items()
+    for bad in [dict(draftAnalysis=1), dict(draftDirection="Z"), dict(draftAngle=0.09), dict(draftAngle=31)]:
+        response = client.request("tools/call", name="maccad_studio",
+                                  arguments=dict(document=doc, action="show", settings=bad))
+        assert response["error"]["code"] == -32602
+    call("studio", action="show", settings=dict(draftAnalysis=True, zebraStripes=True), error=True)
+    assert call("studio", action="status")["settings"] == state["settings"]
+
+    # A five-degree conical wall clears three degrees but falls below seven.
+    positive = show(draftAnalysis=True)
+    assert positive == dict(state["settings"], draftAnalysis=True, zebraStripes=False)
+    passes = studio_hd_png(call, scratch / "Draft positive.png")
+    show(draftAngle=7)
+    shallow = studio_hd_png(call, scratch / "Draft shallow.png")
+    negative = show(draftDirection="-Z")
+    assert negative == dict(positive, draftDirection="-Z", draftAngle=7)
+    assert len({passes, shallow, studio_hd_png(call, scratch / "Draft reversed.png")}) == 3
+
+    saved = call("saved_view", action="save", name="Negative pull", revision=solid["revision"])
+    assert show(zebraStripes=True) == dict(negative, zebraStripes=True, draftAnalysis=False)
+    assert show(zebraStripes=False) == dict(negative, draftAnalysis=False)
+    path = str(scratch / "Draft inspection.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    call("saved_view", action="recall", viewID=saved["views"][0]["id"])
+    restored = call("studio", action="status")
+    assert restored["active"] and restored["settings"] == negative
     call("close_document")
 
 

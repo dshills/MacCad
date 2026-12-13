@@ -455,7 +455,7 @@ final class ViewportRenderer {
                      blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
                      contourWidth: contourWidth, framing: framing,
                      allowsBlueprintMultisampling: width * height <= 5_000_000, studio: studio) else {
-            throw studio?.rayTracing == true && studio?.zebraStripes != true ? Failure.rayTracing : Failure.viewportImage
+            throw studio?.rayTracing == true && studio?.inspectingSurface != true ? Failure.rayTracing : Failure.viewportImage
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             command.addCompletedHandler { _ in continuation.resume() }
@@ -1179,7 +1179,7 @@ final class ViewportRenderer {
             return framing?.transform(matrix) ?? matrix
         }
         let shadedProjection = projectionMatrix()
-        let inspecting = studio?.zebraStripes == true
+        let inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
@@ -1193,14 +1193,18 @@ final class ViewportRenderer {
             encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
             var lighting = StudioSettings.Lighting()
             if usesStudioLighting, let studio {
-                if inspecting {
+                switch studio.inspection {
+                case .draft:
+                    let threshold = Float(sin(studio.draftAngle * .pi / 180))
+                    lighting.draft = SIMD4(studio.draftDirection.vector, threshold)
+                case .zebra:
                     // Normalize the projection rows so the stripe angle is independent
                     // of aspect ratio, zoom, and PNG framing, including at the poles.
                     let right = simd_normalize(SIMD3(transform.columns.0.x, transform.columns.1.x, transform.columns.2.x))
                     let up = simd_normalize(SIMD3(transform.columns.0.y, transform.columns.1.y, transform.columns.2.y))
                     let angle = Float(studio.zebraAngle * .pi / 180)
                     lighting.zebra = SIMD4(up * cos(angle) - right * sin(angle), Float(studio.zebraCount))
-                } else {
+                case .off:
                     lighting = studio.lighting
                 }
             }
@@ -1492,6 +1496,7 @@ final class ViewportRenderer {
         sectionPlane(section ?? .zero); lineDepthOffset(0)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
+            let skipFinish = usesVertexColor || faceColor.w > 0 || studio?.inspectingSurface == true
             if let trace {
                 var offset = trace.cameraOffset
                 encoder.setRenderPipelineState(trace.surface)
@@ -1505,7 +1510,7 @@ final class ViewportRenderer {
                 setRotation(for: index)
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
-                let finish: SurfaceFinish? = if usesVertexColor || isChanged || faceColor.w > 0 || checkingInterference || studio?.zebraStripes == true {
+                let finish: SurfaceFinish? = if skipFinish || isChanged || checkingInterference {
                     nil
                 } else {
                     style.presets[index].flatMap(SurfaceFinish.init) ?? studio.map { SurfaceFinish($0.finish, base: body.color ?? neutral) }

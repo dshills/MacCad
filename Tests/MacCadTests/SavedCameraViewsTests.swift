@@ -6,7 +6,7 @@ import XCTest
 @testable import MacCadCore
 
 final class SavedCameraViewsTests: XCTestCase {
-    func testSavedStripeInspectionPreservesLightingAndDefaultsToOffForOlderViews() throws {
+    func testSavedSurfaceInspectionPreservesLightingAndDefaultsToOffForOlderViews() throws {
         let view = try SavedCameraView.Studio(lightRig: .rim, finish: .metallic, backdrop: .midnight,
                                               lightRotation: 75, exposure: 0.5, reflections: 90, showsModelEdges: true,
                                               showsGroundShadow: true, showsAmbientOcclusion: true, transparentPNG: false,
@@ -17,16 +17,33 @@ final class SavedCameraViewsTests: XCTestCase {
         func decode(_ json: [String: Any]) throws -> SavedCameraView.Studio {
             try JSONDecoder().decode(SavedCameraView.Studio.self, from: JSONSerialization.data(withJSONObject: json))
         }
-        for (key, value) in [("zebraCount", 3), ("zebraCount", 65), ("zebraAngle", -181), ("zebraAngle", 181)] {
+        for (key, value) in [("zebraCount", 3), ("zebraCount", 65), ("zebraAngle", -181), ("zebraAngle", 181),
+                             ("draftAngle", 0), ("draftAngle", 31)] {
             var invalid = fields
             invalid[key] = value
             XCTAssertThrowsError(try decode(invalid))
         }
-        for key in ["zebraStripes", "zebraAngle", "zebraCount"] { fields.removeValue(forKey: key) }
+        fields["draftAnalysis"] = true
+        XCTAssertThrowsError(try decode(fields))
+        fields["zebraStripes"] = false
+        fields["draftDirection"] = "-Y"
+        fields["draftAngle"] = 0.75
+        let draft = try decode(fields)
+        XCTAssertTrue(draft.draftAnalysis)
+        XCTAssertEqual(draft.draftDirection.vector, SIMD3(0, -1, 0))
+        XCTAssertEqual(draft.draftAngle, 0.75)
+        fields["draftDirection"] = "Y"
+        XCTAssertThrowsError(try decode(fields))
+        for key in ["zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle"] {
+            fields.removeValue(forKey: key)
+        }
         let legacy = try decode(fields)
         XCTAssertFalse(legacy.zebraStripes)
         XCTAssertEqual(legacy.zebraAngle, 0)
         XCTAssertEqual(legacy.zebraCount, 16)
+        XCTAssertFalse(legacy.draftAnalysis)
+        XCTAssertEqual(legacy.draftDirection, .positiveZ)
+        XCTAssertEqual(legacy.draftAngle, 3)
         XCTAssertTrue(legacy.rayTracing)
         XCTAssertEqual(legacy.lightRotation, 75)
     }

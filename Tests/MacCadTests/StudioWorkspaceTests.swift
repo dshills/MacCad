@@ -7,7 +7,7 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
-    @MainActor func testZebraCommandRetainsStudioSetupAcrossCaptureAndRecall() async throws {
+    @MainActor func testInspectionCommandsRetainStudioSetupAcrossCaptureAndRecall() async throws {
         let (history, _, _) = try await makeStockHistory(thickness: 7)
         let document = try await openDocument(copyOf: history.current.package)
         defer { document.cancelOperations() }
@@ -20,31 +20,47 @@ final class StudioWorkspaceTests: XCTestCase {
         photo.framesForHD = true
         photo.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings = photo
-        let command = try XCTUnwrap(CommandSearch.Command.search("Zebra Stripes", in: document).defaultCommand)
-        XCTAssertEqual(command, .zebraStripes)
-        command.run(in: document)
+        let zebra = try XCTUnwrap(CommandSearch.Command.search("Zebra Stripes", in: document).defaultCommand)
+        XCTAssertEqual(zebra, .zebraStripes)
+        zebra.run(in: document)
         XCTAssertEqual(document.effectiveStudioSettings?.zebraStripes, true)
         document.studioSettings.zebraCount = 31
         document.studioSettings.zebraAngle = -45
         document.composeStudio(.front)
-        viewport.update(increasedContrast: false, light: false)
-        let request = try document.imageExportRequest(for: .studio)
-        guard case .solid(let snapshot) = request.content else { return XCTFail("Expected the Studio preview.") }
-        let inspection = document.studioSettings
-        XCTAssertEqual(snapshot.studio, inspection)
-        XCTAssertFalse(snapshot.preservesViewportFraming)
-        try document.saveCameraView(named: "Surface continuity")
-        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.last)
+        func captureAndSave(_ name: String) throws -> CADID {
+            viewport.update(increasedContrast: false, light: false)
+            let request = try document.imageExportRequest(for: .studio)
+            guard case .solid(let snapshot) = request.content else { throw SketchError.invalid("Expected the Studio preview.") }
+            XCTAssertEqual(snapshot.studio, document.studioSettings)
+            XCTAssertFalse(snapshot.preservesViewportFraming)
+            try document.saveCameraView(named: name)
+            return try XCTUnwrap(document.part.package.manifest.savedCameraViews.last?.id)
+        }
+        let stripes = document.studioSettings
+        let zebraView = try captureAndSave("Surface continuity")
         document.toggleStudio()
-        command.run(in: document)
-        XCTAssertEqual(document.effectiveStudioSettings, inspection)
-        command.run(in: document)
+        zebra.run(in: document)
+        XCTAssertEqual(document.effectiveStudioSettings, stripes)
+        let draft = try XCTUnwrap(CommandSearch.Command.search("Draft Analysis", in: document).defaultCommand)
+        XCTAssertEqual(draft, .draftAnalysis)
+        draft.run(in: document)
+        XCTAssertTrue(document.studioSettings.draftAnalysis)
+        XCTAssertFalse(document.studioSettings.zebraStripes)
+        document.studioSettings.draftDirection = .negativeY
+        document.studioSettings.draftAngle = 1.25
+        let analysis = document.studioSettings
+        let draftView = try captureAndSave("Side pull")
+        draft.run(in: document)
         photo.zebraCount = 31
         photo.zebraAngle = -45
+        photo.draftDirection = .negativeY
+        photo.draftAngle = 1.25
         XCTAssertEqual(document.effectiveStudioSettings, photo)
         document.studioSettings = StudioSettings.Preset.classic.settings
-        document.recallCameraView(view.id)
-        XCTAssertEqual(document.effectiveStudioSettings, inspection)
+        document.recallCameraView(draftView)
+        XCTAssertEqual(document.effectiveStudioSettings, analysis)
+        document.recallCameraView(zebraView)
+        XCTAssertEqual(document.effectiveStudioSettings, stripes)
     }
 
     @MainActor func testHDFramingFitsVisibleMeshAtBothLensesAndRespectsSectionAndPlacement() async throws {

@@ -9,6 +9,20 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public enum ReflectionQuality: String, Codable, CaseIterable, Sendable { case mirror, standard, fine }
         public enum ShadowQuality: String, Codable, CaseIterable, Sendable { case fast, standard, fine }
         public enum Finish: String, Codable, CaseIterable, Sendable { case original, metallic, powder }
+        public enum PullDirection: String, Codable, CaseIterable, Sendable {
+            case positiveX = "+X", negativeX = "-X", positiveY = "+Y", negativeY = "-Y", positiveZ = "+Z", negativeZ = "-Z"
+
+            public var vector: SIMD3<Float> {
+                switch self {
+                case .positiveX: SIMD3(1, 0, 0)
+                case .negativeX: SIMD3(-1, 0, 0)
+                case .positiveY: SIMD3(0, 1, 0)
+                case .negativeY: SIMD3(0, -1, 0)
+                case .positiveZ: SIMD3(0, 0, 1)
+                case .negativeZ: SIMD3(0, 0, -1)
+                }
+            }
+        }
         public enum Backdrop: String, Codable, CaseIterable, Sendable { case theme, paper, sand, midnight, slateGradient, customGradient }
 
         public let lightRig: LightRig
@@ -47,6 +61,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let zebraStripes: Bool
         public let zebraAngle: Double
         public let zebraCount: Int
+        public static let draftAngleRange = 0.1...30.0
+        public let draftAnalysis: Bool
+        public let draftDirection: PullDirection
+        public let draftAngle: Double
 
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
@@ -60,7 +78,17 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     fillFilter: OpaqueSRGB = Self.clearFilter, rimFilter: OpaqueSRGB = Self.clearFilter,
                     gradientStart: OpaqueSRGB = Self.defaultStart,
                     gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0,
-                    zebraStripes: Bool = false, zebraAngle: Double = 0, zebraCount: Int = 16) throws {
+                    zebraStripes: Bool = false, zebraAngle: Double = 0, zebraCount: Int = 16,
+                    draftAnalysis: Bool = false, draftDirection: PullDirection = .positiveZ, draftAngle: Double = 3) throws {
+            guard !(zebraStripes && draftAnalysis) else {
+                throw SketchError.invalid("Choose one surface inspection at a time.")
+            }
+            guard Self.draftAngleRange.contains(draftAngle) else {
+                throw SketchError.invalid("Choose a minimum draft angle from 0.1° to 30°.")
+            }
+            self.draftAnalysis = draftAnalysis
+            self.draftDirection = draftDirection
+            self.draftAngle = draftAngle
             guard Self.zebraAngleRange.contains(zebraAngle), Self.zebraCountRange.contains(zebraCount) else {
                 throw SketchError.invalid("Choose 4 to 64 zebra stripes and an angle from −180° to 180°.")
             }
@@ -118,7 +146,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
                 "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle",
-                "zebraStripes", "zebraAngle", "zebraCount"])
+                "zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -146,7 +174,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           gradientAngle: object.getPresent("gradientAngle") ?? 0,
                           zebraStripes: object.getPresent("zebraStripes") ?? false,
                           zebraAngle: object.getPresent("zebraAngle") ?? 0,
-                          zebraCount: object.getPresent("zebraCount") ?? 16)
+                          zebraCount: object.getPresent("zebraCount") ?? 16,
+                          draftAnalysis: object.getPresent("draftAnalysis") ?? false,
+                          draftDirection: object.getPresent("draftDirection") ?? .positiveZ,
+                          draftAngle: object.getPresent("draftAngle") ?? 3)
         }
     }
 

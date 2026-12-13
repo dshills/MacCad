@@ -4,18 +4,28 @@ import MacCadCore
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
     let export: () -> Void
-    private var inspecting: Bool { document.studioSettings.zebraStripes }
+    private var inspecting: Bool { document.studioSettings.inspectingSurface }
 
-    // Changing the inspection pattern leaves the lighting preset intact.
+    // Lighting presets and inspection settings are independent.
     private func settings(for preset: StudioSettings.Preset) -> StudioSettings {
         var settings = preset.settings
         settings.zebraCount = document.studioSettings.zebraCount
         settings.zebraAngle = document.studioSettings.zebraAngle
+        settings.draftDirection = document.studioSettings.draftDirection
+        settings.draftAngle = document.studioSettings.draftAngle
         return settings
     }
 
     private var presetName: String {
         StudioSettings.Preset.allCases.first { settings(for: $0) == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+    }
+
+    private var surfacePicker: some View {
+        Picker("Surface", selection: $document.studioSettings.inspection) {
+            Text("Normal").tag(StudioSettings.SurfaceInspection.off)
+            Text("Zebra Stripes").tag(StudioSettings.SurfaceInspection.zebra)
+            Text("Draft Analysis").tag(StudioSettings.SurfaceInspection.draft)
+        }
     }
 
     var body: some View {
@@ -27,12 +37,14 @@ struct StudioPanel: View {
                 Button("Model", systemImage: "cube", action: document.toggleStudio)
                     .help("Return to the modeling view")
             }
-            Toggle("Zebra Stripes", isOn: $document.studioSettings.zebraStripes)
-                .toggleStyle(.switch)
-                .help("Inspect reflected stripes across surface seams. Turn off to restore Studio lighting and finishes.")
-            if inspecting {
-                stripeControls
-            } else {
+            ViewThatFits(in: .horizontal) {
+                surfacePicker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                surfacePicker.pickerStyle(.menu)
+            }.help("Inspect surface seams or draft angles. Choose Normal to restore Studio lighting and finishes.")
+            switch document.studioSettings.inspection {
+            case .zebra: stripeControls
+            case .draft: draftControls
+            case .off:
                 Menu {
                     ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
                         Button { document.studioSettings = settings(for: preset) } label: {
@@ -118,6 +130,52 @@ struct StudioPanel: View {
             .help("Use 0° for horizontal reflected bands or 90° for vertical bands.")
         Text("Orbit the model and follow a stripe across a seam. A break or kink can reveal a change in surface direction.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var draftControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pull Direction")
+            Picker("Pull Direction", selection: $document.studioSettings.draftDirection) {
+                ForEach(StudioSettings.PullDirection.allCases, id: \.self) { direction in
+                    Text(direction.rawValue).tag(direction)
+                }
+            }.pickerStyle(.segmented).labelsHidden()
+                .help("Choose the direction in which the mold opens. The axis stays fixed as you orbit.")
+        }
+        VStack(spacing: 2) {
+            HStack {
+                Text("Draft Angle")
+                Spacer()
+                TextField("Draft Angle", value: $document.studioSettings.draftAngle,
+                          format: .number.precision(.fractionLength(1...3)))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 62)
+                Text("°")
+            }
+            Slider(value: $document.studioSettings.draftAngle, in: StudioSettings.draftAngleRange, step: 0.1) {
+                Text("Draft Angle")
+            }.labelsHidden()
+        }.help("Set the minimum draft angle from 0.1° to 30°. A surface parallel to the pull direction has 0° draft.")
+        let angle = document.studioSettings.draftAngle.formatted(.number.precision(.fractionLength(1...3))) + "°"
+        VStack(spacing: 5) {
+            draftKey("Positive", .init(32, 181, 159), "≥ +\(angle)")
+            draftKey("Low Draft", .init(247, 182, 67), "−\(angle) < angle < +\(angle)")
+            draftKey("Negative", .init(241, 107, 96), "≤ −\(angle)")
+        }.font(.caption)
+        Text("Positive faces point toward the pull direction. Amber marks surfaces nearly parallel to it.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func draftKey(_ label: String, _ color: OpaqueSRGB, _ interval: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255))
+                .frame(width: 16, height: 10)
+                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.primary.opacity(0.2), lineWidth: 0.5))
+                .accessibilityHidden(true)
+            Text(label)
+            Spacer(minLength: 4)
+            Text(interval).monospacedDigit()
+        }.accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var lightingControls: some View {

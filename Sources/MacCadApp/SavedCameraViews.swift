@@ -51,11 +51,14 @@ struct SavedCameraViews: View {
     }
 
     private func row(_ view: SavedCameraView) -> some View {
-        let studio = view.pose.studio
-        let zebra = studio?.zebraStripes == true
-        let symbol = studio == nil ? (view.pose.projection == .perspective ? "cube" : "cube.transparent")
-            : (zebra ? "rectangle.split.3x1" : "camera.aperture")
-        let detail = studio == nil ? "" : (zebra ? " with Zebra Stripes" : " with Photo Studio lighting")
+        let (symbol, detail): (String, String)
+        if let studio = view.pose.studio {
+            if studio.draftAnalysis { (symbol, detail) = ("angle", " with Draft Analysis") }
+            else if studio.zebraStripes { (symbol, detail) = ("rectangle.split.3x1", " with Zebra Stripes") }
+            else { (symbol, detail) = ("camera.aperture", " with Photo Studio lighting") }
+        } else {
+            (symbol, detail) = (view.pose.projection == .perspective ? "cube" : "cube.transparent", "")
+        }
         return HStack(spacing: 7) {
             Button {
                 document.recallCameraView(view.id)

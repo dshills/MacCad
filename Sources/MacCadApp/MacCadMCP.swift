@@ -105,6 +105,8 @@ struct MacCadMCP {
             "zebraStripes": boolean, "zebraAngle": range(StudioSettings.zebraAngleRange),
             "zebraCount": ["type": "integer", "minimum": Double(StudioSettings.zebraCountRange.lowerBound),
                            "maximum": Double(StudioSettings.zebraCountRange.upperBound)] as Object,
+            "draftAnalysis": boolean, "draftAngle": range(StudioSettings.draftAngleRange),
+            "draftDirection": choice(StudioSettings.PullDirection.allCases.map(\.rawValue)),
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
             "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean, "rayTracing": boolean, "reflectionShadows": boolean,
             "occlusionRadiusMM": range(StudioSettings.occlusionRadiusRange),
@@ -114,7 +116,7 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Disable zebraStripes to restore materials. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
@@ -2232,7 +2234,15 @@ struct MacCadMCP {
             var settings = preset?.settings ?? doc.studioSettings
             if args.values["settings"] != nil {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
-                let updated = try current.merging(args.object("settings")) { _, override in override }
+                var overrides = try args.object("settings")
+                let draft = overrides["draftAnalysis"] as? Bool == true
+                let zebra = overrides["zebraStripes"] as? Bool == true
+                guard !(draft && zebra) else {
+                    throw MCPFailure("Enable only one inspection at a time. Choose Draft Analysis or Zebra Stripes.")
+                }
+                if draft { overrides["zebraStripes"] = false }
+                if zebra { overrides["draftAnalysis"] = false }
+                let updated = current.merging(overrides) { _, override in override }
                 settings = try StudioSettings(saved: Arguments.decode(updated))
             }
             if settings.rayTracing && !StudioSettings.rayTracingSupported {

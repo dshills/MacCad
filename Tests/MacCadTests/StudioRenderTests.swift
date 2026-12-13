@@ -8,6 +8,75 @@ import XCTest
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testDraftAnalysisTracksSignedWorldSlopeThroughOrbitAndPullReversal() async throws {
+        let scene = try await box(), renderer = try ViewportRenderer()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        try renderer.setMeshes([scene.mesh])
+        renderer.bodyAppearance.presets = [0: .anodizedRed]
+        // A preview rotation tilts the top face toward +X without altering the mesh.
+        renderer.setBodyRotation(.init(pivot: camera.center, axis: SIMD3(0, 1, 0), angle: 7.5 * .pi / 180), for: 0)
+        func sample(_ pull: StudioSettings.PullDirection, _ angle: Double) async throws -> SIMD4<UInt8> {
+            var studio = StudioSettings.Preset.showcase.settings
+            studio.draftAnalysis = true
+            studio.draftDirection = pull
+            studio.draftAngle = angle
+            studio.rayTracing = true
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false)
+            return try await Raster(renderer.captureViewport(width: 160, height: 120, camera: camera, framing: nil,
+                                                            blueprintSplit: nil, section: nil, clearColor: clear,
+                                                            contourWidth: 1, studio: studio)).center
+        }
+        let positive = try await sample(.positiveX, 7.4)
+        let negative = try await sample(.negativeX, 7.4)
+        let low = try await sample(.positiveX, 7.6)
+        XCTAssertLessThan(positive.x, positive.z)
+        XCTAssertGreaterThan(positive.y, positive.z)
+        XCTAssertGreaterThan(negative.x, 210)
+        XCTAssertLessThan(negative.y, 130)
+        XCTAssertGreaterThan(low.x, 210)
+        XCTAssertGreaterThan(low.y, 155)
+        let perpendicular = try await sample(.positiveY, 0.1)
+        XCTAssertEqual(perpendicular, low)
+        camera.angles = SIMD2(-.pi / 4, 1.1)
+        camera.projection = .perspective
+        let orbited = try await sample(.positiveX, 7.4)
+        XCTAssertEqual(orbited, positive)
+        XCTAssertEqual(renderer.traceBuildCount, 0)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 0)
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 0)
+    }
+
+    @MainActor func testDraftAnalysisPNGIncludesBothThresholdsAndPreservesTransparency() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 24, depth: 14, height: 9)
+        let tilted = try await service.transform(stock, by: .init(rotation: SIMD3(0, .pi / 6, 0)))
+        let scene = try await service.scene(for: tilted)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(transparentPNG: true)
+        studio.draftAnalysis = true
+        studio.draftAngle = 30
+        let body = ViewportPNG.Body(mesh: scene.mesh, preset: .brushedTitanium)
+        for direction in [StudioSettings.PullDirection.positiveX, .negativeX] {
+            studio.draftDirection = direction
+            let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: CGSize(width: 160, height: 120),
+                                                 studio: studio)
+            let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+            XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
+            XCTAssertEqual(png.center.w, 255)
+            if direction == .positiveX {
+                XCTAssertLessThan(png.center.x, 50)
+                XCTAssertGreaterThan(png.center.y, 155)
+            } else {
+                XCTAssertGreaterThan(png.center.x, 210)
+                XCTAssertLessThan(png.center.y, 130)
+            }
+        }
+    }
+
     @MainActor func testZebraStripesFollowReflectedNormalsAndCameraAxes() async throws {
         let a = Point2(0, -10), b = Point2(0, 10), axis = SketchEntity(.line(a, b), construction: true)
         let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi))

@@ -43,6 +43,7 @@ struct StudioLighting {
     float4 softboxExtents;
     float2 softboxDirection;
     float4 zebra;
+    float4 draft;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -178,6 +179,22 @@ static float3 zebraColor(float3 normal, float3 towardEye, float4 zebra) {
     return mix(float3(0.985, 0.966, 0.91), float3(0.045, 0.069, 0.10), ink);
 }
 
+static float3 draftColor(float3 normal, float4 draft) {
+    // The dot product is the sine of the signed angle from the pull wall.
+    // Keep exact equality on a planar face. On curved faces estimate the
+    // coverage of each class across one pixel, even for a narrow amber band.
+    const float slope = dot(normal, draft.xyz);
+    const float width = fwidth(slope);
+    const float2 excess = float2(slope, -slope) - draft.w;
+    const float2 coverage = width > 1e-6 ? saturate(0.5 + excess / width) : step(float2(0), excess);
+    // Nominal sRGB swatches match the Studio legend. A fixed world-space
+    // fill reveals curved faces without changing their color on camera orbit.
+    const float3 teal = float3(32, 181, 159), amber = float3(247, 182, 67), coral = float3(241, 107, 96);
+    const float3 tint = amber + coverage.x * (teal - amber) + coverage.y * (coral - amber);
+    const float tone = 0.93 + 0.10 * dot(normal, normalize(float3(-0.35, -0.55, 1.0)));
+    return tint * (tone / 255.0);
+}
+
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
                             float4 visibility, float4 reflectedScene, float3 indirect = float3(0)) {
@@ -194,6 +211,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    if (lighting.draft.w > 0.0) { return float4(draftColor(normal, lighting.draft), v.color.a); }
     if (lighting.zebra.w > 0.0) {
         const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         return float4(zebraColor(normal, towardEye, lighting.zebra), v.color.a);

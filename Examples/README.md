@@ -56,6 +56,7 @@
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
+| Check draft | [Compare five tapers on Ascella](#170-ascella-draft-gauge) | [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) |
 | Inspect surface joins | [Follow reflected stripes on Merak](#169-merak-fairing) | [Zebra Stripes](../docs/inspection-and-exchange.md#inspect-zebra-stripes) |
 | Set up a Studio shot | [Aim the Alcyone camera](#aim-the-camera-on-alcyone) | [Project light in Mirach’s mirror](#121-mirach-shadow-theater) |
 
@@ -2109,4 +2110,16 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 1. Open a copy and recall **Saved Views → Candy red**. Two spline guides shape the 2.3 mm wall between the front and rear openings.
 2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
-3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Switch off **Zebra Stripes** to return to the red finish with the same framing.
+3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Choose **Normal** to return to the red finish with the same framing.
+
+### 170 Ascella Draft Gauge
+
+[Editable gauge](170%20Ascella%20Draft%20Gauge.maccad) · [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) · [Tapered extrusion](../docs/solid-modeling.md#taper-an-extrusion-or-cut) · [MCP](../docs/mcp.md#inspect-draft-angles)
+
+| Gauge bench | +Z pull at 3° | Middle boss after editing |
+| --- | --- | --- |
+| [![Five colored bosses with different tapers on a titanium plate](screenshots/170-ascella.png)](screenshots/170-ascella.png) | [![Two teal walls, one amber wall and two coral walls](screenshots/170-ascella-pull.png)](screenshots/170-ascella-pull.png) | [![The middle wall turns teal with a 7° taper](screenshots/170-ascella-edited.png)](screenshots/170-ascella-edited.png) |
+
+1. Open a copy and recall **Saved Views → Three degree check**. From left to right the outside walls have **+8°, +4°, +1.5°, −4° and −8°** draft. Look for two teal walls, one amber and two coral.
+2. Raise **Draft Angle** from **3°** to **6°**. The middle three walls turn amber. Change **Pull Direction** to **−Z** and watch the outer two exchange colors. These controls only change the inspection.
+3. Return to the model. In **Model → Parameters…**, set `middle_angle` to **7°**. Recall **Three degree check** again. The middle boss now narrows toward the top and its outer wall turns teal. The straight bore remains amber.
