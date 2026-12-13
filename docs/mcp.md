@@ -970,6 +970,21 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Override bend radii
+
+Use `insideRadius` for the default and optional `bendRadii` for individual overrides. Number bends from 1. Each index can appear once. With a length parameter named `shoulder`, the following arguments reproduce the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle) before piercing it.
+
+```json
+{
+  "width":72,"thickness":2,"insideRadius":3,"kFactor":0.42,
+  "runs":[22,"29 mm - shoulder","106 mm - 2 * shoulder","29 mm - shoulder",22],
+  "bendDegrees":[90,-90,-90,90],
+  "bendRadii":[{"bend":2,"insideRadius":"shoulder"},{"bend":3,"insideRadius":"shoulder"}]
+}
+```
+
+Read `bends[].insideRadius` and `bends[].usesDefaultRadius` with `maccad_get_sheet_metal`. In `maccad_edit_sheet_metal`, use `bendEdits` to update an angle, a radius or both. To clear a radius binding, send `{"bend":2,"useDefaultRadius":true}` in the array. Review the new stations and blank length before applying.
+
 ### Export the developed blank as SVG
 
 Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots and windows. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
@@ -1013,7 +1028,7 @@ Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `feature
 | `flat` | `true` unfolds the strip. `false` folds it. |
 | `width`, `thickness`, `insideRadius`, `kFactor` | Change one or more stock dimensions. |
 | `runEdits` | Set existing lengths with entries like `{"run":2,"length":"span / 2"}`. |
-| `bendEdits` | Set signed angles with entries like `{"bend":1,"degrees":-60}`. |
+| `bendEdits` | Set signed angles, [inside radii](#override-bend-radii) or both. An angle-only edit looks like `{"bend":1,"degrees":-60}`. |
 | `punchEdits` | Use `action` of `add` with a complete punch, `update` with its ID and changed values, or `remove` with just its ID. |
 
 Use one-based run and bend numbers and edit each row or punch at most once per call. Query `maccad_plan_status` until the plan is ready. Review the resulting blank, bend positions and punch coordinates before calling `maccad_apply_plan` or `maccad_cancel_plan`. In a longer plan, use a subsequent `maccad_get_sheet_metal` step to inspect the staged result. An independent read always sees the committed model.
@@ -1028,7 +1043,7 @@ Apply the plan. The center vent grows from 8 to 12 mm and the folded cover volum
 
 ### Inspect and export bend stations
 
-Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.
+Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `insideRadius`, `usesDefaultRadius`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.
 
 Pass that revision, document, feature ID and an absolute `.csv` path to `maccad_export_bend_csv`. Specify `overwrite: true` only to replace an existing file. A straight strip returns an empty bend list and has no table to export. Compare [Phoenix’s table](../Examples/drawings/phoenix-bends.csv) with its [flat DXF](../Examples/drawings/phoenix-bends.dxf).
 

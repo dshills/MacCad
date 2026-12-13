@@ -18,7 +18,7 @@ struct SheetBlankLayout: View {
         switch selection {
         case .bend(let i) where sheet.bendDegrees.indices.contains(i):
             let bend = sheet.bendStations[i]
-            return "\(bend.direction) \(Dimensions.formatAngle(bend.degrees * .pi / 180))°   ·   Center \(length(bend.center))   ·   Allowance \(length(bend.allowance))"
+            return "\(bend.direction) \(Dimensions.formatAngle(bend.degrees * .pi / 180))°   ·   R\(length(bend.insideRadius))   ·   Center \(length(bend.center))   ·   Allowance \(length(bend.allowance))"
         case .punch(let i) where sheet.cutouts.indices.contains(i):
             let punch = sheet.cutouts[i], center = sheet.flatPunchCenters[i]
             let shape: String

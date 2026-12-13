@@ -3960,3 +3960,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `SheetMetalTests`, `SketchDXFTests` and `check_sheet_windows` in the MCP harness. Verify inner and outer corner locations, measured volume after unfolding, rounded-corner clearance and shape-specific bindings. Check 64 windows with 16 bends export all 532 DXF curves without relaxing the 180-curve sketch limit.
 - On [Rigel](../../Examples/README.md#54-rigel-inverter-shield), lengthen `aperture` from 52 to 78 mm. The folded shield loses 6,552 mm³ and retains the same bounding box. Check all 31 window sizes and centers in SVG and count 124 arcs and eight full circles in DXF. Unfold the cover and reopen the saved copy. The enlarged blank should still export byte-for-byte identical files.
+
+## Individual bend radii
+
+- Run `SheetMetalTests` and `check_bend_radii`. Check formula restoration across units and row deletion, inherited and explicit radii, radius-only and angle-only edits, invalid overrides, flat stations, folded volume, Undo and reopen.
+- Change [Deneb](../../Examples/README.md#55-deneb-twin-pipe-saddle) from R20 to R6 and compare all four radii in the CSV with the sheet table. Verify every bend center against DXF, the final hole moving from X 194.535 to 206.552 mm on the blank, and folded gaps of 2 mm to both pipes and 0.5 mm to all four studs. Reopen the edited model and compare the exports.

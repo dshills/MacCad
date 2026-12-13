@@ -86,10 +86,15 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public let width, thickness, insideRadius, kFactor: Double
     public let runs: [Double]
     public let bendDegrees: [Double]
+    private let radiusOverrides: [Double?]?
+    /// One value per bend. A nil entry follows the sheet's inside radius.
+    public var bendRadii: [Double?] { radiusOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
+    private func radius(at index: Int) -> Double { radiusOverrides?[index] ?? insideRadius }
     public let flat: Bool
 
     public init(width: Double, thickness: Double, insideRadius: Double, kFactor: Double,
-                runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = []) throws {
+                runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = [],
+                bendRadii: [Double?]? = nil) throws {
         guard (0.01...100_000).contains(width), (0.01...1000).contains(thickness),
               (0.01...10_000).contains(insideRadius) else {
             throw ModelInputError("Enter a positive sheet width, thickness and inside radius of at least 0.01 mm.", fields: .amount)
@@ -104,6 +109,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) }) else {
             throw ModelInputError("Bend angles must be 1° to 179° in either direction.", fields: .profile)
         }
+        if let bendRadii {
+            guard bendRadii.count == bendDegrees.count, bendRadii.compactMap({ $0 }).allSatisfy({ (0.01...10_000).contains($0) }) else {
+                throw ModelInputError("Use a default or an inside radius from 0.01 to 10,000 mm for each bend.", fields: .profile)
+            }
+        }
+        radiusOverrides = bendRadii?.contains(where: { $0 != nil }) == true ? bendRadii : nil
         guard punches.count <= Self.maxPunches, Set(punches.map(\.id)).count == punches.count else {
             throw ModelInputError("Use up to 64 distinct sheet punches.", fields: .profile)
         }
@@ -147,20 +158,20 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches"])
+        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches", "radiusOverrides"])
         try self.init(width: c.get("width"), thickness: c.get("thickness"), insideRadius: c.get("insideRadius"),
                       kFactor: c.get("kFactor"), runs: c.get("runs"), bendDegrees: c.get("bendDegrees"), flat: c.get("flat"),
-                      punches: c.getPresent("punches") ?? [])
+                      punches: c.getPresent("punches") ?? [], bendRadii: c.getPresent("radiusOverrides"))
     }
 
     public var allowances: [Double] {
-        bendDegrees.map { abs($0) * .pi / 180 * (insideRadius + kFactor * thickness) }
+        bendDegrees.indices.map { abs(bendDegrees[$0]) * .pi / 180 * (radius(at: $0) + kFactor * thickness) }
     }
     public var flatLength: Double { runs.reduce(0, +) + allowances.reduce(0, +) }
     /// Positions follow the developed blank from the leading edge of the first run.
     public struct BendStation: Sendable, Equatable {
         public let number: Int
-        public let degrees, allowance, start, end: Double
+        public let degrees, insideRadius, allowance, start, end: Double
         public var center: Double { end - allowance / 2 }
         public var direction: String { degrees > 0 ? "Up" : "Down" }
     }
@@ -170,7 +181,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         return allowances.enumerated().map { i, allowance in
             let start = x + runs[i]
             x += runs[i] + allowance
-            return BendStation(number: i + 1, degrees: bendDegrees[i], allowance: allowance, start: start, end: x)
+            return BendStation(number: i + 1, degrees: bendDegrees[i], insideRadius: radius(at: i),
+                               allowance: allowance, start: start, end: x)
         }
     }
     public var bendCenters: [Double] { bendStations.map(\.center) }
@@ -181,7 +193,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         let length = flatLength
         let rows = bendStations.map { bend in
             let values = [bend.degrees, bend.start, bend.center, bend.end, bend.allowance,
-                          insideRadius, thickness, kFactor, length, width]
+                          bend.insideRadius, thickness, kFactor, length, width]
             return ([String(bend.number), bend.direction] + values.map { String(format: "%.9f", locale: locale, $0) })
                 .joined(separator: ",")
         }
@@ -214,6 +226,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             guard i < turns.count else { break }
             let angle = turns[i] * .pi / 180
             let start = heading + (angle > 0 ? -Double.pi / 2 : Double.pi / 2)
+            let insideRadius = radius(at: i)
             let a = insideRadius + (angle > 0 ? thickness : 0)
             let b = insideRadius + (angle > 0 ? 0 : thickness)
             let center = foot - Point2(cos(start), sin(start)) * a

@@ -2027,7 +2027,7 @@ struct WorkspaceView: View {
         case .sheetMetal(let p):
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
-                    .init("Width", .length(p.width)), .init("Inside Radius", .length(p.insideRadius)),
+                    .init("Width", .length(p.width)), .init("Default Radius", .length(p.insideRadius)),
                     .init("Bends", .text(String(p.bendDegrees.count))), .init("Punches", .text(String(p.cutouts.count))),
                     .init("Flat Length", .length(p.flatLength))]
         case .socketHeadFastener(let p):

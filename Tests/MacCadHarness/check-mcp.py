@@ -220,6 +220,7 @@ def check(client, scratch):
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
     check_sheet_windows(client, scratch)
+    check_bend_radii(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -1811,6 +1812,60 @@ def check_sheet_windows(client, scratch):
     change(dict(action="remove", id=ref["id"]))
     assert not table() and "punchWidth" not in json.dumps(call("get_model")["manifest"])
     call("save_document")
+    call("close_document")
+
+
+def check_bend_radii(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def drivers(length):
+        return [dict(name="shoulder", kind="length", formula=dict(text=f"{length} mm", lengthUnit="mm"))]
+
+    edit("set_parameters", parameters=drivers(8))
+    stock = dict(width=40, thickness=2, insideRadius=2, kFactor=0.5, runs=[12, 25, 12], bendDegrees=[90, -90])
+    row = dict(bend=2, insideRadius="shoulder")
+    edit("sheet_metal", **stock, bendRadii=[row, row], error=True)
+    made = edit("sheet_metal", **stock, bendRadii=[row])
+    feature = made["feature"]["id"]
+
+    def table():
+        return call("get_sheet_metal", featureID=feature)
+
+    original = table()
+    assert [(b["insideRadius"], b["usesDefaultRadius"]) for b in original["bends"]] == [(2, True), (8, False)]
+    assert math.isclose(original["flatLength"], 49 + 6 * math.pi)
+    for bad in [dict(bend=2), dict(bend=2, insideRadius=0), dict(row, useDefaultRadius=True), dict(bend=3, insideRadius=2)]:
+        preview("edit_sheet_metal", "failed", featureID=feature, bendEdits=[bad])
+    plan = preview("edit_sheet_metal", featureID=feature, insideRadius=4, bendEdits=[dict(bend=2, degrees=-60)])
+    assert table() == original
+    call("apply_plan", planId=plan["planId"])
+    edit("set_parameters", parameters=drivers(11))
+    revised = table()
+    assert [b["insideRadius"] for b in revised["bends"]] == [4, 11]
+    assert math.isclose(revised["flatLength"], 49 + 6.5 * math.pi)
+    dest = scratch / "radii.csv"
+    edit("export_bend_csv", featureID=feature, path=str(dest))
+    rows = list(csv.DictReader(dest.read_text().splitlines()))
+    assert [float(b["InsideRadius_mm"]) for b in rows] == [4, 11]
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, useDefaultRadius=True)])
+    call("apply_plan", planId=plan["planId"])
+    assert all(b["insideRadius"] == 4 and b["usesDefaultRadius"] for b in table()["bends"])
+    assert "sheetBendRadius" not in json.dumps(call("get_model")["manifest"])
+    edit("history", action="undo")
+    path = scratch / "Mixed bends.maccad"
+    call("save_document", path=str(path))
+    call("close_document")
+    doc = client.call("open_document", path=str(path))["id"]
+    assert table()["bends"] == revised["bends"]
     call("close_document")
 
 
@@ -5540,4 +5595,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, sheet windows, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, sheet windows, bend radii, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

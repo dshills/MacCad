@@ -625,6 +625,9 @@ extension Feature.Parameters {
             ]
             fields += p.runs.indices.map { (.sheetRun($0), .length) }
             fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            for (i, radius) in p.bendRadii.enumerated() where radius != nil {
+                fields.append((.sheetBendRadius(i), .length))
+            }
             for punch in p.cutouts {
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
                 if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
@@ -841,10 +844,13 @@ extension Feature.Parameters {
                                            windowLength: punch.windowLength.map { value(.punchLength(punch.id), $0) },
                                            windowWidth: punch.windowWidth.map { value(.punchWidth(punch.id), $0) })
             }
+            let radii = p.bendRadii.enumerated().map { i, radius in
+                radius.map { value(.sheetBendRadius(i), $0) }
+            }
             return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
                                                         insideRadius: value(.sheetRadius, p.insideRadius),
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
-                                                        bendDegrees: bends, flat: p.flat, punches: punches))
+                                                        bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

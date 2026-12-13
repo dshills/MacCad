@@ -722,4 +722,14 @@ Open [Measure → Interference → Check Groups…](../docs/inspection-and-excha
 
 On a copy, change `aperture` from **52 mm** to **78 mm** in **Model → Parameters…**. All three top windows grow by 13 mm at each end. The 28 side vents, eight bolt holes and 63 copper fins stay put. Open **Window shield → Edit Feature → Blank Layout…** and select **Punch 37**. It should read **78 × 42 mm** with a **5 mm** corner radius.
 
+### 55 Deneb Twin Pipe Saddle
+
+[Editable saddle](55%20Deneb%20Twin%20Pipe%20Saddle.maccad) · [Bend CSV](drawings/deneb-bends.csv) · [Flat DXF](drawings/deneb-bends.dxf) · [Individual radii](../docs/solid-modeling.md#set-individual-bend-radii) · [MCP](../docs/mcp.md#override-bend-radii)
+
+| R20 shoulders | R6 shoulders |
+| --- | --- |
+| [![Broad blue shoulders over two flanged copper pipes](screenshots/55-deneb-round.png)](screenshots/55-deneb-round.png) | [![Tighter corners and a longer flat crown between them](screenshots/55-deneb-tight.png)](screenshots/55-deneb-tight.png) |
+
+On a copy, change `shoulder` from **20 mm** to **6 mm**. Open **Saddle → Edit Feature → Bend Table…**. Bends 2 and 3 tighten while the feet stay at R3. The blank grows from **205.535 mm** to **217.552 mm**. The linked straight runs compensate for the smaller corners. Check the two pipes against the saddle in **Measure → Interference**. Each still has **2 mm** of clearance.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

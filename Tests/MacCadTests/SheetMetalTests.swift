@@ -45,6 +45,7 @@ final class SheetMetalTests: XCTestCase {
             $0.sheet.bends[0].angle = "fold"
             $0.sheet.bends[0].run = "span / 2"
             $0.sheet.bends[1].angle = "-fold"
+            $0.sheet.bends[1].radius = "span / 5"
             $0.sheet.bends[1].run = "span + 2"
         }
         let body = try document.firstBody()
@@ -53,21 +54,56 @@ final class SheetMetalTests: XCTestCase {
         document.editFeature(body.version.featureId)
         await document.applyCommand {
             XCTAssertEqual($0.sheet.bends[1].run, "span + 2")
+            XCTAssertEqual($0.sheet.bends[1].radius, "span / 5")
             $0.sheet.bends.removeFirst()
             $0.sheet.flat = true
         }
         let feature = try XCTUnwrap(document.part.package.manifest.features.first)
         XCTAssertEqual(feature.expressions.first { $0.field == .sheetRun(1) }?.formula.lengthUnit, .mm)
         XCTAssertEqual(feature.expressions.first { $0.field == .sheetBend(0) }?.formula.text, "-fold")
-        XCTAssertEqual(feature.expressions.count, 6)
+        XCTAssertEqual(feature.expressions.first { $0.field == .sheetBendRadius(0) }?.formula.text, "span / 5")
+        XCTAssertEqual(feature.expressions.count, 7)
         document.applyParameters(try dimensions(40, 60), onReady: {}, onError: { XCTFail($0) })
         await document.waitUntilIdle()
         let blank = try document.firstBody()
         XCTAssertEqual(blank.id, body.id)
-        XCTAssertEqual(blank.scene.properties.maximum.x, 82 + 4.6 * .pi / 3, accuracy: 1e-6)
+        XCTAssertEqual(blank.scene.properties.maximum.x, 82 + 8.6 * .pi / 3, accuracy: 1e-6)
         XCTAssertEqual(blank.scene.properties.maximum.y, 80, accuracy: 1e-6)
         document.undo()
-        XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 3.6 * 80 * .pi / 180, accuracy: 1e-6)
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 6.6 * 80 * .pi / 180, accuracy: 1e-6)
+    }
+
+    @MainActor func testIndependentBendRadiiMoveFoldedRunsAndBlankStations() async throws {
+        func stock(_ radii: [Double?]?) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,
+                                     runs: [12, 20, 8], bendDegrees: [90, -90],
+                                     punches: [.init(run: 3, along: 4, across: 10, diameter: 2)], bendRadii: radii)
+        }
+        XCTAssertThrowsError(try stock([1]))
+        XCTAssertThrowsError(try stock([nil, 0]))
+        XCTAssertThrowsError(try stock([.infinity, nil]))
+        XCTAssertEqual(try stock(nil).bendRadii, [nil, nil])
+        let legacy = try JSONEncoder().encode(stock([nil, nil]))
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("radiusOverrides"))
+        let sheet = try stock([nil, 8])
+        let history = makeHistory()
+        let (body, _) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let developed = 40 + 6.3 * Double.pi
+        XCTAssertEqual(sheet.flatLength, developed, accuracy: 1e-8)
+        XCTAssertEqual(sheet.bendStations.map(\.insideRadius), [3, 8])
+        XCTAssertEqual(sheet.flatPunchCenters[0].x, developed - 4, accuracy: 1e-8)
+        XCTAssertEqual(body.scene.properties.maximum.z, 35, accuracy: 1e-6)
+        XCTAssertEqual(body.scene.properties.volume, (40 + 6.5 * Double.pi) * 50 - 2 * .pi, accuracy: 1e-5)
+        let reopened = try await roundTrip(history, named: "Bend radii.maccad")
+        XCTAssertEqual(reopened.package.manifest.features.first?.parameters, .sheetMetal(sheet))
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        XCTAssertTrue(draft.bends[0].radius.isEmpty)
+        draft.radius = "5 mm"
+        let changed = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(changed.bendStations.map(\.insideRadius), [5, 8])
+        XCTAssertEqual(changed.bendCenters[1], sheet.bendCenters[1] + .pi, accuracy: 1e-6)
+        draft.bends[1].radius = ""
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .inch).bendStations.map(\.insideRadius), [5, 5])
     }
 
     @MainActor func testOpposingBendsUnfoldAndKeepBodyIdentity() async throws {

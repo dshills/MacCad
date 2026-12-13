@@ -10,14 +10,15 @@ extension MacCadMCP {
         }
         let runs = rows(["run": index, "length": sheetDimension], requiring: ["run", "length"],
                         limit: SheetMetalParameters.maxBends + 1)
-        let bends = rows(["bend": index, "degrees": sheetDimension], requiring: ["bend", "degrees"],
+        let bends = rows(["bend": index, "degrees": sheetDimension, "insideRadius": sheetDimension, "useDefaultRadius": boolean],
+                         requiring: ["bend"],
                          limit: SheetMetalParameters.maxBends)
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
                             "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension,
                             "kind": punchKind, "centerDistance": sheetDimension,
                             "windowLength": sheetDimension, "windowWidth": sheetDimension],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Each bend edit can set degrees, insideRadius or useDefaultRadius true. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
                      "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -45,6 +46,7 @@ extension MacCadMCP {
     func sheetTable(_ sheet: SheetMetalParameters, revision: UInt64) -> Object {
         let rows: [Object] = sheet.bendStations.map { bend in
             ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
+             "insideRadius": bend.insideRadius, "usesDefaultRadius": sheet.bendRadii[bend.number - 1] == nil,
              "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
         }
         let holes: [Object] = zip(sheet.cutouts, sheet.flatPunchCenters).map { punch, center in
@@ -73,6 +75,17 @@ extension MacCadMCP {
         guard angles.count <= SheetMetalParameters.maxBends, runs.count == angles.count + 1 else {
             throw MCPFailure("Use one more straight run than bends, with up to 16 bends.")
         }
+        var radii = Array<Double?>(repeating: nil, count: angles.count)
+        if args.values["bendRadii"] != nil {
+            for raw in try args.array("bendRadii") {
+                guard let item = raw as? Object else { throw MCPFailure("Expected a bend radius.") }
+                let n: Int = try Arguments(values: item).required("bend")
+                guard n > 0, n <= angles.count, radii[n - 1] == nil else {
+                    throw MCPFailure("Set a radius once per existing bend, numbered from 1.")
+                }
+                radii[n - 1] = try dimension(item["insideRadius"], .sheetBendRadius(n - 1))
+            }
+        }
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
@@ -93,7 +106,7 @@ extension MacCadMCP {
             insideRadius: dimension(args.values["insideRadius"], .sheetRadius), kFactor: dimension(args.values["kFactor"], .sheetKFactor, .number),
             runs: runs.enumerated().map { try dimension($1, .sheetRun($0)) },
             bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
-            flat: args.optional("flat") ?? false, punches: punches)
+            flat: args.optional("flat") ?? false, punches: punches, bendRadii: radii)
         return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
     }
 
@@ -122,7 +135,7 @@ extension MacCadMCP {
             }
         }
 
-        var runs = original.runs, angles = original.bendDegrees, punches = original.cutouts
+        var runs = original.runs, angles = original.bendDegrees, punches = original.cutouts, radii = original.bendRadii
         var seenRuns = Set<Int>(), seenBends = Set<Int>(), seenPunches = Set<CADID>()
         for row in try changes("runEdits") {
             let n: Int = try row.required("run")
@@ -136,7 +149,20 @@ extension MacCadMCP {
             guard n > 0, n <= angles.count, seenBends.insert(n).inserted else {
                 throw MCPFailure("Choose each existing bend at most once, numbered from 1.")
             }
-            angles[n - 1] = try dimension(row.values["degrees"], .sheetBend(n - 1), nil, .angle)
+            let reset: Bool = try row.optional("useDefaultRadius") ?? false
+            guard row.values["degrees"] != nil || row.values["insideRadius"] != nil || reset else {
+                throw MCPFailure("Set a bend angle or radius, or use the sheet radius.")
+            }
+            if let degrees = row.values["degrees"] {
+                angles[n - 1] = try dimension(degrees, .sheetBend(n - 1), nil, .angle)
+            }
+            if reset {
+                guard row.values["insideRadius"] == nil else { throw MCPFailure("Choose an override or the default radius.") }
+                expressions.removeAll { $0.field == .sheetBendRadius(n - 1) }
+                radii[n - 1] = nil
+            } else if let radius = row.values["insideRadius"] {
+                radii[n - 1] = try dimension(radius, .sheetBendRadius(n - 1), nil)
+            }
         }
         for row in try changes("punchEdits") {
             let action: String = try row.required("action")
@@ -197,7 +223,7 @@ extension MacCadMCP {
             thickness: dimension(args.values["thickness"], .amount, original.thickness),
             insideRadius: dimension(args.values["insideRadius"], .sheetRadius, original.insideRadius),
             kFactor: dimension(args.values["kFactor"], .sheetKFactor, original.kFactor, .number),
-            runs: runs, bendDegrees: angles, flat: args.optional("flat") ?? original.flat, punches: punches)
+            runs: runs, bendDegrees: angles, flat: args.optional("flat") ?? original.flat, punches: punches, bendRadii: radii)
         guard edited != original || expressions != feature.expressions else { throw MCPFailure("Choose a change to the sheet.") }
         feature.parameters = .sheetMetal(edited)
         feature.expressions = expressions
