@@ -3,6 +3,28 @@ import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
+    func verifiedClosingEdge(_ edge: CADID, sketchID: CADID, before: PartEvaluation, after: PartEvaluation,
+                             geometry: GeometryService) async throws -> Object {
+        guard let solved = after.sketches[sketchID]?.solution.sketch,
+              let entity = solved.entities.first(where: { $0.id == edge }),
+              case .line(let start, let end) = entity.curve else {
+            throw MCPFailure("The repaired sketch has no closing line.")
+        }
+        let check = Task.detached(priority: .userInitiated) { try solved.validateClosedProfile() }
+        try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+        for feature in before.package.manifest.features where before.invalidProfile(for: feature.id)?.sketch == sketchID {
+            guard after.states[feature.id] == .valid else {
+                throw MCPFailure(after.states[feature.id]?.message ?? "The repaired sketch did not restore \(feature.name).")
+            }
+        }
+        try await solved.validateClosingSolid(using: geometry)
+        let joints = solved.constraints.filter { constraint in
+            constraint.kind == .coincident && constraint.refs.contains { $0.entityId == edge }
+        }
+        return ["entityID": edge.description, "startMM": [start.x, start.y], "endMM": [end.x, end.y],
+                "constraintIDs": joints.map { $0.id.description }]
+    }
+
     func releasedSketchConstraints(_ released: [SketchConstraint], formulas: [SketchDimensionField: ParameterFormula]) -> [Object] {
         released.map { constraint in
             let expressions = SketchDimensionField.fields(of: constraint).compactMap { formulas[$0]?.text }

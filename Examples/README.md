@@ -538,4 +538,16 @@ On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid p
 2. Use **Extend** on the left endpoint of the top edge. Confirm **Extend Endpoint** to reach the left wall. Finish the sketch.
 3. Extrude the region around all three circles **3 mm** as a **New Body** and set its appearance to **Brass**. The 96 × 46 mm insert sits flush with the bed. Check for **1 mm** of clearance around each post and along all four outside edges.
 
+### 45 Argo Transfer Link
+
+[Editable fixture](45%20Argo%20Transfer%20Link.maccad) · [Open sketch](screenshots/45-argo-unfinished.png) · [Close a profile](../docs/sketching.md#close-a-gap-in-a-profile) · [Repair through MCP](../docs/mcp.md#add-a-missing-closing-edge)
+
+| Empty seats | Link blank |
+| --- | --- |
+| [![Two copper seats on the Argo fixture](screenshots/45-argo-bed.png)](screenshots/45-argo-bed.png) | [![A brass link spanning both seats](screenshots/45-argo-fitted.png)](screenshots/45-argo-fitted.png) |
+
+1. On a copy, edit **Transfer link**. In **Select**, look for the dashed line between the lower ends of the arcs. Leave the horizontal centerline as construction geometry.
+2. Under **Missing Closing Edge**, choose **Preview** and then **Add Missing Closing Edge**. The new straight edge measures **64 mm**. Finish the sketch.
+3. Extrude the closed profile **6 mm** as a **New Body** and apply **Brass**. The link blank spans both seats. Its volume is **11,930.336 mm³**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -208,6 +208,7 @@ def check(client, scratch):
     check_section_areas(client, scratch)
     check_sketch_corners(client, scratch)
     check_sketch_spans(client, scratch)
+    check_closing_edge(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -1206,6 +1207,63 @@ def check_sketch_spans(client, scratch):
     reopened = client.call("open_document", path=path)
     assert reopened["bodies"] == model["bodies"]
     client.call("close_document", document=reopened["id"])
+
+
+def check_closing_edge(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    entities = [dict(id="bottom", type="line", start=[0, -10], end=[30, -10]),
+                dict(id="nose", type="arc", center=[30, 0], radius=10, startAngleDegrees=-90, sweepDegrees=180),
+                dict(id="top", type="line", start=[30, 10], end=[0, 10]),
+                dict(id="axis", type="line", start=[-4, 0], end=[42, 0], construction=True)]
+    creation = preview("create_sketch_geometry", plane="XY", entities=entities)
+    sketch = creation["results"][0]["featureID"]
+    axis = creation["results"][0]["entityIDs"]["axis"]
+    call("apply_plan", planId=creation["planId"])
+    initial = call("get_model")
+    closure = dict(type="closeGap")
+    args = dict(sketch=sketch, edits=[closure])
+    toggle = dict(type="setConstruction", entity=axis, construction=False)
+    preview("edit_sketch_geometry", "failed", sketch=sketch, edits=[dict(closure, entity=axis)])
+    preview("edit_sketch_geometry", "failed", sketch=sketch, edits=[toggle, closure])
+    invalid = [{"command": "maccad_edit_sketch_geometry", "arguments": dict(sketch=sketch, edits=[toggle])},
+               {"command": "maccad_edit_sketch_geometry", "arguments": args}]
+    preview("preview_plan", "failed", steps=invalid)
+    trial = preview("edit_sketch_geometry", **args)
+    edge = trial["results"][0]["closingEdge"]
+    assert sorted([edge["startMM"], edge["endMM"]]) == [[0, -10], [0, 10]]
+    assert len(set(edge["constraintIDs"])) == 2
+    call("cancel_plan", planId=trial["planId"])
+    assert call("get_model") == initial
+
+    plan = preview("preview_plan", steps=[
+        {"command": "maccad_edit_sketch_geometry", "as": "fixed", "arguments": args},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$fixed", distance=6)}])
+    fixed = plan["results"][0]["closingEdge"]
+    model = call("apply_plan", planId=plan["planId"])
+    assert math.isclose(model["bodies"][0]["volumeMM3"], 6 * (600 + 50 * math.pi))
+    preview("edit_sketch_geometry", "failed", **args)
+    assert edit("history", action="undo")["bodies"] == []
+    assert edit("history", action="redo")["bodies"] == model["bodies"]
+    path = str(scratch / "Closed shoe.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    doc = reopened["id"]
+    assert reopened["bodies"] == model["bodies"]
+    sketch = call("get_model")["manifest"]["features"][0]["parameters"]
+    assert fixed["entityID"] in {e["id"] for e in sketch["entities"]}
+    assert set(fixed["constraintIDs"]) == {r["id"] for r in sketch["constraints"]}
+    call("close_document")
 
 
 def check_body_mirror(client, scratch):
@@ -4738,4 +4796,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

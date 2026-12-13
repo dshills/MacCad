@@ -1197,6 +1197,7 @@ struct MacCadMCP {
                         throw MCPFailure("A plan can make at most 16 edits while solids are present.")
                     }
                 }
+                var closingEdge: CADID?
                 var edit: NativeEdit? = nil
                 var result: Object = [:]
                 switch step.command {
@@ -1247,6 +1248,7 @@ struct MacCadMCP {
                     let sketch = try await sketchEdits(args, in: part, geometry: geometry)
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
                     result = sketch.receipt
+                    closingEdge = sketch.closingEdge
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentOwner(args, in: part, fallback: componentID))
                 case .sheetMetal:
                     let sheet = try sheetMetal(args)
@@ -1346,6 +1348,10 @@ struct MacCadMCP {
                         candidate = try await edit.prepare(history)
                     }
                     try Task.checkCancellation()
+                    if let closingEdge, let sketchID = edit.featureID {
+                        result["closingEdge"] = try await verifiedClosingEdge(closingEdge, sketchID: sketchID,
+                            before: part, after: candidate.result, geometry: geometry)
+                    }
                     try history.acceptModelingPlanStep(candidate)
                     result.merge(editReceipt(edit, command: step.command, in: history.current)) { _, native in native }
                     if step.command == .editSketchGeometry {

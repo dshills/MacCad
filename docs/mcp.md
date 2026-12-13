@@ -282,6 +282,12 @@ In [Vesper Inlay Gauge](../Examples/README.md#44-vesper-inlay-gauge), find **Inl
 
 Inspect `spanEdits` before applying. Each entry reports the removed or added curve in `spanMM`, surviving `retainedIDs`, accepted `joints` and any `releasedConstraints` with their formulas. Cancel to preserve the original. In Vesper, both changes span 10 mm and create coincident endpoints. Extrude the repaired profile 3 mm as a new body, then use `maccad_measure` with `kind` set to `clearance` against each locator. Expect 1 mm and zero overlap.
 
+### Add a missing closing edge
+
+For [Argo Transfer Link](../Examples/README.md#45-argo-transfer-link), pass the ID of **Transfer link** with the current document and revision to `maccad_edit_sketch_geometry`. Use `"edits":[{"type":"closeGap"}]` as a separate step. MacCad finds two open ends on one continuous line or arc chain, skips construction geometry and checks that a straight closure makes a single region and a valid solid.
+
+Review `closingEdge.startMM` and `closingEdge.endMM`. In Argo these are (−32, −12) and (32, −12) in either order. The receipt gives the new line's `entityID` and both coincident `constraintIDs`. To extrude in the same preview, name the edit step `fixed` and use `"sketch":"$fixed"` with `"distance":6` in the following `maccad_extrude` step. Apply or cancel both changes together.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

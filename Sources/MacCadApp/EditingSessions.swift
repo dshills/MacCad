@@ -270,6 +270,29 @@ struct SketchDirectGesture {
     let revision: UInt64
 }
 
+extension SketchDraft {
+    func validateClosedProfile() throws {
+        let profile = Set(entities.filter(\.contributesToProfile).map(\.id))
+        let contours = ProfileContour.closed(in: self)
+        let regions = try SketchRegions.find(in: self)
+        guard contours.count == 1, Set(contours[0].entities) == profile, regions.count == 1 else {
+            throw SketchError.invalid("The proposed edge does not form one closed profile.")
+        }
+    }
+
+    func validateClosingSolid(using geometry: GeometryService) async throws {
+        // A standalone profile still needs an OCCT check before the sketch edit can be applied.
+        let proof = try await geometry.extrude(self, frame: SketchFrame(.xy), distance: 1)
+        guard proof.count == 1, let solid = proof.first?.solid else {
+            throw SketchError.invalid("The closed profile could not form one valid native solid.")
+        }
+        let properties = try await geometry.properties(of: solid)
+        guard properties.solidCount == 1, properties.volume.isFinite, properties.volume > 0 else {
+            throw SketchError.invalid("The closed profile could not form one valid native solid.")
+        }
+    }
+}
+
 extension SketchSolver {
     func solve(_ draft: SketchDraft, drag: Drag? = nil, suggestedJoints: [SketchConstraint]) throws -> SketchSolution {
         var solution = try solve(draft, drag: drag)

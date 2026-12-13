@@ -6646,14 +6646,7 @@ final class SceneDocument: ObservableObject {
             let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: ends, created: [edge.id],
                                                                                 action: "closing edge")
             let solved = preview.session.draft
-            try await document.runDetached {
-                let profile = Set(solved.entities.filter(\.contributesToProfile).map(\.id))
-                let contours = ProfileContour.closed(in: solved)
-                let regions = try SketchRegions.find(in: solved)
-                guard contours.count == 1, Set(contours[0].entities) == profile, regions.count == 1 else {
-                    throw SketchError.invalid("The proposed edge does not form one closed profile.")
-                }
-            }
+            try await document.runDetached { try solved.validateClosedProfile() }
             for feature in document.part.package.manifest.features
                 where document.part.invalidProfile(for: feature.id)?.sketch == source.id {
                 guard candidate.result.states[feature.id] == .valid else {
@@ -6662,15 +6655,7 @@ final class SceneDocument: ObservableObject {
                 }
             }
             if preview.rebuiltBodies?.isEmpty != false {
-                // A standalone profile still needs an OCCT check before the sketch edit can be applied.
-                let proof = try await document.geometry.extrude(solved, frame: SketchFrame(.xy), distance: 1)
-                guard proof.count == 1, let solid = proof.first?.solid else {
-                    throw SketchError.invalid("The closed profile could not form one valid native solid.")
-                }
-                let properties = try await document.geometry.properties(of: solid)
-                guard properties.solidCount == 1, properties.volume.isFinite, properties.volume > 0 else {
-                    throw SketchError.invalid("The closed profile could not form one valid native solid.")
-                }
+                try await solved.validateClosingSolid(using: document.geometry)
             }
             try Task.checkCancellation()
             guard var current = document.closingEdgeDraft, current.id == draft.id, document.isCurrentClosingEdge(current) else { return }

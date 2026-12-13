@@ -3858,3 +3858,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_sketch_spans` over stdio. Inspect the two changes and released dimension, cancel, reject invalid edits, then apply both edits with an extrusion. Verify Undo, Redo and the reopened 19,200 mm³ plate.
 - Repair [Vesper Inlay Gauge](../../Examples/README.md#44-vesper-inlay-gauge) on a copy. Check the 3 mm insert measures 11,438.443 mm³ and clears all three posts by 1 mm before and after reopening.
+
+## Local MCP closing edge
+
+- Run `check_closing_edge` over stdio. Reject an extra profile line and an already closed chain. Check the proposed endpoints and cancellation. Apply with an extrusion, then verify Undo, Redo and both coincident constraints after reopening.
+- On a copy of [Argo Transfer Link](../../Examples/README.md#45-argo-transfer-link), close the 64 mm gap between the arc ends. Check a 6 mm extrusion measures 11,930.336 mm³ after reopening.
