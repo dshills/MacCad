@@ -4133,3 +4133,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Cylindrical shell openings
 
 - In [Eridanus](../../Examples/README.md#93-eridanus-bobbin-rack), edit reel_wall from 2 to 6 mm. Confirm six annular sections at Z = 24 mm with areas of 113.097 then 414.690 mm². Reopen and verify the 0.2 mm pin clearance, stable body IDs and STEP export.
+
+## Diffuse color bounce
+
+- Reopen [Caph](../../Examples/README.md#94-caph-light-wells), recall both Studio views and export at HD. Confirm a 35 mm radius in both and a change in bounce strength from 0% to 100%. The matte rings should pick up the well colors. Check that a clipped wall contributes no tint.

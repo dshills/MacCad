@@ -42,6 +42,7 @@ struct StudioSettings: Equatable, Sendable {
         shadowQuality = saved.shadowQuality
         reflectionQuality = saved.reflectionQuality
         occlusionRadiusMM = saved.occlusionRadiusMM
+        colorBounce = saved.colorBounce
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -50,12 +51,13 @@ struct StudioSettings: Equatable, Sendable {
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality, reflectionQuality: reflectionQuality,
-                  occlusionRadiusMM: occlusionRadiusMM)
+                  occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce)
     }
 
     static let lightRotationRange = -180.0...180.0
     static let exposureRange = -2.0...2.0
     static let shadowSoftnessRange = 0.0...200.0
+    static let colorBounceRange = 0.0...100.0
     static let occlusionRadiusRange = 0.0...100.0
     static let reflectionsRange = 0.0...100.0
     static let slateGradient = (top: rgb(0x496178), bottom: rgb(0x94A8B4))
@@ -79,6 +81,9 @@ struct StudioSettings: Equatable, Sendable {
     var reflectionQuality: ReflectionQuality = .mirror
     var occlusionRadiusMM = 0.0 {
         didSet { occlusionRadiusMM = Self.bounded(occlusionRadiusMM, to: Self.occlusionRadiusRange) }
+    }
+    var colorBounce = 0.0 {
+        didSet { colorBounce = Self.bounded(colorBounce, to: Self.colorBounceRange) }
     }
     var tracesOcclusion: Bool { rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
     var shadowSoftness = 100.0 {
@@ -148,6 +153,7 @@ struct StudioSettings: Equatable, Sendable {
         var shadowSamples: UInt32 = 12
         var reflectionSamples: UInt32 = 1
         var occlusionRadius: Float = 0
+        var colorBounce: Float = 0
     }
 
     var lighting: Lighting {
@@ -173,7 +179,8 @@ struct StudioSettings: Equatable, Sendable {
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
-                        occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0)
+                        occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
+                        colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

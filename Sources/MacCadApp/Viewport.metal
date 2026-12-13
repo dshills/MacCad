@@ -38,6 +38,7 @@ struct StudioLighting {
     uint shadowSamples;
     uint reflectionSamples;
     float occlusionRadius;
+    float colorBounce;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -72,10 +73,11 @@ static float studioSoftbox(float3 ray, float3 light, float2 extent, float feathe
 }
 
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
-                             constant StudioLighting &lighting, float4 visibility, float4 reflectedScene) {
+                             constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
+                             float3 indirect = float3(0)) {
     const float3 base = linearFromSRGB(saturate(color));
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
-    float3 shaded = base * lighting.ambient * visibility.w;
+    float3 shaded = base * (lighting.ambient * visibility.w + indirect * (1.0 - 0.5 * surface.x));
     shaded += visibility.x * studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
     shaded += visibility.y * studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
     shaded += visibility.z * studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
@@ -132,7 +134,7 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
 
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
-                            float4 visibility, float4 reflectedScene) {
+                            float4 visibility, float4 reflectedScene, float3 indirect = float3(0)) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -156,7 +158,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     }
     if (lighting.enabled != 0.0 && style.response.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        const float3 radiance = studioRadiance(color, normal, towardEye, style.response.xy, lighting, visibility, reflectedScene);
+        const float3 radiance = studioRadiance(color, normal, towardEye, style.response.xy, lighting, visibility, reflectedScene, indirect);
         return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
@@ -258,8 +260,9 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         }
         visibility[i] = 1.0 - blocked / max(total, 1e-6);
     }
-    // Cosine-weighted hemisphere samples estimate the ambient term only.
-    // Direct-light shadows and specular highlights have their own visibility.
+    // Cosine-weighted hemisphere samples also integrate diffuse transfer:
+    // the sampling density cancels the receiver's cosine and 1/pi.
+    float3 indirect = 0;
     if (lighting.occlusionRadius > epsilon) {
         tracer.accept_any_intersection(false);
         const float3 u = normalize(cross(n, abs(n.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
@@ -272,10 +275,33 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
             const float3 direction = sqrt(t) * (cos(angle) * u + sin(angle) * w) + sqrt(1.0 - t) * n;
             const auto hit = tracer.intersect(studioRay(origin, direction, plane, epsilon, lighting.occlusionRadius), scene);
             if (hit.type == raytracing::intersection_type::triangle) {
-                occlusion += 1.0 - smoothstep(0.0, lighting.occlusionRadius, hit.distance);
+                const float weight = 1.0 - smoothstep(0.0, lighting.occlusionRadius, hit.distance);
+                occlusion += weight;
+                if (lighting.colorBounce <= 0) { continue; }
+                const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
+                const float3 normal = studioHitNormal(tri, hit.triangle_barycentric_coord);
+                if (dot(normal, direction) >= 0) { continue; }
+                const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
+                const float3 albedo = linearFromSRGB(saturate(other.tint.rgb)) * (1.0 - 0.5 * other.response.x);
+                const float3 point2 = origin + hit.distance * direction;
+                const float bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
+                const float3 origin2 = point2 + normal * bias;
+                const float4 plane2 = float4(plane.xyz, plane.w + dot(plane.xyz, origin2 - origin));
+                // Only diffuse light returns from the first hit. Test each
+                // light center so unlit recesses do not glow through walls.
+                float3 incoming = lighting.ambient;
+                const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
+                for (uint k = 0; k < 3; ++k) {
+                    const float cosine = dot(lights[k].xyz, normal);
+                    if (cosine <= 0) { continue; }
+                    const auto shadow = tracer.intersect(studioRay(origin2, lights[k].xyz, plane2, bias), scene);
+                    if (shadow.type == raytracing::intersection_type::none) { incoming += cosine * tints[k]; }
+                }
+                indirect += weight * albedo * incoming;
             }
         }
         visibility.w = saturate(1.0 - occlusion / float(count));
+        indirect *= lighting.colorBounce / float(count);
     }
     float4 bounce = 0;
     if (lighting.reflections > 0 && style.response.x > 0) {
@@ -329,7 +355,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         bounce.rgb /= max(bounce.a, 1.0);
         bounce.a /= max(valid, 1.0);
     }
-    return viewportColor(v, style, section, eye, lighting, visibility, bounce);
+    return viewportColor(v, style, section, eye, lighting, visibility, bounce, indirect);
 }
 
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {

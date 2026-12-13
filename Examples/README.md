@@ -1118,4 +1118,14 @@ Change **Parameters → die_allowance** from **5.5 mm** to **6.5 mm**. Open **Ed
 
 Change **Parameters → reel_wall** to **6 mm**. All six hubs grow from Ø20 to Ø28 mm between the flanges. Check **Bobbin** against **Pin** in Measure. The bore stays Ø16 mm and the gap stays **0.2 mm**.
 
+### 94 Caph Light Wells
+
+[Editable assembly](94%20Caph%20Light%20Wells.maccad) · [Bounce color between parts](../docs/inspection-and-exchange.md#bounce-color-between-parts) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| Direct light | Color bounce |
+| --- | --- |
+| [![Pale samples seated in copper and blue wells](screenshots/94-caph-direct.png)](screenshots/94-caph-direct.png) | [![Warm and cool light on the pale samples](screenshots/94-caph-bounce.png)](screenshots/94-caph-bounce.png) |
+
+On a Mac with ray tracing, recall **Direct light** in **Saved Views**. Raise **Color Bounce** to **100%**, or recall **Color bounce**. Look at the pale rings around the brass inserts. Their tint changes with the surrounding metal.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

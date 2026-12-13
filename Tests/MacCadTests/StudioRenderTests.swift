@@ -60,6 +60,36 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(moved.center, standard.center)
     }
 
+    @MainActor func testDiffuseBouncePicksUpOnlyNearbyVisibleWallColor() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(exposure: -1, transparentPNG: true, reflections: 0)
+        studio.rayTracing = true
+        studio.showsAmbientOcclusion = true
+        studio.occlusionRadiusMM = 30
+        func sample(_ tint: SIMD3<Float>) async throws -> SIMD4<UInt8> {
+            let bodies = [ViewportPNG.Body(mesh: scene.mesh, color: SIMD3(repeating: 0.85)),
+                          .init(mesh: scene.mesh, color: tint, offset: SIMD3(14, 0, 9))]
+            let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera,
+                                                viewportSize: CGSize(width: 200, height: 160), studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let red = SIMD3<Float>(1, 0, 0), blue = SIMD3<Float>(0, 0, 1)
+        let off = try await sample(red), offBlue = try await sample(blue)
+        XCTAssertEqual(off, offBlue)
+        studio.colorBounce = 100
+        let warm = try await sample(red), cool = try await sample(blue)
+        XCTAssertGreaterThan(warm.x, cool.x)
+        XCTAssertGreaterThan(cool.z, warm.z)
+        XCTAssertEqual(warm.y, cool.y)
+        studio.occlusionRadiusMM = 1
+        let near = try await sample(red), nearBlue = try await sample(blue)
+        XCTAssertEqual(near, nearBlue)
+    }
+
     @MainActor func testTracedAmbientRadiusUsesModelUnitsAndIgnoresClippedWalls() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
         let scene = try await box(), renderer = try ViewportRenderer()
@@ -91,6 +121,7 @@ final class StudioRenderTests: XCTestCase {
                                             camera: camera, viewportSize: CGSize(width: 200, height: 160), studio: studio)
         let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
         XCTAssertEqual(png.bytes, far.bytes)
+        studio.colorBounce = 100
         let section = ViewportSection(axis: .x, offset: scene.properties.minimum.x + 13, keepPositive: false)
         let clipped = try await image(section)
         studio.showsAmbientOcclusion = false

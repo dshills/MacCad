@@ -100,6 +100,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.shadowQuality = .fine
         document.studioSettings.reflectionQuality = .standard
         document.studioSettings.occlusionRadiusMM = 25
+        document.studioSettings.colorBounce = 72
         document.studioSettings.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings.framesForHD = true
         document.composeStudio(.front)

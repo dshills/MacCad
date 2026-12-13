@@ -14,7 +14,7 @@ Use **View → Focus Mode** (Shift-Command-F) to hide the sidebar, feature trail
 
 Frame the solid, then choose **Saved Views → Save Current View…** above the viewport. You can also open **View → Saved Views…** or find **Saved Views** with Command-K. Name the view and save the MacCad document. Up to 20 views retain their orbit angle, pan, zoom, and orthographic or perspective projection.
 
-Open **Saved Views** in the Photo Studio sidebar to save the camera together with its lighting, backdrop, finish, reflections, ray tracing, reflection depth, exposure, shadow, ambient occlusion, edges, HD framing and transparent PNG setting. A camera aperture icon identifies these views. Recalling one opens Studio when solids are visible. Updating the view from Model replaces it with a camera-only view. The cut plane, body visibility and exploded layout remain separate. Older MacCad versions may reject documents containing saved Studio settings or newer material names.
+Open **Saved Views** in the Photo Studio sidebar to save the camera together with its lighting, backdrop, finish, reflections, ray tracing, reflection depth, exposure, shadow, ambient occlusion, color bounce, edges, HD framing and transparent PNG setting. A camera aperture icon identifies these views. Recalling one opens Studio when solids are visible. Updating the view from Model replaces it with a camera-only view. The cut plane, body visibility and exploded layout remain separate. Older MacCad versions may reject documents containing saved Studio settings or newer material names.
 
 Click a saved name to recall its camera immediately. The row menu can rename it, update it from the current camera, or delete it. These changes are undoable. Recalling a view leaves body visibility, Blueprint, and Section controls as set.
 
@@ -141,6 +141,16 @@ Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definiti
 Enable **Ray Tracing** and **Ambient Occlusion** together to set **Occlusion Radius**. At **0 mm** Studio uses its original screen-space shading. Increase the radius to trace nearby geometry, including surfaces outside the frame. The setting uses model millimeters, so zooming leaves the reach unchanged. Studio traces 32 rays per shaded pixel and fades their effect with distance. This changes the ambient fill. Direct shadows, reflections and the ground shadow keep their own controls.
 
 In the [Nashira diffuser](../Examples/README.md#85-nashira-diffuser), recall **Short reach** and **Deep wells**. Look between the tall turquoise cells. At 1 mm the 3 mm spaces keep neighbors out of range. At 45 mm the surrounding walls darken the low cells.
+
+### Bounce color between parts
+
+Enable **Ray Tracing** and **Ambient Occlusion**, then set a positive **Occlusion Radius**. Raise **Color Bounce** from 0% to add diffuse light reflected by nearby surfaces. It works with **Softbox Reflections** at zero. Use a radius large enough to reach the adjacent wall of a recess.
+
+Try [Caph](../Examples/README.md#94-caph-light-wells). Recall **Direct light** and **Color bounce** in **Saved Views**. Look at the pale rings around the brass centers. Copper warms them and the blue wells give them a cooler tint. The only change between the two views is the bounce strength.
+
+Studio uses the first surface hit by each of the 32 ambient rays. It tests visibility to each light center, attenuates the returned color with distance and applies exposure once at the camera. This is a single diffuse bounce. It adds GPU work on occupied samples and can show grain in narrow gaps. The setting has no effect when ambient occlusion is off or in screen space.
+
+### Frame a Studio image
 
 Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).
 

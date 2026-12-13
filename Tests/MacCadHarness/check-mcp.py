@@ -5391,19 +5391,20 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["shadowSoftness"] == 100 and state["settings"]["shadowQuality"] == "standard"
     assert state["settings"]["reflectionQuality"] == "mirror"
     assert state["settings"]["occlusionRadiusMM"] == 0
-    for bad in [{"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
+    assert state["settings"]["colorBounce"] == 0
+    for bad in [{"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
         invalid = client.request("tools/call", name="maccad_studio", arguments={
             "document": document, "action": "show", "settings": bad,
         })
         assert invalid["error"]["code"] == -32602
     if state["rayTracingSupported"]:
         state = client.call("studio", document=document, action="show", settings={
-            "rayTracing": True, "reflectionDepth": 2, "reflectionQuality": "fine", "occlusionRadiusMM": 15, "shadowSoftness": 170, "shadowQuality": "fine"})
+            "rayTracing": True, "reflectionDepth": 2, "reflectionQuality": "fine", "occlusionRadiusMM": 15, "colorBounce": 90, "shadowSoftness": 170, "shadowQuality": "fine"})
         assert state["settings"]["shadowSoftness"] == 170 and state["settings"]["shadowQuality"] == "fine"
         assert state["settings"]["rayTracing"] and state["settings"]["framesForHD"]
         assert state["settings"]["reflectionDepth"] == 2
         assert state["settings"]["reflectionQuality"] == "fine"
-        assert state["settings"]["occlusionRadiusMM"] == 15
+        assert state["settings"]["occlusionRadiusMM"] == 15 and state["settings"]["colorBounce"] == 90
     else:
         client.call("studio", document=document, action="show", settings={"rayTracing": True}, error=True)
     assert client.call("export_image", **export)["revision"] == revision
@@ -5415,7 +5416,7 @@ def check_studio(client, scratch, document, revision):
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
     assert precision["settings"]["shadowSoftness"] == 100 and precision["settings"]["shadowQuality"] == "standard"
     assert precision["settings"]["reflectionQuality"] == "mirror"
-    assert precision["settings"]["occlusionRadiusMM"] == 0
+    assert precision["settings"]["occlusionRadiusMM"] == 0 and precision["settings"]["colorBounce"] == 0
     assert not precision["settings"]["rayTracing"] and precision["settings"]["reflectionDepth"] == 1
     client.call("export_image", overwrite=True, **export)
     assert path.read_bytes() != data
