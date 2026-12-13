@@ -150,28 +150,33 @@ extension MacCadMCP {
             bind("radius", size.id, radius)
         case "rectangle", "roundedRectangle":
             let rounded = shape == "roundedRectangle"
-            try checkFields(rounded ? ["anchor", "width", "height", "radius"] : ["anchor", "width", "height", "angleDegrees"])
+            let fields: Set<String> = ["anchor", "width", "height", "angleDegrees"]
+            try checkFields(rounded ? fields.union(["radius"]) : fields)
             let width = try dimension("width"), height = try dimension("height")
+            let bearing = args.values["angleDegrees"] == nil ? nil : try dimension("angleDegrees", .angle)
+            let angleID: CADID?
             let placement: String = try args.optional("anchor") ?? "lowerLeft"
             guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
             let location: SketchDraft.RectanglePlacement = placement == "center" ? .center : .lowerLeft
             if rounded {
                 let radius = try dimension("radius")
                 let dimensions = try draft.positionedRoundedRectangle(anchor: origin, placement: location,
-                                                                       width: width.value, height: height.value, radius: radius.value)
+                                                                       width: width.value, height: height.value,
+                                                                       radius: radius.value, angle: bearing?.value)
                 anchor = dimensions.anchor
+                angleID = dimensions.angle
                 bind("width", dimensions.width, width)
                 bind("height", dimensions.height, height)
                 bind("radius", dimensions.radius, radius)
             } else {
-                let bearing = args.values["angleDegrees"] == nil ? nil : try dimension("angleDegrees", .angle)
                 let dimensions = try draft.positionedRectangle(anchor: origin, placement: location,
                                                                 width: width.value, height: height.value, angle: bearing?.value)
                 anchor = dimensions.anchor
+                angleID = dimensions.angle
                 bind("width", dimensions.width, width)
                 bind("height", dimensions.height, height)
-                if let bearing, let id = dimensions.angle { bind("angle", id, bearing) }
             }
+            if let bearing, let angleID { bind("angle", angleID, bearing) }
         case "regularPolygon":
             try checkFields(["sides", "orientation", "diameter", "inscribedDiameter"])
             let sides: Int = try args.required("sides")

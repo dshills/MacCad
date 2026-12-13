@@ -215,7 +215,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`rectangle`](#rotate-a-rectangle-about-its-anchor) | Use `width` and `height`. The default `anchor` is `lowerLeft`. Choose `center` for a fixed center. Optional `angleDegrees` sets the width direction. |
 | `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
-| `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
+| [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
@@ -273,6 +273,21 @@ Pass these steps to `maccad_preview_plan` to make a plate with a rectangular ope
 Measure `angleDegrees` counterclockwise from sketch +X, strictly between 0° and 360°. Use 300° for −60°. Omit the field to keep the rectangle axis-aligned. With the default `lowerLeft` anchor, the original corner stays fixed even when rotation makes it the rightmost point. A `center` anchor keeps the center fixed.
 
 After applying, change `bearing` to 225° with `maccad_set_parameters`. The plate turns while the opening stays in place. To turn the opening separately, use `setDimension` with its `profiles.window.constraintIDs.angle` ID, `"field":"scalar"` and `"value":120`. To add another angled rectangle to a saved sketch, pass its profile to `addProfile`.
+
+For **rounded rectangles**, `lowerLeft` locates the corner where the two straight edges would meet before rounding. The angle controls the width direction. Leave at least 0.001 mm of straight edge between neighboring arcs on every side.
+
+To compare both anchors, define an angle named `bearing` at 30° and a length named `corner_size` at 3 mm. Use these profiles together on a new sketch.
+
+```json
+[
+  {"id":"centered","shape":"roundedRectangle","anchor":"center","x":-36,"y":4,
+   "width":32,"height":20,"radius":"corner_size","angleDegrees":"bearing"},
+  {"id":"corner","shape":"roundedRectangle","anchor":"lowerLeft","x":36,"y":-4,
+   "width":32,"height":20,"radius":"corner_size","angleDegrees":"bearing"}
+]
+```
+
+Change `bearing` to 225° and `corner_size` to 5 mm. The left profile turns around its center at [−36, 4] mm. The right profile swings around the fixed corner at [36, −4] mm. Both keep their 32 × 20 mm overall dimensions along the rotated axes and gain larger corner arcs. The receipt exposes the `radius` and `angle` drivers alongside `anchor`, `width` and `height` in each profile’s `constraintIDs`.
 
 #### Drive a guide arc with dimensions
 

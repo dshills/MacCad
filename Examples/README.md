@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Angle a rounded opening | [Turn two rings of ports](#162-avior-port-rotor) | [Angled Rounded Rectangle](../docs/sketching.md#rotate-a-rounded-rectangle) |
 | Turn a pattern of vanes | [Adjust two rows in opposite directions](#161-mirfak-vane-cascade) | [Angled Rectangle](../docs/sketching.md#rotate-a-rectangle-about-its-anchor) |
 | Fit a splined shaft and sleeve | [Resize twelve teeth together](#160-sargas-spline-coupling) | [Dimensioned Splined Shaft](../docs/sketching.md#sketch-a-splined-shaft-or-bore) |
 | Match a gear and rack | [Adjust two sets of teeth with one angle](#159-hadar-index-drive) | [Pressure Angle](../docs/solid-modeling.md#match-pressure-angles) |
@@ -2001,3 +2002,16 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy in **Top** view. Find the gold inner vane and blue outer vane on the right, along +X.
 2. In **Model → Parameters…**, change `vane_angle` from **18° to 66°**. The 16 inner vanes turn counterclockwise. The 24 outer vanes turn clockwise as their source angle changes from **162° to 114°**.
 3. Open the **Inner vane profile** sketch. The center stays **33 mm** from the axis. The vane remains **18 × 2 mm**. Its horizontal span drops from **17.74 mm** to **9.15 mm**.
+
+### 162 Avior Port Rotor
+
+[Editable port rotor](162%20Avior%20Port%20Rotor.maccad) · [Angled Rounded Rectangle](../docs/sketching.md#rotate-a-rounded-rectangle) · [MCP](../docs/mcp.md#rotate-a-rectangle-about-its-anchor)
+
+| 15° with 1 mm corners | 65° with 4 mm corners |
+| --- | --- |
+| [![The outer ports reveal a copper track beneath a silver rotor](screenshots/162-avior.png)](screenshots/162-avior.png) | [![The outer and inner ports turn in opposite directions and the corners round over](screenshots/162-avior-turned.png)](screenshots/162-avior-turned.png) |
+
+1. Open a copy and choose **Top**. The twelve large ports show copper. The twelve small ports show blue.
+2. In **Model → Parameters…**, change `port_angle` from **15° to 65°** and `corner_radius` from **1 mm to 4 mm**.
+3. The outer ports turn one way and the inner ports turn the other. The outer openings remain **24 × 10 mm** with **4 mm** corners. The inner openings remain **12 × 6 mm** with **2 mm** corners.
+4. Inspect **Port rotor** alone. Its volume increases from about **101,684 mm³** to **103,423 mm³**. Larger corners remove less material.

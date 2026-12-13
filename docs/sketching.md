@@ -177,6 +177,16 @@ In Command Search you can also type `make this rectangle 60 x 40 mm`, `make sele
 2. Set **Anchor** to **Lower left** or **Center**. Enter its X and Y coordinates, the overall width and height, and one radius for all four corners. Each field accepts a named length expression.
 3. Choose **Add Rounded Rectangle**. The four straight sides and four tangent quarter-circle arcs form a fully constrained profile. Finish the sketch and use **Extrude** to make a panel or blank for **Shell**. To change the outline later, edit its driving dimensions or their named parameters.
 
+### Rotate a rounded rectangle
+
+Use **Angled Rounded Rectangle** in Command-K or choose **At Angle** in **Rounded Rectangle**. Enter the overall width, height and corner radius. **Width angle (°)** turns the width counterclockwise from sketch +X. Use an angle greater than 0° and less than 360°.
+
+Choose **Center** to rotate around the middle of the profile. Choose **Lower left** to pivot around the corner where the unrounded sides would meet. Adjusting the radius keeps this point fixed.
+
+**X span** and **Y span** measure the actual rounded outline. At an oblique angle, increasing the corner radius reduces both spans even if the overall width and height stay the same. Leave at least **0.001 mm** of straight edge between the corner arcs.
+
+In [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor), the two rows of ports share a width angle and a corner radius. See [MCP rectangle profiles](mcp.md#rotate-a-rectangle-about-its-anchor).
+
 ## Sketch a dimensioned slot
 
 1. Find **Dimensioned Slot** with Command-K or open it under **Precision tools**. Choose **Horizontal**, **Vertical**, or **At Angle**. An angled slot measures counterclockwise from sketch +X and accepts angles greater than 0° and less than 360°.

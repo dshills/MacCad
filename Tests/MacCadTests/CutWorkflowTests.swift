@@ -9566,6 +9566,55 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testAngledRoundedRectangleCommandKeepsTheVirtualCornerThroughAThroughCut() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(60, 60), thickness: 5)
+        func dimensions(_ degrees: Int, _ radius: Int) throws -> [DocumentParameter] {
+            try [.init(name: "port_angle", kind: .angle, formula: .init("\(degrees) deg", unit: .mm)),
+                 .init(name: "port_radius", kind: .length, formula: .init("\(radius) mm", unit: .mm))]
+        }
+        try await setParameters(dimensions(330, 1), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Angled Rounded Rectangle", in: doc).first, .angledRoundedRectangle)
+        doc.addDimensionedRoundedRectangle(anchorX: .init(value: 30), anchorY: .init(value: 30), placement: .lowerLeft,
+                                           width: .init(value: 20), height: .init(value: 10),
+                                           radius: try .init(value: 1, formula: .init("port_radius", unit: .mm)),
+                                           angle: try .init(value: 11 * .pi / 6, formula: .init("port_angle", unit: .mm)))
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
+        XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 2)
+        // The extrema of a rotated rounded outline fall on the corner arcs.
+        let preview = SketchInspector.rectangleSpans(width: 20, height: 10, radius: 1, angle: 11 * .pi / 6)
+        let corners = try XCTUnwrap(doc.sketch).draft.entities.compactMap { edge -> Point2? in
+            guard edge.contributesToProfile, case .arc(let center, _, _, _) = edge.curve else { return nil }
+            return center
+        }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        XCTAssertEqual(preview.x, try XCTUnwrap(xs.max()) - XCTUnwrap(xs.min()) + 2, accuracy: 1e-6)
+        XCTAssertEqual(preview.y, try XCTUnwrap(ys.max()) - XCTUnwrap(ys.min()) + 2, accuracy: 1e-6)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        _ = try await add(.extrude(.init(distance: 5, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(dimensions(90, 3), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Port.maccad")
+        let body = try firstBody(in: saved)
+        let opening = 200 - 9 * (4 - Double.pi)
+        XCTAssertEqual(body.scene.properties.volume, (3600 - opening) * 5, accuracy: 1e-5)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        let centers = solved.sketch.entities.compactMap { edge -> Point2? in
+            guard edge.contributesToProfile, case .arc(let center, let radius, _, _) = edge.curve else { return nil }
+            XCTAssertEqual(radius, 3, accuracy: 1e-6)
+            return center
+        }
+        XCTAssertEqual(centers.count, 4)
+        for corner in [Point2(27, 33), Point2(27, 47), Point2(23, 33), Point2(23, 47)] {
+            XCTAssertTrue(centers.contains { simd_distance($0, corner) < 1e-6 })
+        }
+    }
+
     @MainActor func testAngledRectangleCommandRotatesTheCutAroundTheSameCenterAfterReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func angle(_ degrees: Int) throws -> [DocumentParameter] {

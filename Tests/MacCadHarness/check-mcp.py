@@ -223,6 +223,7 @@ def check(client, scratch):
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
     check_angled_rectangle(client, scratch)
+    check_angled_rounded_rectangle(client, scratch)
     check_arc_slot(client, scratch)
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
@@ -1917,8 +1918,7 @@ def check_angled_rectangle(client, scratch):
         return dict(name="bearing", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))
 
     plate = dict(id="plate", shape="rectangle", x=3, y=-4, anchor="center", width=40, height=32, angleDegrees="bearing")
-    for bad in [dict(angleDegrees=0), dict(angleDegrees=360), dict(angleDegrees="30 mm"),
-                dict(shape="roundedRectangle", radius=2, angleDegrees=30)]:
+    for bad in [dict(angleDegrees=0), dict(angleDegrees=360), dict(angleDegrees="30 mm")]:
         trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(plate, **bad)])
         assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
     steps = [
@@ -1970,6 +1970,67 @@ def check_angled_rectangle(client, scratch):
     change = call("edit_sketch_geometry", revision=rotated["revision"], sketch=sketch, edits=[edit])
     ready = wait_for_plan(client, doc, change, "ready")
     check(call("apply_plan", planId=ready["planId"]), 225, 120)
+    call("save_document")
+    call("close_document")
+
+
+def check_angled_rounded_rectangle(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(angle, radius):
+        return [dict(name="bearing", kind="angle", formula=dict(text=f"{angle} deg", lengthUnit="mm")),
+                dict(name="corner_size", kind="length", formula=dict(text=f"{radius} mm", lengthUnit="mm"))]
+
+    centered = dict(id="centered", shape="roundedRectangle", anchor="center", x=-36, y=4,
+                    width=32, height=20, radius="corner_size", angleDegrees="bearing")
+    corner = dict(centered, id="corner", anchor="lowerLeft", x=36, y=-4)
+    for angle, radius in [(0, 3), (360, 3), (30, 10)]:
+        invalid = dict(centered, angleDegrees=angle, radius=radius)
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[invalid])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(30, 3))},
+        {"command": "maccad_create_sketch_geometry", "as": "outline", "arguments": dict(
+            plane="XY", entities=[], profiles=[centered])},
+        {"command": "maccad_edit_sketch_geometry", "arguments": dict(
+            sketch="$outline", edits=[dict(type="addProfile", profile=corner)])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=5)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    profiles = [plan["results"][index]["profiles"][key] for index, key in [(1, "centered"), (2, "corner")]]
+    for profile in profiles:
+        assert len(profile["edgeIDs"]) == 8
+        assert set(profile["constraintIDs"]) == {"anchor", "width", "height", "radius", "angle"}
+
+    def check(model, angle, radius):
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        # The corner centers span an inset rectangle. Each circular arc adds a radius at its extremum.
+        dx = (16 - radius) * abs(c) + (10 - radius) * abs(s) + radius
+        dy = (16 - radius) * abs(s) + (10 - radius) * abs(c) + radius
+        centers = [(-36, 4), (36 + 16 * c - 10 * s, -4 + 16 * s + 10 * c)]
+        bodies = sorted(model["bodies"], key=lambda b: b["minimumMM"][0])
+        assert len(bodies) == 2
+        for body, (x, y) in zip(bodies, centers):
+            assert_body_bounds(body, [x - dx, y - dy, 0], [x + dx, y + dy, 5], tolerance=1e-5)
+            assert math.isclose(body["volumeMM3"], 5 * (32 * 20 - (4 - math.pi) * radius**2), abs_tol=1e-5)
+        return [b["id"] for b in bodies]
+
+    identities = check(call("apply_plan", planId=plan["planId"]), 30, 3)
+    path = str(scratch / "Angled rounded rectangles.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=parameters(225, 5))
+    assert check(updated, 225, 5) == identities
+    solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0, limit=100)
+    edges = {e["id"]: e for e in solved["items"] if not e["construction"]}
+    assert set(edges) == set(profiles[0]["edgeIDs"] + profiles[1]["edgeIDs"])
+    arcs = [e for e in edges.values() if e["type"] == "arc"]
+    assert len(arcs) == 8 and all(math.isclose(e["radiusMM"], 5) for e in arcs)
     call("save_document")
     call("close_document")
 

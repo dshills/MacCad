@@ -53,7 +53,7 @@ struct CommandSearch: View {
         case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle
+        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
@@ -198,6 +198,7 @@ struct CommandSearch: View {
             case .dimensionedSplinedShaft: Spec("Dimensioned Splined Shaft", "straight sided straight-sided spline splines bore hub parallel flanks coupling teeth tooth width root tip radius precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSplinedShaft) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
+            case .angledRoundedRectangle: Spec("Angled Rounded Rectangle", "rotated inclined oriented dimensioned angle bearing box corner radius center anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledRoundedRectangle) }
             case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
                 guard $0.selectedRecord != nil else { return "Select a feature" }
                 return $0.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
@@ -286,7 +287,7 @@ struct CommandSearch: View {
             case .modeling(.extrude), .thinExtrude: "cube"
             case .modeling(.cut), .modeling(.bodySplit): "scissors"
             case .modeling(.hole), .sketchPlaneHole, .measurePitchCircle: "circle.dotted.circle"
-            case .modeling(.fillet), .sketchFillet, .roundedRectangle: "rectangle.roundedtop"
+            case .modeling(.fillet), .sketchFillet, .roundedRectangle, .angledRoundedRectangle: "rectangle.roundedtop"
             case .modeling(.chamfer), .sketchChamfer: "triangle"
             case .modeling(.revolve), .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
             case .modeling(.thread), .modeling(.leadScrew), .screwDrive: "cylinder"
@@ -329,7 +330,8 @@ struct CommandSearch: View {
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
-                 .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
+                 .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
+                 .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
             }
@@ -363,7 +365,7 @@ struct CommandSearch: View {
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
                     .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
-                    .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle,
+                    .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {

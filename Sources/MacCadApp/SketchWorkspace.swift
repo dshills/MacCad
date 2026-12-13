@@ -693,9 +693,15 @@ final class SketchTools: ObservableObject {
 
     enum PrecisionInput: Hashable {
         case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle
+        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
 
-        var panel: Self { self == .angledRectangle ? .dimensionedRectangle : self }
+        var panel: Self {
+            switch self {
+            case .angledRectangle: .dimensionedRectangle
+            case .angledRoundedRectangle: .roundedRectangle
+            default: self
+            }
+        }
     }
 
     struct PrecisionInputRequest: Equatable {
@@ -3243,6 +3249,23 @@ extension SceneDocument {
         }
     }
 
+    func addDimensionedRoundedRectangle(anchorX: SketchDimensionInput, anchorY: SketchDimensionInput,
+                                        placement: SketchDraft.RectanglePlacement, width: SketchDimensionInput,
+                                        height: SketchDimensionInput, radius: SketchDimensionInput,
+                                        angle: SketchDimensionInput? = nil) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let dims = try draft.positionedRoundedRectangle(anchor: Point2(anchorX.value, anchorY.value), placement: placement,
+                                                            width: width.value, height: height.value, radius: radius.value,
+                                                            angle: angle?.value)
+            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
+            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas[.scalar(dims.width)] = width.formula
+            formulas[.scalar(dims.height)] = height.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+            if let id = dims.angle { formulas[.scalar(id)] = angle?.formula }
+        }
+    }
+
     func addDimensionedSplinedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                     rootRadius: SketchDimensionInput, tipRadius: SketchDimensionInput,
                                     width: SketchDimensionInput, teeth: Int) {
@@ -3328,7 +3351,7 @@ struct SketchInspector: View {
         case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset
         case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth
         case polygonX, polygonY, polygonDiameter
-        case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
+        case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
     }
     private enum PolygonSize: String, CaseIterable {
         case inscribed = "Inscribed diameter", circumscribed = "Circumscribed diameter"
@@ -3372,6 +3395,7 @@ struct SketchInspector: View {
         var polygonSides = 6, polygonOrientation = SketchDraft.PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
         var polygonX = "0", polygonY = "0", polygonDiameter: String
         var roundedPlacement: SketchDraft.RectanglePlacement
+        var roundedAngled = false, roundedAngle = "30"
         var roundedX = "0", roundedY = "0", roundedWidth: String, roundedHeight: String, roundedRadius: String
 
         init(unit: LengthUnit, defaultPlacement: SketchDraft.RectanglePlacement) {
@@ -3472,7 +3496,10 @@ struct SketchInspector: View {
                     case .dimensionedKeyway: keywayInputsExpanded = true; field = .keywayX
                     case .dimensionedSplinedShaft: splinedInputsExpanded = true; field = .splinedX
                     case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
-                    case .roundedRectangle: roundedInputsExpanded = true; field = .roundedX
+                    case .roundedRectangle, .angledRoundedRectangle:
+                        roundedInputsExpanded = true
+                        inputs.roundedAngled = request.input == .angledRoundedRectangle
+                        field = inputs.roundedAngled ? .roundedAngle : .roundedX
                     }
                     Task { @MainActor in
                         await Task.yield()
@@ -3737,20 +3764,31 @@ struct SketchInspector: View {
                     Button("Add Regular Polygon", action: positionedRegularPolygon)
                 }
             }.id(SketchTools.PrecisionInput.regularPolygon).onSubmit(positionedRegularPolygon)
-            DisclosureGroup("Rounded Rectangle", isExpanded: $roundedInputsExpanded) {
-                VStack(alignment: .leading, spacing: 7) {
-                    rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
-                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                        rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement,
-                                            x: $inputs.roundedX, y: $inputs.roundedY, xInput: .roundedX, yInput: .roundedY)
-                        precisionRow("Overall width", label: "Rounded rectangle width", value: $inputs.roundedWidth, input: .roundedWidth)
-                        precisionRow("Overall height", label: "Rounded rectangle height", value: $inputs.roundedHeight, input: .roundedHeight)
-                        precisionRow("Corner radius", label: "Rounded rectangle radius", value: $inputs.roundedRadius, input: .roundedRadius)
-                    }
-                    Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
-                }
-            }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
+            roundedRectangleInputs
         }
+    }
+
+    private var roundedRectangleInputs: some View {
+        DisclosureGroup("Rounded Rectangle", isExpanded: $roundedInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                rectangleDirectionPicker("Rounded rectangle", angled: $inputs.roundedAngled)
+                rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement,
+                                        x: $inputs.roundedX, y: $inputs.roundedY, xInput: .roundedX, yInput: .roundedY)
+                    precisionRow("Overall width", label: "Rounded rectangle width", value: $inputs.roundedWidth, input: .roundedWidth)
+                    precisionRow("Overall height", label: "Rounded rectangle height", value: $inputs.roundedHeight, input: .roundedHeight)
+                    precisionRow("Corner radius", label: "Rounded rectangle radius", value: $inputs.roundedRadius, input: .roundedRadius)
+                    if inputs.roundedAngled {
+                        rectangleAngleRow("Rounded rectangle", angle: $inputs.roundedAngle, field: .roundedAngle)
+                    }
+                }
+                if roundedInputsExpanded, inputs.roundedAngled {
+                    rectangleAnglePreview(placement: inputs.roundedPlacement, dimensions: Result { try roundedRectangleGeometry() })
+                }
+                Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
     }
 
     private var shaftInputs: some View {
@@ -4141,22 +4179,28 @@ struct SketchInspector: View {
             .help("Turn the width counterclockwise from +X. Use Axis Aligned for 0° or enter 330° for −30°.")
     }
 
+    nonisolated static func rectangleSpans(width: Double, height: Double, radius: Double, angle: Double) -> Point2 {
+        // Project the rectangle of corner centers, then add the circular extent on each axis.
+        let c = abs(cos(angle)), s = abs(sin(angle)), diameter = 2 * radius
+        let w = width - diameter, h = height - diameter
+        return Point2(w * c + h * s + diameter, h * c + w * s + diameter)
+    }
+
     @ViewBuilder private func rectangleAnglePreview(placement: SketchDraft.RectanglePlacement,
                                                     dimensions: Result<RectangleGeometry, Error>) -> some View {
         switch dimensions {
         case .success(let size):
             if let angle = size.angle?.value {
-                let width = size.width.value, height = size.height.value
-                let c = abs(cos(angle)), s = abs(sin(angle))
-                let xSpan = width * c + height * s, ySpan = height * c + width * s
+                let width = size.width.value, height = size.height.value, radius = size.radius.value
+                let spans = Self.rectangleSpans(width: width, height: height, radius: radius, angle: angle)
                 HStack(spacing: 10) {
-                    rectangleDiagram(width: width, height: height, angle: angle, placement: placement,
-                                     span: max(xSpan, ySpan))
+                    rectangleDiagram(width: width, height: height, radius: radius, angle: angle,
+                                     placement: placement, spans: spans)
                         .frame(width: 88, height: 88).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle))°")
-                        LabeledContent("X span", value: document.unit.formatEditableLength(xSpan))
-                        LabeledContent("Y span", value: document.unit.formatEditableLength(ySpan))
+                        LabeledContent("X span", value: document.unit.formatEditableLength(spans.x))
+                        LabeledContent("Y span", value: document.unit.formatEditableLength(spans.y))
                     }.font(.caption).monospacedDigit()
                 }
                 Text(placement == .center
@@ -4172,23 +4216,26 @@ struct SketchInspector: View {
         }
     }
 
-    private func rectangleDiagram(width: Double, height: Double, angle: Double,
-                                  placement: SketchDraft.RectanglePlacement, span: Double) -> some View {
+    private func rectangleDiagram(width: Double, height: Double, radius: Double, angle: Double,
+                                  placement: SketchDraft.RectanglePlacement, spans: Point2) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
+        // Keep the original corner anchor in view even when the fillet removes it.
+        let frame = placement == .center ? spans : Self.rectangleSpans(width: width, height: height, radius: 0, angle: angle)
         return Canvas { context, size in
-            let scale = (Double(min(size.width, size.height)) - 12) / span
+            let scale = (Double(min(size.width, size.height)) - 12) / max(frame.x, frame.y)
             guard scale > 0 else { return }
             let w = width * scale, h = height * scale
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.scaleBy(x: 1, y: -1)
-            let rotation = CGAffineTransform(rotationAngle: angle)
-            let profile = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-            context.stroke(Path(profile.applying(rotation)), with: .color(guide),
-                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            let projected = spans * scale
+            let bounds = CGRect(x: -projected.x / 2, y: -projected.y / 2, width: projected.x, height: projected.y)
+            context.stroke(Path(bounds), with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             context.rotate(by: .radians(angle))
-            context.fill(Path(profile), with: .color(ink.opacity(0.2)))
-            context.stroke(Path(profile), with: .color(ink), lineWidth: 1.25)
-            let anchor = placement == .center ? CGPoint.zero : profile.origin
+            let box = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+            let profile = Path(roundedRect: box, cornerRadius: radius * scale)
+            context.fill(profile, with: .color(ink.opacity(0.2)))
+            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            let anchor = placement == .center ? CGPoint.zero : box.origin
             let end = CGPoint(x: w / 2, y: anchor.y)
             var arrow = Path()
             arrow.move(to: anchor)
@@ -4235,6 +4282,14 @@ struct SketchInspector: View {
 
     private var precisionDimensionLabels: [CADID: String] {
         var labels: [CADID: String] = [:]
+        for (index, rectangle) in session.draft.angledRoundedRectangles().enumerated() {
+            let name = "Rounded rectangle \(index + 1)"
+            labels[rectangle.anchor] = "\(name) anchor"
+            labels[rectangle.width] = "\(name) width"
+            labels[rectangle.height] = "\(name) height"
+            labels[rectangle.radius] = "\(name) radius"
+            if let angle = rectangle.angle { labels[angle] = "\(name) width angle" }
+        }
         for (index, rectangle) in session.draft.angledRectangles().enumerated() {
             let name = "Rectangle \(index + 1)"
             labels[rectangle.anchor] = "\(name) anchor"
@@ -4653,6 +4708,7 @@ struct SketchInspector: View {
     private struct RectangleGeometry {
         let width, height: SketchDimensionInput
         let angle: SketchDimensionInput?
+        var radius = SketchDimensionInput(value: 0)
     }
 
     private func rectangleGeometry() throws -> RectangleGeometry {
@@ -4675,6 +4731,17 @@ struct SketchInspector: View {
         }
     }
 
+    private func roundedRectangleGeometry() throws -> RectangleGeometry {
+        let width = try length(inputs.roundedWidth, field: .roundedWidth, label: "width", range: SketchConstraint.linearDimensionRange)
+        let height = try length(inputs.roundedHeight, field: .roundedHeight, label: "height", range: SketchConstraint.linearDimensionRange)
+        let radius = try length(inputs.roundedRadius, field: .roundedRadius, label: "corner radius", range: Curve.supportedRadiusRange)
+        guard 2 * radius.value + SketchConstraint.linearDimensionRange.lowerBound <= min(width.value, height.value) else {
+            throw InputIssue(field: .roundedRadius, message: "Leave at least 0.001 mm of straight edge between rounded corners.")
+        }
+        let angle = inputs.roundedAngled ? try precisionAngle(inputs.roundedAngle, field: .roundedAngle) : nil
+        return RectangleGeometry(width: width, height: height, angle: angle, radius: radius)
+    }
+
     private func positionedRoundedRectangle() {
         guard !document.isSolvingSketchDraft else { return }
         attempt {
@@ -4682,18 +4749,9 @@ struct SketchInspector: View {
             let limit = session.draft.coordinateSpace.coordinateLimit
             let x = try length(inputs.roundedX, field: .roundedX, label: "\(prefix) X", range: -limit...limit)
             let y = try length(inputs.roundedY, field: .roundedY, label: "\(prefix) Y", range: -limit...limit)
-            let w = try length(inputs.roundedWidth, field: .roundedWidth, label: "width", range: SketchConstraint.linearDimensionRange)
-            let h = try length(inputs.roundedHeight, field: .roundedHeight, label: "height", range: SketchConstraint.linearDimensionRange)
-            let r = try length(inputs.roundedRadius, field: .roundedRadius, label: "corner radius", range: Curve.supportedRadiusRange)
-            guard 2 * r.value < min(w.value, h.value) else {
-                throw InputIssue(field: .roundedRadius, message: "Use a radius smaller than half the shorter side.")
-            }
-            document.editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
-                let dims = try draft.positionedRoundedRectangle(anchor: Point2(x.value, y.value), placement: placement,
-                                                                width: w.value, height: h.value, radius: r.value)
-                formulas[.coordinate(dims.anchor, 0)] = x.formula; formulas[.coordinate(dims.anchor, 1)] = y.formula
-                formulas[.scalar(dims.width)] = w.formula; formulas[.scalar(dims.height)] = h.formula; formulas[.scalar(dims.radius)] = r.formula
-            }
+            let size = try roundedRectangleGeometry()
+            document.addDimensionedRoundedRectangle(anchorX: x, anchorY: y, placement: placement, width: size.width,
+                                                    height: size.height, radius: size.radius, angle: size.angle)
         }
     }
 

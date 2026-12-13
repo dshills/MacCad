@@ -616,6 +616,12 @@ extension SketchDraft {
               Set(entities.map(\.id)).count == entities.count else { return [] }
         return AnalyticProfileRelations(self).angledRectangles(in: self).map(\.dimensions)
     }
+
+    public func angledRoundedRectangles() -> [RoundedRectangleDimensions] {
+        guard entities.count >= 15, constraints.contains(where: { $0.kind == .angle }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return AnalyticProfileRelations(self).angledRoundedRectangles(in: self).map(\.dimensions)
+    }
 }
 
 private extension SketchDraft {
@@ -637,10 +643,18 @@ private extension SketchDraft {
         var result = self
         if hasRectangles {
             for box in index.angledRectangles(in: self) {
-                let curves = try angledRectangleCurves(anchor: box.anchor, placement: box.placement, width: box.width,
-                                                      height: box.height, angle: box.angle, baseline: box.baseline,
-                                                      guideAlongWidth: box.guideAlongWidth, clockwise: box.clockwise)
+                let curves = try box.curves(in: self)
                 for (i, curve) in zip(box.indices, curves) { result.entities[i].curve = curve }
+            }
+            if hasRadius {
+                for rounded in index.angledRoundedRectangles(in: self) {
+                    let box = rounded.frame, frame = try box.curves(in: self)
+                    let curves = try roundedRectangleProfile(frame: frame, width: box.width, height: box.height,
+                                                             radius: rounded.radius, bearing: box.baseline + box.angle,
+                                                             clockwise: box.clockwise)
+                    for (i, curve) in zip(box.indices, frame) { result.entities[i].curve = curve }
+                    for (i, curve) in zip(rounded.indices, curves) { result.entities[i].curve = curve }
+                }
             }
         }
         guard hasRadius else { return result }
@@ -709,11 +723,17 @@ private struct AnalyticProfileRelations {
         let placement: SketchDraft.RectanglePlacement
         let width, height, angle, baseline: Double
         let guideAlongWidth, clockwise: Bool
+
+        func curves(in draft: SketchDraft) throws -> [Curve] {
+            try draft.angledRectangleCurves(anchor: anchor, placement: placement, width: width, height: height,
+                                             angle: angle, baseline: baseline, guideAlongWidth: guideAlongWidth,
+                                             clockwise: clockwise)
+        }
     }
 
     // Require all four directed joins, the diagonal and the shared guide
     // midpoint. A generic length or angle on a hand-drawn box is insufficient.
-    func angledRectangles(in draft: SketchDraft) -> [AngledRectangle] {
+    func angledRectangles(in draft: SketchDraft, construction: Bool = false) -> [AngledRectangle] {
         func next(_ id: CADID) -> CADID? { mate(.coincident, SketchRef(id, .end), .start) }
         var boxes: [AngledRectangle] = []
         for bearing in draft.constraints where bearing.kind == .angle && bearing.refs.count == 2 {
@@ -737,7 +757,7 @@ private struct AnalyticProfileRelations {
             let alongWidth = relation(.equalLength, [guide, first]) != nil
             let ids = [a, b, c, d], indices = (ids + [base, diagonal, center]).compactMap { positions[$0] }
             guard alongWidth || relation(.equalLength, [guide, second]) != nil, Set(indices).count == 7,
-                  indices.prefix(4).allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.prefix(4).allSatisfy({ draft.entities[$0].construction == construction }),
                   indices.suffix(3).allSatisfy({ draft.entities[$0].construction }),
                   indices.prefix(6).allSatisfy({ draft.entities[$0].curve.kind == .line }),
                   draft.entities[indices[6]].curve.kind == .point,
@@ -752,6 +772,51 @@ private struct AnalyticProfileRelations {
                                          placement: fixed.refs[0] == corner ? .lowerLeft : .center,
                                          width: width, height: height, angle: angle, baseline: baseline,
                                          guideAlongWidth: alongWidth, clockwise: cross < 0))
+        }
+        return boxes
+    }
+
+    struct AngledRoundedRectangle {
+        let dimensions: SketchDraft.RoundedRectangleDimensions
+        let frame: AngledRectangle
+        let indices: [Int]
+        let radius: Double
+    }
+
+    func angledRoundedRectangles(in draft: SketchDraft) -> [AngledRoundedRectangle] {
+        var boxes: [AngledRoundedRectangle] = []
+        for frame in angledRectangles(in: draft, construction: true) {
+            let guides = frame.dimensions.edgeIDs.map { SketchRef($0, .entity) }
+            let edges = guides.compactMap { guide in
+                draft.constraints.first {
+                    $0.kind == .pointOnCurve && $0.refs.count == 2 && $0.refs[1] == guide && $0.refs[0].role == .start
+                }?.refs[0].entityId
+            }
+            guard edges.count == 4 else { continue }
+            let corners = edges.compactMap { mate(.coincident, SketchRef($0, .end), .start) }
+            guard corners.count == 4 else { continue }
+            let first = SketchRef(corners[0], .entity)
+            let ids = zip(edges, corners).flatMap { [$0.0, $0.1] }, indices = ids.compactMap { positions[$0] }
+            guard Set(indices).count == 8, indices.allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
+                  let size = relation(.radius, [first]), case .scalar(let radius) = size.value else { continue }
+            // Require a complete tangent loop joined to every guide before
+            // moving a profile. A detached or hand-edited fillet stays free.
+            let quarter = frame.clockwise ? -Double.pi / 2 : Double.pi / 2
+            guard edges.indices.allSatisfy({ i in
+                guard draft.entities[indices[2 * i]].curve.kind == .line,
+                      case .arc(_, _, _, let turn) = draft.entities[indices[2 * i + 1]].curve,
+                      abs(turn - quarter) <= SketchSolver.angularTolerance,
+                      relation(.parallel, [SketchRef(edges[i], .entity), guides[i]]) != nil else { return false }
+                return i == 0 || relation(.equalRadius, [first, SketchRef(corners[i], .entity)]) != nil
+            }), ids.indices.allSatisfy({ i in
+                let pair = [SketchRef(ids[i], .end), SketchRef(ids[(i + 1) % 8], .start)]
+                return relation(.coincident, pair) != nil && relation(.tangentAtJoin, pair) != nil
+            }) else { continue }
+            let box = frame.dimensions
+            let dimensions = SketchDraft.RoundedRectangleDimensions(anchor: box.anchor, width: box.width, height: box.height,
+                                                                    radius: size.id, edgeIDs: ids, angle: box.angle)
+            boxes.append(AngledRoundedRectangle(dimensions: dimensions, frame: frame, indices: indices, radius: radius))
         }
         return boxes
     }

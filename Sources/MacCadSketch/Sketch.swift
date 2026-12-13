@@ -943,8 +943,9 @@ public struct SketchDraft: Equatable, Sendable {
         return circle.id
     }
 
-    public struct RoundedRectangleDimensions: Sendable {
+    public struct RoundedRectangleDimensions: Equatable, Sendable {
         public let anchor: CADID, width: CADID, height: CADID, radius: CADID, edgeIDs: [CADID]
+        public let angle: CADID?
     }
 
     /// Adds an analytic rounded boundary with independent overall dimensions and a common corner radius.
@@ -956,7 +957,12 @@ public struct SketchDraft: Equatable, Sendable {
 
     @discardableResult
     public mutating func positionedRoundedRectangle(anchor: Point2, placement: RectanglePlacement,
-                                                    width: Double, height: Double, radius: Double) throws -> RoundedRectangleDimensions {
+                                                    width: Double, height: Double, radius: Double,
+                                                    angle: Double? = nil) throws -> RoundedRectangleDimensions {
+        if let angle {
+            return try angledRoundedRectangle(anchor: anchor, placement: placement, width: width, height: height,
+                                              radius: radius, angle: angle)
+        }
         guard SketchConstraint.linearDimensionRange.contains(width), SketchConstraint.linearDimensionRange.contains(height),
               Curve.supportedRadiusRange.contains(radius) else {
             throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm and a radius from 0.001 to 100,000 mm.")
@@ -1027,7 +1033,65 @@ public struct SketchDraft: Equatable, Sendable {
                                              upper: (upperRight, right, top))
         constraints += additions
         return RoundedRectangleDimensions(anchor: position, width: drivingWidth.id, height: drivingHeight.id,
-                                          radius: drivingRadius.id, edgeIDs: profile.map(\.id))
+                                          radius: drivingRadius.id, edgeIDs: profile.map(\.id), angle: nil)
+    }
+
+    /// The four construction sides meet at the virtual corners, independent of
+    /// the common radius. Trim each side symmetrically and turn into the next.
+    func roundedRectangleProfile(frame: [Curve], width: Double, height: Double, radius: Double,
+                                 bearing: Double, clockwise: Bool) throws -> [Curve] {
+        guard Curve.supportedRadiusRange.contains(radius) else {
+            throw SketchError.invalid("Enter a corner radius from 0.001 to 100,000 mm.")
+        }
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        guard min(width, height) >= 2 * radius + minimum else {
+            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent rounded corners.")
+        }
+        let rotation = SketchRotation(angle: bearing, pivot: .zero)
+        let up = clockwise ? -rotation.y : rotation.y
+        let directions = [rotation.x, up, -rotation.x, -up]
+        let turn = (clockwise ? -1.0 : 1.0) * .pi / 2
+        var curves: [Curve] = []
+        for i in 0..<4 {
+            guard case .line(let a, let b) = frame[i] else { throw SketchError.invalid("Missing rectangle guide.") }
+            let half = max(minimum, (i.isMultiple(of: 2) ? width : height) - 2 * radius) / 2
+            let middle = (a + b) / 2, span = half * directions[i]
+            let center = middle + span + radius * directions[(i + 1) % 4]
+            let start = Curve.positiveAngle(bearing + Double(i - 1) * turn)
+            curves.append(.line(middle - span, middle + span))
+            curves.append(.arc(center: center, radius: radius, startAngle: start, sweep: turn))
+        }
+        guard curves.allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("The rounded edges are too small for their sketch coordinates.")
+        }
+        return curves
+    }
+
+    private mutating func angledRoundedRectangle(anchor: Point2, placement: RectanglePlacement, width: Double,
+                                                 height: Double, radius: Double, angle: Double) throws -> RoundedRectangleDimensions {
+        var frame = SketchDraft(coordinateSpace: coordinateSpace)
+        let box = try frame.angledRectangle(anchor: anchor, placement: placement, width: width, height: height, angle: angle)
+        for i in frame.entities.indices { frame.entities[i].construction = true }
+        let curves = try roundedRectangleProfile(frame: frame.entities.map(\.curve), width: width, height: height,
+                                                 radius: radius, bearing: angle, clockwise: false)
+        let profile = curves.map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && curves.contains { $0.coincidesWithWholeCurve(existing.curve) }
+        }) else { throw SketchError.invalid("A rounded rectangle edge would coincide with an existing profile curve.") }
+        let ids = profile.map(\.id), first = profile[1].wholeReference
+        let drivingRadius = SketchConstraint(.radius, [first], .scalar(radius))
+        let joins = Self.closedLoopCoincidences(ids)
+        var links = joins + joins.map { SketchConstraint(.tangentAtJoin, $0.refs) }
+        for i in box.edgeIDs.indices {
+            let guide = SketchRef(box.edgeIDs[i], .entity)
+            links.append(SketchConstraint(.parallel, [profile[2 * i].wholeReference, guide]))
+            links.append(SketchConstraint(.pointOnCurve, [SketchRef(ids[2 * i], .start), guide]))
+            if i > 0 { links.append(SketchConstraint(.equalRadius, [first, profile[2 * i + 1].wholeReference])) }
+        }
+        entities += profile + frame.entities
+        constraints += frame.constraints + [drivingRadius] + links
+        return RoundedRectangleDimensions(anchor: box.anchor, width: box.width, height: box.height,
+                                          radius: drivingRadius.id, edgeIDs: ids, angle: box.angle)
     }
 
     public enum PolygonOrientation: String, CaseIterable, Sendable {

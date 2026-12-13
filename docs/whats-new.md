@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 161 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 162 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Orient rounded ports
+
+[Angled Rounded Rectangle](sketching.md#rotate-a-rounded-rectangle) gives a rounded outline an editable direction. Compare the two rows of openings on [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor) as you adjust their direction and corner radius.
 
 ## Turn a rectangle around its center or corner
 
