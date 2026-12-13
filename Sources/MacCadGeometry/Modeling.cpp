@@ -12699,6 +12699,78 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
     }
     return std::isfinite(minimum) ? fraction : -1;
 }
+
+// The difference of the two parallel annuli is itself a disk or annulus.
+// Its product with the cap interval contains exactly the translations at
+// which the stocks touch or overlap. Minimize distance to that product.
+double obliqueCylinderStation(const RoundStock &a, const RoundStock &b, const gp_Vec &travel) {
+    const gp_Vec axis(a.axis), offset(a.start, b.start);
+    const double rise = travel.Dot(axis), z = offset.Dot(axis);
+    const double end = z + b.length * a.axis.Dot(b.axis);
+    const double low = std::min(z, end) - a.length, high = std::max(z, end);
+    const double inner = std::max(a.bore - b.radius, b.bore - a.radius);
+    const double outer = a.radius + b.radius;
+    const auto slide = travel - axis * rise;
+    const double run = slide.Magnitude();
+    if (run <= 1e-14 * travel.Magnitude()) { return -1; }
+    const auto direction = slide / run;
+    const auto radial = offset - axis * z;
+    const double along = radial.Dot(direction), height = radial.Crossed(direction).Magnitude();
+    const auto radius = [&](double t) { return std::hypot(run * t - along, height); };
+    const auto axialGap = [&](double t) { return t * rise - std::clamp(t * rise, low, high); };
+    const auto gap = [&](double t) {
+        const double r = radius(t);
+        return std::hypot(r - std::clamp(r, inner, outer), axialGap(t));
+    };
+    std::vector<double> cuts{0, 1};
+    const auto split = [&](double t) { if (t > 0 && t < 1) { cuts.push_back(t); } };
+    split(low / rise);
+    split(high / rise);
+    split(along / run);
+    // Split at each change in contact type. Outside the outer cylinder
+    // squared gap is convex. Inside the bore its second derivative, divided
+    // by two, is run² (1 - inner * height² / r³) plus rise² when the caps
+    // are apart. Split at its zero too, making the derivative monotone.
+    const double turn = std::cbrt(inner * height * height * run * run / travel.SquareMagnitude());
+    for (double r : {inner, outer, turn}) {
+        if (r <= height) { continue; }
+        const double chord = std::sqrt((r - height) * (r + height));
+        split((along - chord) / run);
+        split((along + chord) / run);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    double minimum = std::min(gap(0), gap(1)), station = 0;
+    const auto consider = [&](double t) {
+        const double value = gap(t);
+        if (value < minimum) { minimum = value; station = t; }
+    };
+    for (size_t i = 1; i < cuts.size(); ++i) {
+        double left = cuts[i - 1], right = cuts[i];
+        if (left == right) { continue; }
+        consider(left);
+        consider(right);
+        const double middle = (left + right) / 2, r = radius(middle);
+        // Prefer an interior overlap to a zero-distance grazing contact.
+        if (low < middle * rise && middle * rise < high && inner < r && r < outer) { return middle; }
+        if (r >= inner && r <= outer) { continue; }
+        const double boundary = r < inner ? inner : outer;
+        // On a concave interval the endpoints already cover the minimum.
+        // On a convex one, bisect the derivative to locate its minimum.
+        for (int j = 0; j < 60; ++j) {
+            const double t = (left + right) / 2;
+            if (t == left || t == right) { break; }
+            const double d = radius(t);
+            if (d == 0) { break; }
+            const double slope = rise * axialGap(t) + run * (run * t - along) * ((d - boundary) / d);
+            if (slope < 0) { left = t; } else { right = t; }
+        }
+        consider((left + right) / 2);
+    }
+    // Re-evaluating either half of a split can put the same minimum
+    // a few ulps inside it. Do not spend another split on that pose.
+    const double shift = std::min(station, 1 - station) * travel.Magnitude();
+    return shift > 1e-12 ? station : 0;
+}
 }
 
 MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint travel, double *fraction) {
@@ -12708,6 +12780,14 @@ MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, M
     *fraction = -1;
     return guarded([&] {
         const auto pin = rightCylinderStock(moving->solid);
+        const gp_Vec translation = toVec(travel);
+        if (pin && std::abs(translation.Dot(gp_Vec(pin->axis))) > 1e-14 * translation.Magnitude()) {
+            const auto post = rightCylinderStock(fixed->solid);
+            if (post && pin->axis.IsParallel(post->axis, 1e-14)) {
+                *fraction = obliqueCylinderStation(*pin, *post, translation);
+            }
+            return status();
+        }
         if (pin && !pin->bore) {
             *fraction = pinPrismStation(*pin, fixed->solid, pin->start, pin->axis, 0, toVec(travel));
         } else if (const auto post = rightCylinderStock(fixed->solid)) {

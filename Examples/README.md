@@ -1557,3 +1557,13 @@ Change `return_radius` from **3.5 to 6 mm**. In **Front** view the three 6.5 mm 
 | [![Turquoise spherical sleeve between blue flanges](screenshots/127-adhara-sleeve.png)](screenshots/127-adhara-sleeve.png) | [![Cutaway showing both open ends and the thicker sleeve](screenshots/127-adhara-section.png)](screenshots/127-adhara-section.png) |
 
 Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphere shrinks from **Ø76 to Ø70 mm**. The Ø80 mm outside stays put and the copper seats remain **48 mm** apart. Check the radial wall with **Measure → Wall Thickness** at the equator.
+
+### 128 Acrux Incline Gauge
+
+[Editable gauge](128%20Acrux%20Incline%20Gauge.maccad) · [Check a diagonal slide](../docs/solid-modeling.md#check-a-diagonal-slide) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Climb at 24 mm | Closest approach at 42.37 mm |
+| --- | --- |
+| [![Copper sleeve on a blue carriage above a brass bush](screenshots/128-acrux-start.png)](screenshots/128-acrux-start.png) | [![Front view of the two rims as the sleeve clears the bush](screenshots/128-acrux-closest.png)](screenshots/128-acrux-closest.png) |
+
+Check **Climb** to **74 mm** with **Gap against → Reference bush**. At a **0.13 mm** minimum, Quick misses the tight spot. Adaptive detects a shortfall. Reduce the minimum to **0.125 mm** and the full stroke clears. Set **Climb** to **42.37 mm** and measure **Travelling sleeve** to **Reference bush** to see the closest points.

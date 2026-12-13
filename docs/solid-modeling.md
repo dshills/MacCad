@@ -378,7 +378,7 @@ For a tapered shoe, wedge or other convex solid with up to 32 flat faces and 90 
 
 On [Aludra](../Examples/README.md#114-aludra-precision-slide), the orange hexagon rides between two steel rails. Set **Traverse** to **125 mm** and check **Datum rail** at **0.125 mm**. All four intervals clear. At **0.13 mm** the shoe is already too close at the starting position.
 
-When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. Skew travel and more general profiles use the broader interval checks.
+When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. For diagonal travel, two parallel cylinders have a separate check. Other profiles use the general interval checks.
 
 A round pin or a tube with one concentric through bore can also slide sideways past other stationary solids. The outside sweeps two semicircles joined by straight sides. The part of the bore that stays empty is the overlap of the two end openings. Once the stroke reaches the bore diameter, no open area remains inside the sweep.
 
@@ -387,6 +387,14 @@ Try [Umbra](../Examples/README.md#122-umbra-bore-gauge). The 56 mm opening trave
 For two parallel tubes sliding sideways, Adaptive checks where their axes come closest. If one fits inside the other, the narrowest gap inside the bore occurs at an endpoint. If the smaller tube crosses the larger wall, Adaptive also searches for a position within that wall. These checks include a constant axial separation when the end faces sit at different heights.
 
 On [Umbra’s outboard probe](../Examples/README.md#find-the-tight-spot-between-samples), the ring and the small brass tube have a 0.125 mm outside gap at **Scan 42.37 mm**. The five Quick positions fall on either side of this minimum.
+
+#### Check a diagonal slide
+
+When a pin or tube travels diagonally past a parallel pin or tube, its radial clearance and the separation of its end faces change together. Adaptive finds the closest position along each interval. It checks the outer walls, the ends and any concentric through bores. A passage through the middle of a bore can be clear even when the rims collide partway through the stroke. The axes must remain parallel.
+
+Open [Acrux](../Examples/README.md#128-acrux-incline-gauge) and check **Climb** to **74 mm** against **Reference bush**. At **42.37 mm** the radial and axial gaps are each about **0.0884 mm**. The straight-line distance between the rims is **0.125 mm**. Quick misses the shortfall at **0.13 mm**.
+
+#### Inspect a rounded stop
 
 On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
 

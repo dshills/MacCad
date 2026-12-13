@@ -1223,6 +1223,8 @@ For a tube moving sideways, open [Umbra](../Examples/README.md#122-umbra-bore-ga
 
 On the same stroke, select **Outboard probe** instead. At `minimumClearanceMM: 0.13`, `adaptive: false` yields five samples with no shortfalls. With Adaptive enabled, expect `belowMinimum` and a first sampled violation around 41.718 mm. The sample at 42.37 mm contains a 0.125 mm gap. Run again with that minimum to confirm `clear`.
 
+For [Acrux](../Examples/README.md#128-acrux-incline-gauge), use **Climb**, `target: 74` and the **Reference bush** ID as `clearanceBodyID`. With `minimumClearanceMM: 0.13`, the five Quick poses miss the shortfall. Adaptive returns `belowMinimum`. Look for the 0.125 mm reading at position 42.37. Repeat at `minimumClearanceMM: 0.125` to verify `clear`. Use `maccad_set_motion` at 42.37 and `maccad_measure` with `kind: "clearance"` on **Travelling sleeve** and **Reference bush** to see both rim points.
+
 For a polygon slide, open [Aludra](../Examples/README.md#114-aludra-precision-slide). Call `maccad_check_travel` for **Traverse** with `target: 125`, the **Datum rail** ID as `clearanceBodyID` and `minimumClearanceMM: 0.125`. Expect `clear` across four intervals. At `0.13` expect `belowMinimum` at 25 mm and no sampled overlap. Use `maccad_measure` with `kind: "clearance"` between **Hex shoe** and **Datum rail** to check the gap at either end.
 
 To check a tapered shoe, use `maccad_edit_feature` to replace **Hex shoe** with a copy of its feature record with `parameters.draftAngle` set to `0.2792526803190927` (16° in radians). Repeat the travel checks at the new revision. The top narrows while the base still sets the same 0.125 mm gap.

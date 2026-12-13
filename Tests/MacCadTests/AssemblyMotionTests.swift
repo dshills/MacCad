@@ -342,9 +342,47 @@ final class AssemblyMotionTests: XCTestCase {
         let outside = try await slide(ring, probe, from: 100, to: 0, minimum: 0.101)
         XCTAssertTrue(outside.contains { abs($0.value - closest) < 1e-9 && !$0.report.shortfalls.isEmpty })
         let tilted = try await service.pinSlideStation(sleeve.scene.solid, past: ring.scene.solid, travel: SIMD3(80, 0, 0.1))
-        XCTAssertNil(tilted)
+        XCTAssertEqual(try XCTUnwrap(tilted), 8.05 / 80, accuracy: 1e-10)
         let skew = try await service.pinSlideStation(pin.scene.solid, past: ring.scene.solid, travel: SIMD3(80, 0, 0.1))
-        XCTAssertNil(skew)
+        XCTAssertEqual(try XCTUnwrap(skew), 8.05 / 80, accuracy: 1e-10)
+        let unsupported = try await service.pinSlideStation(pin.scene.solid, past: corner.scene.solid, travel: SIMD3(80, 0, 0.1))
+        XCTAssertNil(unsupported)
+    }
+
+    func testDiagonalRoundSlideFindsBothInnerAndOuterRimMinima() async throws {
+        let service = geometry
+        func cylinder(_ point: Point2, _ radii: [Double], top: Double) async throws -> EvaluatedBody {
+            let profile = SketchDraft(entities: radii.map { SketchEntity(.circle(center: point, radius: $0)) })
+            let stock = try await service.extrude(profile, frame: SketchFrame(.xy), start: top - 2, distance: 2)
+            let scene = try await service.scene(for: XCTUnwrap(stock.first?.solid))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+        let sleeve = try await cylinder(.zero, [1, 0.5], top: 2)
+        let boss = try await cylinder(Point2(12, 3), [2], top: 6.4)
+        let ring = try await cylinder(Point2(0, 3), [10, 8], top: 2.4)
+        let axis = AssemblyAxis(origin: .zero, direction: simd_normalize(SIMD3(1, 0, 1)))
+        let travel = 10 * sqrt(2.0)
+        // At each closest approach the centers are 5 mm apart in plan
+        // (3-4-5 triangle). The 2 mm radial gap balances 1.6 mm axially.
+        let limit = hypot(2.0, 1.6)
+        for (fixed, x) in [(boss, 8.0), (ring, 4.0)] {
+            func check(_ from: Double, _ to: Double, minimum: Double) async throws -> [AssemblyInterference.Sample] {
+                try await AssemblyInterference.checkMotion(from: from, to: to, moving: [sleeve.id],
+                    sampling: .linear, gapRule: .init(minimum: minimum, bodyID: nil), using: service) { value in
+                    let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis.direction),
+                                                 translation: value * axis.direction)
+                    return ([try await pose.placed(sleeve, using: service), fixed],
+                            .init(axis: axis, placements: [sleeve.id: pose], translating: [], axialPosition: value))
+                }
+            }
+            for (a, b) in [(0.0, travel), (travel, 0.0)] {
+                let clear = try await check(a, b, minimum: limit)
+                XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+                let tight = try await check(a, b, minimum: limit + 0.001)
+                XCTAssertEqual(AssemblyInterference.travelCoverage(tight), .belowMinimum)
+                XCTAssertTrue(tight.contains { abs($0.value - x * sqrt(2.0)) < 1e-8 && !$0.report.shortfalls.isEmpty })
+            }
+        }
     }
 
     func testOrbitingPinChecksClosestApproachBetweenStationsInEitherDirection() async throws {

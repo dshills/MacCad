@@ -565,9 +565,9 @@ public enum AssemblyInterference {
                             continue
                         }
                     }
-                    // The axial gap is constant when a round post crosses
-                    // a parallel extrusion sideways. Probe the critical pose
-                    // even if it falls between the broad-phase samples.
+                    // Parallel round stocks can approach on a diagonal.
+                    // A transverse pin can also cross a general extrusion.
+                    // Probe the closest pose between broad-phase samples.
                     if a.body.motion == .translate, b.body.motion == .fixed,
                        let fraction = try await geometry.pinSlideStation(a.body.solid, past: b.body.solid,
                                                                         travel: travel * axis.direction) {
