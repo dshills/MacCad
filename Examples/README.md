@@ -28,6 +28,7 @@
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
+| Compare materials | [Recolor the Kitalpha dial](#168-kitalpha-regulator) | [Body finishes](../docs/solid-modeling.md#solid-appearance) |
 | Wind flat stock | [Change the gauge on Hamal](#167-hamal-strip-spring) | [Rectangular strip](../docs/solid-modeling.md#wind-a-rectangular-strip) |
 | Spread parts through a bend | [Vary the gaps on Tarazed](#166-tarazed-spacing-track) | [Vary Pitch](../docs/solid-modeling.md#vary-path-pattern-pitch) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
@@ -2084,3 +2085,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. On a copy, recall **Saved Views → Copper winding**. Look for the flat end of the copper strip just above the lower saddle.
 2. Return to the model and change `gauge` from **2 mm** to **3.5 mm** in **Model → Parameters…**. Recall the saved view again. The gaps narrow while the width stays **8 mm** and the pitch stays **6 mm**.
 3. Use **Measure → Interference** on **Flat winding** and **Retainer**. Clearance falls from about **1.001 mm** to **0.252 mm**. The sleeve still has **1.3 mm** of radial clearance.
+
+### 168 Kitalpha Regulator
+
+[Editable regulator](168%20Kitalpha%20Regulator.maccad) · [Body finishes](../docs/solid-modeling.md#solid-appearance) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [MCP](../docs/mcp.md#compare-body-finishes)
+
+| Racing Enamel | Anodized Blue |
+| --- | --- |
+| [![Green enamel ring around five exposed gears with gold indices and a red sweep hand](screenshots/168-kitalpha.png)](screenshots/168-kitalpha.png) | [![The same regulator with a blue chapter ring and green bridge inlays](screenshots/168-kitalpha-blue.png)](screenshots/168-kitalpha-blue.png) |
+
+1. Open a copy and recall **Saved Views → Emerald dial**. Compare the polished gold center wheel with the satin bronze wheels above and below it.
+2. Return to the model and select **Chapter ring** in the body list. In **Appearance**, choose **Anodized Blue**. Recall **Emerald dial**. Only the ring beneath the minute marks changes color.
+3. Try the **Crown detail** view to see the brushed titanium case and the fluted crown. **Chapter ring** gives a nearly straight-on view of all 60 minute marks.

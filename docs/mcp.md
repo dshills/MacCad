@@ -58,7 +58,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
-| Present a design | [Camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
+| Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
 ## Work with documents and geometry
 
@@ -1684,9 +1684,28 @@ Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-explode
 
 Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 256 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
 
-### Render a native Studio image
+### Compare body finishes
 
-To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.
+To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Use the exact preset name from the table or `default` to clear the override.
+
+| Look | `appearance` |
+| --- | --- |
+| Cool metals | `steel`, `polishedSteel`, `aluminum`, `brushedAluminum`, `brushedTitanium`, `castIron` |
+| Warm metals | `brass`, `copper`, `satinBronze`, `polishedGold` |
+| Anodized finishes | `anodizedBlue`, `anodizedBlack`, `anodizedRed` |
+| Ceramic and enamel | `ceramicIvory`, `racingEnamel` (glossy deep green) |
+| Plastics and rubber | `plastic`, `texturedNylon` (graphite), `rubber` |
+
+Try [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) on a copy. Open it with `maccad_open_document`, then pick two visible bodies from `maccad_get_model` under `manifest.bodies`. [Export a Studio image](#render-a-native-studio-image), then substitute the body IDs in these `maccad_preview_plan` steps.
+
+```json
+[
+  {"command":"maccad_set_body","arguments":{"body":"<first ID>","appearance":"racingEnamel"}},
+  {"command":"maccad_set_body","arguments":{"body":"<second ID>","appearance":"polishedGold"}}
+]
+```
+
+When the plan is ready, check `results[].appearance` for the proposed finishes. Apply it and export another PNG at the same camera angle and lighting. Compare the green and gold against the first image. Save the document to keep the finishes.
 
 For a custom finish, omit `appearance` and send `customFinish` with an opaque sRGB `hex`, `metallic` from 0 to 1 and `roughness` from 0.01 to 1. This plan step changes the [Pictor selector](../Examples/README.md#95-pictor-sample-dial) to gold. Substitute the body ID for `Selector` from `maccad_get_model`.
 
@@ -1694,7 +1713,7 @@ For a custom finish, omit `appearance` and send `customFinish` with an opaque sR
 {"command":"maccad_set_body","arguments":{"body":"<selector ID>","customFinish":{"hex":"#FFA811","metallic":0.9,"roughness":0.27}}}
 ```
 
-Read the result in `manifest.bodies[].appearance`. A custom finish returns the three fields together, a preset returns its name, and Default omits the field.
+Read the applied finish in `manifest.bodies[].appearance`. A custom finish returns the three fields together and a preset returns its name. Default appears as `"default"` in the plan step and omits the field in the manifest.
 
 To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
 
@@ -1703,6 +1722,8 @@ To finish a group in one edit, provide the first `body` and up to 255 distinct `
 ```
 
 Use [Pictor](../Examples/README.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
+
+### Render a native Studio image
 
 Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.
 

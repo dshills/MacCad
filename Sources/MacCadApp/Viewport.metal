@@ -135,6 +135,36 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
     return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w};
 }
 
+// Signed lattice values are deterministic in body space. Fade each scale as
+// its detail approaches one pixel, including at oblique viewing angles.
+static float finishValue(uint cell) {
+    cell = (cell ^ (cell >> 16)) * 0x7feb352du;
+    cell = (cell ^ (cell >> 15)) * 0x846ca68bu;
+    return float(cell >> 8) * (2.0 / 16777216.0) - 1.0;
+}
+
+static float brushedGrain(float coordinate, float footprint) {
+    const uint i = as_type<uint>(int(floor(coordinate)));
+    const float blend = smoothstep(0.0, 1.0, fract(coordinate));
+    return mix(finishValue(i), finishValue(i + 1u), blend) * (1.0 - smoothstep(0.32, 0.95, footprint));
+}
+
+static float nylonGrain(float3 coordinate) {
+    const float3 footprint = fwidth(coordinate);
+    const float fade = 1.0 - smoothstep(0.32, 0.95, max3(footprint.x, footprint.y, footprint.z));
+    if (fade == 0.0) { return 0.0; }
+    const uint3 cell = as_type<uint3>(int3(floor(coordinate)));
+    const float3 t = smoothstep(0.0, 1.0, fract(coordinate));
+    const uint dy = 0x9e3779b9u, dz = 0x85ebca6bu;
+    const uint key = cell.x + cell.y * dy + cell.z * dz;
+    const float4 corners = float4(finishValue(key), finishValue(key + dy), finishValue(key + dz), finishValue(key + dy + dz));
+    const uint next = key + 1u;
+    const float4 adjacent = float4(finishValue(next), finishValue(next + dy), finishValue(next + dz), finishValue(next + dy + dz));
+    const float4 alongX = mix(corners, adjacent, t.x);
+    const float2 alongY = mix(alongX.xz, alongX.yw, t.y);
+    return fade * mix(alongY.x, alongY.y, t.z);
+}
+
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
                             float4 visibility, float4 reflectedScene, float3 indirect = float3(0)) {
@@ -151,22 +181,40 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
-    if (style.response.w > 0.0) {
+    float2 surface = style.response.xy;
+    if (style.response.w == 1.0) {
         // Parallel polishing marks in model space. Filter away unresolved bands at a distance.
         const float across = v.grainCoordinate;
         const float footprint = fwidth(across);
         const float grain = sin(19.0 * across) * (1.0 - smoothstep(0.06, 0.17, footprint))
                           + 0.6 * sin(47.0 * across + 1.3) * (1.0 - smoothstep(0.025, 0.067, footprint));
         color *= 1.0 + 0.055 * grain;
+    } else if (style.response.w == 2.0) {
+        const float across = v.grainCoordinate, footprint = fwidth(across);
+        const float grain = 0.70 * brushedGrain(across * 6.0, footprint * 6.0)
+                          + 0.65 * brushedGrain(across * 15.0 + 37.0, footprint * 15.0)
+                          + 0.75 * brushedGrain(across * 43.0 + 101.0, footprint * 43.0);
+        color *= 1.0 + 0.048 * grain;
+        surface.y -= 0.052 * grain;
+    } else if (style.response.w == 3.0) {
+        // Solid vertices carry local millimeters in RGB. A volume texture
+        // crosses face boundaries without UV seams or a preferred direction.
+        // Rotate the coarser lattice away from the principal axes and layer a
+        // finer stipple over it to avoid regular rows on a flat molded face.
+        const float3x3 rotation = float3x3(float3(1, 2, 2), float3(2, 1, -2), float3(-2, 2, -1));
+        const float grain = 0.70 * nylonGrain(rotation * v.color.rgb * (7.5 / 3.0))
+                          + 0.78 * nylonGrain(v.color.rgb * 22.0);
+        color *= 1.0 + 0.11 * grain;
+        surface.y -= 0.075 * grain;
     }
-    if (lighting.enabled != 0.0 && style.response.y > 0.0) {
+    if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        const float3 radiance = studioRadiance(color, normal, towardEye, style.response.xy, lighting, visibility, reflectedScene, indirect);
+        const float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, indirect);
         return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
-    float metallic = style.response.x, roughness = style.response.y;
+    float metallic = surface.x, roughness = surface.y;
     if (roughness == 0.0) { return float4(color * (0.38 + 0.62 * diffuse), v.color.a); }
 
     float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);

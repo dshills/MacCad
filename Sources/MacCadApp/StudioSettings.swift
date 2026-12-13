@@ -336,6 +336,14 @@ extension BodyAppearancePreset {
         case .polishedSteel: "Polished Steel"
         case .anodizedBlue: "Anodized Blue"
         case .castIron: "Cast Iron"
+        case .brushedTitanium: "Brushed Titanium"
+        case .satinBronze: "Satin Bronze"
+        case .polishedGold: "Polished Gold"
+        case .anodizedBlack: "Anodized Black"
+        case .anodizedRed: "Anodized Red"
+        case .ceramicIvory: "Ceramic Ivory"
+        case .racingEnamel: "Racing Enamel"
+        case .texturedNylon: "Textured Nylon"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -355,6 +363,14 @@ extension BodyAppearancePreset {
         case .copper: (SIMD3(0.94, 0.53, 0.34), 0.95, 0.27)
         case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)
+        case .brushedTitanium: (SIMD3(0.59, 0.63, 0.68), 0.90, 0.39)
+        case .satinBronze: (SIMD3(0.77, 0.50, 0.29), 0.88, 0.43)
+        case .polishedGold: (SIMD3(1.00, 0.81, 0.40), 0.99, 0.10)
+        case .anodizedBlack: (SIMD3(0.16, 0.18, 0.21), 0.61, 0.33)
+        case .anodizedRed: (SIMD3(0.78, 0.12, 0.10), 0.66, 0.32)
+        case .ceramicIvory: (SIMD3(0.95, 0.91, 0.81), 0, 0.23)
+        case .racingEnamel: (SIMD3(0.035, 0.325, 0.235), 0, 0.12)
+        case .texturedNylon: (SIMD3(0.235, 0.25, 0.27), 0, 0.86)
         case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }
     }

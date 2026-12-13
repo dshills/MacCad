@@ -129,7 +129,14 @@ final class ViewportRenderer {
         init?(_ preset: BodyAppearancePreset) {
             guard let surface = preset.surface else { return nil }
             color = surface.color
-            response = SIMD4(surface.metallic, surface.roughness, 0, preset == .brushedAluminum ? 1 : 0)
+            // Matches the surface detail selector in viewportColor.
+            let detail: Float = switch preset {
+            case .brushedAluminum: 1
+            case .brushedTitanium: 2
+            case .texturedNylon: 3
+            default: 0
+            }
+            response = SIMD4(surface.metallic, surface.roughness, 0, detail)
         }
 
         init(_ finish: StudioSettings.Finish, base: SIMD3<Float>) {
@@ -659,7 +666,10 @@ final class ViewportRenderer {
         wire.reserveCapacity(mesh.edgePoints.count * 2)
         var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
         for (i, vertex) in mesh.vertices.enumerated() {
-            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
+            // Solid colors are per draw. Use the spare RGB channels for local material
+            // coordinates so the texture follows the body across grid cells and previews.
+            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin,
+                                                               normal: vertex.normal, color: SIMD3<Float>(vertex.position)))
             minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
         let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)

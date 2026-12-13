@@ -307,6 +307,54 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertNotEqual(pixels[crimson], pixels[gloss])
         XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
         XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
+        let gold = try XCTUnwrap(pixels[.polishedGold]), bronze = try XCTUnwrap(pixels[.satinBronze])
+        let enamel = try XCTUnwrap(pixels[.racingEnamel]), ruby = try XCTUnwrap(pixels[.anodizedRed])
+        let ivory = try XCTUnwrap(pixels[.ceramicIvory]), black = try XCTUnwrap(pixels[.anodizedBlack])
+        XCTAssertGreaterThan(gold.y, bronze.y)
+        XCTAssertGreaterThan(bronze.x, bronze.z)
+        XCTAssertGreaterThan(enamel.y, max(enamel.x, enamel.z))
+        XCTAssertGreaterThan(ruby.x, max(ruby.y, ruby.z))
+        XCTAssertGreaterThan(ivory.x, ivory.z)
+        XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
+    }
+
+    @MainActor func testFineFinishesResolveOnlyAtCloseRange() async throws {
+        let scene = try await box()
+        let size = CGSize(width: 96, height: 96)
+        var fitted = Camera()
+        fitted.angles = Camera.Orientation.top.angles
+        fitted.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var close = fitted
+        close.zoom(2, anchoredAt: CGPoint(x: 48, y: 48), in: size)
+        func capture(_ material: BodyAppearancePreset, _ camera: Camera) async throws -> Raster {
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: material)
+            let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: StudioSettings())
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        }
+        // Orthographic lighting is constant across the top face. Compare
+        // neighboring pixels inside it, away from silhouettes and shadows.
+        func variation(_ image: Raster, range: Range<Int>) -> (horizontal: Int, vertical: Int) {
+            var horizontal = 0, vertical = 0
+            func value(_ x: Int, _ y: Int) -> Int { Int(image.pixel(atX: x, y: y).y) }
+            for y in range {
+                for x in range {
+                    horizontal += abs(value(x, y) - value(x + 1, y))
+                    vertical += abs(value(x, y) - value(x, y + 1))
+                }
+            }
+            return (horizontal, vertical)
+        }
+        for material in [BodyAppearancePreset.brushedTitanium, .texturedNylon] {
+            let distant = variation(try await capture(material, fitted), range: 40..<56)
+            XCTAssertEqual(distant.horizontal + distant.vertical, 0)
+            let detail = variation(try await capture(material, close), range: 16..<80)
+            XCTAssertGreaterThan(detail.vertical, 500)
+            if material == .brushedTitanium {
+                XCTAssertGreaterThan(detail.vertical, 5 * detail.horizontal)
+            } else {
+                XCTAssertGreaterThan(detail.horizontal, 500)
+            }
+        }
     }
 
     @MainActor func testStudioExposureWorldRotationAndPresetChangeNativeSurfacePixels() async throws {

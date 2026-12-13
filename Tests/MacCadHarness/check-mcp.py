@@ -237,6 +237,7 @@ def check(client, scratch):
     check_sheet_curls(client, scratch)
     check_bend_radii(client, scratch)
     check_custom_finish(client, scratch)
+    check_body_finish_presets(client, scratch)
     check_multi_shell(client, scratch)
     check_edit_shell(client, scratch)
     check_spherical_thicken(client, scratch)
@@ -2959,6 +2960,7 @@ def check_custom_finish(client, scratch):
     changed = call("apply_plan", planId=plan["planId"])["bodies"][0]
     assert changed["volumeMM3"] == stock["volumeMM3"]
     expected = dict(tint, hex="#FFA811")
+    assert plan["results"][0]["appearance"] == expected
     assert finish() == expected
     edit("history", action="undo")
     assert finish() is None
@@ -2988,6 +2990,41 @@ def check_custom_finish(client, scratch):
     doc = client.call("open_document", path=path)["id"]
     assert finish() == expected
     call("close_document")
+
+
+def check_body_finish_presets(client, scratch):
+    doc = client.call("new_document")["id"]
+    finishes = ["brushedTitanium", "satinBronze", "polishedGold", "anodizedBlack",
+                "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
+        {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
+        {"command": "maccad_set_body", "arguments": dict(body="$sample.bodyID", appearance=finishes[0])},
+        {"command": "maccad_body_pattern", "as": "row", "arguments": dict(target="$sample.bodyID", plane="XY",
+            pattern=dict(type="rectangular", columns=len(finishes) + 1, rows=1, columnSpacing=12))}]
+    # Leave the final disk with its inherited titanium finish.
+    steps.extend({"command": "maccad_set_body", "arguments": dict(body=f"$row.copyBodyIDs.{i}", appearance=finish)}
+                 for i, finish in enumerate(finishes[1:]))
+    plan = wait_for_plan(client, doc, client.call("preview_plan", document=doc, revision=0, steps=steps), "ready")
+    results = plan["results"]
+    assert [step["appearance"] for step in results if step["command"] == "maccad_set_body"] == finishes
+    ids = [results[1]["bodyID"], *results[3]["copyBodyIDs"]]
+    applied = client.call("apply_plan", document=doc, planId=plan["planId"])
+
+    def palette():
+        records = client.call("get_model", document=doc)["manifest"]["bodies"]
+        return {body["id"]: body.get("appearance") for body in records}
+
+    expected = dict(zip(ids, finishes + [finishes[0]]))
+    assert palette() == expected
+    client.call("set_body", document=doc, revision=applied["revision"], body=ids[-1], copyAppearanceFrom=ids[-2])
+    expected[ids[-1]] = finishes[-1]
+    path = str(scratch / "Finish samples.maccad")
+    client.call("save_document", document=doc, path=path)
+    client.call("close_document", document=doc)
+    doc = client.call("open_document", path=path)["id"]
+    assert palette() == expected
+    client.call("close_document", document=doc)
 
 
 def check_edit_shell(client, scratch):

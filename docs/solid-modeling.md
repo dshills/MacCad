@@ -150,7 +150,21 @@ On large assemblies the interference check can rule out separated pins, bores an
 
 ## Solid appearance
 
-Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
+To compare finishes, open [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) and recall **Emerald dial**. Return to the model, select **Chapter ring**, then choose **Appearance → Anodized Blue** in the inspector. Recall **Emerald dial** again. The same light now falls on a blue metal ring. The green bridge inlays keep their original finish.
+
+The swatches show the color and a preview of the highlights. Choose **Default** to restore the original model or imported color. The assigned finish stays with the body after geometry edits and reopening. Use Mass Properties to enter density separately.
+
+| Finish family | Choices |
+| --- | --- |
+| Steel, iron and light metals | Steel, Polished Steel, Cast Iron, Aluminum, Brushed Aluminum, Brushed Titanium |
+| Warm metals | Brass, Copper, Satin Bronze, Polished Gold |
+| Anodized | Black, Blue, Red |
+| Ceramic and enamel | Ceramic Ivory, Racing Enamel |
+| Polymers | Plastic, Textured Nylon, Rubber |
+
+![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
+
+**Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require a build after 0.5.0. [Compare finishes through MCP](mcp.md#compare-body-finishes).
 
 Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
@@ -158,7 +172,7 @@ Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to com
 
 ### Match a finish across bodies
 
-Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
+Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. A checkmark shows the shared finish. **Mixed finishes** means the bodies have different appearances. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
 
 The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/README.md#match-the-pictor-samples).
 

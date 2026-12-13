@@ -240,7 +240,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset.",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose appearance or customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish.",
+        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report the resulting appearance. Read saved body finishes in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
               "copyAppearanceFrom": string, "additionalBodies": ["type": "array", "items": string, "maxItems": 255] as Object],
@@ -1794,6 +1794,10 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
+        if command == .setBody, let id = edit.bodyID,
+           let record = part.package.manifest.bodies.first(where: { $0.id == id }) {
+            receipt["appearance"] = try? json(record.appearance)
+        }
         if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
             let live = declaredOutputs.filter { published.contains($0.bodyId) }
