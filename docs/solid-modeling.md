@@ -589,11 +589,19 @@ Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). 
 
 The strip supports up to 16 parallel bends with a common thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
+### Fold an open hem
+
+Enter **180°** or **−180°** in a sheet metal bend row. The next leg returns parallel to the previous leg. Its clear gap is twice the inside radius. Set the return length in **Next run** and select the bend in **Blank Layout…** to read its gap. Keep enough room between legs and any other bends. This models an open semicircular return. A flattened, zero-gap hem is outside its scope.
+
+With **Outside** dimensions, measure to the outermost point of the bend. Each adjoining leg includes one outside radius. At 180° the bend allowance is π × (inside radius + K × thickness). When the allowance exceeds twice the outside radius, the deduction is negative. The flat length includes the extra material. Use measured allowances when available for your stock and tooling.
+
+[Maia](../Examples/README.md#126-maia-cassette-rack) alternates two positive returns with one negative return. Change `return_radius` to **6 mm** and switch to **Front**. The three gaps widen to 12 mm.
+
 ### Dimension outside legs
 
 Under **Measure runs**, choose **Tangent** for lengths of straight stock or **Outside** for lengths measured to the virtual sharp corners of the outside faces. Switching the setting keeps each number or formula and changes its meaning. Preview the result before applying.
 
-For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
+For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. For a 180° return, use the outside radius. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
 
 Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the leg dimensions. Older designs can still use formulas with the default reference. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
 

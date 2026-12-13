@@ -1529,3 +1529,13 @@ Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspectio
 | [![Twelve curved copper ducts swell between blue port rings](screenshots/125-alcyone-wide.png)](screenshots/125-alcyone-wide.png) | [![The paired rails pull the middle of each duct inward](screenshots/125-alcyone-narrow.png)](screenshots/125-alcyone-narrow.png) |
 
 Change `flare` from **12 to −8 mm**. At **Z = 40 mm**, the distance between the tips of each hexagon shrinks from **58 to 28 mm**. The two end plates and their ports stay fixed. In **Section**, check that each duct’s wall area falls from **177 to 87 mm²**.
+
+### 126 Maia Cassette Rack
+
+[Editable rack](126%20Maia%20Cassette%20Rack.maccad) · [Fold an open hem](../docs/solid-modeling.md#fold-an-open-hem) · [MCP](../docs/mcp.md#make-an-open-hem)
+
+| 7 mm openings | 12 mm openings |
+| --- | --- |
+| [![Three colored trays inside a folded sheet with hexagonal vents](screenshots/126-maia-closed.png)](screenshots/126-maia-closed.png) | [![Front view of the three trays centered between alternating return bends](screenshots/126-maia-open.png)](screenshots/126-maia-open.png) |
+
+Change `return_radius` from **3.5 to 6 mm**. In **Front** view the three 6.5 mm trays stay centered as the clearance on each side grows from **0.25 to 2.75 mm**. In **Blank Layout…**, check that the developed length grows from **402.412 to 425.973 mm**.

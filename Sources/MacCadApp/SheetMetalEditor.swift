@@ -395,6 +395,8 @@ struct SheetMetalEditor: View {
              ? "Measure legs to the outside corners. Choose punch references in Punches…"
              : "Measure straight runs between bend tangencies.")
             .font(.caption).foregroundStyle(.secondary)
+        Text("Use ±180° for an open hem. The gap is twice the inside radius. Outside legs reach the nose of the bend.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
             .font(.caption).foregroundStyle(.secondary)
         LabeledContent(draft.runBasis == .outside ? "First leg" : "First run") { entry("First run", $draft.firstRun) }
@@ -708,6 +710,7 @@ struct SheetMetalEditor: View {
                         GridRow {
                             Text("\(bend.number)").foregroundStyle(.secondary)
                             Label(bend.direction, systemImage: bend.degrees > 0 ? "arrow.up" : "arrow.down")
+                                .help(bend.openHemGap.map { "Open hem gap " + unit.formatEditableLength($0) } ?? bend.direction)
                             Text(Dimensions.formatAngle(bend.degrees * .pi / 180) + "°")
                             Text(Dimensions.format(bend.insideRadius, unit: unit))
                             Text(Dimensions.format(bend.kFactor, unit: .mm))

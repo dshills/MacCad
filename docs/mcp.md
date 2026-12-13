@@ -1252,6 +1252,18 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Make an open hem
+
+Pass 180 or −180 in `bendDegrees` to reverse a run. The outside setback for a return equals the inside radius plus thickness. Each return row from `maccad_get_sheet_metal` includes `openHemGap` in mm. A negative `deduction` is valid for an open hem when the implied K-factor lies between zero and one.
+
+For the [Maia rack](../Examples/README.md#126-maia-cassette-rack) before punching, use the following stock with `return_radius` set to 3.5 mm.
+
+```json
+{"width":94,"thickness":2,"insideRadius":"return_radius","kFactor":0.5,"runs":[90,90,90,90],"bendDegrees":[180,-180,180]}
+```
+
+Change the parameter to 6 mm. Expect `openHemGap` of 12 mm, `outsideSetback` of 8 mm and `allowance` of 21.991149 mm per return. Check the three signed angles in `maccad_export_bend_csv`.
+
 ### Override bend radii
 
 Use `insideRadius` for the default and optional `bendRadii` for individual overrides. Number bends from 1. Each index can appear once. With a length parameter named `shoulder`, the following arguments reproduce the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle) before piercing it.

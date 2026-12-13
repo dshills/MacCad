@@ -465,7 +465,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// The difference between the sum of the two outside legs and their flat length.
     public var bendDeductions: [Double?] { deductionOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private static func outsideSetback(_ angle: Double, _ radius: Double, _ thickness: Double) -> Double {
-        (radius + thickness) * tan(angle / 2)
+        // Parallel legs have no virtual sharp corner. For an open hem,
+        // outside lengths reach the farthest point of the return bend.
+        angle == .pi ? radius + thickness : (radius + thickness) * tan(angle / 2)
     }
     private func setback(at i: Int) -> Double {
         Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, radius(at: i), thickness)
@@ -503,8 +505,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
               runs.allSatisfy({ (0.01...100_000).contains($0) }) else {
             throw ModelInputError("Use one more straight run than bends, each at least 0.01 mm, with up to 16 bends.", fields: .profile)
         }
-        guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) }) else {
-            throw ModelInputError("Bend angles must be 1° to 179° in either direction.", fields: .profile)
+        guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) || abs($0) == 180 }) else {
+            throw ModelInputError("Enter 1° to 179° or exactly 180° for an open hem, in either direction.", fields: .profile)
         }
         if let bendRadii {
             guard bendRadii.count == bendDegrees.count, bendRadii.compactMap({ $0 }).allSatisfy({ (0.01...10_000).contains($0) }) else {
@@ -547,7 +549,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 let both = 2 * Self.outsideSetback(angle, radius, thickness)
                 let low = both - angle * (radius + thickness), high = both - angle * radius
                 let margin = 8 * both.ulp
-                guard deduction >= 0, (low - margin...high + margin).contains(deduction) else {
+                // Development around a semicircle can exceed the two
+                // outside setbacks, giving a negative deduction.
+                guard (angle == .pi || deduction >= 0), (low - margin...high + margin).contains(deduction) else {
                     throw ModelInputError("Bend \(i + 1) deduction must be between \(Dimensions.format(low, unit: .mm)) and \(Dimensions.format(high, unit: .mm)) mm.", fields: .profile)
                 }
             }
@@ -674,6 +678,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public let degrees, insideRadius, kFactor, allowance, start, end, outsideSetback, deduction: Double
         public var center: Double { end - allowance / 2 }
         public var direction: String { degrees > 0 ? "Up" : "Down" }
+        public var openHemGap: Double? { abs(degrees) == 180 ? 2 * insideRadius : nil }
     }
 
     public var bendStations: [BendStation] {

@@ -1090,8 +1090,35 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertTrue(csv[2].hasPrefix("2,Down,-90.000000000,40.141592654,43.283185307,46.424777961,6.283185307,"))
     }
 
+    @MainActor func testOpenHemsReturnParallelLegsAndUseTheNoseForOutsideDimensions() async throws {
+        let sheet = try SheetMetalParameters(width: 24, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [45, 70, 45], bendDegrees: [180, -180],
+            punches: [.init(run: 3, along: 15, across: 12, diameter: 4, alongFrom: .outsideStart)],
+            runBasis: .outside)
+        XCTAssertEqual(sheet.runs, [40, 60, 40])
+        XCTAssertEqual(sheet.cutouts[0].along, 10)
+        XCTAssertEqual(sheet.bendStations.compactMap(\.openHemGap), [6, 6])
+        XCTAssertEqual(sheet.flatLength, 140 + 8 * .pi, accuracy: 1e-9)
+        let history = makeHistory()
+        let (formed, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = 2 * (24 * sheet.flatLength - 4 * Double.pi)
+        XCTAssertEqual(formed.scene.properties.volume, volume, accuracy: 1e-5)
+        XCTAssertEqual(formed.scene.properties.maximum.z, 18, accuracy: 1e-6)
+        XCTAssertEqual(formed.scene.properties.maximum.x, 45, accuracy: 1e-6)
+        XCTAssertEqual(formed.scene.properties.minimum.x, -25, accuracy: 1e-6)
+        let flat = try SheetMetalParameters(width: 24, thickness: 2, insideRadius: 3, kFactor: 0.35, runs: sheet.runs,
+            bendDegrees: sheet.bendDegrees, flat: true, punches: sheet.punchSeeds,
+            bendDeductions: sheet.bendStations.map { $0.deduction })
+        XCTAssertEqual(flat.outsideLengths, sheet.runDimensions)
+        XCTAssertEqual(flat.bendStations[1].deduction, 10 - 4 * .pi, accuracy: 1e-9)
+        XCTAssertEqual(flat.bendStations[1].kFactor, 0.5, accuracy: 1e-9)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Open hems.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, volume, accuracy: 1e-5)
+    }
+
     func testRejectsDegenerateAndMiscountedBendsOnReadAndCreate() throws {
-        for turn in [0.0, 180.0, -.infinity, .nan] {
+        for turn in [0.0, 179.5, 180.1, -181, -.infinity, .nan] {
             XCTAssertThrowsError(try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.4,
                                                           runs: [20, 10], bendDegrees: [turn]))
         }
