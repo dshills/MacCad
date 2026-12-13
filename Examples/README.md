@@ -1480,6 +1480,12 @@ On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Stu
 
 In **Assembly Motion**, change **Scan** from **30 to 62 mm**. In **Check Travel**, select **Adaptive**, choose **Hollow probe** for **Gap against** and enter **0.20 mm** for **Minimum gap**. The 56 mm bore clears the probe over all four intervals. Raise the minimum to **0.21 mm** to flag the first position. Apply the move on a copy and try the return stroke.
 
+#### Find the tight spot between samples
+
+[![The orange ring passes the small brass probe on the front arm at Scan 42.37 mm](screenshots/122-umbra-outboard.png)](screenshots/122-umbra-outboard.png)
+
+Start again at **30 mm**. Choose **Outboard probe** and a **0.13 mm** gap for the same stroke to **62 mm**. **Quick** misses the shortfall. **Adaptive** finds it near **41.718 mm**. Select **42.37 mm** to see where the two outside walls come closest. Reduce the requirement to **0.125 mm** to clear the full stroke.
+
 ### 123 Merope Roller Cradle
 
 [Editable cradle](123%20Merope%20Roller%20Cradle.maccad) · [Notch the free ends of a sheet](../docs/solid-modeling.md#notch-the-free-ends-of-a-sheet) · [MCP](../docs/mcp.md#cut-notches-along-a-sheet-edge)

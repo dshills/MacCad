@@ -325,6 +325,24 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertTrue(crossed.contains {
             min(abs($0.value - 8), abs($0.value - 8.1)) < 1e-10 && !$0.report.overlaps.isEmpty
         }, String(describing: crossed.map { $0.value }))
+        // Both caps are annuli. The closest center position is empty,
+        // and the travelling sleeve crosses the 0.1 mm wall in one step.
+        let sleeve = try await body(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 0.25)),
+                                                         SketchEntity(.circle(center: .zero, radius: 0.15))]))
+        for (a, b) in [(0.0, 200.0), (200.0, 0.0)] {
+            let sweep = try await slide(ring, sleeve, from: a, to: b, minimum: 0)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(sweep), .observedOverlap)
+            XCTAssertTrue(sweep.contains { abs($0.value - 8.05) < 1e-9 && !$0.report.overlaps.isEmpty })
+        }
+        let nested = try await slide(sleeve, ring, from: -7.65, to: 7.65, minimum: 0.1)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(nested), .clear)
+        let offAxis = Point2(closest + 8.45, -closest + 8.45) / sqrt(2.0)
+        let probe = try await body(SketchDraft(entities: [SketchEntity(.circle(center: offAxis, radius: 0.25)),
+                                                        SketchEntity(.circle(center: offAxis, radius: 0.15))]))
+        let outside = try await slide(ring, probe, from: 100, to: 0, minimum: 0.101)
+        XCTAssertTrue(outside.contains { abs($0.value - closest) < 1e-9 && !$0.report.shortfalls.isEmpty })
+        let tilted = try await service.pinSlideStation(sleeve.scene.solid, past: ring.scene.solid, travel: SIMD3(80, 0, 0.1))
+        XCTAssertNil(tilted)
         let skew = try await service.pinSlideStation(pin.scene.solid, past: ring.scene.solid, travel: SIMD3(80, 0, 0.1))
         XCTAssertNil(skew)
     }

@@ -384,6 +384,10 @@ A round pin or a tube with one concentric through bore can also slide sideways p
 
 Try [Umbra](../Examples/README.md#122-umbra-bore-gauge). The 56 mm opening travels 32 mm around a fixed 23.6 mm hollow probe. Set **Scan** to **62 mm** and **Gap against** to **Hollow probe**. A minimum of **0.20 mm** clears both ways. Set **0.21 mm** to flag the starting position.
 
+For two parallel tubes sliding sideways, Adaptive checks where their axes come closest. If one fits inside the other, the narrowest gap inside the bore occurs at an endpoint. If the smaller tube crosses the larger wall, Adaptive also searches for a position within that wall. These checks include a constant axial separation when the end faces sit at different heights.
+
+On [Umbra’s outboard probe](../Examples/README.md#find-the-tight-spot-between-samples), the ring and the small brass tube have a 0.125 mm outside gap at **Scan 42.37 mm**. The five Quick positions fall on either side of this minimum.
+
 On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
 
 **Concentric rotation.** A turn preserves the gap between a rotating and stationary body if either body is rotationally symmetric around the motion axis. MacCad recognizes centered circular walls, cones, toroidal faces and end planes normal to the axis. A keyway or off-center hole breaks that symmetry. A translating screw nut still needs its own travel check.

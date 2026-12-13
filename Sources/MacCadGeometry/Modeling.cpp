@@ -12620,7 +12620,35 @@ MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, M
         if (pin && !pin->bore) {
             *fraction = pinPrismStation(*pin, fixed->solid, pin->start, pin->axis, 0, toVec(travel));
         } else if (const auto post = rightCylinderStock(fixed->solid)) {
-            *fraction = pinPrismStation(*post, moving->solid, post->start, post->axis, 0, -toVec(travel));
+            if (!pin || !post->bore) {
+                *fraction = pinPrismStation(*post, moving->solid, post->start, post->axis, 0, -toVec(travel));
+                return status();
+            }
+            // Parallel tubes translating sideways have a constant axial gap.
+            // Center distance along the stroke is convex, so the largest
+            // distance occurs at an endpoint and the smallest at the projection.
+            const gp_Vec normal(pin->axis), delta = toVec(travel);
+            const double length = delta.Magnitude();
+            if (!pin->axis.IsParallel(post->axis, 1e-14) || length <= Precision::Confusion()
+                || std::abs(normal.Dot(delta)) > 1e-14 * length) { return status(); }
+            const gp_Vec offset(pin->start, post->start);
+            const auto p = offset - normal * offset.Dot(normal);
+            const auto direction = delta / length;
+            const double along = p.Dot(direction);
+            const double inner = std::max(pin->bore - post->radius, post->bore - pin->radius);
+            double station = along;
+            if (inner > 0) {
+                // If one tube fits through the other, the projection can
+                // be empty. Seek the middle of the overlap band instead.
+                const double middle = (inner + pin->radius + post->radius) / 2;
+                const double height = p.Crossed(direction).Magnitude();
+                if (height < middle) {
+                    const double half = std::sqrt((middle - height) * (middle + height));
+                    station = along - half;
+                    if (station <= 0) { station = along + half; }
+                }
+            }
+            *fraction = station > 0 && station < length ? station / length : 0;
         }
         return status();
     });
