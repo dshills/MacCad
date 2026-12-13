@@ -2,7 +2,9 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-Clone or download the repository to get the complete `.maccad` packages. In MacCad, choose **File → Open** and select an example below. Duplicate the package in Finder before making edits if you want to keep the original. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. Select any screenshot to view it at full size.
+[Download the 0.5.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.5.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+
+**New in 0.5.0** · [Try the 34 new models by task](../docs/whats-new.md) or jump to [the first new example](#131-vega-contour-rail). Start with [a planetary drive](#157-ankaa-planetary-drive), [a pair of tapered coils](#163-almach-twin-helix) or [a rotating dial that lifts as it turns](#132-carina-helical-dial).
 
 ## Find an example by task
 

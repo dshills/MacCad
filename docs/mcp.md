@@ -6,27 +6,53 @@ An MCP client can launch a visible MacCad instance and create or open documents,
 
 ## Connect a client
 
-Build MacCad using the [development guide](development.md). Configure the client to launch the executable inside the chosen app bundle with `--mcp`. This example uses the shared Debug build. Substitute the absolute path of your checkout.
+[Install MacCad](getting-started.md#install-maccad) in Applications. The release includes the server. In your MCP client, add a local **stdio** server named `maccad`. Set the command to the executable inside the app and pass `--mcp` as its only argument. For clients that accept an `mcpServers` configuration, use this entry.
 
 ```json
 {
   "mcpServers": {
     "maccad": {
-      "command": "/absolute/path/to/MacCad/.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad",
+      "command": "/Applications/MacCad.app/Contents/MacOS/MacCad",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). It runs locally and requires no port or account. A client that launches it can read model data and request edits, saves, and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
+Reconnect the client and ask it to list the open MacCad documents using `maccad_list_documents`. An empty list is normal on first launch. If a model is open in another copy of MacCad, open a duplicate through the client. For a [development build](development.md#build-and-test), replace the command with the absolute path to `.build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad` in your checkout.
+
+MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server runs locally and requires no port or account. Use a client you trust with your designs. It can read model data and request edits, saves and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
+
+## Try a coil edit
+
+[Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.
+
+> Open my copy of Diphda. Show the current spring spacing. Preview a change to start_spacing of 21 mm. Tell me what happens to the other end and the distance between the end centers. Wait for me to review the preview before applying or saving.
+
+The spring starts at **7 mm** per turn. Its end pitch follows `28 mm - start_spacing`. Reversing those pitches keeps the average at **14 mm** and the rise at **84 mm** across six turns. [Compare the two shapes](../Examples/README.md#164-diphda-spring-strut).
+
+To reproduce the preview with tool calls, open the copy with `maccad_open_document` and pass its `id` as `document` to `maccad_get_model`. Use the returned `document.revision` as `revision` in `maccad_preview_plan`. Send this array as `steps`.
+
+```json
+[
+  {"command":"maccad_edit_parameter","arguments":{"action":"set","name":"start_spacing","formula":{"text":"21 mm","lengthUnit":"mm"}}},
+  {"command":"maccad_list_parameters","arguments":{}}
+]
+```
+
+Poll `maccad_plan_status` with the document ID. When the status is `ready`, find `start_spacing` in the second result’s `items` and check that `valueMM` is 21. Review the shape in MacCad. Send the document ID and `planId` to `maccad_cancel_plan` to discard the preview or `maccad_apply_plan` to keep the edit. Saving is separate. See [how to define a new variable-pitch coil](#vary-coil-pitch).
 
 ## Find a workflow
 
-The tools available to a client come from the executable it starts. Use the build from the same checkout as the examples, and check `tools/list` for the current input schemas.
+The tools available to a client come from the executable it starts. Use `tools/list` to check the input schemas. If a tool is missing, check the app path and reconnect after updating.
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
+| Fit a transmission | [Internal and external gears](#create-and-edit-a-spur-gear), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
+| Wind wire or tube | [Helical coil](#create-and-edit-a-helical-coil), [wall](#wind-a-hollow-tube), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
+| Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
+| Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
@@ -37,7 +63,7 @@ The tools available to a client come from the executable it starts. Use the buil
 ## Work with documents and geometry
 
 1. Call `maccad_new_document` or `maccad_open_document`. Pass the returned `id` as `document` to later tools. Use `maccad_list_documents` to find windows opened by hand in the same instance.
-2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass that revision to model-editing tools. A successful change returns the updated revision. Refresh the model after a stale revision error.
+2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass `document.revision` from that result as `revision` to model-editing tools. Refresh the model after applying a change or receiving a stale revision error.
 3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../SPEC.md#7-native-file-format-saving-and-recovery).
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.

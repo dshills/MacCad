@@ -1,6 +1,23 @@
 # Getting started with MacCad
 
-[MacCad README](../README.md)
+[MacCad README](../README.md) · [Visual tour](whats-new.md) · [Example gallery](../Examples/README.md)
+
+## Install MacCad
+
+1. On an Apple Silicon Mac with macOS 15 or later, [download MacCad.zip](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip). The app is signed and notarized. The [release page](https://github.com/dshills/MacCad/releases/latest) includes checksums and release notes.
+2. Double-click the ZIP in Finder and drag **MacCad.app** to **Applications**. Open it from there. To keep it in the Dock, Control-click its running icon and choose **Options → Keep in Dock**.
+3. For a guided first part, choose **Help → Start MacCad Tutorial**. For a ready-made design, follow the example below. You can also start with a [plate or box template](#start-from-a-part-template).
+
+## Open an example
+
+The models are a separate download. For MacCad 0.5.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.5.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
+
+1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
+2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
+3. Repeat with **108 mm**. Both tubes flare outward. Compare your result with the [before and after images](whats-new.md#wind-a-spring-or-tube).
+4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
+
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.5.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ## Choose tabs and a theme
 
@@ -66,7 +83,7 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 
 ## Try a finished design
 
-Open the [example gallery by task](../Examples/README.md#find-an-example-by-task) and duplicate a model in Finder. Use the app built from the same checkout for the newest models. Each gallery exercise includes a result you can check.
+Choose a project from the [example gallery by task](../Examples/README.md#find-an-example-by-task) and [open a copy](#open-an-example). Each exercise includes a result you can check.
 
 - **Make a change you can measure.** Open [Polaris](../Examples/README.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Views → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
 - **Explore without editing.** Open [Alcyone](../Examples/README.md#aim-the-camera-on-alcyone) and recall **Low three-quarter** and **Underside** from **Saved Views**. Both show the same twelve ducts from different angles.

@@ -12,6 +12,16 @@ Open **Model → Assembly Motion…**. Each joint moves a body and the parts att
 | Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Choose between a joint and a parameter
+
+Use **Assembly Motion** when you want to move existing parts through a range and check the space they sweep. Use **Model → Parameters…** when changing the mechanism also changes its geometry.
+
+- **Turn and lift one part.** In [Carina](#turn-and-lift-the-carina-dial), a helical joint turns the rotor and lifts it along the same axis. Change **Lead** to change the distance traveled per revolution.
+- **Turn one part to move another.** In [Meridian](../Examples/README.md#try-the-meridian-screw-lift), preview **Screw Angle** from −360° to 0°. The screw rotates while the nut and carriage drop 10 mm. See [how to connect a screw drive](solid-modeling.md#drive-a-lead-screw-and-nut).
+- **Rebuild a gear train at a chosen angle.** In [Ankaa](whats-new.md#check-a-planetary-drive), `sun_angle` drives tooth phases through formulas. Use [Check Groups](inspection-and-exchange.md#compare-groups-of-bodies) at each position of interest. Changing a parameter does not run a travel check between positions.
+
+For a physical winding, use [Helical Coil](solid-modeling.md#wind-a-helical-coil). To place successive copies of a part around an axis at different heights, use [Helical Body Pattern](solid-modeling.md#pattern-bodies-along-a-helix).
+
 ## Turn and lift the Carina dial
 
 1. Open a copy of [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad). Under **Model → Assembly Motion…**, select **Dial lift**. The saved angle is **90°**. The **12 mm/turn** lead gives **3 mm** of axial offset.

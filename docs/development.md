@@ -1,6 +1,6 @@
 # Development and release
 
-[MacCad README](../README.md)
+[MacCad README](../README.md) · [Install a release](getting-started.md#install-maccad) · [Connect MCP](mcp.md#connect-a-client)
 
 ## Build and test
 
@@ -28,7 +28,15 @@ For focused tests that do not present their own windows, opt into the Debug host
 MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh -only-testing:MacCadTests/SurfaceShellTests
 ```
 
-Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. To exercise the same build through MCP, use `.build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad --mcp`.
+Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. Keep the Dock icon pointed at `.build/DerivedData/Build/Products/Debug/MacCad.app`. Xcode tracks the geometry bridge in the **Embed OCCT and geometry bridge** phase so that incremental changes to the embedded library trigger signing.
+
+To run the [MCP harness](mcp.md#verify-a-build) against that background host, set the flag again on the harness command. A variable prefixed to the previous test command applies only to that invocation.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Tests/MacCadHarness/check-mcp.py \
+  .build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
 
 The same flag keeps Debug `MacCad --mcp` document windows hidden and enables offscreen Studio and viewport PNG exports. Focus and drawing-window requests are unavailable in this mode. Use the normal host for the full suite. Some interface tests explicitly activate their own windows. Release builds ignore this flag.
 
@@ -44,6 +52,8 @@ python3 Scripts/with-maccad-scratch.py /bin/bash -c '
 See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-test workflow.
 
 ## Assembly viewport performance
+
+When comparing **Isolate Selection** with **Exit Isolation**, repeat the cycle without editing the model. During isolation the viewport can retain up to 256 hidden meshes within a 32 MiB buffer budget. Restoring the view can reuse those Metal buffers. For a separate test of geometry reuse, run [Ankaa’s six clearance checks](whats-new.md#check-a-planetary-drive) twice with different thresholds, then change the position and measure again.
 
 Run the same focused tests on a warm Debug build before and after changing selection or drawing code.
 

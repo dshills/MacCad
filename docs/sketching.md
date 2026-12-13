@@ -2,6 +2,21 @@
 
 [MacCad README](../README.md)
 
+## Choose a precision profile
+
+Choose a plane and click **New Sketch**, then open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
+
+| I need… | Command | What to do with the sketch |
+| --- | --- | --- |
+| A curved rail or a row of markers | [Dimensioned Arc](#sketch-a-dimensioned-arc) | Use the open curve as a [Sweep guide](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) or [Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve). |
+| A curved adjustment hole | [Dimensioned Arc Slot](#sketch-a-dimensioned-arc-slot) | Set the radius to the centerline of the slot. Finish the sketch and **Cut** the closed outline. |
+| A rotating vane or a rounded port | [Angled Rectangle](#rotate-a-rectangle-about-its-anchor) or [Angled Rounded Rectangle](#rotate-a-rounded-rectangle) | Choose **Center** to keep the midpoint in place, or **Lower left** to turn around a corner. Edit the width angle to change direction. |
+| A shaft with one or two flats | [Dimensioned D Shaft](#sketch-a-d-shaft-or-matching-bore) | **Extrude** the shaft. For the bore, increase both the radius and the center-to-flat distance by the desired gap. |
+| A shaft and hub with a separate key | [Dimensioned Keyway](#sketch-a-keyed-shaft-or-bore) | Put the floor inside the circle on the shaft and beyond the circle for the hub cut. |
+| A straight-sided drive with 4–16 teeth | [Dimensioned Splined Shaft](#sketch-a-splined-shaft-or-bore) | Match the count on both parts. [Check the fit](whats-new.md#fit-a-shaft-to-a-hub) after widening the mating recesses. |
+
+For a smooth freeform guide, [draw a spline curve](#draw-and-edit-a-spline). For an involute tooth profile, finish editing the sketch and use [Spur Gear](solid-modeling.md#build-a-spur-gear) in Solid.
+
 ## Open and finish a sketch
 
 Choose **File → Import Sketch DXF…** to turn an ASCII DXF profile into a regular sketch on the XY, XZ, or YZ datum. Use the file's units or choose the source units explicitly when the file lacks a usable declaration. MacCad opens lines, arcs, circles, and zero-width lightweight polylines with their original scale and local coordinates. Edit the curves and choose **Finish Sketch** to commit them as one undoable change.

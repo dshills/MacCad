@@ -1,148 +1,124 @@
-# What’s new in MacCad
+# What’s new in MacCad 0.5.0
 
-[README](../README.md) · [All 164 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All 164 models](../Examples/README.md) · [MCP guide](mcp.md)
 
-These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
+The 34 new models in this release each pose a design question. Can you make a spring tighter at the top without moving its ends? Can you add twelve shoes to a conveyor without placing them one at a time? Pick a project below and compare your result with the native MacCad views.
 
-[Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+[Gear trains](#check-a-planetary-drive) · [Shaft fits](#fit-a-shaft-to-a-hub) · [Coils](#wind-a-spring-or-tube) · [Patterns](#space-parts-along-a-route) · [Sketch profiles](#steer-a-cut-with-an-angle) · [Walls and fillets](#shape-a-wall-or-a-grip) · [Workspace and motion](#try-the-050-workspace)
 
-## Change spacing along a winding
+**Before you edit**, duplicate the entire `.maccad` package in Finder. Open the copy with **File → Open**. For a named value, choose **Model → Parameters…**, change the value, then **Preview → Apply**. For a feature name, select it in the navigator and choose **Edit Feature**. Use **⌘Z** to compare the result with the original. Each project link leads to the model, its screenshots and a longer exercise.
 
-[Variable pitch](solid-modeling.md#vary-the-pitch-of-a-coil) lets the turns of a spring or tube tighten or spread out. On [Diphda Spring Strut](../Examples/README.md#164-diphda-spring-strut), move the tight turns from the bottom to the top without moving either end.
+## Check a planetary drive
 
-## Wind a tapered spring or tube
+| [Ankaa · internal ring gear](../Examples/README.md#157-ankaa-planetary-drive) | [Hadar · rack and pinion](../Examples/README.md#159-hadar-index-drive) |
+| --- | --- |
+| ![Three silver planets between an orange sun and a blue annulus](../Examples/screenshots/157-ankaa.png) | ![A pinion meshing with a straight rack at a 25° pressure angle](../Examples/screenshots/159-hadar-steep.png) |
 
-[Helical Coil](solid-modeling.md#taper-a-coil) accepts a second mean diameter for a conical winding. Change the end diameter on [Almach Twin Helix](../Examples/README.md#163-almach-twin-helix) to go from a narrowing coil through a cylinder to a flared pair of tubes.
+1. Open **157 Ankaa Planetary Drive** in **Top** view. Before turning anything, open **Measure → Interference → Check Groups…**. Put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B.
+2. Set **Minimum gap** to **0.11 mm** and click **Check Pairs**. All six pairs pass. Repeat at **0.12 mm**. All six fall short, even though the teeth do not overlap. Select a result and use **Fit Pair** to see the gap of about **0.113 mm**. [Read the two reports](inspection-and-exchange.md#read-a-clearance-report-on-ankaa)
+3. Close the check and change `sun_angle` from **0° to 30°**. Follow the pockets in the gears. The planets turn 30° clockwise on fixed pins and the ring turns 10° clockwise. Formulas set this pose. A clearance result applies only to the position you measured.
+4. Increase `rim_stock` from **9 to 13 mm**. The [ring gear](solid-modeling.md#build-an-internal-ring-gear) grows from Ø131 to Ø139 mm outside. The pitch diameter stays at 108 mm.
 
-## Orient rounded ports
+| Try another drive | Change | What to check |
+| --- | --- | --- |
+| [142 Mizar](../Examples/README.md#142-mizar-spur-drive) | `face_width` from 8 to 14 mm | Both [spur gears](solid-modeling.md#build-a-spur-gear) grow toward the collars. The counterbores follow their faces. |
+| [143 Procyon](../Examples/README.md#143-procyon-satellite-gears) | Set `sun_angle` to 15° and `flank_trim` to 0.45 mm together | The satellites turn 30° clockwise. [Tooth thinning and phase](solid-modeling.md#set-tooth-clearance-and-phase) bring the closest gap to about 0.423 mm. |
+| [144 Mintaka](../Examples/README.md#144-mintaka-opposed-racks) | Set `stroke` to 20 mm, then −20 mm | The [two racks](solid-modeling.md#build-a-gear-rack) slide in opposite directions and the pinion reverses. |
+| [159 Hadar](../Examples/README.md#159-hadar-index-drive) | Raise `mesh_angle` from 14.5° to 25° | The [shared pressure angle](solid-modeling.md#match-pressure-angles) brings both base pitches to 5.6945 mm. The pinion pitch diameter stays at 64 mm. |
 
-[Angled Rounded Rectangle](sketching.md#rotate-a-rounded-rectangle) gives a rounded outline an editable direction. Compare the two rows of openings on [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor) as you adjust their direction and corner radius.
+## Fit a shaft to a hub
 
-## Turn a rectangle around its center or corner
+Choose a profile in **Sketch → Precision tools**. **Extrude** the shaft profile and **Cut** the matching profile into a hub. To check the saved examples, use **Top** view, then select the named bodies in **Measure → Interference**. These are modeled gaps in the displayed pose.
 
-[Angled Rectangle](sketching.md#rotate-a-rectangle-about-its-anchor) keeps the anchor fixed as its width edge turns. In [Mirfak Vane Cascade](../Examples/README.md#161-mirfak-vane-cascade), one named angle turns forty vanes in two opposing rows.
+| Profile | Edit the example | Check the fit |
+| --- | --- | --- |
+| [One or two flats](sketching.md#sketch-a-d-shaft-or-matching-bore) | [148 Aldebaran](../Examples/README.md#148-aldebaran-twin-coupler) · Set `flat_offset` to 6 mm | Hide the shafts to see the sockets follow the flats. Each keeps 0.25 mm clearance. |
+| [Keyway](sketching.md#sketch-a-keyed-shaft-or-bore) | [158 Regor](../Examples/README.md#158-regor-keyed-hub) · Set `key_width` to 14 mm | Compare **Parallel key** with **Slotted shaft** and **Keyed bushing**. The gaps are 0.10 and 0.15 mm. |
+| [Straight-sided spline](sketching.md#sketch-a-splined-shaft-or-bore) | [160 Sargas](../Examples/README.md#160-sargas-spline-coupling) · Set `tooth_width` to 8 mm | The twelve recesses widen to 8.24 mm. **Drive spline** and **Broached sleeve** remain 0.12 mm apart. |
 
-## Fit a splined shaft into a sleeve
+## Wind a spring or tube
 
-[Dimensioned Splined Shaft](sketching.md#sketch-a-splined-shaft-or-bore) creates a straight-sided shaft or the matching bore profile. In [Sargas Spline Coupling](../Examples/README.md#160-sargas-spline-coupling), widen all twelve teeth and their recesses with one edit.
+| [163 Almach · 32 mm end diameter](../Examples/README.md#163-almach-twin-helix) | Same pair of tubes · 108 mm end diameter |
+| --- | --- |
+| ![Silver and copper tubes narrow toward the top of a spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the base](../Examples/screenshots/163-almach-flared.png) |
 
-## Match a gear and rack
+1. In **Almach Twin Helix**, change `crown` from **32 to 80 mm**. Both [tapered coils](solid-modeling.md#taper-a-coil) become cylindrical because the two end diameters now match.
+2. Change it again to **108 mm**. Edit **Copper winding**. The tube length has grown from the original 712.30 mm to 1,185.93 mm. The bore is still 6.2 mm and the four turns still rise 104 mm.
+3. To change the bore alone, open [150 Arcturus](../Examples/README.md#150-arcturus-counterflow-coil). Increase `tube_wall` from **1.25 to 3.5 mm**. The [hollow tubes](solid-modeling.md#wind-a-hollow-tube) keep their 12 mm outside diameters and 4 mm gap. Each bore shrinks to 5 mm.
 
-[Pressure Angle](solid-modeling.md#match-pressure-angles) changes the tooth flanks on a pinion, ring gear or rack. In [Hadar Index Drive](../Examples/README.md#159-hadar-index-drive), adjust both parts with one angle and compare their base pitches and measured gap.
+**Change the spacing.** In [164 Diphda](../Examples/README.md#164-diphda-spring-strut), set `start_spacing` to **14 mm** for evenly spaced turns, then **21 mm** to move the tight turns to the cap. The end pitch uses `28 mm - start_spacing`. The [average pitch](solid-modeling.md#vary-the-pitch-of-a-coil) stays at 14 mm, so six turns still span 84 mm between end centers.
 
-## Fit a key between a shaft and a hub
+**Change the height.** In [149 Capella](../Examples/README.md#149-capella-spring-press), lower `winding_pitch` from **10 to 6.5 mm**. Both [constant-pitch springs](solid-modeling.md#wind-a-helical-coil) shorten by 21 mm. Measure **Punch** against **Die insert** to check the remaining 2 mm. The model links the dimensions by formula. It does not predict spring force.
 
-[Dimensioned Keyway](sketching.md#sketch-a-keyed-shaft-or-bore) creates an editable shaft keyseat or a profile for cutting the matching bore. In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub), widen the key without losing the gaps on either side.
+## Space parts along a route
 
-## Recheck gear clearances
+| [153 Bellatrix · 20 shoes](../Examples/README.md#153-bellatrix-indexing-loop) | 32 shoes on the same path |
+| --- | --- |
+| ![Twenty shoes and pivots on two straights and four quarter arcs](../Examples/screenshots/153-bellatrix.png) | ![Twelve additional shoes evenly distributed around the same loop](../Examples/screenshots/153-bellatrix-close.png) |
 
-MacCad speeds up the first measurement for complex parallel extrusions when it can verify the closest points on both finished parts. It also reuses recent measurements for unchanged solids. Try [two gap thresholds on Ankaa](inspection-and-exchange.md#compare-groups-of-bodies).
+In **Bellatrix Indexing Loop**, edit **Shoes around loop**. Check **Spacing on Path**, then cancel. Raise `shoe_count` from **20 to 32** and inspect the same feature. Spacing drops from **23.57 to 14.73 mm**. The collars and pivots turn with the shoes through each bend. [Connected Curves](solid-modeling.md#follow-connected-curves) can follow 2 to 16 curves in one sketch.
 
-## Add internal gears to a planetary drive
+| Keep this fixed | Try this edit | Result |
+| --- | --- | --- |
+| Endpoints of a [spline path](solid-modeling.md#pattern-a-body-along-a-sketch-curve) | [152 Alhena](../Examples/README.md#152-alhena-s-curve-conveyor) · Raise `slat_count` from 11 to 17 | **Follow Tangent** turns the slats through the S bend. The first and last slats stay put. |
+| Number of positions with [Fixed Pitch](solid-modeling.md#set-a-fixed-pitch) | [154 Electra](../Examples/README.md#154-electra-contact-rotor) · Raise `contact_pitch` from 13 to 17 mm | **Seam Gap** falls from 129.99 to 53.99 mm along the circle. This measures center spacing. |
+| Height of a [helical pattern](solid-modeling.md#pattern-bodies-along-a-helix) | [151 Antares](../Examples/README.md#151-antares-helical-rotor) · Raise `index_angle` from 12° to 27° | Twenty steps turn the 21 vanes through 540°. The top vane still starts 80 mm above the first. |
+| Outlets of three [300° sweeps](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) | [155 Elnath](../Examples/README.md#155-elnath-cooling-plate) · Raise `inlet_trim` from 6 to 54 mm | All three pipes shorten by 48 mm. The inlet on the smallest radius moves through the largest angle. |
 
-[Internal spur gears](solid-modeling.md#build-an-internal-ring-gear) have inward-facing teeth and a separate rim thickness. In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), rotate the sun to move three planets and the ring, or thicken the rim without changing the tooth geometry.
+## Steer a cut with an angle
 
-## Drive a curved guide with dimensions
+| [162 Avior · 15° ports, 1 mm corners](../Examples/README.md#162-avior-port-rotor) | 65° ports, 4 mm corners on the outer ring |
+| --- | --- |
+| ![Two rings of narrow rounded openings reveal copper and blue inserts](../Examples/screenshots/162-avior.png) | ![The outer openings turn toward the rim and the inner openings turn the other way](../Examples/screenshots/162-avior-turned.png) |
 
-[Dimensioned Arc](sketching.md#sketch-a-dimensioned-arc) gives a sketch arc an editable center, radius, start angle and sweep. In [Suhail Travel Gauge](../Examples/README.md#156-suhail-travel-gauge), one named angle extends the rail and redistributes its markers.
+In **Avior Port Rotor**, choose **Top**. Set `port_angle` to **65°** and `corner_radius` to **4 mm** together. The two rows turn in opposite directions. The [rounded rectangles](sketching.md#rotate-a-rounded-rectangle) on the outside still measure 24 × 10 mm. Inspect **Port rotor** alone. Its volume increases from about 101,684 to 103,423 mm³ because larger corners remove less material.
 
-## Sweep through a U-turn in one arc
+- **Rotate a straight edge.** In [161 Mirfak](../Examples/README.md#161-mirfak-vane-cascade), change `vane_angle` from **18° to 66°**. The 16 inner and 24 outer vanes turn in opposite directions. Edit **Inner vane profile** to see the [anchored rectangle](sketching.md#rotate-a-rectangle-about-its-anchor) still centered 33 mm from the axis.
+- **Extend a curved opening.** In [147 Algol](../Examples/README.md#147-algol-timing-plate), change `track_arc` from **16° to 44°**. Twelve [arc slots](sketching.md#sketch-a-dimensioned-arc-slot) lengthen around the plate. The rollers stay at their starting ends.
+- **Extend a guide.** In [156 Suhail](../Examples/README.md#156-suhail-travel-gauge), change `travel` from **135° to 255°**. A single [dimensioned arc](sketching.md#sketch-a-dimensioned-arc) drives the rail and all 13 shoes. Their angular spacing rises from 11.25° to 21.25°.
 
-[Sweep](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) accepts semicircles and longer arcs in either direction. Try [Elnath Cooling Plate](../Examples/README.md#155-elnath-cooling-plate) to shorten three concentric pipes by the same distance along different radii.
+## Shape a wall or a grip
 
-## Control the distance between copies
+| [145 Dubhe · 50° reverse angle](../Examples/README.md#145-dubhe-cutaway-motor) | 170° reverse angle |
+| --- | --- |
+| ![A half-open motor guard exposes the copper coils](../Examples/screenshots/145-dubhe.png) | ![The longer guard leaves a narrow opening at the front](../Examples/screenshots/145-dubhe-closed.png) |
 
-[Fixed Pitch](solid-modeling.md#set-a-fixed-pitch) lets you set both the number of positions and the distance along the path between them. Try [Electra Contact Rotor](../Examples/README.md#154-electra-contact-rotor) to change the opening between the last and first contacts on a ring.
+Edit **Guard sleeve** in **Dubhe Cutaway Motor**. Choose **Show Inputs** to see the [two revolve angles](solid-modeling.md#set-independent-angles-on-a-revolve), then cancel. Change `return_arc` from **50° to 170°**. The forward side stays at 130°, leaving a 60° opening. For equal growth on both sides, open [141 Deneb](../Examples/README.md#141-deneb-segmented-chuck) and raise `shoe_arc` from **36° to 54°**. Each [symmetric revolve](solid-modeling.md#center-a-revolve-on-the-sketch) gains 9° at each end.
 
-## Carry a pattern around bends and closed loops
+### Choose where the material goes
 
-[Connected Curves](solid-modeling.md#follow-connected-curves) spaces a Path Pattern across as many as 16 curves. In [Bellatrix Indexing Loop](../Examples/README.md#153-bellatrix-indexing-loop), change the number of shoes on an oval track and watch the pivots and collars move with them.
+| Start with | Change | Inspect the result |
+| --- | --- | --- |
+| [133 Vela](../Examples/README.md#133-vela-sleeve-carrier) · [Thicken Face](solid-modeling.md#thicken-a-face) | Edit **Sleeve 1 skin** to 6 mm. Set **Roll outside corners** to 7 mm. | The bore narrows to Ø20 mm. The [rounded tray](solid-modeling.md#round-the-corners-of-an-outward-shell) grows to 134 mm wide around a 120 mm cavity. |
+| [134 Tethys](../Examples/README.md#134-tethys-vane-wheel) · [Freeform face](solid-modeling.md#thicken-a-freeform-face) | Triple `vane_wall` to 4.8 mm | Inspect **Vane skin** to see how one loft face shapes all 18 vanes. |
+| [135 Oberon](../Examples/README.md#135-oberon-spring-fixture) · [Symmetric](solid-modeling.md#center-a-wall-on-a-surface) | Raise `leaf_gauge` from 2 to 5 mm | Cut at X = 0 in **Views → Section**. Select **Centered spring** in **Body areas**. Its centroid stays at Z = 24 mm. |
+| [136 Callisto](../Examples/README.md#136-callisto-seal-cartridge) · [Two Sides](solid-modeling.md#set-independent-wall-distances) | Set `bore_stock` to 7.25 mm, then `rim_stock` to 9.5 mm | The inner gap reaches 0.75 mm first. The second edit reduces the outer gap to 0.50 mm without changing the bore. |
+| [137 Aquila](../Examples/README.md#137-aquila-spherical-rotor) · [Spherical face](solid-modeling.md#thicken-a-spherical-face) | Raise `band_wall` from 4 to 16 mm | Cut at Y = 0. The retainer grows both ways and the gap to the rotor drops to 2 mm. |
+| [139 Altair](../Examples/README.md#139-altair-rolled-bellmouth) · [Thin Revolve](solid-modeling.md#revolve-a-thin-wall) | Raise `lip_wall` from 2 to 6 mm | Cut at Y = 0. The throat narrows from Ø46 to Ø42 mm. |
+| [140 Elara](../Examples/README.md#140-elara-heat-exchanger) · [Extrude and Revolve wall sides](solid-modeling.md#choose-which-side-of-the-path-gets-material) | Raise `tube_wall` from 2 to 5 mm | The feed grows outward and the jacket grows inward. All six radial gaps shrink to 1 mm. |
+| [146 Aries](../Examples/README.md#146-aries-return-bend) · [Sweep wall sides](solid-modeling.md#choose-which-side-of-the-sweep-section-grows) | Raise `wall` from 1.5 to 3.5 mm | Cut just inside a clamp. Check for 0.75 mm on either side of the middle pipe. |
 
-## Space copies along a sketch curve
+### Vary the radius along an edge
 
-[Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve) places copies at equal distances along a line, arc, circle or spline. In [Alhena S-Curve Conveyor](../Examples/README.md#152-alhena-s-curve-conveyor) one parameter changes the slats, treads and both sets of collars together.
+In [131 Vega](../Examples/README.md#131-vega-contour-rail), edit **Crowned rail**. Change **Position (%)** from **50 to 35**. The [14 mm radius](solid-modeling.md#add-a-middle-radius) moves 18 mm along the edge while the end radii stay fixed.
 
-## Pattern bodies along a helix
-
-[Helical Body Pattern](solid-modeling.md#pattern-bodies-along-a-helix) turns each copy through a signed angle and moves it along the pattern axis. In [Antares Helical Rotor](../Examples/README.md#151-antares-helical-rotor) change the twist across 21 vanes without changing the stack height.
-
-## Wind tubing around a core
-
-Choose [Hollow Tube](solid-modeling.md#wind-a-hollow-tube) in **Helical Coil** to wind an open tube with a dimensioned wall. In [Arcturus Counterflow Coil](../Examples/README.md#150-arcturus-counterflow-coil) two nested tubes share a wall thickness. Change both bores without changing the gap between the coils.
-
-## Wind a helical coil
-
-[Helical Coil](solid-modeling.md#wind-a-helical-coil) creates solid round wire with editable pitch, fractional turns, winding direction and starting angle. Open [Capella Spring Press](../Examples/README.md#149-capella-spring-press) to move a crosshead by 21 mm while two opposite-hand springs change pitch together.
-
-## Make matching D shafts and bores
-
-[Dimensioned D Shaft](sketching.md#sketch-a-d-shaft-or-matching-bore) creates a circular profile with one flat or two opposing flats. Open [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) to deepen both cuts and keep 0.25 mm clearance at all four mating bores.
-
-## Sketch a curved adjustment slot
-
-[Dimensioned Arc Slot](sketching.md#sketch-a-dimensioned-arc-slot) draws two concentric arcs and rounds the ends. Change a single parameter in [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) to lengthen twelve curved slots without moving their starting rollers.
-
-## Keep the bore or exterior fixed on a sweep
-
-[Wall Side](solid-modeling.md#choose-which-side-of-the-sweep-section-grows) controls where a swept wall grows. [Aries Return Bend](../Examples/README.md#146-aries-return-bend) puts three nested pipes on the same bend so you can compare all three choices with one edit.
-
-## Control both ends of a revolve
-
-[Two Sides Revolve](solid-modeling.md#set-independent-angles-on-a-revolve) accepts different angles on either side of the sketch. Narrow the opening of [Dubhe Cutaway Motor](../Examples/README.md#145-dubhe-cutaway-motor) while holding one side of the housing fixed.
-
-## Drive two racks with one pinion
-
-[Gear Rack](solid-modeling.md#build-a-gear-rack) creates an editable row of teeth with a backing plate. Open [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) and change the stroke to send the two racks in opposite directions.
-
-## Adjust gear clearance and phase
-
-[Tooth Thinning and Phase](solid-modeling.md#set-tooth-clearance-and-phase) let you set backlash at the pitch circles and align the teeth. Use two parameters in [Procyon Satellite Gears](../Examples/README.md#143-procyon-satellite-gears) to turn three satellites with the central gear and compare the closest gaps.
-
-## Model a spur gear
-
-[Spur Gear](solid-modeling.md#build-a-spur-gear) makes the tooth count, module, face width and bore editable. Change one named width in [Mizar Spur Drive](../Examples/README.md#142-mizar-spur-drive) to widen both gears while keeping the shafts in place.
-
-## Center a partial turn
-
-[Symmetric Revolve](solid-modeling.md#center-a-revolve-on-the-sketch) keeps the sketch midway between the two ends. In [Deneb Segmented Chuck](../Examples/README.md#141-deneb-segmented-chuck), change the angle to widen all six shoes evenly around their locators.
-
-## Hold a bore or outside dimension fixed
-
-[Wall Side](solid-modeling.md#choose-which-side-of-the-path-gets-material) controls where a thin wall grows in Extrude, Cut and Revolve. In [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger), the feed tubes grow outward and the jackets grow inward. A single parameter adjusts all six passages.
-
-## Turn an open path into a hollow part
-
-[Thin Revolve](solid-modeling.md#revolve-a-thin-wall) turns a single sketch path into a wall of editable thickness. In [Altair Rolled Bellmouth](../Examples/README.md#139-altair-rolled-bellmouth), one open sketch shapes the throat, flare and rolled lip. Use Section to see how the inlet fits inside its collar.
-
-## Shape a grip with several radii
-
-[Variable Radius](solid-modeling.md#vary-the-radius-at-several-stations) now supports up to eight stations along an open tangent path. In [Lyra Contour Grip](../Examples/README.md#138-lyra-contour-grip), one parameter drives three broad curves on each edge. Change it to flatten the grip while keeping the ends fixed.
-
-## Shape a spherical retainer
-
-[Thicken Face](solid-modeling.md#thicken-a-spherical-face) now follows the radius of a dome, a band or a complete sphere. In [Aquila Spherical Rotor](../Examples/README.md#137-aquila-spherical-rotor), widen the copper retainer around a hollow rotor. The rim angle stays fixed as both diameters change.
-
-## Fit a seal between two parts
-
-Use [Two Sides](solid-modeling.md#set-independent-wall-distances) in **Thicken Face** to control the bore and outside diameter separately. In [Callisto Seal Cartridge](../Examples/README.md#136-callisto-seal-cartridge), adjust the seal until it clears the rotor by 0.75 mm and the seat by 0.50 mm.
-
-## Change a spring’s gauge while keeping its center fixed
-
-Open [Oberon Spring Fixture](../Examples/README.md#135-oberon-spring-fixture) and change `leaf_gauge` from 2 to 5 mm. The new [Symmetric direction](solid-modeling.md#center-a-wall-on-a-surface) in **Thicken Face** adds 1.5 mm on each side of every curved leaf. The six centers stay 10 mm apart.
-
-## Turn a loft wall into 18 curved vanes
-
-Open [Tethys Vane Wheel](../Examples/README.md#134-tethys-vane-wheel) in the latest source build. One spline bends a loft, [Thicken Face](solid-modeling.md#thicken-a-freeform-face) retains its curved side and a circular pattern repeats the resulting vane. Triple `vane_wall` to see the passages narrow around the hub.
+In [138 Lyra](../Examples/README.md#138-lyra-contour-grip), edit **Finger contours** to inspect five [fillet stations](solid-modeling.md#vary-the-radius-at-several-stations). Cancel and reduce `grip_radius` from **14 to 5 mm**. The three broad curves on each side become shallower. The small radii stay at 3 mm. You can place up to eight intermediate stations on an edge.
 
 ## Try the 0.5.0 workspace
 
-Open **MacCad → Settings…** to [choose a theme and how models open](getting-started.md#choose-tabs-and-a-theme). Try **Open in a new tab**, then open the three models below. Control-Tab cycles through them. Use **Window → Move Tab to New Window** to compare two side by side.
+1. Open **MacCad → Settings… → Workspace** and choose **Open in a new tab**. Open Vega and [132 Carina](../Examples/README.md#132-carina-helical-dial). Use Control-Tab to switch between them or **Window → Move Tab to New Window** to compare them side by side.
+2. Under **Appearance**, [try the ten theme previews](getting-started.md#choose-tabs-and-a-theme). The Blueprint theme changes workspace colors. For a drawing alongside the shaded part, choose **Views → Blueprint** in Vega. Zoom in on a hole and pause for the [finer outlines](inspection-and-exchange.md#inspect-small-features-in-blueprint).
+3. Switch to Carina. Under **Model → Assembly Motion…**, choose **Dial lift**, set **Angle** to **180°** and preview. The pointer turns another quarter turn and rises 3 mm. Choose **Adaptive → Check Travel**, then expand **Sampled Positions** to see how a [helical joint](assembly-motion.md#turn-and-lift-the-carina-dial) converts each angle into lift.
 
-| [Vega · variable fillet](../Examples/README.md#131-vega-contour-rail) | [Carina · helical joint](../Examples/README.md#132-carina-helical-dial) | [Vela · surface thickening](../Examples/README.md#133-vela-sleeve-carrier) |
-| --- | --- | --- |
-| ![Rail with a variable radius](../Examples/screenshots/131-vega.png) | ![Blue dial and brass pointer](../Examples/screenshots/132-carina.png) | ![Six sleeves in a rounded tray](../Examples/screenshots/133-vela.png) |
+| Carina · 90° and 3 mm lift | 180° and 6 mm lift |
+| --- | --- |
+| ![Brass pointer on the blue rotor at its starting angle](../Examples/screenshots/132-carina.png) | ![A low view shows the rotor lifted above the bezel](../Examples/screenshots/132-lift.png) |
 
-In **Blueprint**, zoom in on the rims of Vega’s three holes to inspect the finer linework. On a large assembly, **Isolate Selection** and **Exit Isolation** can reuse Metal buffers for hidden parts. The renderer limits these spare buffers to 32 MiB per viewport.
+**Repeat a project with AI.** [Connect an MCP client to the installed app](mcp.md#connect-a-client). Try the [Diphda pitch change](mcp.md#try-a-coil-edit) on a duplicate. You can also [build an internal gear](mcp.md#create-an-internal-ring-gear) or [check Carina’s travel](assembly-motion.md#drive-a-helical-joint-with-mcp).
+
+## More projects from earlier releases
+
+[Fold a hinge](#roll-a-hinge-and-check-its-blank) · [Shape a duct](#change-a-passage-while-keeping-its-connections-fixed) · [Check travel](#catch-a-tight-spot-between-sampled-positions) · [Compare variants](#compare-two-versions-of-a-part) · [Light a scene](#save-the-shot-and-reproduce-it) · [Automate checks](#automate-the-same-checks)
 
 ## Roll a hinge and check its blank
 

@@ -12,6 +12,15 @@
 | Assembly instructions or a presentation sheet | [Exploded assembly drawing](#export-an-exploded-assembly-drawing) as PDF |
 | A drawing, editable model, STEP, STL and parts list for one variant | [Product Configurations → Export Fabrication Package](solid-modeling.md#export-one-configuration-for-fabrication) as a ZIP |
 
+## Update a bolt circle on a saved sheet
+
+1. [Open a duplicate](getting-started.md#open-an-example) of [16 Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16). Select **Aluminum Bearing Housing** and choose **Views → Shop Drawing…**. Find the mounting circle on the saved A3 sheet.
+2. In the model window, choose **Model → Parameters…**. Change `mounting_pcd` from **88 to 90 mm**. Choose **Preview**, then **Apply**. Leave `thread_length` at 15 mm.
+3. On the refreshed sheet, check the flange hole callout for **PCD Ø90 mm** and the dimension between opposite hole centers for **90 mm**. If the callout is missing, check the selected body and the **Flange Mounting Bolt Circle** feature.
+4. Choose **Export → PDF…** and save under a new name. Compare it with the [90 mm sheet](assets/spindle-cartridge-shop-drawing-90-mm.pdf). The layout follows the model. An exported PDF records one revision, so export it again after further edits.
+
+To check the spindle fit before and after the change, use [Measure → Interference](inspection-and-exchange.md#measure-and-check-interference) or follow the [same workflow through MCP](mcp.md#spindle-cartridge-walkthrough).
+
 ## Create a shop drawing
 
 1. Select a solid and choose **Views → Shop Drawing…** in the Solid toolbar. The body inspector and File menu also open the drawing. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.

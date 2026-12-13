@@ -2,7 +2,17 @@
 
 [MacCad README](../README.md)
 
-[Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+
+## Inspect the same part three ways
+
+Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved Views** for the camera and **Views** in the Solid toolbar for the inspection mode.
+
+1. Recall **10 · Brass and cobalt** to see the assembled engine in [Photo Studio](#photo-studio). Recall **07 · Radial spread** and choose **View → Show Exploded View** to separate the cylinders from the pistons.
+2. Choose **Return to Assembled**, switch to **Model** and recall **11 · Cross section**. Open **Views → Section**, set **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and drag the divider to the middle.
+3. To check the pipe walls, close Section and Blueprint. In **Model → Parameters…**, change `tube_wall` from **1.4 to 1.8 mm**, preview and apply. Make a new **XY** section at **Z = −40 mm**. Zoom in on a straight run. Look for a 12.4 mm bore inside the unchanged 16 mm outside diameter.
+
+[![Solstice in split Blueprint with the intact engine on the left and a section through the pistons at Z = 0 on the right](screenshots/solstice-blueprint-section.png)](screenshots/solstice-blueprint-section.png)
 
 ## Navigate the viewport
 
@@ -120,7 +130,16 @@ Choose **Measure → Interference → Check Groups…**. Use the A and B switche
 - Set **Minimum gap** in document units or include a unit, then click **Check Pairs**. Contact and shared volume always count as issues. A positive gap equal to the minimum passes. Measurements use the assembled pose.
 - Use **Issues only** to narrow the results. Click a row to inspect the exact pair in Interference. Use **Fit Pair** when both bodies are visible. Reopen **Check Groups…** in the same inspection to return to the list. Changing the membership or threshold clears the report.
 
-In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B. Check the six pairs at **0.11 mm**. All six pass. Raise **Minimum gap** to **0.12 mm** and check again. All six fall below that threshold, with about 0.113 mm between the teeth and no overlap. MacCad can reuse the distances when only the threshold changes. Moving or reshaping a gear requires fresh measurements for that gear.
+### Read a clearance report on Ankaa
+
+Open [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive) at its saved position. In **Check Groups…**, put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B. Run **Check Pairs** twice, changing only **Minimum gap**.
+
+| Minimum gap | Pairs below minimum | Smallest measured gap |
+| --- | --- | --- |
+| 0.11 mm | 0 of 6 | ≈ 0.11276 mm |
+| 0.12 mm | 6 of 6 | ≈ 0.11276 mm |
+
+The second report flags six shortfalls. All six pairs still have space between the teeth. MacCad can reuse measurements for unchanged pairs when you change the threshold. Moving or reshaping a gear requires fresh measurements for that gear. [Turn the sun and resize the rim](whats-new.md#check-a-planetary-drive) to try another position.
 
 Try the [Fornax exercise](../Examples/README.md#check-all-four-runners) or [check a proposed edit through MCP](mcp.md#check-clearances-between-groups).
 

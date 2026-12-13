@@ -2,7 +2,21 @@
 
 [MacCad README](../README.md)
 
-[Parameters and variants](#dimensions-and-parameters) · [Finishes](#solid-appearance) · [Patterns](#pattern-a-solid) · [Assembly motion](#connect-bodies-and-check-motion) · [Shell](#shell-an-enclosure) · [Sheet metal](#fold-and-unfold-sheet-metal) · [Loft](#loft-between-sketches) · [Sweep](#sweep-a-solid-tube-or-duct) · [History and repairs](#edit-feature-history-and-repair-references)
+[Parameters](#dimensions-and-parameters) · [Configurations](#compare-product-configurations) · [Finishes](#solid-appearance) · [Patterns](#pattern-a-solid) · [Assembly motion](#connect-bodies-and-check-motion) · [Shell](#shell-an-enclosure) · [Sheet metal](#fold-and-unfold-sheet-metal) · [Loft](#loft-between-sketches) · [Sweep](#sweep-a-solid-tube-or-duct) · [History and repairs](#edit-feature-history-and-repair-references)
+
+## Choose a modeling tool
+
+Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.5.0 tour](whats-new.md) shows the changes on finished models.
+
+| Design task | Start here | Decide what moves or stays fixed |
+| --- | --- | --- |
+| Mesh two gears or drive a rack | [Spur Gear](#build-a-spur-gear), [Internal](#build-an-internal-ring-gear) or [Gear Rack](#build-a-gear-rack) | Match [module and pressure angle](#match-pressure-angles). Position the axes, adjust [phase and tooth thinning](#set-tooth-clearance-and-phase), then [measure interference](inspection-and-exchange.md#choose-a-clearance-check). |
+| Wind continuous wire or tubing | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. |
+| Repeat separate parts | [Body Pattern → Helical](#pattern-bodies-along-a-helix) or [Path Pattern](#pattern-a-body-along-a-sketch-curve) | Use angular and axial steps around an axis, or distribute a count along a [connected path](#follow-connected-curves). Use [Fixed Pitch](#set-a-fixed-pitch) to keep earlier copies in place. |
+| Form a wall from a finished face | [Shell → Thicken Face](#thicken-a-face) | Duplicate the original first to keep it. Choose [Symmetric](#center-a-wall-on-a-surface) for a centered wall or [Two Sides](#set-independent-wall-distances) for separate offsets. |
+| Form a wall from a sketch | [Thin Extrude](#extrude-a-thin-wall-from-a-sketch-path), [Thin Revolve](#revolve-a-thin-wall) or [Sweep](#sweep-a-solid-tube-or-duct) | Choose which [side of the path](#choose-which-side-of-the-path-gets-material) or [side of the swept section](#choose-which-side-of-the-sweep-section-grows) grows. |
+| Leave a gap in a circular part | [Revolve](#choose-an-axis-for-revolve) | [Center the turn](#center-a-revolve-on-the-sketch) on the sketch or set [two independent angles](#set-independent-angles-on-a-revolve) to hold one edge in place. |
+| Blend an edge with changing curvature | [Fillet](#fillet-with-two-endpoint-radii) | Start with the two ends. Add [one intermediate radius](#add-a-middle-radius) or [up to eight stations](#vary-the-radius-at-several-stations) to shape the edge between them. |
 
 ## Model in named components
 
