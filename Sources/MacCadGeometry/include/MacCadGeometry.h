@@ -172,6 +172,9 @@ typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
 // Aligned spans return zero. An ambiguous match returns exactly +/-pi/sides.
 MCGStatus mcg_regular_loft_turns(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                                  size_t sectionCount, double *turns, size_t turnCount);
+// The common side count for aligned regular polygon and circle transitions, otherwise zero.
+size_t mcg_polygon_circle_loft_sides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                                     size_t sectionCount);
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,

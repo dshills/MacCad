@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Loft between hexagons and circles | [Resize the seven openings on Matar](#184-matar-intake) | [Polygon to circle](../docs/solid-modeling.md#loft-from-a-polygon-to-a-circle) |
 | Mesh a herringbone rack | [Straighten the teeth on Kochab](#183-kochab-rack-drive) | [Helical racks](../docs/solid-modeling.md#mesh-a-helical-rack) |
 | Reverse a herringbone gear | [Change the hand on Rotanev](#182-rotanev-herringbone-drive) | [Herringbone gears](../docs/solid-modeling.md#make-a-herringbone-gear) |
 | Fit helical gears | [Straighten the Mirzam drive](#181-mirzam-helical-drive) | [Helical gears](../docs/solid-modeling.md#mesh-two-helical-gears) |
@@ -2313,3 +2314,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Chevron**. Follow a tooth across the brass **Rack**. It shifts **4.452 mm** along +X at mid-width and returns to its starting position.
 2. In **Model → Parameters…**, change `helix` from **24 deg** to **0 deg** and choose **Preview → Apply**. The rack and both pinions straighten together. Recall **Front guides** to see where the right end of the backing retracts by **4.452 mm**.
 3. Measure clearance between **Rack** and either **West** or **East**. Expect **0.121 mm** at 24° and **0.132 mm** at 0°, with zero overlap in both positions.
+
+### 184 Matar Intake
+
+[Editable intake](184%20Matar%20Intake.maccad) · [Loft from a polygon to a circle](../docs/solid-modeling.md#loft-from-a-polygon-to-a-circle) · [MCP](../docs/mcp.md#loft-from-a-polygon-to-a-circle)
+
+| 1.5 mm walls | 3 mm walls |
+| --- | --- |
+| [![Seven aluminum intakes with hexagonal brass rims and circular throats](screenshots/184-matar.png)](screenshots/184-matar.png) | [![Thicker walls and narrower openings on both rows of intakes](screenshots/184-matar-thick.png)](screenshots/184-matar-thick.png) |
+
+1. Open a copy and recall **Intake**. Each horn starts with two circles and ends in an offset hexagon. The brass lip follows the inside flats.
+2. Choose **Model → Parameters…**, change `wall` from **1.5 mm** to **3 mm**, then **Preview → Apply**. The seven openings narrow from **40 mm** to **37 mm** across the flats. The outside stays fixed.
+3. In **Section**, cut across the necks at **Z = 16 mm**. The round openings shrink from **21 mm** to **18 mm** in diameter.

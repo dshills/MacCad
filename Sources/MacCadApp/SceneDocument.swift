@@ -10233,16 +10233,32 @@ final class SceneDocument: ObservableObject {
         func isAmbiguous(at span: Int) -> Bool { abs(radians[span]) >= limit - 1e-12 }
     }
 
-    func polygonLoftTurns(in command: ModelCommand) -> PolygonLoftTurns? {
-        guard command.kind == .loft, command.loftGuide == nil else { return nil }
+    private func loftSections(in command: ModelCommand) -> [(id: CADID, draft: SketchDraft, frame: SketchFrame)]? {
+        guard command.kind == .loft else { return nil }
         var sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)] = []
         for profile in command.loftProfiles {
             guard let id = profile, let sketch = authoringPart.sketches[id] else { return nil }
             sections.append((id, sketch.solution.sketch, sketch.frame))
         }
-        guard let first = sections.first, let turns = GeometryService.polygonLoftTurns(sections),
+        return sections
+    }
+
+    func polygonLoftTurns(in command: ModelCommand) -> PolygonLoftTurns? {
+        guard command.loftGuide == nil, let sections = loftSections(in: command),
+              let first = sections.first, let turns = GeometryService.polygonLoftTurns(sections),
               turns.count == sections.count - 1 else { return nil }
         return PolygonLoftTurns(sides: first.draft.entities.filter(\.contributesToProfile).count, radians: turns)
+    }
+
+    enum PolygonCircleLoft: Equatable {
+        case correspondence(sides: Int)
+        case removeGuide
+    }
+
+    func polygonCircleLoft(in command: ModelCommand) -> PolygonCircleLoft? {
+        guard let sections = loftSections(in: command),
+              let sides = GeometryService.polygonCircleLoftSides(sections) else { return nil }
+        return command.loftGuide == nil ? .correspondence(sides: sides) : .removeGuide
     }
 
     private var loftOrderByPlane: [Int]? {

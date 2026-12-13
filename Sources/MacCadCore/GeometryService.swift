@@ -1141,6 +1141,17 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Use the kernel's section matching rules for the inspector without constructing a solid.
+    public static func polygonCircleLoftSides(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)]) -> Int? {
+        guard (2...8).contains(sections.count),
+              sections.contains(where: { $0.draft.entities.contains { $0.contributesToProfile && $0.curve.kind == .circle } })
+        else { return nil }
+        return withLoftSections(sections) { curves, stations in
+            let count = mcg_polygon_circle_loft_sides(curves.baseAddress, curves.count, stations.baseAddress, stations.count)
+            return count > 0 ? count : nil
+        }
+    }
+
     /// Signed radians from one regular polygon to the next in the first section’s frame.
     /// A half-pitch value flags a tie in the inspector before building the solid.
     public static func polygonLoftTurns(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)]) -> [Double]? {

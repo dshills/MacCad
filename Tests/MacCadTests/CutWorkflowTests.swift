@@ -9665,6 +9665,49 @@ extension CutWorkflowTests {
         }
     }
 
+    @MainActor func testPolygonCircleLoftShowsAlignedCorrespondenceThroughIntermediateCircles() async throws {
+        let history = makeHistory()
+        func hexagon(at z: Double, angle: Double = .pi / 6) throws -> Feature {
+            var profile = SketchDraft()
+            try profile.positionedRegularPolygon(center: .zero, radius: 12, sides: 6, angle: angle)
+            return Feature.sketch(profile, offset: z)
+        }
+        let inlet = try hexagon(at: 0), outlet = try hexagon(at: 40)
+        let circle = Feature.sketch(.circleDraft(Point2(2, 0), radius: 8), offset: 20)
+        let rotated = try hexagon(at: 40, angle: .pi / 12)
+        let square = try Feature.rectSketch(Point2(-6, -6), Point2(6, 6))
+        let rail = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(8, 6), control2: Point2(9, 14), end: Point2(10, 20)))
+        ]), on: .xz)
+        try await edit(history) { $0.manifest.features = [inlet, outlet, rotated, rail, square, circle] }
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        XCTAssertEqual(CommandSearch.Command.search("polygon to circle", in: doc).defaultCommand, .modeling(.loft))
+        doc.beginCommand(.loft)
+        func hint() throws -> SceneDocument.PolygonCircleLoft? {
+            doc.polygonCircleLoft(in: try XCTUnwrap(doc.command))
+        }
+        doc.changeCommand { $0.loftProfiles = [square.id, circle.id]; $0.loftGuide = rail.id }
+        XCTAssertNil(try hint(), "A square uses the existing guided rectangle transition.")
+        doc.setLoftProfile(inlet.id, at: 0)
+        XCTAssertEqual(try hint(), .removeGuide)
+        doc.changeCommand { $0.loftGuide = nil }
+        XCTAssertEqual(try hint(), .correspondence(sides: 6))
+        doc.setLoftProfile(rotated.id, at: 1)
+        doc.addLoftSection()
+        XCTAssertNil(try hint())
+        doc.setLoftProfile(circle.id, at: 1)
+        XCTAssertNil(try hint(), "A circular section cannot bridge two different vertex directions.")
+        doc.setLoftProfile(outlet.id, at: 2)
+        XCTAssertEqual(try hint(), .correspondence(sides: 6))
+        doc.setLoftHollow(true)
+        await doc.previewAndAssert()
+        doc.applyPreview()
+        doc.editSelected()
+        XCTAssertEqual(doc.command?.loftProfiles, [inlet.id, circle.id, outlet.id])
+        XCTAssertEqual(try hint(), .correspondence(sides: 6))
+    }
+
     @MainActor func testTwistedPolygonLoftShowsTheShortestTurnAtEachStationAndFlagsHalfPitch() async throws {
         let history = makeHistory()
         let rectangle = try Feature.rectSketch(Point2(-12, -6), Point2(12, 6))

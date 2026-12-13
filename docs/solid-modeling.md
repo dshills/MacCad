@@ -1319,7 +1319,7 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 
 Use **Loft** when the cross-section changes along the route. For a constant cross-section that follows a path, use [Sweep](#sweep-a-solid-tube-or-duct).
 
-1. Draw one closed profile on each of two to eight parallel sketch planes. Use aligned rectangles with the same corner style, circles, or a mix of circles and rectangles. For a [polygon loft](#guide-a-polygon-loft), use convex polygons throughout, with matching side counts and parallel corresponding edges. The sides can have unequal lengths. To [twist between sections](#twist-a-polygon-loft), use regular polygons and leave the guide off.
+1. Draw one closed profile on each of two to eight parallel sketch planes. Combine circles with aligned rectangles of one corner style or with [aligned regular polygons](#loft-from-a-polygon-to-a-circle). For a [polygon loft](#guide-a-polygon-loft) with unequal sides, match side counts and keep corresponding edges parallel. To [twist between sections](#twist-a-polygon-loft), use regular polygons and leave the guide off.
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
 
@@ -1420,6 +1420,17 @@ In [Octans](../Examples/README.md#70-octans-thermal-bridge) each copper duct con
 Draw two to eight aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than every corner radius.
 
 To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
+
+### Loft from a polygon to a circle
+
+Make a six-sided intake that fits a round tube. [Matar Intake](../Examples/README.md#184-matar-intake) uses two circular sketches to hold the neck straight before it flares into a hexagon.
+
+1. On XY, draw a **12 mm** radius circle. Make another at **Z = 15 mm** with the same radius and center.
+2. At **Z = 47 mm**, draw a regular hexagon **43 mm** across the flats. Move its center **4 mm** along X to see the transition lean.
+3. Choose **Model → Loft** and pick the sketches in order. The inspector highlights how one flat maps to a 60° arc. Each corner meets the circle at the same angle around its own center.
+4. Choose **Hollow Loft**, set **Wall Thickness** to **1.5 mm**, then **Preview → Apply**. Measure the neck in **Section**. Its opening is **21 mm** across and the mouth measures **40 mm** between the inside flats. At **3 mm** wall thickness those openings shrink to **18 mm** and **37 mm**.
+
+For more stations, keep all polygon sections regular, aligned and equal in side count. You can change the size and center at each plane. Leave **Guide Rail** at **None**. A square and a circle use the [rectangle transition](#bend-a-rectangular-to-round-transition), which also accepts guides. [Build a hollow adapter through MCP](mcp.md#loft-from-a-polygon-to-a-circle).
 
 ### Twist a polygon loft
 

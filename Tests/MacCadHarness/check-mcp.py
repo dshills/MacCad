@@ -277,6 +277,7 @@ def check(client, scratch):
     check_curved_sketch_region(client, scratch)
     check_sketch_dxf(client, scratch)
     check_guided_loft_and_shell(client, scratch)
+    check_polygon_circle_loft(client, scratch)
     check_twisted_polygon_loft(client, scratch)
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
@@ -8098,6 +8099,58 @@ def check_saved_view(client, model, path):
     assert not removed["views"]
     client.call("save_document", document=document)
     client.call("close_document", document=document)
+
+
+def check_polygon_circle_loft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(mm):
+        return [dict(name="wall", kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))]
+
+    rim = dict(id="rim", shape="regularPolygon", x=0, y=0, sides=6, inscribedDiameter=24)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(1.5))},
+        {"command": "maccad_create_sketch_geometry", "as": "mouth",
+         "arguments": dict(plane="XY", entities=[], profiles=[rim])},
+        {"command": "maccad_create_sketch", "as": "throat",
+         "arguments": dict(plane="XY", offset=30, shape="circle", radius=9, origin=[8, 0])},
+        {"command": "maccad_create_sketch", "as": "outlet",
+         "arguments": dict(plane="XY", offset=60, shape="circle", radius=9, origin=[8, 0])},
+        {"command": "maccad_loft", "arguments": dict(sections=["$mouth", "$throat", "$outlet"])},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    loft = plan["results"][-1]
+    assert loft["solid"] and len(loft["sections"]) == 3
+    model = call("apply_plan", planId=plan["planId"])
+
+    def check(model, wall=None):
+        body, = model["bodies"]
+        assert body["id"] == loft["bodyID"] and body["featureID"] == loft["featureID"] and body["solidCount"] == 1
+        # The wall offsets each hexagonal flat and the circular rim inward by the same distance.
+        for center, radius, factor in [([0, 0, 0], 12, 2 * math.sqrt(3)), ([8, 0, 60], 9, math.pi)]:
+            cap = call("get_topology", body=body["id"], kind="face", expectedCount=1,
+                       filter=dict(surface="plane", nearPointMM=center, withinMM=1e-5))
+            area = call("measure", body=body["id"], kind="area", reference=cap["references"][0])["areaMM2"]
+            inner = radius - wall if wall else 0
+            expected = factor * (radius**2 - inner**2)
+            assert math.isclose(area, expected, rel_tol=1e-6), (center, area, expected)
+
+    check(model)
+    change = call("edit_loft", revision=model["revision"], featureID=loft["featureID"], wallThickness="wall")
+    hollow = wait_for_plan(client, doc, change, "ready")
+    check(call("apply_plan", planId=hollow["planId"]), 1.5)
+    path = str(scratch / "Polygon to circle.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    check(opened, 1.5)
+    check(call("set_parameters", revision=opened["revision"], parameters=parameters(3)), 3)
+    call("save_document")
+    call("close_document")
 
 
 def check_twisted_polygon_loft(client, scratch):

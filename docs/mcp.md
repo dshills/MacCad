@@ -55,7 +55,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
 | Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Draft analysis](#inspect-draft-angles), [section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
-| Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [twisted lofts](#twist-a-polygon-loft), [loft edits](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
+| Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [polygon-to-circle lofts](#loft-from-a-polygon-to-a-circle), [twisted lofts](#twist-a-polygon-loft), [loft edits](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [saved densities](#measure-with-saved-densities), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
@@ -1526,6 +1526,32 @@ Open a copy of the [rounded enclosure](../Examples/README.md#taper-the-walls-on-
 
 For a selection, omit `allWalls` and pass `walls` as distinct reference strings from the discovery result. Positive angles narrow the solid away from the neutral face. Negative angles widen it. Use a nonzero angle up to 30° in magnitude. Supply `angleFormula` alongside `angleDegrees` for a named angle. To replace a saved draft, inspect its input with `beforeFeatureID`, then pass its ID as `replace` with the complete new definition, including any formula to keep.
 
+### Loft from a polygon to a circle
+
+Open a copy of [Matar Intake](../Examples/README.md#184-matar-intake). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `wall` from 1.5 mm to 3 mm and apply the ready plan. The hexagonal mouths and round throats narrow while their outside dimensions stay fixed.
+
+To build one transition, pass these steps to `maccad_preview_plan` in an empty document. The hexagon measures 24 mm across the flats. The two circles put the outlet 8 mm off center and keep the last 30 mm of the duct straight.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"wall","kind":"length","formula":{"text":"1.5 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"mouth","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"rim","shape":"regularPolygon","x":0,"y":0,"sides":6,"inscribedDiameter":24}]}},
+  {"command":"maccad_create_sketch","as":"throat","arguments":{
+    "plane":"XY","offset":30,"shape":"circle","radius":9,"origin":[8,0]}},
+  {"command":"maccad_create_sketch","as":"outlet","arguments":{
+    "plane":"XY","offset":60,"shape":"circle","radius":9,"origin":[8,0]}},
+  {"command":"maccad_loft","arguments":{"sections":["$mouth","$throat","$outlet"]}}
+]
+```
+
+Apply the solid loft. Pass the last step's `featureID` and `wallThickness: "wall"` to [`maccad_edit_loft`](#edit-an-existing-loft). Apply the edit to open both ends. The opening measures **21 mm across the flats** and **15 mm in diameter** at the outlet. Save and reopen the model, then increase `wall` to 3 mm. The openings shrink to **18 mm** and **12 mm** respectively.
+
+Use two to eight ordered sketches on parallel planes and omit `guideRail`. Circles can appear anywhere in the sequence. Align all regular polygons and keep the same side count throughout. [Loft accepts 3–32 sides](solid-modeling.md#loft-from-a-polygon-to-a-circle) and the `regularPolygon` sketch tool creates 3–16. Squares follow the existing [rectangle-to-circle rules](solid-modeling.md#bend-a-rectangular-to-round-transition).
+
 ### Twist a polygon loft
 
 Open a copy of [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `turn` from 18° to 8° and apply the ready plan. Each hexagonal span now turns 8°, leaving the walls straighter between sections.
@@ -1840,7 +1866,7 @@ This tool call appends a 2 mm shell. Read the document revision and use the acti
 
 For a replacement, start with a feature from `maccad_get_model`, keep its IDs and references, and change the relevant values. Use the same native units as the manifest. Dimensions are millimeters and angles are radians in raw feature records. The convenience extrusion tool's `draftAngle` uses degrees. Set `preview: true` to evaluate the proposed geometry and read its body bounds and volumes before applying an edit. Downstream failures leave the model unchanged by default. Set `allowDownstreamProblems: true` for a feature edit when you intend to repair its dependents afterward.
 
-The native `loft` and `hollowLoft` feature records also accept regular polygons on parallel sketch planes. Aligned sections can use 3–32 sides. For [twisted sections](#twist-a-polygon-loft), use matching regular polygons with 3–16 sides and omit guides. See [Loft between sketches](solid-modeling.md#loft-between-sketches).
+The native `loft` and `hollowLoft` feature records also accept regular polygons on parallel sketch planes. Aligned sections can use 3–32 sides and [transition to circles](#loft-from-a-polygon-to-a-circle). For [twisted sections](#twist-a-polygon-loft), use matching regular polygons with 3–16 sides and omit guides. See [Loft between sketches](solid-modeling.md#loft-between-sketches).
 
 ### Create and place components
 

@@ -31,6 +31,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) pairs brass and steel gears on parallel shafts. [Set the helix angle](solid-modeling.md#mesh-two-helical-gears) to zero to compare their fit with straight teeth.
 - [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) reverses the [chevrons on three gears](solid-modeling.md#make-a-herringbone-gear) while the teeth at both ends stay in position.
 - Match a [helical rack](solid-modeling.md#mesh-a-helical-rack) to two pinions in [Kochab](../Examples/README.md#183-kochab-rack-drive). One angle straightens all three sets of teeth and shortens the backing.
+- Flare a [round neck into a hexagonal mouth](solid-modeling.md#loft-from-a-polygon-to-a-circle). Change one wall thickness across seven offset horns in [Matar Intake](../Examples/README.md#184-matar-intake).
 
 ## Check a planetary drive
 

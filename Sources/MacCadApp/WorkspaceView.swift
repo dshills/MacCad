@@ -3609,6 +3609,57 @@ private struct GearToothPreview: View {
     }
 }
 
+private struct PolygonCircleLoftPreview: View {
+    let sides: Int
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let line = style.linear, emphasis = style.count
+        HStack(spacing: 10) {
+            Canvas { context, size in
+                // Draw one highlighted side and its arc in a common angular frame.
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let radius = min(size.width, size.height) / 2 - 3
+                let pitch = 2 * Double.pi / Double(sides), start = -Double.pi / 2 - pitch / 2
+                func point(_ index: Int, scale: CGFloat = 1) -> CGPoint {
+                    let angle = start + Double(index) * pitch
+                    return CGPoint(x: center.x + radius * scale * cos(angle), y: center.y + radius * scale * sin(angle))
+                }
+                var polygon = Path(), spokes = Path()
+                for i in 0..<sides {
+                    let vertex = point(i, scale: 0.6)
+                    if i == 0 { polygon.move(to: vertex) } else { polygon.addLine(to: vertex) }
+                    spokes.move(to: vertex)
+                    spokes.addLine(to: point(i))
+                }
+                polygon.closeSubpath()
+                context.stroke(spokes, with: .color(.secondary))
+                context.stroke(polygon, with: .color(line), lineWidth: 1.5)
+                context.stroke(Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3)),
+                               with: .color(line), lineWidth: 1.5)
+                var segment = Path()
+                segment.addArc(center: center, radius: radius, startAngle: .radians(start),
+                               endAngle: .radians(start + pitch), clockwise: false)
+                segment.addLine(to: point(1, scale: 0.6))
+                segment.addLine(to: point(0, scale: 0.6))
+                segment.closeSubpath()
+                context.fill(segment, with: .color(emphasis.opacity(0.25)))
+                context.stroke(segment, with: .color(emphasis), lineWidth: 1.5)
+            }
+            .frame(width: 64, height: 64)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(sides) sides · \(sides) equal arcs").fontWeight(.medium)
+                Text("Each corner maps to the same angle around the circle’s center. Keep all polygon sections aligned.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.caption)
+        .accessibilityElement(children: .combine)
+        .help("The diagram shows one side and its matching arc. Section sizes and centers can differ.")
+    }
+}
+
 private struct LoftTurnPreview: View {
     let turns: SceneDocument.PolygonLoftTurns
     let span: Int
@@ -4491,23 +4542,34 @@ private struct ModelingInspectorView: View {
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         let turns = document.polygonLoftTurns(in: command)
+        let transition = turns == nil ? document.polygonCircleLoft(in: command) : nil
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Result", selection: field(\.mode)) {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            if let turns {
+            if case .correspondence(let sides)? = transition {
+                PolygonCircleLoftPreview(sides: sides, style: style)
+            } else if transition == .removeGuide {
+                Label("Set Guide Rail to None to connect these circles and polygons.", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            } else if let turns {
                 Text("Loft connects the nearest vertices. Keep each turn under \(Dimensions.formatAngle(turns.limit))°. For a larger twist, add intermediate sections.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
+                Text("Use parallel planes. Combine circles with matching, aligned regular polygons without rails, or with aligned rectangles of one corner style. For other convex polygons, match parallel sides. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Picker("Guide Rail", selection: field(\.loftGuide)) {
                 Text("None").tag(nil as CADID?)
                 profileOptions(loftGuide: true)
-            }.modelInput(.path, issue: issue, tint: style.invalid)
-            if turns != nil {
+            }
+            .disabled(transition != nil && command.loftGuide == nil)
+            .modelInput(.path, issue: issue, tint: style.invalid)
+            if transition != nil {
+                Text("Circle and polygon transitions support offsets and hollow walls without guide rails.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if turns != nil {
                 Text("Leave the rail off to twist matching regular polygons with 3–16 sides.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if command.loftProfiles.count > 2 {

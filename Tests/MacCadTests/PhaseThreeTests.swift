@@ -11692,6 +11692,57 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(slice).area, rimArea * halfTurn * halfTurn, accuracy: 1e-4)
     }
 
+    func testRegularPolygonToCircleKeepsExactArcsAndProjectedChordSections() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        let rim = SketchDraft.circleDraft(Point2(3, -4), radius: 10)
+        for count in [3, 8, 32] {
+            let angle = 2 * Double.pi / Double(count)
+            let corners = (0..<count).map { index in
+                let bearing = Double(index) * angle + 0.27
+                return Point2(10 * cos(bearing), 10 * sin(bearing))
+            }
+            let sections = [(CADID(), SketchDraft.polygon(corners), plane),
+                            (CADID(), rim, plane.offsetAlongNormal(by: 12))]
+            XCTAssertEqual(GeometryService.polygonCircleLoftSides(sections), count)
+            let body = try await service.loft(sections, id: CADID())
+            let scene = try await service.scene(for: body)
+            // At equal radii the chord coordinate is unchanged. Each circular
+            // segment therefore grows linearly from zero to its full area.
+            let polygon = 50 * Double(count) * sin(angle), disk = 100 * Double.pi
+            assertSolid(scene.properties, volume: 6 * (polygon + disk), volumeAccuracy: 0.001)
+            let slice = try await service.section(of: body, origin: SIMD3(0, 0, 3), normal: SIMD3(0, 0, 1))
+            XCTAssertEqual(try XCTUnwrap(slice).area, (3 * polygon + disk) / 4, accuracy: 0.001)
+            XCTAssertEqual(scene.mesh.circularEdges.count, count)
+            for arc in scene.mesh.circularEdges {
+                assertDistance(scene.mesh.worldPoint(arc.center), SIMD3(3, -4, 12), accuracy: 1e-6)
+                XCTAssertEqual(arc.radius, 10, accuracy: 1e-6)
+            }
+        }
+    }
+
+    func testHollowPolygonCircleLoftPreservesWallsAcrossReversalAndSTEP() async throws {
+        let service = geometry, plane = SketchFrame(.xy), id = CADID()
+        var mouth = SketchDraft()
+        try mouth.positionedRegularPolygon(center: Point2(3, 1), radius: 14, sides: 6, angle: 0.3)
+        let throat = SketchDraft.circleDraft(.zero, radius: 8)
+        let sections = [(CADID(), throat, plane), (CADID(), throat, plane.offsetAlongNormal(by: 6)),
+                        (CADID(), mouth, plane.offsetAlongNormal(by: 30))]
+        let duct = try await service.loft(sections, id: id, wallThickness: 2)
+        let original = try await service.scene(for: duct)
+        let keys = Set(original.mesh.faceReferences.values)
+        XCTAssertEqual(keys.count, 26)
+        let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 2)
+        let mesh = try await service.mesh(for: reverse)
+        XCTAssertEqual(Set(mesh.faceReferences.values), keys)
+        let imported = try await roundTripSTEP(reverse, geometry: service)
+        assertSolid(try await service.properties(of: imported), volume: original.properties.volume, volumeAccuracy: 0.005)
+        let cut = try await service.section(of: imported, origin: SIMD3(0, 0, 3), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(cut).area, 28 * .pi, accuracy: 0.001)
+        try await expectGeometryFailure("Accepted a closed throat.") {
+            _ = try await service.loft(sections, id: id, wallThickness: 8)
+        } verify: { failure in XCTAssertEqual(failure.fields, [.amount]) }
+    }
+
     func testPolygonLoftChecksStraightOctagonsAndRejectsIncompatibleStations() async throws {
         let service = geometry
         func polygon(_ sides: Int, orientation: SketchDraft.PolygonOrientation = .vertexRight) throws -> SketchDraft {

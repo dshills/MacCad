@@ -2674,18 +2674,25 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
     return finishAnalyticBody(faces, volume, "loft", seed, out);
 }
 
-// Four consistently directed edges define each transition station. Circular
-// quarters are centered on the corresponding rectangle sides.
+// One arc per matching side. Rectangles use side-centered quarters. Regular
+// polygons use sectors measured from the first matched vertex direction.
 struct LoftTransitionLoop {
     std::optional<LoftRectangle> rectangle;
     gp_Ax2 circle;
     double radius = 0;
+    size_t sides = 4;
+    std::vector<gp_Pnt> polygon{};
 
-    static double firstAngle(size_t side) { return (2 * static_cast<double>(side) - 3) * kPi / 4; }
+    bool round() const { return !rectangle && polygon.empty(); }
+    const gp_Pnt &corner(size_t index) const { return rectangle ? rectangle->corners[index] : polygon[index]; }
+    double firstAngle(size_t side) const {
+        return sides == 4 ? (2 * static_cast<double>(side) - 3) * kPi / 4 : kTwoPi * side / sides;
+    }
+    double middleWeight() const { return sides == 4 ? std::sqrt(0.5) : std::cos(kPi / sides); }
 
     std::array<gp_Pnt, 3> poles(size_t side) const {
-        if (rectangle) {
-            const auto &a = rectangle->corners[side], &b = rectangle->corners[(side + 1) % 4];
+        if (!round()) {
+            const auto &a = corner(side), &b = corner((side + 1) % sides);
             return {a, a.Translated(gp_Vec(a, b) / 2), b};
         }
         const auto pointAt = [&](double angle, double distance) {
@@ -2693,22 +2700,22 @@ struct LoftTransitionLoop {
                                                 + gp_Vec(circle.YDirection()) * (distance * std::sin(angle)));
         };
         const double angle = firstAngle(side);
-        return {pointAt(angle, radius), pointAt(angle + kPi / 4, radius / std::sqrt(0.5)),
-                pointAt(angle + kPi / 2, radius)};
+        return {pointAt(angle, radius), pointAt(angle + kPi / sides, radius / middleWeight()),
+                pointAt(angle + kTwoPi / sides, radius)};
     }
 
     TopoDS_Edge edge(size_t side, const gp_Vec &offset = {}) const {
-        if (rectangle) {
-            return BRepBuilderAPI_MakeEdge(rectangle->corners[side].Translated(offset),
-                                           rectangle->corners[(side + 1) % 4].Translated(offset)).Edge();
+        if (!round()) {
+            return BRepBuilderAPI_MakeEdge(corner(side).Translated(offset),
+                                           corner((side + 1) % sides).Translated(offset)).Edge();
         }
         const double angle = firstAngle(side);
-        return BRepBuilderAPI_MakeEdge(gp_Circ(circle.Translated(offset), radius), angle, angle + kPi / 2).Edge();
+        return BRepBuilderAPI_MakeEdge(gp_Circ(circle.Translated(offset), radius), angle, angle + kTwoPi / sides).Edge();
     }
 
     TopoDS_Wire wire() const {
         BRepBuilderAPI_MakeWire boundary;
-        for (size_t side = 0; side < 4; ++side) { boundary.Add(edge(side)); }
+        for (size_t side = 0; side < sides; ++side) { boundary.Add(edge(side)); }
         return boundary.IsDone() ? boundary.Wire() : TopoDS_Wire{};
     }
 
@@ -2749,17 +2756,16 @@ gp_Pnt pairedTransitionPole(const LoftRail &rail, const gp_Pnt &first, const gp_
 
 TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransitionLoop &b,
                                size_t side, double height, const gp_Dir &normal, const LoftRail *rail = nullptr) {
-    if (a.rectangle && b.rectangle) {
+    if (!a.round() && !b.round()) {
         if (rail) { return guidedLoftSide(*rail, a.rectangle->corners, b.rectangle->corners, side); }
-        const auto next = (side + 1) % 4;
-        return loftQuadrilateral({a.rectangle->corners[side], a.rectangle->corners[next],
-                                  b.rectangle->corners[next], b.rectangle->corners[side]});
+        const auto next = (side + 1) % a.sides;
+        return loftQuadrilateral({a.corner(side), a.corner(next), b.corner(next), b.corner(side)});
     }
-    if (!rail && !a.rectangle && !b.rectangle) {
+    if (!rail && a.round() && b.round()) {
         const auto shift = gp_Vec(a.circle.Location(), b.circle.Location()) - gp_Vec(normal) * height;
         if (shift.Magnitude() <= Precision::Confusion()) {
-            const double angle = LoftTransitionLoop::firstAngle(side);
-            return loftRoundWall(a.circle, a.radius, b.radius, height, angle, angle + kPi / 2);
+            const double angle = a.firstAngle(side);
+            return loftRoundWall(a.circle, a.radius, b.radius, height, angle, angle + kTwoPi / a.sides);
         }
     }
     const auto start = a.poles(side), end = b.poles(side);
@@ -2769,7 +2775,7 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
     NCollection_Array2<gp_Pnt> poles(1, 3, 1, columns);
     NCollection_Array2<double> weights(1, 3, 1, columns);
     for (int i = 0; i < 3; ++i) {
-        // Identical weights at each column preserve the circular end quarters.
+        // Identical weights at each column preserve the circular end arcs.
         for (int j = 0; j < columns; ++j) {
             if (paired) {
                 poles(i + 1, j + 1) = pairedTransitionPole(*rail, start[i], end[i],
@@ -2783,7 +2789,7 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
                 }
                 poles(i + 1, j + 1) = pole;
             }
-            weights(i + 1, j + 1) = i == 1 ? std::sqrt(0.5) : 1;
+            weights(i + 1, j + 1) = i == 1 ? a.middleWeight() : 1;
         }
     }
     BRepBuilderAPI_MakeFace wall(new Geom_BezierSurface(poles, weights), 0, 1, 0, 1, Precision::Confusion());
@@ -3715,6 +3721,111 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
     return finishAnalyticBody(faces, volume, "loft", seed, out);
 }
 
+struct PolygonCircleStation {
+    LoftTransitionLoop outer, inner;
+    double position;
+    std::vector<std::string> keys;
+};
+
+// The inspector and the solid builder share this fit. Keep original section
+// numbers when validating polygon alignment across intervening circles.
+MCGStatus readPolygonCircleLoft(const std::vector<LoftSection> &stations, double thickness,
+                                std::vector<PolygonCircleStation> &result) {
+    std::vector<LoftSection> polygons;
+    std::vector<size_t> indices;
+    for (size_t i = 0; i < stations.size(); ++i) {
+        if (stations[i].count == 1) { continue; }
+        indices.push_back(i);
+        polygons.push_back(stations[i]);
+        polygons.back().position = gp_Vec(polygons.front().origin, stations[i].origin).Dot(polygons.front().normal);
+    }
+    const auto &basis = polygons.front();
+    const auto sides = basis.count;
+    std::vector<PolygonLoftProfile> fitted;
+    auto aligned = alignPolygonLoft(polygons, thickness, PolygonAlignment::parallel, fitted);
+    if (aligned.code != MCG_OK) {
+        if (aligned.inputNumber) { aligned.inputNumber = indices[aligned.inputNumber - 1] + 1; }
+        return aligned;
+    }
+    const auto angle = fitted.front().angle;
+    const gp_Dir normal(basis.normal), seam(basis.x * std::cos(angle) + basis.y * std::sin(angle));
+    // Anchor circular sectors to persistent polygon edges, independent of
+    // winding, source edge order, or which end the loft starts from.
+    const auto &anchor = fitted[earliestLoftSection(polygons, sides) - polygons.data()].keys;
+    size_t next = 0;
+    result.reserve(stations.size());
+    for (size_t i = 0; i < stations.size(); ++i) {
+        const auto &station = stations[i];
+        PolygonCircleStation p;
+        p.position = gp_Vec(basis.origin, station.origin).Dot(basis.normal);
+        p.outer.sides = p.inner.sides = sides;
+        if (station.count == 1) {
+            const auto &circle = *station.curves;
+            if (circle.kind != MCG_CIRCLE || !localProfilePoint(circle.center) || !dimension(circle.radius)) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Draw one complete circle for this round loft section.", MCG_INPUT_PROFILE, i + 1);
+            }
+            p.outer.radius = circle.radius;
+            p.inner.radius = circle.radius - thickness;
+            if (thickness > 0 && !loftOpeningFits(p.inner.radius)) { return collapsedLoftOpening(i); }
+            p.outer.circle = gp_Ax2(alignedLoftPoint(station, basis, circle.center, p.position), normal, seam);
+            for (const auto &key : anchor) {
+                p.keys.push_back(subshapeKey("history", "loft-polygon-sector",
+                    {"section/" + std::string(station.id), "curve/" + profileKey(circle), key}));
+            }
+        } else {
+            const auto &polygon = fitted[next++];
+            p.outer.circle = gp_Ax2(polygon.origin, normal, seam);
+            p.outer.radius = polygon.radius;
+            p.inner.radius = polygon.radius - thickness / std::cos(kPi / sides);
+            p.outer.polygon = polygon.outer.corners;
+            p.inner.polygon = polygon.inner.corners;
+            p.keys = polygon.keys;
+        }
+        p.inner.circle = p.outer.circle;
+        result.push_back(std::move(p));
+    }
+    return status();
+}
+
+MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double thickness,
+                                const char *seed, MCGShape **out) {
+    std::vector<PolygonCircleStation> profiles;
+    if (const auto fit = readPolygonCircleLoft(stations, thickness, profiles); fit.code != MCG_OK) { return fit; }
+    const bool hollow = thickness > 0;
+    const auto sides = profiles.front().outer.sides;
+    const auto normal = profiles.front().outer.circle.Direction();
+    const auto cap = [&](const PolygonCircleStation &p) {
+        return loftLoopCap(gp_Pln(p.outer.circle.Location(), normal), p.outer, hollow ? &p.inner : nullptr);
+    };
+    std::vector<AnalyticBoundaryFace> faces;
+    if (const auto caps = addLoftCaps(faces, cap(profiles.front()), cap(profiles.back()), seed, stations);
+        caps.code != MCG_OK) { return caps; }
+    const double half = kPi / sides, factor = sides * std::sin(half) * std::cos(half);
+    double volume = 0;
+    for (size_t i = 1; i < profiles.size(); ++i) {
+        const auto &previous = profiles[i - 1], &next = profiles[i];
+        const bool ascending = previous.position < next.position;
+        const auto &a = ascending ? previous : next, &b = ascending ? next : previous;
+        const double height = b.position - a.position;
+        for (size_t side = 0; side < sides; ++side) {
+            const auto key = subshapeKey("history", "loft-polygon-wall", {seed, a.keys[side], b.keys[side]});
+            if (const auto added = addLoftWallPair(faces, loftTransitionWall(a.outer, b.outer, side, height, normal),
+                    [&] { return loftTransitionWall(a.inner, b.inner, side, height, normal); },
+                    key, hollow, i + 1, "OCCT could not build the polygon-to-circle wall.");
+                added.code != MCG_OK) { return added; }
+        }
+        // At unit radius the straight rim is the arc projected onto its
+        // chord. The mixed area coefficient is the sum of the unit areas.
+        // Integrate the quadratic and difference products before scaling.
+        const double f = a.outer.round() ? kPi : factor, g = b.outer.round() ? kPi : factor;
+        const double r = a.outer.radius, s = b.outer.radius;
+        const double x = hollow ? a.inner.radius : 0, y = hollow ? b.inner.radius : 0;
+        volume += height / 6 * (2 * f * (r - x) * (r + x) + 2 * g * (s - y) * (s + y)
+                               + (f + g) * ((r - x) * s + x * (s - y)));
+    }
+    return finishAnalyticBody(faces, volume, "loft", seed, out, tolerance, 1e-6, true);
+}
+
 struct LoftInputs {
     std::vector<LoftSection> stations;
     bool hasRectangles = false, hasCircles = false, hasRounded = false, hasPolygons = false;
@@ -3737,10 +3848,10 @@ struct LoftInputs {
             }
             const bool polygon = input.count != 1 && input.count != 4 && (input.count != 8 ||
                 std::all_of(curves + consumed, curves + consumed + input.count, [](const MCGCurve &edge) { return edge.kind == MCG_LINE; }));
-            if (i && polygon != hasPolygons) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use matching polygons throughout this loft.", MCG_INPUT_PROFILE, i + 1);
+            if ((polygon && (hasRectangles || hasRounded)) || (hasPolygons && !polygon && input.count != 1)) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Use matching polygons or circles throughout this loft.", MCG_INPUT_PROFILE, i + 1);
             }
-            hasPolygons = polygon;
+            hasPolygons |= polygon;
             if ((input.count == 8 && hasRectangles) || (input.count == 4 && hasRounded)) {
                 return status(MCG_UNSUPPORTED_TOPOLOGY, "Use either sharp or rounded rectangles throughout this loft.",
                               MCG_INPUT_PROFILE, i + 1);
@@ -3788,6 +3899,12 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (auto s = inputs.read(curves, curveCount, sections, sectionCount); s.code != MCG_OK) { return s; }
         const auto &[stations, hasRectangles, hasCircles, hasRounded, hasPolygons] = inputs;
         const double thickness = requestedThickness.value_or(0);
+        if (hasPolygons && hasCircles) {
+            if (guide) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Remove the guides for a polygon-to-circle loft.", MCG_INPUT_PATH);
+            }
+            return loftPolygonCircleBody(stations, thickness, seed, out);
+        }
         LoftGuides rails{guideFrame, {}, {}};
         if (guide) {
             const auto split = collectLoftGuides(guide, guideCount, stations, rails);
@@ -3861,6 +3978,17 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         return finishAnalyticBody(faces, volume, "loft", seed, out);
     });
 }
+}
+
+size_t mcg_polygon_circle_loft_sides(const MCGCurve *curves, size_t curveCount,
+                                     const MCGLoftSection *sections, size_t sectionCount) try {
+    LoftInputs inputs;
+    if (inputs.read(curves, curveCount, sections, sectionCount).code != MCG_OK
+        || !inputs.hasPolygons || !inputs.hasCircles) { return 0; }
+    std::vector<PolygonCircleStation> profiles;
+    return readPolygonCircleLoft(inputs.stations, 0, profiles).code == MCG_OK ? profiles.front().outer.sides : 0;
+} catch (...) {
+    return 0;
 }
 
 MCGStatus mcg_regular_loft_turns(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
