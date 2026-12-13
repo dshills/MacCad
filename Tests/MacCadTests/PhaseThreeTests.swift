@@ -10348,6 +10348,46 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
     }
 
+    func testPairedRailsSplitAtUnevenStationsAndKeepOppositeCircularQuarters() async throws {
+        let rails = SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 6), control2: Point2(18, 22), end: Point2(6, 30))),
+            SketchEntity(.spline(start: Point2(-6, 30), control1: Point2(-6, 22), control2: Point2(-6, 6), end: Point2(-6, 0)))
+        ])
+        // At t = 1/3 and 2/3 the radii are 10 and the centers are x = 4.
+        // At t = 1/2 the height is 14.25, the radius is 10.5 and x = 4.5.
+        let stations = [0.0, 26.0/3, 20, 30]
+        for shapes in ["cccc", "rccr", "sccs", "rrrr", "ssss", "pppp"] {
+            var sections = [(CADID, SketchDraft, SketchFrame)]()
+            for (i, shape) in shapes.enumerated() {
+                let r = i == 0 || i == 3 ? 6.0 : 10.0
+                let center = Point2(r - 6, 0)
+                var draft = SketchDraft()
+                switch shape {
+                case "r": draft = try .rectangle(Point2(-6, -4), Point2(2*r - 6, 4))
+                case "s": try draft.positionedRoundedRectangle(lowerLeft: Point2(-6, -4), width: 2*r, height: 8, radius: 2)
+                case "p": try draft.positionedRegularPolygon(center: center, radius: r / cos(.pi / 8), sides: 8, orientation: .flatBottom)
+                default: draft = .circleDraft(center, radius: r)
+                }
+                sections.append((CADID(), draft, SketchFrame(.xy).offsetAlongNormal(by: stations[i])))
+            }
+            let rail = (rails, SketchFrame(.xz))
+            let forward = try await geometry.loft(sections, id: CADID(), wallThickness: 1, rail: rail)
+            let reversed = try await geometry.loft(Array(sections.reversed()), id: CADID(), wallThickness: 1, rail: rail)
+            let a = try await geometry.properties(of: forward), b = try await geometry.properties(of: reversed)
+            XCTAssertEqual(a.volume, b.volume, accuracy: 1e-4, shapes)
+            let atMiddle = try await geometry.section(of: reversed, origin: SIMD3(0, 0, 14.25), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(atMiddle)
+            let area: Double = switch shapes {
+            case "rrrr": 54
+            case "ssss": 54 - 3 * (4 - .pi)
+            case "pppp": 20 * 8 * tan(.pi / 8)
+            default: 20 * .pi
+            }
+            XCTAssertEqual(cut.area, area, accuracy: 1e-4, shapes)
+            XCTAssertEqual(cut.centroid.x, 4.5, accuracy: 1e-5, shapes)
+        }
+    }
+
     func testPairedGuidesControlEitherRectangleSpanWithASeparateLinearTaper() async throws {
         let service = geometry
         let right = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))

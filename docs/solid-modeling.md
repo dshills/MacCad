@@ -775,6 +775,16 @@ In the [Caelum wind crown](../Examples/README.md#86-caelum-wind-crown), the guid
 
 Set **Hollow Loft** to a 2 mm wall. Change `waist` from 8 to 16 mm. At Z = 60 mm the bore grows from 12 to 28 mm across. The center moves 8 mm toward the axis and the right edge stays at X = 88 mm.
 
+### Carry two guides through intermediate sections
+
+In **Model → Loft**, choose two to eight parallel section sketches in order. Under **Guide Rail**, choose one sketch containing both cubic splines. Each guide must touch every rim. Match the two control heights from the same end. MacCad finds where each curve meets the intermediate planes, even when the planes are unevenly spaced.
+
+- For circles or matching regular polygons, keep the guides on opposite rays through each center.
+- For aligned rectangles, use the midpoints of opposite straight sides. Use sharp corners throughout or rounded corners throughout. You can mix either family with circles by matching the same diameter direction.
+- Check both sides of the narrowest section before increasing **Wall Thickness**. The smallest opening can fall between sketches.
+
+In [Pollux](../Examples/README.md#99-pollux-flow-cell), each duct passes from a rounded rectangle through two circles and back to a rounded rectangle. The `swell` parameter drives the middle diameters and the guide controls together. At **12 mm**, the two circles are Ø48 mm, while a cut halfway between them measures Ø51 mm.
+
 ### Vary a round loft with paired guides
 
 To control the diameter between two circles, draw **two cubic splines in the same sketch**. Select that sketch in **Model → Loft → Guide Rail**. Each spline connects matching rim points. Place the two starts at opposite ends of a diameter and use the same diameter direction on the other circle. Match the heights of the first controls and of the second controls, measured from the same end. Either spline can be drawn backward.
@@ -804,13 +814,13 @@ Choose all four sections in order and set **Guide Rail** to **Outer edge**. Use 
 
 ### Vary a rectangular duct with paired guides
 
-Use two aligned rectangles on parallel planes. Both profiles must have sharp corners or both must have rounded corners. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
+Use two to eight aligned rectangles on parallel planes. Choose sharp corners throughout or rounded corners throughout. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
 
 The [Auriga air crown](../Examples/README.md#64-auriga-air-crown) starts with 30 × 18 mm and 30 × 24 mm profiles centered on X = 66 mm, Y = 0 mm, at Z = 0 and 84 mm. In XZ, both splines have controls at heights 28 and 56 mm. The left spline starts and ends at X = 51 mm with both controls at X = 79 mm. The right spline starts and ends at X = 81 mm with both controls at X = 85 mm. The 2 mm hollow wall leaves an 8 × 17 mm opening halfway up.
 
 ### Shape a rounded duct with two guides
 
-Use two splines through opposite straight-side midpoints. The width or depth between them follows the guide pair. The other dimension and the corner radius interpolate between the two profiles. For a hollow part, each inside corner radius equals the outside radius minus the wall thickness. Leave enough room for a straight edge between the corners throughout the duct.
+Use two splines through opposite straight-side midpoints. The width or depth between them follows the guide pair. The other dimension and the corner radius interpolate between each adjacent pair of profiles. For a hollow part, each inside corner radius equals the outside radius minus the wall thickness. Leave enough room for a straight edge between the corners throughout the duct.
 
 In [Octans](../Examples/README.md#70-octans-thermal-bridge) each copper duct connects a 30 × 24 mm inlet with 5 mm corners to a 30 × 30 mm outlet with 9 mm corners. At **Z = 57 mm**, the 2 mm wall leaves 5 mm inside corners. Widen `mid_width` from **18 mm** to **46 mm**. The section changes from 18 × 27 mm to 46 × 27 mm while both end connections stay fixed.
 
@@ -844,7 +854,7 @@ For the [Sculptor Jet Ring](../Examples/README.md#90-sculptor-jet-ring), begin a
 
 ### Control a sharp transition with paired guides
 
-Draw two splines connecting the opposite side midpoints of a sharp rectangle to the ends of the corresponding circle diameter. Use one sketch, matching control heights and two parallel section planes. The separation of the splines controls the outside span. MacCad blends the other axis from the flat sides to circular quarters. With **Hollow Loft**, the opening is inset at both ends and follows the varying span. Inspect the blended wall between the ends in Section.
+Draw two splines connecting the opposite side midpoints of a sharp rectangle to the ends of the corresponding circle diameter. Use one guide sketch, matching control heights and parallel section planes. The separation of the splines controls the outside span. MacCad blends the other axis from the flat sides to circular quarters. With **Hollow Loft**, the opening is inset at both ends and follows the varying span. Inspect the blended wall between the ends in Section.
 
 In [Hadar](../Examples/README.md#76-hadar-air-scoop), a 108 × 42 mm rectangular intake feeds a Ø40 mm outlet. Change `mid_width` to widen the middle from 44 to 100 mm. Both edges move 28 mm from their original positions. The section stays centered at X = 18 mm.
 

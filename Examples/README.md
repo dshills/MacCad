@@ -1176,4 +1176,14 @@ Change **Parameters → pitch** to **18 mm**. The four corner holes stay put as 
 
 Switch to **Top** and set **Parameters → bank** to **30°**. Watch the 49 centers turn around the first slot at (80, 23) mm. All slots remain horizontal and the four mounting holes stay put.
 
+### 99 Pollux Flow Cell
+
+[Editable assembly](99%20Pollux%20Flow%20Cell.maccad) · [Carry two guides through intermediate sections](../docs/solid-modeling.md#carry-two-guides-through-intermediate-sections) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| −5 mm swell | 12 mm swell |
+| --- | --- |
+| [![Narrow orange and blue passages around the finned core](screenshots/99-pollux-narrow.png)](screenshots/99-pollux-narrow.png) | [![Broad round chambers joining the same rectangular ports](screenshots/99-pollux-wide.png)](screenshots/99-pollux-wide.png) |
+
+Change **Parameters → swell** from **−5 mm** to **12 mm**. The orange and blue passages widen while their rectangular ports stay fixed. Section at **Z = 48 mm**. The outside diameter of each passage grows from **12.75 to 51 mm** with a constant 2 mm wall at that plane.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

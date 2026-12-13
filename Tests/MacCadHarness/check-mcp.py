@@ -5582,6 +5582,15 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(bulge["volumeMM3"], math.pi * 17 * 30, abs_tol=1e-4)
     assert math.isclose(bulge["maximumMM"][1], 10.5, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=paired["planId"])
+    # The existing middle section meets the first rail but misses the second by 1 mm.
+    multi = steps[:3] + [mid, guided]
+    plan = client.call("preview_plan", document=document, revision=0, steps=multi)
+    wait_for_plan(client, document, plan, "failed")
+    mid["arguments"].update(origin=[4.5, 0], radius=10.5)
+    plan = client.call("preview_plan", document=document, revision=0, steps=multi)
+    split = wait_for_plan(client, document, plan, "ready")
+    assert math.isclose(split["bodies"][0]["volumeMM3"], bulge["volumeMM3"], abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=plan["planId"])
     for section in steps[:2]:
         args = section["arguments"]
         args.pop("radius")

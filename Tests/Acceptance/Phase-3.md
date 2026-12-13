@@ -4145,3 +4145,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Conical shell openings
 
 - Edit **Open the taper** in [Indus](../../Examples/README.md#96-indus-tension-rollers). Confirm a Cone opening. Increase the web to 7 mm and verify the clearances, then save and reopen. Export STEP and inspect the tapered rims and cylindrical bores.
+
+## Multi-section lofts with paired guides
+
+- Open [Pollux](../../Examples/README.md#99-pollux-flow-cell). Change swell, section both passages at Z = 48 mm and compare their wall areas. Reopen and export STEP. Move one intermediate circle off the opposite guide and confirm Preview rejects the mismatch.
