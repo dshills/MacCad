@@ -27,11 +27,11 @@ struct BodyPatternGuide {
 
 struct PathPatternGuide: Equatable, Sendable {
     let parameters: BodyPathPatternParameters
-    let entity: SketchEntity
+    let sketch: SketchDraft
     let frame: SketchFrame
 
     func points() throws -> [SIMD3<Double>] {
-        try parameters.stationPoints(on: entity).map { frame.world($0) }
+        try parameters.stationPoints(in: sketch).map { frame.world($0) }
     }
 }
 

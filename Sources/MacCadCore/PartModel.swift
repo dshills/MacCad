@@ -209,8 +209,33 @@ public struct SketchFrame: Codable, Equatable, Sendable {
             throw GeometryFailure(.reference, "Leave at least 0.001 mm between the station and the opposite endpoint.",
                                   fields: .pathDistance)
         }
-        let fromStart = position == .distanceFromStart
-        let retainedLength = max(remaining, minimum)
+        let result = try remainingPath(curve, fromStart: position == .distanceFromStart, distance: distance,
+                                       length: length, retainedLength: max(remaining, minimum))
+        // A generated spline has passed the arc-length check even if its chord is shorter.
+        guard result.kind == .spline || result.isValid(in: .planarFace) else {
+            throw GeometryFailure(.reference, "The remaining path segment collapses at this distance.", fields: .pathDistance)
+        }
+        return result
+    }
+
+    /// A station on a connected route may lie arbitrarily close to an internal
+    /// join. Measure from the nearer end to avoid creating a tiny remainder.
+    static func pathStation(_ curve: Curve, fromEnd: Bool, distance: Double, length: Double,
+                            in frame: SketchFrame) throws -> SketchFrame {
+        guard distance > 0, distance < length, length.isFinite else {
+            throw GeometryFailure(.reference, "Choose an interior point on the path.", fields: .path)
+        }
+        let flip = distance > length / 2
+        let fromStart = flip == fromEnd
+        let segment = try remainingPath(curve, fromStart: fromStart, distance: flip ? length - distance : distance,
+                                        length: length, retainedLength: flip ? distance : length - distance)
+        let station = try pathEndpointFrame(segment, at: fromStart ? .start : .end, in: frame)
+        guard flip else { return station }
+        return SketchFrame(origin: station.origin, xDirection: station.xDirection, yDirection: -station.yDirection)
+    }
+
+    private static func remainingPath(_ curve: Curve, fromStart: Bool, distance: Double,
+                                      length: Double, retainedLength: Double) throws -> Curve {
         let traveled = fromStart ? distance : retainedLength
         let result: Curve
         switch curve {
@@ -219,7 +244,7 @@ public struct SketchFrame: Codable, Equatable, Sendable {
             // when subtracting an accepted distance rounded it just below the limit.
             let direction = (end - start) / length
             let station: Point2
-            if distance <= remaining {
+            if distance <= length - distance {
                 station = fromStart ? start + direction * distance : end - direction * distance
             } else {
                 station = fromStart ? end - direction * retainedLength : start + direction * retainedLength
@@ -240,13 +265,9 @@ public struct SketchFrame: Codable, Equatable, Sendable {
             guard segment.start != segment.end else {
                 throw GeometryFailure(.reference, "The remaining path segment collapses at this distance.", fields: .pathDistance)
             }
-            // This generated spline has already passed the arc-length check. Its chord can be shorter.
             return (reverse ? segment.reversed : segment).curve
         case .circle, .point:
             throw GeometryFailure(.reference, "Choose an open line, arc, or spline for a distance station.", fields: .pathDistance)
-        }
-        guard result.isValid(in: .planarFace) else {
-            throw GeometryFailure(.reference, "The remaining path segment collapses at this distance.", fields: .pathDistance)
         }
         return result
     }

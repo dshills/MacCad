@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 152 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 153 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Carry a pattern around bends and closed loops
+
+[Connected Curves](solid-modeling.md#follow-connected-curves) spaces a Path Pattern across as many as 16 curves. In [Bellatrix Indexing Loop](../Examples/README.md#153-bellatrix-indexing-loop), change the number of shoes on an oval track and watch the pivots and collars move with them.
 
 ## Space copies along a sketch curve
 

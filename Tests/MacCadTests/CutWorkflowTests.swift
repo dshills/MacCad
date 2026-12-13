@@ -1542,11 +1542,35 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(body.id, stock.id)
     }
 
+    func testPathStationsKeepTheTravelDirectionWithinAMicronOfAJoint() throws {
+        let curves: [Curve] = [
+            .line(.zero, Point2(10, 0)),
+            .spline(start: .zero, control1: Point2(1, 0), control2: Point2(6, 0), end: Point2(10, 0)),
+            .arc(center: .zero, radius: 10, startAngle: 0, sweep: -1)
+        ]
+        for curve in curves {
+            for reverse in [true, false] {
+                for distance in [0.0001, 9.9999] {
+                    let result = try SketchFrame.pathStation(curve, fromEnd: reverse, distance: distance,
+                                                             length: 10, in: SketchFrame(.xy))
+                    let x = reverse ? 10 - distance : distance
+                    let point: SIMD3<Double> = curve.kind == .arc
+                        ? SIMD3(10 * cos(x / 10), -10 * sin(x / 10), 0) : SIMD3(x, 0, 0)
+                    let tangent: SIMD3<Double> = curve.kind == .arc
+                        ? SIMD3(-sin(x / 10), -cos(x / 10), 0) : SIMD3(1, 0, 0)
+                    assertDistance(result.origin, point, accuracy: 1e-8)
+                    assertDistance(result.normal, reverse ? -tangent : tangent, accuracy: 1e-8)
+                }
+            }
+        }
+    }
+
     @MainActor func testPathPatternCommandAndNativeInsertionKeepTheSelectedCurveAndPlacement() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(5, 2), thickness: 3)
         let rail = SketchEntity(.line(Point2(0, 0), Point2(48, 0)))
         let other = SketchEntity(.line(Point2(0, 5), Point2(0, 45)))
-        let guide = Feature.sketch(.init(entities: [other, rail]), name: "Drive path")
+        let extensionRail = SketchEntity(.line(Point2(96, 0), Point2(48, 0)))
+        let guide = Feature.sketch(.init(entities: [other, extensionRail, rail]), name: "Drive path")
         try await append(guide, to: history)
         try await setParameters([.init(name: "rollers", kind: .number, formula: try .init("5", unit: .mm))], in: history)
         let doc = try await openDocument(copyOf: history.current.package)
@@ -1574,6 +1598,16 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(doc.command?.pathPatternEntity, rail.id)
         XCTAssertEqual(doc.command?.circularCount, "rollers")
         XCTAssertEqual(doc.command?.omittedPathInstances, [3])
+        doc.setConnectedPathPattern(true)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(doc.command?.pathPatternContinuation, [extensionRail.id])
+        let expanded = try XCTUnwrap(doc.viewportPathPatternGuide)
+        XCTAssertEqual(try expanded.points().map(\.x), [0, 24, 48, 72, 96])
+        XCTAssertTrue(doc.canApplyPreview, doc.error ?? "")
+        doc.applyPreview()
+        doc.editFeature(feature.id)
+        XCTAssertEqual(doc.command?.connectedPathPattern, true)
+        XCTAssertEqual(doc.command?.pathPatternContinuation, [extensionRail.id])
         doc.cancelCommand()
         history.open(try await history.prepareOpen(doc.part.package))
         let saved = try await roundTrip(history, named: "Drive path.maccad")
@@ -1588,8 +1622,11 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNotEqual(sketch, guide.id)
         XCTAssertNotEqual(p.entity, rail.id)
         XCTAssertTrue(project.sketches[sketch]?.solution.sketch.entities.contains { $0.id == p.entity } == true)
+        XCTAssertEqual(p.continuation.count, 1)
+        XCTAssertNotEqual(p.continuation.first, extensionRail.id)
+        XCTAssertTrue(project.sketches[sketch]?.solution.sketch.entities.contains { $0.id == p.continuation.first } == true)
         let copies = project.bodies.filter { $0.version.featureId == copy.id }
-        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), expected)
+        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), [24, 72, 96])
         for body in copies {
             XCTAssertNotNil(project.independentBodyCopy(body.version, producedBy: copy))
         }

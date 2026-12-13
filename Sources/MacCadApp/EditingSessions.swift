@@ -1310,6 +1310,13 @@ struct ModelCommand: Equatable {
     var requiresEndFaceCoverage = false
     var keepPatternOrientation = false
     var pathPatternEntity: CADID?
+    var connectedPathPattern = false
+    var pathPatternContinuation: [CADID] = []
+    var pathPatternIssue: String?
+    var pathPatternRoute: [CADID] {
+        guard let pathPatternEntity else { return [] }
+        return [pathPatternEntity] + (connectedPathPattern ? pathPatternContinuation : [])
+    }
     var reversePathPattern = false
     var omittedPathInstances: Set<Int> = []
     var omittedBodyPositions: Set<HolePatternPosition> = []
@@ -2422,9 +2429,16 @@ struct ModelCommand: Equatable {
         guard let pathPatternEntity else {
             throw ModelInputError("Choose a line, arc, spline or circle as the path.", fields: .path)
         }
+        if connectedPathPattern {
+            if let pathPatternIssue { throw ModelInputError(pathPatternIssue, fields: .path) }
+            guard !pathPatternContinuation.isEmpty else {
+                throw ModelInputError("Choose a chain of 2 to 16 connected curves.", fields: .path)
+            }
+        }
         return try .init(entity: pathPatternEntity, count: patternCount(circularCount, field: .instances, unit: unit),
                          reverse: reversePathPattern, keepOrientation: keepPatternOrientation,
-                         result: patternResult, omittedInstances: omittedPathInstances)
+                         result: patternResult, omittedInstances: omittedPathInstances,
+                         continuation: connectedPathPattern ? pathPatternContinuation : [])
     }
 
     mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit, axialStep: Double? = nil) {

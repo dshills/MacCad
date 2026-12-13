@@ -256,6 +256,7 @@ def check(client, scratch):
     check_solid_operations(client, scratch)
     check_helical_body_pattern(client, scratch)
     check_path_pattern(client, scratch)
+    check_connected_path_pattern(client, scratch)
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -7023,6 +7024,82 @@ def check_path_pattern(client, scratch):
     assert spaced["count"] == 3 and spaced["copyBodyIDs"] == clockwise["copyBodyIDs"][:2]
     assert_body_bounds(body(spaced, second), [14, -1, 0], [18, 1, 2])
     assert_body_bounds(body(spaced, spaced["copyBodyIDs"][1]), [20, -1, 0], [24, 1, 2])
+    call("save_document")
+    call("close_document")
+
+
+def check_connected_path_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def copy_at(record, index):
+        key = record["copyBodyIDs"][index]
+        return next(body for body in record["bodies"] if body["id"] == key)
+
+    track = [dict(id="lead", type="line", start=[0, 0], end=[8, 0]),
+             dict(id="bend", type="arc", center=[8, 8], radius=8, startAngleDegrees=-90, sweepDegrees=90),
+             dict(id="exit", type="line", start=[16, 8], end=[16, 16])]
+    loop = [dict(id="top", type="arc", center=[0, 0], radius=10, startAngleDegrees=0, sweepDegrees=180),
+            dict(id="bottom", type="arc", center=[0, 0], radius=10, startAngleDegrees=180, sweepDegrees=180)]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[-2, -1], width=4, height=2)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=2)},
+        {"command": "maccad_create_sketch_geometry", "as": "loop", "arguments": dict(plane="XY", entities=loop)},
+        {"command": "maccad_create_sketch_geometry", "as": "track", "arguments": dict(plane="XY", entities=track)},
+        {"command": "maccad_path_pattern", "arguments": dict(target="$seed.bodyID", sketch="$track",
+            entity="$track.entityIDs.lead", connected=True, count=5, omittedInstances=[2])}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    ring, route, pattern = plan["results"][-3:]
+    chain = [route["entityIDs"][item["id"]] for item in track]
+    assert pattern["connected"] and not pattern["closed"] and pattern["segments"] == chain
+    assert math.isclose(pattern["pathLengthMM"], 16 + 4 * math.pi)
+    # Position 3 sits halfway round the bend, even with position 2 omitted.
+    dx, radius = 8 / math.sqrt(2), 3 / math.sqrt(2)
+    assert_body_bounds(copy_at(pattern, 0), [8 + dx - radius, 8 - dx - radius, 0],
+                       [8 + dx + radius, 8 - dx + radius, 2], tolerance=1e-6)
+    assert_body_bounds(copy_at(pattern, -1), [15, 14, 0], [17, 18, 2])
+    applied = call("apply_plan", planId=plan["planId"])
+
+    # Extend the sketch. Existing patterns keep the saved segment IDs until explicitly retraced.
+    extra = dict(type="addGeometry", geometry=[dict(id="tail", type="line", start=[16, 16], end=[16, 24])])
+    change = call("edit_sketch_geometry", revision=applied["revision"], sketch=route["id"], edits=[extra])
+    ready = wait_for_plan(client, doc, change, "ready")
+    tail = ready["results"][0]["entityIDs"]["tail"]
+    changed = call("apply_plan", planId=ready["planId"])
+    path = str(scratch / "Connected path pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == changed["bodies"]
+    doc = saved["id"]
+
+    def edit(expected="ready", **changes):
+        rev = call("get_model")["document"]["revision"]
+        preview = call("path_pattern", revision=rev, replace=pattern["featureID"], **changes)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    reversed_path = edit(reverse=True, keepOrientation=True)
+    assert reversed_path["segments"] == chain and reversed_path["copyBodyIDs"] == pattern["copyBodyIDs"]
+    assert_body_bounds(copy_at(reversed_path, -1), [-18, -17, 0], [-14, -15, 2])
+    extended = edit(connected=True)
+    assert extended["segments"] == chain + [tail] and math.isclose(extended["pathLengthMM"], 24 + 4 * math.pi)
+    assert_body_bounds(copy_at(extended, -1), [-18, -25, 0], [-14, -23, 2])
+    edit("failed", entity=chain[1], connected=True)
+    edit("failed", sketch=ring["id"], entity=ring["entityIDs"]["top"])
+    closed = edit(sketch=ring["id"], entity=ring["entityIDs"]["top"], connected=True, count=4, omittedInstances=[])
+    assert closed["closed"] and math.isclose(closed["pathLengthMM"], 20 * math.pi)
+    assert len(closed["copyBodyIDs"]) == 3 and closed["reverse"]
+    assert_body_bounds(copy_at(closed, 0), [-12, -11, 0], [-8, -9, 2])
+    assert_body_bounds(copy_at(closed, -1), [-12, 9, 0], [-8, 11, 2])
+    single = edit(connected=False)
+    assert not single["closed"] and not single["connected"] and single["segments"] == [ring["entityIDs"]["top"]]
+    assert math.isclose(single["pathLengthMM"], 10 * math.pi)
     call("save_document")
     call("close_document")
 

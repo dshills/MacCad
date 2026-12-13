@@ -19,6 +19,7 @@ final class BodyPathPatternTests: XCTestCase {
         let encoded = try JSONEncoder().encode(parameters)
         XCTAssertEqual(try JSONDecoder().decode(BodyPathPatternParameters.self, from: encoded), parameters)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(fields["continuation"])
         for bad in [[2, 2], NSNull()] as [Any] {
             fields["omittedInstances"] = bad
             let bytes = try JSONSerialization.data(withJSONObject: fields)
@@ -128,5 +129,87 @@ final class BodyPathPatternTests: XCTestCase {
         let reference = try XCTUnwrap(history.current.blockingReference(for: pattern.id))
         XCTAssertEqual(reference.featureID, sketch.id)
         XCTAssertEqual(reference.field, .path)
+    }
+}
+
+extension BodyPathPatternTests {
+    func testMixedPathUsesOneArcLengthScaleAcrossReversedCurves() throws {
+        // Every curve was authored backwards. The spline is straight with nonuniform speed.
+        let line = SketchEntity(.line(Point2(5, 0), .zero))
+        let arc = SketchEntity(.arc(center: Point2(5, 2), radius: 2, startAngle: 0, sweep: -.pi / 2))
+        let cubic = SketchEntity(.spline(start: Point2(7, 12), control1: Point2(7, 11),
+                                         control2: Point2(7, 8), end: Point2(7, 2)))
+        let draft = SketchDraft(entities: [cubic, line, arc])
+        let rest = try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: line.id)
+        XCTAssertEqual(rest, [arc.id, cubic.id])
+        XCTAssertThrowsError(try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: arc.id))
+        let length = 15 + Double.pi
+        for reverse in [false, true] {
+            let pattern = try BodyPathPatternParameters(entity: line.id, count: 7, reverse: reverse, continuation: rest)
+            XCTAssertFalse(try pattern.isClosed(in: draft))
+            XCTAssertEqual(try pattern.pathLength(in: draft), length, accuracy: 1e-8)
+            XCTAssertThrowsError(try pattern.stationPoints(on: line))
+            let points = try pattern.stationPoints(in: draft)
+            XCTAssertEqual(points.count, 7)
+            for (position, point) in points.enumerated() {
+                let distance = length * Double(reverse ? 6 - position : position) / 6
+                let expected: Point2
+                if distance <= 5 {
+                    expected = Point2(distance, 0)
+                } else if distance <= 5 + .pi {
+                    let angle = (distance - 5) / 2
+                    expected = Point2(5 + 2 * sin(angle), 2 - 2 * cos(angle))
+                } else {
+                    expected = Point2(7, 2 + distance - 5 - .pi)
+                }
+                XCTAssertLessThan(simd_distance(point, expected), 1e-7)
+            }
+        }
+    }
+
+    func testSavedPathRequiresItsExactOrderedEdgesAndIgnoresLaterBranches() throws {
+        let first = SketchEntity(.line(.zero, Point2(4, 0)))
+        let second = SketchEntity(.line(Point2(4, 0), Point2(4, 4)))
+        let third = SketchEntity(.line(Point2(4, 4), Point2(8, 4)))
+        let branch = SketchEntity(.line(Point2(4, 0), Point2(5, 0)))
+        let draft = SketchDraft(entities: [first, second, third, branch])
+        XCTAssertThrowsError(try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: first.id))
+        let saved = try BodyPathPatternParameters(entity: first.id, count: 4, continuation: [second.id, third.id])
+        XCTAssertEqual(try saved.stationPoints(in: draft), [.zero, Point2(4, 0), Point2(4, 4), Point2(8, 4)])
+        let reordered = try BodyPathPatternParameters(entity: first.id, count: 4, continuation: [third.id, second.id])
+        XCTAssertThrowsError(try reordered.stationPoints(in: draft))
+        let broken = SketchEntity(.line(Point2(4, 1), Point2(4, 4)), id: second.id)
+        for replacement in [broken, SketchEntity(second.curve), SketchEntity(second.curve, construction: true, id: second.id)] {
+            XCTAssertThrowsError(try saved.stationPoints(in: SketchDraft(entities: [first, replacement, third])))
+        }
+        let oversized = (0..<16).map { _ in CADID() }
+        for invalid in [[first.id], [second.id, second.id], oversized] {
+            XCTAssertThrowsError(try BodyPathPatternParameters(entity: first.id, count: 4, continuation: invalid))
+        }
+    }
+
+    @MainActor func testClosedLoopKeepsSeamAndUsesOutgoingCornerTangentsAfterReverseAndSkip() async throws {
+        let a = SketchEntity(.line(.zero, Point2(10, 0)))
+        let b = SketchEntity(.line(Point2(10, 10), Point2(10, 0)))
+        let c = SketchEntity(.line(Point2(10, 10), Point2(0, 10)))
+        let d = SketchEntity(.line(Point2(0, 10), .zero))
+        let draft = SketchDraft(entities: [d, c, b, a])
+        let rest = try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: a.id)
+        XCTAssertEqual(rest, [b.id, c.id, d.id])
+        let reversed = try BodyPathPatternParameters(entity: a.id, count: 4, reverse: true, omittedInstances: [3], continuation: rest)
+        XCTAssertTrue(try reversed.isClosed(in: draft))
+        XCTAssertEqual(try reversed.stationPoints(in: draft), [.zero, Point2(0, 10), Point2(10, 10), Point2(10, 0)])
+        var almostClosed = draft
+        almostClosed.entities[0].curve = .line(Point2(0, 10), Point2(0, SketchSolver.linearTolerance / 2))
+        XCTAssertEqual(try reversed.stationPoints(in: almostClosed).first, Point2.zero)
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 1)
+        let sketch = Feature.sketch(draft)
+        let pattern = Feature(.pathPattern(reversed), inputs: [.target(seed.version), .profile(sketch.id)])
+        try await append([sketch, pattern], to: history)
+        let part = try await roundTrip(history, named: "Closed corner pattern.maccad")
+        let copies = part.bodies.filter { $0.version.featureId == pattern.id }
+        guard copies.count == 2 else { return XCTFail("Expected the two unskipped corner copies.") }
+        assertSolid(copies[0].scene.properties, volume: 8, min: SIMD3(0, 6, 0), max: SIMD3(2, 10, 1))
+        assertSolid(copies[1].scene.properties, volume: 8, min: SIMD3(8, 0, 0), max: SIMD3(10, 4, 1))
     }
 }

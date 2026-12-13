@@ -852,7 +852,8 @@ extension Feature.Parameters {
         case .pathPattern(let p):
             return .pathPattern(try BodyPathPatternParameters(entity: p.entity, count: count(.instances, p.count),
                                                               reverse: p.reverse, keepOrientation: p.keepOrientation,
-                                                              result: p.result, omittedInstances: p.omittedInstances))
+                                                              result: p.result, omittedInstances: p.omittedInstances,
+                                                              continuation: p.continuation))
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
             let step = p.axialStep.map { value(.axialStep, $0) }

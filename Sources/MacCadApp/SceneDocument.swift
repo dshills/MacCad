@@ -2279,8 +2279,8 @@ final class SceneDocument: ObservableObject {
 
     var viewportSweepPath: Set<ViewportSketchPath.Reference> {
         guard showsModelInputs, let command else { return [] }
-        if command.kind == .pathPattern, let profile = command.profile, let entity = command.pathPatternEntity {
-            return [.init(profile: profile, entity: entity, isAxis: false)]
+        if command.kind == .pathPattern, let profile = command.profile {
+            return Set(command.pathPatternRoute.map { .init(profile: profile, entity: $0, isAxis: false) })
         }
         guard command.kind == .sweep, let path = command.sweep.pathSketch else { return [] }
         return Set(command.sweep.pathEntities.map { .init(profile: path, entity: $0, isAxis: false) })
@@ -3304,12 +3304,14 @@ final class SceneDocument: ObservableObject {
     var viewportPathPatternGuide: PathPatternGuide? {
         guard confirmation == nil, let command, command.kind == .pathPattern,
               let id = command.profile, let sketch = authoringPart.sketches[id],
-              let parameters = try? command.pathPatternParameters(unit: unit),
-              let entity = sketch.solution.sketch.entities.first(where: { $0.id == parameters.entity }) else { return nil }
+              let parameters = try? command.pathPatternParameters(unit: unit) else { return nil }
         let manifest = authoringPart.package.manifest
         let owner = manifest.features.first { $0.id == id }?.componentID
         let frame = viewportFrame(sketch.frame, owner: owner, manifest: manifest)
-        return PathPatternGuide(parameters: parameters, entity: entity, frame: frame)
+        let route = Set(command.pathPatternRoute)
+        let selected = sketch.solution.sketch.entities.filter { route.contains($0.id) }
+        guard selected.count == route.count else { return nil }
+        return PathPatternGuide(parameters: parameters, sketch: SketchDraft(entities: selected), frame: frame)
     }
 
     @discardableResult
@@ -9613,6 +9615,8 @@ final class SceneDocument: ObservableObject {
         case .pathPattern(let p):
             var draft = editor(.pathPattern)
             draft.pathPatternEntity = p.entity
+            draft.connectedPathPattern = !p.continuation.isEmpty
+            draft.pathPatternContinuation = p.continuation
             draft.circularCount = String(p.count)
             draft.reversePathPattern = p.reverse
             draft.keepPatternOrientation = p.keepOrientation
@@ -9885,7 +9889,39 @@ final class SceneDocument: ObservableObject {
                   authoringPart.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == profile }),
                   entity.map({ id in pathPatternCurves(in: profile).contains { $0.id == id } }) ?? true else { return }
         } else if entity != nil { return }
-        changeCommand { $0.profile = profile; $0.pathPatternEntity = entity }
+        changeCommand {
+            $0.profile = profile
+            $0.pathPatternEntity = entity
+            updatePathPatternRoute(&$0)
+        }
+    }
+
+    func setConnectedPathPattern(_ enabled: Bool) {
+        guard let command, command.kind == .pathPattern, enabled != command.connectedPathPattern else { return }
+        changeCommand(livePreview: command.target != nil && command.pathPatternEntity != nil) {
+            $0.connectedPathPattern = enabled
+            // Toggling the mode for comparison keeps an existing route intact.
+            if enabled, $0.pathPatternContinuation.isEmpty { updatePathPatternRoute(&$0) }
+            else { $0.pathPatternIssue = nil }
+        }
+    }
+
+    func retracePathPattern() {
+        guard let command, command.kind == .pathPattern, command.connectedPathPattern else { return }
+        changeCommand(livePreview: command.target != nil) { updatePathPatternRoute(&$0) }
+    }
+
+    // Only explicit picks and retraces may replace an authored sequence.
+    private func updatePathPatternRoute(_ draft: inout ModelCommand) {
+        draft.pathPatternContinuation = []
+        draft.pathPatternIssue = nil
+        guard draft.connectedPathPattern, let first = draft.pathPatternEntity, let profile = draft.profile,
+              let sketch = authoringPart.sketches[profile]?.solution.sketch else { return }
+        do {
+            draft.pathPatternContinuation = try BodyPathPatternParameters.connectedContinuation(in: sketch, startingAt: first)
+        } catch {
+            draft.pathPatternIssue = error.localizedDescription
+        }
     }
 
     func setCommandProfile(_ profile: CADID?) {
@@ -11478,6 +11514,9 @@ final class SceneDocument: ObservableObject {
         selectedFeature = repair.selectedFeature; selectedBody = repair.selectedBody; command = repair.command
         if repaired, var draft = command, draft.kind == .sweep, draft.sweep.routeIssue != nil {
             updateSweepRoute(&draft, startingAt: draft.sweep.pathEntities.first); command = draft
+        }
+        if repaired, var draft = command, draft.kind == .pathPattern, draft.pathPatternIssue != nil {
+            updatePathPatternRoute(&draft); command = draft
         }
         if repaired, let hole = repair.command.hole, hole.usesSketchCenters,
            let issue = part.holeSketchCenterIssue(for: repair.command.id),

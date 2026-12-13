@@ -1816,6 +1816,12 @@ struct MacCadMCP {
                           case .profile(let sketch)? = editedFeature.inputs.last {
                     receipt["sketch"] = sketch.description
                     receipt["entity"] = p.entity.description
+                    receipt["connected"] = !p.continuation.isEmpty
+                    receipt["segments"] = ([p.entity] + p.continuation).map(\.description)
+                    if let draft = part.sketches[sketch]?.solution.sketch {
+                        receipt["pathLengthMM"] = try? p.pathLength(in: draft)
+                        receipt["closed"] = try? p.isClosed(in: draft)
+                    }
                     receipt["count"] = p.count
                     receipt["reverse"] = p.reverse
                     receipt["keepOrientation"] = p.keepOrientation

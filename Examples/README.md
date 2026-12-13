@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
 | Space copies along a sketch curve | [Add slats around an S bend](#152-alhena-s-curve-conveyor) | [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) |
 | Pattern bodies along a helix | [Twist a 21-vane rotor](#151-antares-helical-rotor) | [Helical Body Pattern](../docs/solid-modeling.md#pattern-bodies-along-a-helix) |
 | Wind hollow tubing | [Thicken two coils without moving them](#150-arcturus-counterflow-coil) | [Hollow Tube](../docs/solid-modeling.md#wind-a-hollow-tube) |
@@ -1884,3 +1885,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Edit **Slats on spline** to see the path and the spacing markers. Cancel the edit.
 2. In **Model → Parameters…**, change `slat_count` from **11 to 17**. Six slats appear with their silver treads and copper collars. The two end slats stay in place.
 3. Inspect the slats through the bend. **Follow Tangent** keeps each slat perpendicular to the direction of travel. The spacing along the guide changes from **24.12 mm to 15.07 mm**.
+
+### 153 Bellatrix Indexing Loop
+
+[Editable indexing loop](153%20Bellatrix%20Indexing%20Loop.maccad) · [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) · [MCP](../docs/mcp.md#follow-connected-sketch-curves)
+
+| 20 shoes | 32 shoes |
+| --- | --- |
+| [![Blue shoes and copper collars following the rail around two drums](screenshots/153-bellatrix.png)](screenshots/153-bellatrix.png) | [![Tighter spacing on both the straight runs and the bends](screenshots/153-bellatrix-close.png)](screenshots/153-bellatrix-close.png) |
+
+1. Open a copy and edit **Shoes around loop**. The route has two straight runs and four quarter-circle arcs. Check **Spacing on Path**, then cancel the edit.
+2. In **Model → Parameters…**, change `shoe_count` from **20 to 32**. Twelve new shoes appear, each with a copper collar and a silver pivot.
+3. Choose **Top**. The spacing along the rail falls from **23.57 mm to 14.73 mm**. Follow the lower straight run into the right bend. The shoes rotate as they enter the curve and the spacing continues across the start of the loop.

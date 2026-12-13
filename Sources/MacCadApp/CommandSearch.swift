@@ -84,7 +84,7 @@ struct CommandSearch: View {
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
             case .bodyPattern: ("rectangular circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
-            case .pathPattern: ("curve driven body pattern along path line arc circle cubic spline tangent equal spacing array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
+            case .pathPattern: ("curve driven body pattern along path connected curves chain route loop line arc circle cubic spline tangent equal spacing array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
             case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)

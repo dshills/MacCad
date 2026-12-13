@@ -215,6 +215,7 @@ extension MacCadMCP {
         var fields = solidTarget
         fields["sketch"] = string
         fields["entity"] = string
+        fields["connected"] = boolean
         fields["count"] = position
         fields["keepOrientation"] = boolean
         fields["reverse"] = boolean
@@ -223,7 +224,7 @@ extension MacCadMCP {
                                       "maxItems": CutPattern.maximumInstances - 1] as Object
         fields["formulas"] = modelingObject(["count": string], requiring: [])
         fields["replace"] = string
-        return tool("path_pattern", "Preview copies along one profile line, arc, cubic spline or circle. Supply target, sketch and count (2–100 including the stationary source). Supply entity if multiple curves qualify. Open paths include both ends, circles start at local +X without repeating it. Copies follow tangent changes at equal path distances. Set keepOrientation to translate only or reverse to start at the other end (clockwise on a circle). Skip one-based copy positions with omittedInstances. Default newBody, or joinSource for connected copies. To edit, supply replace with a Path Pattern feature ID and the changes. Keep the source fixed. A numeric count replaces formulas.count unless resupplied.",
+        return tool("path_pattern", "Preview copies along a sketch line, arc, cubic spline or circle. Supply target, sketch and count (2–100 including the stationary source). Supply entity when multiple curves qualify. Set connected true to trace 2–16 unbranched segments beginning at entity. Open paths include both ends. Closed paths skip the duplicate endpoint. Copies follow tangent changes at equal path distances. Set keepOrientation for translation only or reverse to travel the route backward. Skip one-based copy positions with omittedInstances. Default newBody, or joinSource for overlapping copies. To edit, supply replace with the pattern feature ID. Omit connected to preserve the saved route, send true to retrace or false for one curve. A numeric count replaces formulas.count unless resupplied.",
                     fields, requiring: ["revision"])
     }
 
@@ -383,7 +384,8 @@ extension MacCadMCP {
               let route = source.sketches[sketch] else {
             throw MCPFailure("Choose an earlier solved path sketch.")
         }
-        let curves = route.solution.sketch.entities.filter(BodyPathPatternParameters.supports)
+        let draft = route.solution.sketch
+        let curves = draft.entities.filter(BodyPathPatternParameters.supports)
         let selected: CADID? = try args.optional("entity") ?? (saved?.sketch == sketch ? saved?.parameters.entity : nil)
         let entity: CADID
         if let selected {
@@ -399,6 +401,17 @@ extension MacCadMCP {
         }
 
         let prior = saved?.parameters
+        let continuation: [CADID]
+        if let connected: Bool = try args.optional("connected") {
+            continuation = connected ? try BodyPathPatternParameters.connectedContinuation(in: draft, startingAt: entity) : []
+        } else if let saved, !saved.parameters.continuation.isEmpty {
+            guard saved.sketch == sketch, saved.parameters.entity == entity else {
+                throw MCPFailure("Set connected to true to trace the new path or false to use just that curve.")
+            }
+            continuation = saved.parameters.continuation
+        } else {
+            continuation = []
+        }
         guard let count: Int = try args.optional("count") ?? prior?.count else {
             throw MCPFailure("Enter a count including the source.")
         }
@@ -408,7 +421,8 @@ extension MacCadMCP {
         let layout = try BodyPathPatternParameters(entity: entity, count: count,
             reverse: args.optional("reverse") ?? prior?.reverse ?? false,
             keepOrientation: args.optional("keepOrientation") ?? prior?.keepOrientation ?? false,
-            result: args.optional("result") ?? prior?.result ?? .newBody, omittedInstances: omitted)
+            result: args.optional("result") ?? prior?.result ?? .newBody, omittedInstances: omitted,
+            continuation: continuation)
         let parameters = Feature.Parameters.pathPattern(layout)
         let inputs: [FeatureInput] = [.target(target), .profile(sketch)]
         var feature = saved?.feature ?? Feature(parameters, inputs: inputs,

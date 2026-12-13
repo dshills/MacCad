@@ -11,6 +11,18 @@ extension LengthUnit {
     func formatEditableLength(_ millimeters: Double) -> String { "\(Dimensions.format(millimeters, unit: self)) \(rawValue)" }
 }
 
+private struct PathPatternMetrics {
+    let length: Double
+    let closed: Bool
+    let spacing: Double
+
+    init(_ path: BodyPathPatternParameters, in sketch: SketchDraft) throws {
+        length = try path.pathLength(in: sketch)
+        closed = try path.isClosed(in: sketch)
+        spacing = length / Double(closed ? path.count : path.count - 1)
+    }
+}
+
 private extension RigidTransform.FaceAlignment.NormalRelation {
     var label: String { self == .opposed ? "Opposed" : "Same Direction" }
 }
@@ -2031,12 +2043,18 @@ struct WorkspaceView: View {
             let skipped = p.omittedInstances.filter { $0 <= p.count }.sorted()
             var values: [FeatureValue] = [
                 .init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)),
-                .init("Path", .text(curve ?? "Unavailable curve")),
+                .init(p.continuation.isEmpty ? "Path" : "First Curve", .text(curve ?? "Unavailable curve")),
                 .init("Instances", .count(p.count), input: .instances),
                 .init("Copies", .count(p.count - skipped.count - 1)),
                 .init("Direction", .text(p.reverse ? "Reverse" : "Forward")),
                 .init("Orientation", .text(p.keepOrientation ? "Keep Orientation" : "Follow Tangent"))
             ]
+            if !p.continuation.isEmpty { values.append(.init("Connected Curves", .count(p.continuation.count + 1))) }
+            if let sketch, let draft = document.authoringPart.sketches[sketch]?.solution.sketch,
+               let metrics = try? PathPatternMetrics(p, in: draft) {
+                values.append(.init("Path Length", .length(metrics.length)))
+                values.append(.init("Spacing on Path", .length(metrics.spacing)))
+            }
             if !skipped.isEmpty { values.append(.init("Omitted", .text(skipped.map(String.init).joined(separator: ", ")))) }
             return values
         case .bodyPattern(let p):
@@ -3376,6 +3394,7 @@ private struct ModelingInspectorView: View {
     let command: ModelCommand, style: WorkspaceStyle, modelFocus: ModelFocus?
     @State private var showsPatternPositions = false
     @State private var showsSweepRoute = false
+    @State private var showsPatternRoute = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -4962,7 +4981,6 @@ private struct ModelingInspectorView: View {
     private var pathPatternFields: some View {
         let curves = document.pathPatternCurves(in: command.profile)
         let selected = curves.first { $0.id == command.pathPatternEntity }
-        let closed = selected?.curve.kind == .circle
         let count = try? command.patternCount(command.circularCount, field: .instances, unit: document.unit)
         let omitted = Set(command.omittedPathInstances.map { HolePatternPosition.circular(instance: $0) })
         return VStack(alignment: .leading, spacing: 8) {
@@ -4974,7 +4992,9 @@ private struct ModelingInspectorView: View {
                 Text("Select a sketch").tag(nil as CADID?)
                 profileOptions()
             }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-            Picker("Curve", selection: Binding(get: { command.pathPatternEntity }, set: {
+            Toggle("Connected Curves", isOn: Binding(get: { command.connectedPathPattern }, set: document.setConnectedPathPattern))
+                .help("Follow a chain of 2 to 16 curves in one sketch, with no branches.")
+            Picker(command.connectedPathPattern ? "First Curve" : "Curve", selection: Binding(get: { command.pathPatternEntity }, set: {
                 document.setPathPatternCurve($0, in: command.profile)
             })) {
                 Text("Select a curve").tag(nil as CADID?)
@@ -4985,23 +5005,19 @@ private struct ModelingInspectorView: View {
                     Text("Curve \(index + 1) · \(entity.curve.kind.rawValue.capitalized)").tag(Optional(entity.id))
                 }
             }.disabled(curves.isEmpty).modelInput(.path, issue: document.inputIssue, tint: style.invalid)
-            Text(document.preview == nil ? "Click a sketch line, arc, circle or spline in the viewport to change the path."
-                 : "Choose Show Inputs to pick a different path in the viewport.")
-                .font(.caption).foregroundStyle(.secondary)
+            if command.connectedPathPattern { connectedPathFields(curves) }
+            else {
+                Text(document.preview == nil ? "Click a sketch line, arc, circle or spline in the viewport to change the path."
+                     : "Choose Show Inputs to pick a different path in the viewport.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if document.canEditCommandProfile {
                 Button("Edit Path", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(document.isWorking || document.fileFinalizing)
             }
             labeledDimension("Instances", label: "Path pattern instances", input: .instances, maxWidth: 100)
-            if let selected, let count, (2...CutPattern.maximumInstances).contains(count),
-               let length = try? SketchFrame.pathLength(selected.curve) {
-                LabeledContent("Spacing on Path", value: document.unit.formatEditableLength(length / Double(closed ? count : count - 1)))
-                    .font(.caption).monospacedDigit()
-            }
             Toggle("Reverse Direction", isOn: field(\.reversePathPattern))
-            Text(closed ? "Start at local +X. Reverse runs clockwise. The last copy stops one step before the start."
-                 : "Positions include both endpoints. Reverse starts at the other end.")
-                .font(.caption).foregroundStyle(.secondary)
+            pathPatternMetrics
             Picker("Orientation", selection: field(\.keepPatternOrientation)) {
                 Text("Follow Tangent").tag(false)
                 Text("Keep Orientation").tag(true)
@@ -5012,6 +5028,56 @@ private struct ModelingInspectorView: View {
                 .font(.caption).foregroundStyle(.secondary)
             if !omitted.isEmpty { Text("Crosses mark skipped positions.").font(.caption).foregroundStyle(.secondary) }
             patternPositions(omitted, bodies: true, pathCount: count)
+        }
+    }
+
+    @ViewBuilder private func connectedPathFields(_ curves: [SketchEntity]) -> some View {
+        let route = command.pathPatternRoute
+        let labels = Dictionary(uniqueKeysWithValues: curves.enumerated().map {
+            ($1.id, "Curve \($0 + 1) · \($1.curve.kind.rawValue.capitalized)")
+        })
+        let missing = route.filter { labels[$0] == nil }
+        Text("Choose 2 to 16 connected curves with no branches. Pick an end curve for an open path or any curve on a loop.")
+            .font(.caption).foregroundStyle(.secondary)
+        if let first = route.first {
+            HStack(alignment: .top) {
+                if route.count > 1 {
+                    DisclosureGroup("\(route.count) curves", isExpanded: $showsPatternRoute) {
+                        ForEach(Array(route.enumerated()), id: \.element) { index, id in
+                            Text("\(index + 1). \(labels[id] ?? "Missing curve")")
+                                .foregroundStyle(labels[id] == nil ? style.invalid : style.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.font(.caption)
+                }
+                Button("Retrace", systemImage: "arrow.clockwise", action: document.retracePathPattern)
+                    .help("Replace the saved route with the curves currently connected to the first curve.")
+                    .disabled(labels[first] == nil)
+            }.onChange(of: missing, initial: true) { _, missing in
+                if !missing.isEmpty { showsPatternRoute = true }
+            }
+        }
+        if let issue = command.pathPatternIssue, document.inputIssue == nil {
+            ErrorBanner(message: issue, tint: style.invalid)
+        }
+    }
+
+    @ViewBuilder private var pathPatternMetrics: some View {
+        if let profile = command.profile, let sketch = document.authoringPart.sketches[profile]?.solution.sketch,
+           let path = try? command.pathPatternParameters(unit: document.unit) {
+            switch Result(catching: { try PathPatternMetrics(path, in: sketch) }) {
+            case .success(let metrics):
+                Group {
+                    LabeledContent("Path Length", value: document.unit.formatEditableLength(metrics.length))
+                    LabeledContent("Spacing on Path", value: document.unit.formatEditableLength(metrics.spacing))
+                }.font(.caption).monospacedDigit()
+                let hint = if !metrics.closed { "Positions include both endpoints. Reverse starts at the other end." }
+                    else if command.connectedPathPattern { "The loop has no duplicate at the start. Reverse travels around the loop in the opposite direction." }
+                    else { "Start at local +X. Reverse runs clockwise. The last copy stops one step before the start." }
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+            case .failure(let error):
+                if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
+            }
         }
     }
 

@@ -855,7 +855,7 @@ The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `a
 
 ### Copy a body along a sketch curve
 
-Use `maccad_path_pattern` to place copies at equal distances along one line, arc, cubic spline or circle. Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
+Use `maccad_path_pattern` to place copies at equal distances along a line, arc, cubic spline, circle or [connected route](#follow-connected-sketch-curves). Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
 
 In a new document, preview these steps to arrange tabs around a semicircle. The first tab is centered at (10, 0) mm. Position 3 would be at (0, 10) mm. Skipping it leaves an opening there and keeps the last tab at (−10, 0) mm.
 
@@ -881,6 +881,31 @@ The source stays in place. Copies rotate by the change in tangent and carry the 
 The default `newBody` result returns `copyBodyIDs` in travel order, excluding the source and omitted positions. Use `joinSource` for overlapping copies that form a connected solid. Omissions use unique one-based indices from 2 through 100. Keep at least one copy active. A skipped position beyond the current count stays reserved if the count grows.
 
 To restore the missing tab and keep all five tabs parallel, call `maccad_path_pattern` with the document, current revision, `replace` set to the pattern's `featureID`, `omittedInstances: []` and `keepOrientation: true`. Omitted fields retain their values. To change spacing, edit the unitless `stations` parameter or supply a new `formulas.count` expression. A literal `count` with no formula removes the binding. A replacement keeps the source body and can use another sketch available before the pattern in history.
+
+#### Follow connected sketch curves
+
+Set `connected: true` to trace 2–16 lines, arcs or cubic splines joined end to end in one sketch. Choose an end curve of an open chain as `entity`. On a closed loop, choose the curve whose start should mark position 1. The route must have no branches.
+
+Replace the last two steps of the tab example above with these steps to follow a 90° bend between two straight runs.
+
+```json
+[
+  {"command":"maccad_create_sketch_geometry","as":"track","arguments":{"plane":"XY","entities":[
+    {"id":"lead","type":"line","start":[10,0],"end":[18,0]},
+    {"id":"bend","type":"arc","center":[18,8],"radius":8,"startAngleDegrees":-90,"sweepDegrees":90},
+    {"id":"exit","type":"line","start":[26,8],"end":[26,16]}
+  ]}},
+  {"command":"maccad_path_pattern","as":"tabs","arguments":{
+    "target":"$seed.bodyID","sketch":"$track","entity":"$track.entityIDs.lead",
+    "connected":true,"count":5,"formulas":{"count":"stations"},"omittedInstances":[2]}}
+]
+```
+
+The preview reports the three saved curve IDs in `segments`, `connected: true`, `closed: false` and a `pathLengthMM` of about 28.566. Spacing uses the full route length. With position 2 omitted, the first copy is at position 3, halfway around the bend and rotated 45°. The last tab is centered at (26, 16) mm and rotated 90°.
+
+Use `reverse: true` to traverse the whole route backward. A closed loop keeps its start and spaces the copies evenly around the loop, with one tab at the seam. The `segments` list stays in the original order.
+
+On a `replace` call, omit `connected` to keep the saved curve IDs. If you extend the sketch, send `connected: true` to retrace the route and include the extension. Send `connected: false` to use the first curve alone. When switching to a different sketch or starting curve on a connected pattern, specify which behavior to use.
 
 ### Sweep a section along a route
 
