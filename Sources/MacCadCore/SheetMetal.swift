@@ -36,7 +36,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         /// A signed arc around a point on the same flat run. The authored
-        /// punch sets the radius and starting angle. Shapes stay parallel.
+        /// punch sets the radius and starting angle. Copies stay parallel by default.
         public struct Ring: Equatable, Codable, Sendable {
             public let count: Int
             public let centerAlong, centerAcross: Double
@@ -44,8 +44,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             /// Older full rings omit the sweep. Partial arcs include both endpoints.
             public let sweepDegrees: Double?
             public var sweep: Double { sweepDegrees ?? 360 }
+            public let rotateCopies: Bool?
 
-            public init(count: Int, centerAlong: Double, centerAcross: Double, sweepDegrees: Double = 360) {
+            public init(count: Int, centerAlong: Double, centerAcross: Double, sweepDegrees: Double = 360,
+                        rotateCopies: Bool = false) {
+                self.rotateCopies = rotateCopies ? true : nil
                 // Snap roundoff from parameter expressions at a complete turn.
                 let degrees = abs(abs(sweepDegrees) - 360) <= 1e-10 ? copysign(360, sweepDegrees) : sweepDegrees
                 self.sweepDegrees = degrees == 360 ? nil : degrees
@@ -55,9 +58,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
 
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross", "sweepDegrees"])
+                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross", "sweepDegrees", "rotateCopies"])
                 try self.init(count: c.get("count"), centerAlong: c.get("centerAlong"), centerAcross: c.get("centerAcross"),
-                              sweepDegrees: c.getPresent("sweepDegrees") ?? 360)
+                              sweepDegrees: c.getPresent("sweepDegrees") ?? 360, rotateCopies: c.getPresent("rotateCopies") ?? false)
             }
         }
 
@@ -96,9 +99,17 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                           windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"), ring: c.getPresent("ring"))
         }
 
-        fileprivate func copy(id: CADID, along: Double, across: Double) -> Punch {
-            Punch(id: id, run: run, along: along, across: across, diameter: diameter, kind: kind,
-                  centerDistance: centerDistance, windowLength: windowLength, windowWidth: windowWidth)
+        // Only the seed is persisted. Recompute the angle from the signed sweep on every expansion.
+        private enum CodingKeys: String, CodingKey {
+            case id, run, along, across, diameter, shape, centerDistance, windowLength, windowWidth, grid, ring
+        }
+        public private(set) var rotation = 0.0
+
+        fileprivate func copy(id: CADID, along: Double, across: Double, rotation: Double = 0) -> Punch {
+            var copy = Punch(id: id, run: run, along: along, across: across, diameter: diameter, kind: kind,
+                             centerDistance: centerDistance, windowLength: windowLength, windowWidth: windowWidth)
+            copy.rotation = rotation
+            return copy
         }
 
         /// Half-extents of the box swept by the corner circle. A slot reduces to a segment, a hole to a point.
@@ -111,28 +122,66 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
 
+        private static func rotate(_ p: Point2, by angle: Double) -> Point2 {
+            let c = cos(angle), s = sin(angle)
+            return Point2(p.x * c - p.y * s, p.x * s + p.y * c)
+        }
+
+        private func projectedSpan(at angle: Double) -> Point2 {
+            let c = abs(cos(angle)), s = abs(sin(angle)), span = halfSpan
+            return Point2(span.x * c + span.y * s, span.x * s + span.y * c)
+        }
+
+        fileprivate var axisSpan: Point2 { projectedSpan(at: rotation) }
+
+        /// Distance to the inner rectangle, segment or point before rounding.
+        public func coreDistance(fromOffset p: Point2) -> Double {
+            let q = Self.rotate(p, by: -rotation), span = halfSpan
+            return hypot(max(0, abs(q.x) - span.x), max(0, abs(q.y) - span.y))
+        }
+
         public func edgeGap(to other: Punch) -> Double {
-            // Measure between the two inner boxes before subtracting the circular offsets.
-            let span = halfSpan + other.halfSpan
-            let dx = max(0, abs(along - other.along) - span.x)
-            let dy = max(0, abs(across - other.across) - span.y)
-            return hypot(dx, dy) - (diameter + other.diameter) / 2
+            let radii = (diameter + other.diameter) / 2
+            let delta = Point2(other.along - along, other.across - across)
+            if rotation == other.rotation {
+                let q = Self.rotate(delta, by: -rotation), span = halfSpan + other.halfSpan
+                return hypot(max(0, abs(q.x) - span.x), max(0, abs(q.y) - span.y)) - radii
+            }
+            // First test both pairs of separating axes, including crossed
+            // slots whose endpoints are all outside the other opening.
+            func separated(_ a: Punch, _ b: Punch) -> Bool {
+                let p = Self.rotate(delta, by: -a.rotation)
+                let span = a.halfSpan + b.projectedSpan(at: b.rotation - a.rotation)
+                return abs(p.x) > span.x || abs(p.y) > span.y
+            }
+            guard separated(self, other) || separated(other, self) else { return -radii }
+            // For disjoint boxes the minimum lies at a vertex of at least one box.
+            func nearest(_ a: Punch, _ b: Punch, _ offset: Point2) -> Double {
+                let h = a.halfSpan
+                let u = Self.rotate(h, by: a.rotation), v = Self.rotate(Point2(h.x, -h.y), by: a.rotation)
+                return min(b.coreDistance(fromOffset: offset + u), b.coreDistance(fromOffset: offset - u),
+                           b.coreDistance(fromOffset: offset + v), b.coreDistance(fromOffset: offset - v))
+            }
+            return min(nearest(self, other, -delta), nearest(other, self, delta)) - radii
         }
 
         func boundary(at center: Point2) -> [Curve] {
             let r = diameter / 2
             guard kind != .round else { return [.circle(center: center, radius: r)] }
-            let a = center - halfSpan, b = center + halfSpan
+            func rotated(_ p: Point2) -> Point2 { Self.rotate(p, by: rotation) }
+            let diagonal = rotated(halfSpan)
+            let a = center - diagonal, b = center + diagonal
             if kind == .window {
-                let c = Point2(b.x, a.y), d = Point2(a.x, b.y)
-                let x = Point2(r, 0), y = Point2(0, r)
-                return [.line(a - y, c - y), .arc(center: c, radius: r, startAngle: -.pi / 2, sweep: .pi / 2),
-                        .line(c + x, b + x), .arc(center: b, radius: r, startAngle: 0, sweep: .pi / 2),
-                        .line(b + y, d + y), .arc(center: d, radius: r, startAngle: .pi / 2, sweep: .pi / 2),
-                        .line(d - x, a - x), .arc(center: a, radius: r, startAngle: .pi, sweep: .pi / 2)]
+                let opposite = rotated(Point2(halfSpan.x, -halfSpan.y))
+                let c = center + opposite, d = center - opposite
+                let x = rotated(Point2(r, 0)), y = rotated(Point2(0, r))
+                return [.line(a - y, c - y), .arc(center: c, radius: r, startAngle: rotation - .pi / 2, sweep: .pi / 2),
+                        .line(c + x, b + x), .arc(center: b, radius: r, startAngle: rotation, sweep: .pi / 2),
+                        .line(b + y, d + y), .arc(center: d, radius: r, startAngle: rotation + .pi / 2, sweep: .pi / 2),
+                        .line(d - x, a - x), .arc(center: a, radius: r, startAngle: rotation + .pi, sweep: .pi / 2)]
             }
-            let normal = kind == .slotAlong ? Point2(0, r) : Point2(-r, 0)
-            let start = kind == .slotAlong ? -Double.pi / 2 : 0
+            let normal = rotated(kind == .slotAlong ? Point2(0, r) : Point2(-r, 0))
+            let start = rotation - (kind == .slotAlong ? Double.pi / 2 : 0)
             return [.line(a - normal, b - normal),
                     .arc(center: b, radius: r, startAngle: start, sweep: .pi),
                     .line(b + normal, a + normal),
@@ -170,7 +219,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                     let c = cos(angle), s = sin(angle)
                     cuts.append(seed.copy(id: CADID.derived(from: "sheet/ring/\(seed.id)/\(i)"),
                                           along: ring.centerAlong + x * c - y * s,
-                                          across: ring.centerAcross + x * s + y * c))
+                                          across: ring.centerAcross + x * s + y * c,
+                                          rotation: ring.rotateCopies == true && seed.kind != .round ? angle : 0))
                 }
                 continue
             }
@@ -263,7 +313,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 throw ModelInputError("Use a center distance of at least 0.02 mm for slots only.", fields: .profile)
             }
             let margin = punch.diameter / 2 + 0.01
-            let x = margin + punch.halfSpan.x, y = margin + punch.halfSpan.y
+            let span = punch.axisSpan
+            let x = margin + span.x, y = margin + span.y
             guard (1...runs.count).contains(punch.run), punch.diameter >= 0.02,
                   punch.along >= x, punch.along <= runs[punch.run - 1] - x,
                   punch.across >= y, punch.across <= width - y else {
@@ -420,7 +471,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(radius)"/>"#)
             } else {
                 let half = punch.halfSpan + Point2(repeating: radius)
-                lines.append(#"<rect x="\#(center.x - half.x)" y="\#(width - center.y - half.y)" width="\#(2 * half.x)" height="\#(2 * half.y)" rx="\#(radius)" ry="\#(radius)"/>"#)
+                let transform = punch.rotation == 0 ? "" : #" transform="rotate(\#(-punch.rotation * 180 / .pi) \#(center.x) \#(width - center.y))""#
+                lines.append(#"<rect\#(transform) x="\#(center.x - half.x)" y="\#(width - center.y - half.y)" width="\#(2 * half.x)" height="\#(2 * half.y)" rx="\#(radius)" ry="\#(radius)"/>"#)
             }
         }
         lines.append("</g>")

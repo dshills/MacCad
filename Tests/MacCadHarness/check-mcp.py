@@ -1867,12 +1867,15 @@ def check_punch_grids(client, scratch):
         edit("set_parameters", parameters=parameters(13) + [
             dict(name="travel", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))])
     sweep(180)
-    change(dict(ref, ring=dict(circle, count=3, sweepDegrees="travel")))
+    change(dict(ref, ring=dict(circle, count=3, sweepDegrees="travel", rotateCopies=True)))
     for angle, xy in [(180, (21, 8)), (-180, (7, 22))]:
         if angle < 0:
             sweep(angle)
         arc = table()
         assert math.isclose(arc[0]["ring"]["sweepDegrees"], angle)
+        assert arc[0]["ring"]["rotateCopies"] is True
+        assert math.isclose(arc[1]["rotationDegrees"], angle / 2)
+        assert math.isclose(arc[2]["rotationDegrees"], angle)
         assert [item["id"] for item in arc[:3]] == [item["id"] for item in ring[:3]]
         assert math.dist((arc[1]["along"], arc[1]["across"]), xy) < 1e-7
         assert math.dist((arc[2]["along"], arc[2]["across"]), (21, 22)) < 1e-7

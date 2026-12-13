@@ -27,7 +27,8 @@ struct SheetBlankLayout: View {
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
             }
-            return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))"
+            let turn = punch.rotation == 0 ? "" : "  ·  \(Dimensions.formatAngle(punch.rotation))°"
+            return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))\(turn)"
         default:
             return "\(sheet.bendDegrees.count) bends   ·   \(sheet.cutouts.count) punches   ·   Stock \(length(sheet.thickness))"
         }
@@ -92,8 +93,8 @@ struct SheetBlankLayout: View {
         var result = Item.blank
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
-            let half = sheet.cutouts[i].halfSpan * map.scale
-            let distance = hypot(max(0, abs(p.x - point.x) - half.x), max(0, abs(p.y - point.y) - half.y))
+            let offset = Point2(point.x - p.x, p.y - point.y) / map.scale
+            let distance = sheet.cutouts[i].coreDistance(fromOffset: offset) * map.scale
             let radius = sheet.cutouts[i].diameter * map.scale / 2
             if distance <= max(6, radius), distance < best {
                 best = distance
@@ -139,7 +140,9 @@ struct SheetBlankLayout: View {
             let r = sheet.cutouts[i].diameter * map.scale / 2
             let span = sheet.cutouts[i].halfSpan * map.scale
             let bounds = CGRect(x: p.x - r - span.x, y: p.y - r - span.y, width: 2 * (r + span.x), height: 2 * (r + span.y))
-            let ring = Path(roundedRect: bounds, cornerRadius: r)
+            let rotation = CGAffineTransform(translationX: p.x, y: p.y)
+                .rotated(by: -sheet.cutouts[i].rotation).translatedBy(x: -p.x, y: -p.y)
+            let ring = Path(roundedRect: bounds, cornerRadius: r).applying(rotation)
             context.fill(ring, with: .color(Self.paper))
             let selected = selection == .punch(i)
             context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)

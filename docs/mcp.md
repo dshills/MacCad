@@ -1117,6 +1117,15 @@ For a [circular pattern](solid-modeling.md#repeat-a-punch-in-a-ring), provide `r
  "ring":{"count":24,"centerAlong":72,"centerAcross":72}}
 ```
 
+Set `rotateCopies` to true in `ring` to [turn slots and windows with the sweep](solid-modeling.md#rotate-slots-and-windows-around-a-ring). Omit it for parallel copies. For example, the [Dorado](../Examples/README.md#78-dorado-rotor-screen) screen places this slot on run 3. Define `vent_span` as a length of 12 mm first.
+
+```json
+{"run":3,"along":103,"across":72,"kind":"slotAlong","diameter":5.5,"centerDistance":"vent_span",
+ "ring":{"count":16,"centerAlong":72,"centerAcross":72,"rotateCopies":true}}
+```
+
+Inspect `rotationDegrees` on each copy in `maccad_get_sheet_metal`. An omitted angle means zero. The slot above turns 22.5° per copy.
+
 Each ring member has a `seedID` and a one-based `instance`. The seed includes the evaluated `ring`. Use an optional signed `sweepDegrees` in `ring`. Positive rotation runs from along toward across. Omit the field for a full positive turn. Both ±360° space the punches evenly without repeating the first. A nonzero shorter sweep includes both ends. In [Lacerta](../Examples/README.md#69-lacerta-monitor-console), the first dial uses `"ring":{"count":19,"centerAlong":42,"centerAcross":48,"sweepDegrees":"dial_arc"}`. Set the angle parameter to `-270 deg` or `-180 deg` and inspect the 19 flat centers. A new `ring` or `grid` replaces the entire prior pattern. Omit both to keep it. Send `"grid":{"columns":1,"rows":1}` to retain a single opening.
 
 ### Edit a saved sheet

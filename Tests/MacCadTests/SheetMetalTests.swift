@@ -301,6 +301,45 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertNil(single.cutouts[0].ring)
     }
 
+    @MainActor func testRotatingSlotRingChecksTheCutAndKeepsItsAngleThroughBlankAndReopen() async throws {
+        func ring(_ radius: Double, _ count: Int = 8) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 80, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [80, 15],
+                bendDegrees: [90], punches: [
+                    .init(run: 1, along: 40 + radius, across: 40, diameter: 3, kind: .slotAlong, centerDistance: 20,
+                          ring: .init(count: count, centerAlong: 40, centerAcross: 40, rotateCopies: true))])
+        }
+        let sheet = try ring(20)
+        let first = sheet.cutouts[0], diagonal = sheet.cutouts[1]
+        XCTAssertEqual(diagonal.rotation, .pi / 4, accuracy: 1e-12)
+        XCTAssertEqual(first.edgeGap(to: diagonal), 20 * sin(.pi / 8) - 3, accuracy: 1e-8)
+        XCTAssertEqual(diagonal.edgeGap(to: first), first.edgeGap(to: diagonal), accuracy: 1e-10)
+        XCTAssertNoThrow(try ring(20, 16)) // overlapping axis-aligned bounds
+        XCTAssertThrowsError(try ring(8, 4)) // crossed centerlines
+        XCTAssertThrowsError(try ring(28.5)) // touches sheet edge
+        let lines = try SketchDXF.decode(sheet.flatDXF(includeBends: false)).entities.compactMap { entity -> Point2? in
+            guard case .line(let a, let b) = entity.curve, abs(simd_length(b - a) - 20) < 1e-7 else { return nil }
+            return b - a
+        }
+        XCTAssertEqual(lines.filter { abs(abs($0.x) - sqrt(200)) < 1e-7 }.count, 8)
+        let svg = String(decoding: sheet.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertTrue(svg.contains("rotate(-45.0 "))
+        let history = makeHistory()
+        let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = 2 * (80 * sheet.flatLength - 8 * (60 + 2.25 * Double.pi))
+        XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.flat = true
+        draft.punches[0].sweep = "-360"
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        XCTAssertEqual(flat.cutouts[1].rotation, -.pi / 4, accuracy: 1e-12)
+        XCTAssertEqual(flat.cutouts.map(\.id), sheet.cutouts.map(\.id))
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
+        let reopened = try await roundTrip(history, named: "Radial slots.maccad")
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, volume, accuracy: 1e-5)
+        guard case .sheetMetal(let saved) = reopened.package.manifest.features.first?.parameters else { return XCTFail() }
+        XCTAssertEqual(saved, flat)
+    }
+
     func testSignedPunchArcsIncludeEndpointsAndKeepFullRingIdentity() throws {
         let seed = CADID()
         func arc(_ degrees: Double) throws -> SheetMetalParameters {

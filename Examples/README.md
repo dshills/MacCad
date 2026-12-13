@@ -960,4 +960,14 @@ Change `mid_width` from **44 mm** to **100 mm**. Inspect **Section** at **Z = 54
 
 Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diameter and the center window grows from **24 × 24 mm** to **42 × 24 mm**. The rim and bushings follow the cuts. The mounting slots stay fixed.
 
+### 78 Dorado Rotor Screen
+
+[Editable assembly](78%20Dorado%20Rotor%20Screen.maccad) · [Rotating punch rings](../docs/solid-modeling.md#rotate-slots-and-windows-around-a-ring)
+
+| 12 mm center distance | 30 mm center distance |
+| --- | --- |
+| [![Dorado screen with short radial slots and a ring of tangential windows](screenshots/78-dorado-compact.png)](screenshots/78-dorado-compact.png) | [![The same rotor screen with longer radial vents](screenshots/78-dorado-open.png)](screenshots/78-dorado-open.png) |
+
+Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm** to **35.5 mm** long. The outer windows stay tangential. Edit **Air screen** and inspect punch 2 in **Blank Layout** to see its **22.5°** rotation.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

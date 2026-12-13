@@ -27,7 +27,7 @@ struct SheetMetalDraft: Equatable {
         var kind: SheetMetalParameters.Punch.Kind
         var columns, rows: Int
         var alongPitch, acrossPitch, rowOffset: String
-        var circular: Bool
+        var circular, rotateCopies: Bool
         var instances: Int
         var centerAlong, centerAcross, sweep: String
         var count: Int { circular ? instances : columns * rows }
@@ -44,6 +44,7 @@ struct SheetMetalDraft: Equatable {
             diameter = Dimensions.format(source.diameter, unit: unit)
             kind = source.kind
             circular = source.ring != nil
+            rotateCopies = source.ring?.rotateCopies == true
             instances = source.ring?.count ?? 4
             sweep = Dimensions.formatAngle((source.ring?.sweep ?? 360) * .pi / 180)
             centerAlong = source.ring.map { Dimensions.format($0.centerAlong, unit: unit) } ?? ""
@@ -196,7 +197,8 @@ struct SheetMetalDraft: Equatable {
                 count: p.instances,
                 centerAlong: read(p.centerAlong, .punchCenterAlong(p.id), .length, p.source.ring?.centerAlong ?? 0),
                 centerAcross: read(p.centerAcross, .punchCenterAcross(p.id), .length, p.source.ring?.centerAcross ?? 0),
-                sweepDegrees: read(p.sweep, .punchSweep(p.id), .angle, p.source.ring?.sweep ?? 360))
+                sweepDegrees: read(p.sweep, .punchSweep(p.id), .angle, p.source.ring?.sweep ?? 360),
+                rotateCopies: p.rotateCopies && p.kind != .round)
             let grid: SheetMetalParameters.Punch.Grid? = p.circular || p.count == 1 ? nil : try .init(
                 columns: p.columns, rows: p.rows,
                 alongPitch: p.columns > 1 ? read(p.alongPitch, .punchAlongPitch(p.id), .length, p.source.grid?.alongPitch ?? 0) : nil,
@@ -414,8 +416,15 @@ struct SheetMetalEditor: View {
                     }.disabled(p.count == 1)
                 }
                 if p.circular {
-                    Text("The first punch sets the start and radius. Copies stay parallel.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("The first punch sets the start and radius.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if p.kind != .round {
+                            Toggle("Rotate copies", isOn: punch.rotateCopies)
+                                .help("Turn each copy through its angle around the ring. Clear to keep all openings parallel.")
+                        }
+                    }
                     HStack {
                         Stepper("Openings  \(p.instances)", value: punch.instances, in: 2...SheetMetalParameters.maxPunches)
                         Spacer()

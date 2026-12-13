@@ -518,9 +518,15 @@ Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent 
 
 1. In **Sheet Metal → Punches…**, add one round hole, slot or rounded window. Set the first opening’s **Along** and **Across** positions.
 2. Choose **Repeat… → Ring**. Set **Center along** from the start of the same run and **Center across** from the sheet edge. Both accept formulas. The first opening defines the starting angle and distance from that center.
-3. Set **Openings** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows keep their orientation. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
+3. Set **Openings** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows stay parallel by default. Select **Rotate copies** to turn each opening with the ring. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
 
 The [Selene fan guard](../Examples/README.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
+
+### Rotate slots and windows around a ring
+
+In **Punches… → Repeat… → Ring**, select **Rotate copies**. The starting opening keeps its orientation. Each copy turns by its angle around the specified center. This also works on partial and clockwise arcs. At the rightmost point of a ring, choose **Slot along** for radial slots or **Slot across** for tangential slots. Inspect a copy in **Blank Layout** to read the signed rotation. Both SVG and DXF include the rotated outlines.
+
+The [Dorado screen](../Examples/README.md#78-dorado-rotor-screen) has 16 radial slots and 20 tangential windows. The slot centers are on a 31 mm radius. Increase `vent_span` to 30 mm to extend each slot by 9 mm at both ends. Check the spacing near the shaft where the slots come closest.
 
 ### Space punches along an arc
 

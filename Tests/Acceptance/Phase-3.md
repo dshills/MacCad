@@ -4069,3 +4069,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Paired guides from sharp rectangles to circles
 
 - On a disposable [Hadar](../../Examples/README.md#76-hadar-air-scoop), increase `mid_width` from 44 to 100 mm. Both sections at Z = 54 mm should center on (18, 0) with unchanged body ID. Verify interference, STEP export and reopening.
+
+## Rotating sheet punch patterns
+
+- Open a copy of [Dorado](../../Examples/README.md#78-dorado-rotor-screen). Check the inner ring's positive sweep and outer ring's clockwise sweep. Increase `vent_span` from 12 to 30 mm. Confirm 41 unique punch IDs, 112 DXF arcs, 5 circles and 34 SVG rotations after reopening.
