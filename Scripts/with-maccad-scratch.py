@@ -85,6 +85,9 @@ def with_scratch(build, command):
     with scratch_directory(build) as (scratch, lease):
         environment = dict(os.environ, TMPDIR=scratch, TEST_RUNNER_TMPDIR=scratch,
                            MACCAD_TEST_SCRATCH=scratch, TEST_RUNNER_MACCAD_TEST_SCRATCH=scratch)
+        # xcodebuild forwards TEST_RUNNER_* to the hosted test process.
+        if environment.get("MACCAD_BACKGROUND_TESTS") == "1":
+            environment["TEST_RUNNER_MACCAD_BACKGROUND_TESTS"] = "1"
         return run_command(command, environment, lease)
 
 

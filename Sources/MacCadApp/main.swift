@@ -175,6 +175,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.delegate = self
         window.title = "MacCad"
         window.minSize = NSSize(width: 790, height: 460)
+        // A background MCP document keeps its normal window lifetime, but
+        // renders on demand without attaching the interactive workspace.
+        if Application.backgroundTests { return }
         window.contentViewController = NSHostingController(rootView:
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
@@ -501,6 +504,14 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    static var backgroundTests: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["MACCAD_BACKGROUND_TESTS"] == "1"
+        #else
+        false
+        #endif
+    }
+
     private static let stepExtensions = ["step", "stp"]
     private static let sketchPasteboardType = NSPasteboard.PasteboardType("org.maccad.sketch-curves")
     private static let sketchClipboardLimit = 32 * 1024 * 1024
@@ -569,6 +580,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
+        // Focused hosted tests need neither an untitled document nor recovery UI.
+        if Self.backgroundTests { return }
         if let options = QualificationOptions.from(CommandLine.arguments) {
             let tracker = ViewportPresentations()
             let document = createWindow(presentations: tracker).sceneDocument
@@ -717,7 +730,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
-        controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
+        if !Self.backgroundTests {
+            controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
+        }
         return controller
     }
 
@@ -804,7 +819,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func mcpNewWindow() throws -> DocumentWindow {
         guard !quitting else { throw MCPFailure("MacCad is closing.") }
         let window = createWindow()
-        NSApp.activate(ignoringOtherApps: true)
+        if !Self.backgroundTests { NSApp.activate(ignoringOtherApps: true) }
         return window
     }
 
@@ -812,7 +827,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let location = NativeDocumentLocation(url)
         if let existing = windowClaiming(location) {
             guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
-            existing.focusDocument()
+            if !Self.backgroundTests { existing.focusDocument() }
             return existing
         }
         let controller = try mcpNewWindow()
@@ -1493,5 +1508,5 @@ if CommandLine.arguments.contains("--mcp") {
 }
 let app = NSApplication.shared
 app.delegate = application
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(Application.backgroundTests ? .accessory : .regular)
 app.run()

@@ -370,6 +370,7 @@ struct MacCadMCP {
         let doc = window.sceneDocument
         switch name {
         case "maccad_focus_document":
+            guard !Application.backgroundTests else { throw MCPFailure("Window focus is unavailable in background tests.") }
             window.focusDocument()
             NSApp.activate(ignoringOtherApps: true)
         case "maccad_close_document":
@@ -606,7 +607,13 @@ struct MacCadMCP {
             return result
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
-        case "maccad_export_image": return try await exportImage(args, from: doc)
+        case "maccad_export_image":
+            #if DEBUG
+            if Application.backgroundTests, args.values["subject"] as? String != "sketch" {
+                try await prepareBackgroundViewport(in: window)
+            }
+            #endif
+            return try await exportImage(args, from: doc)
         case "maccad_list_components": return componentList(in: doc.part)
         case "maccad_create_component": return try previewSingleStep(.createComponent, args, in: doc)
         case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
@@ -2110,6 +2117,43 @@ struct MacCadMCP {
         return try ["views": json(manifest.savedCameraViews), "revision": manifest.revision]
     }
 
+    #if DEBUG
+    // Hidden windows don't receive SwiftUI presentation updates. Use the same
+    // Metal viewport and PNG exporter with the current document snapshot.
+    private func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
+        guard let window = controller.window else { throw MCPFailure("The document window is closed.") }
+        let doc = controller.sceneDocument
+        let viewport = try doc.solidViewport ?? DrawableViewport(document: doc)
+        if window.contentView !== viewport {
+            window.contentView = viewport
+            viewport.drawableSize = viewport.bounds.size
+        }
+        let generation = doc.viewportGeneration
+        let section = doc.isShowingExplodedView || doc.visibleGeometry.isEmpty ? nil : doc.viewportSection
+        var geometry: ViewportSectionGeometry?
+        if let section {
+            var slices: [ViewportSectionGeometry.Slice] = []
+            for body in doc.visibleGeometry where section.intersects(body.scene.properties) {
+                try Task.checkCancellation()
+                if let cut = try await doc.geometry.section(of: body.scene.solid,
+                                                          origin: section.sampleOrigin(in: body.scene.properties),
+                                                          normal: section.normal) {
+                    slices.append(.init(body: body.version, surface: cut))
+                }
+            }
+            guard generation == doc.viewportGeneration, section == doc.viewportSection else {
+                throw MCPFailure("The model or section changed. Request a new PNG.")
+            }
+            geometry = ViewportSectionGeometry(surfaces: slices)
+        }
+        viewport.update(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+                        light: WorkspaceTheme.systemIsLight,
+                        blueprintSplit: doc.effectiveStudioSettings == nil ? doc.blueprintSplit : nil,
+                        section: section, sectionGeometry: geometry,
+                        focusedSectionBody: geometry?.surfaces.first { $0.body.bodyId == doc.sectionFocus }?.body)
+    }
+    #endif
+
     private func exportImage(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
         let url = try args.path(extensions: ["png"])
         let overwrite = try args.optional("overwrite") ?? false
@@ -2233,6 +2277,7 @@ struct MacCadMCP {
         } else { settings = base }
         switch action {
         case "show":
+            guard !Application.backgroundTests else { throw MCPFailure("Drawing windows are unavailable in background tests. Use export.") }
             guard doc.canShowShopDrawing else { throw MCPFailure("Finish the current operation before opening the drawing.") }
             doc.selectBody(bodyID)
             window.showShopDrawing(body: bodyID, section: section)
