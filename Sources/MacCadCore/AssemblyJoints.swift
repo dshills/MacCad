@@ -68,7 +68,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         private enum Resolution { case saved, capture, choices }
         private typealias Orientation = (frame: SketchFrame, clockingEdge: String)
 
-        fileprivate func frame(on body: EvaluatedBody, using geometry: GeometryService, capturing: Bool = false)
+        func frame(on body: EvaluatedBody, using geometry: GeometryService, capturing: Bool = false)
             async throws -> (frame: SketchFrame, clockingEdge: String) {
             let result = try await frames(on: body, using: geometry, mode: capturing ? .capture : .saved)
             guard let first = result.first else {

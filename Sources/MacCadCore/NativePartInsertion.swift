@@ -742,12 +742,12 @@ public struct NativePartInsertion: Sendable {
             throw Self.invalid("An anchor of assembly joint ‘\(joint.name)’ is unavailable.")
         }
         do {
-            let origin = try await anchor.capturingClocking(for: old, using: geometry)
-            let face = try await IndependentReference.matching(.face, key: origin.faceKey, from: old.scene, to: new.scene, using: geometry)
-            var edge: String?
-            if let clocking = origin.clockingEdgeKey {
-                edge = try await IndependentReference.matching(.edge, key: clocking, from: old.scene, to: new.scene, using: geometry)
-            }
+            // Resolve the source exactly as the solver did. An older anchor without
+            // an explicit edge can have a different orientation from a new joint.
+            let origin = try await anchor.frame(on: old, using: geometry)
+            let face = try await IndependentReference.matching(.face, key: anchor.faceKey, from: old.scene, to: new.scene, using: geometry)
+            let edge = try await IndependentReference.matching(.edge, key: origin.clockingEdge, from: old.scene,
+                                                               to: new.scene, using: geometry)
             return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: face, clockingEdgeKey: edge)
         } catch is CancellationError { throw CancellationError() }
         catch { throw Self.invalid("Could not verify a face or clocking edge of assembly joint ‘\(joint.name)’.") }

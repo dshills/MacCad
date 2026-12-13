@@ -114,6 +114,11 @@ final class FittedPartTests: XCTestCase {
             XCTAssertFalse(error.localizedDescription.isEmpty)
         }
         try destination.commit(await destination.prepareNativeInsertion(history.current, selection: .all))
+        // Both legacy anchors must acquire explicit edges before the copied
+        // sketch receives new IDs that could change the fallback order.
+        let inserted = try XCTUnwrap(destination.current.package.manifest.assemblyJoints.first)
+        XCTAssertNotNil(inserted.parent.clockingEdgeKey)
+        XCTAssertNotNil(inserted.child.clockingEdgeKey)
         let copied = try XCTUnwrap(destination.current.fitFollowLinks.first)
         XCTAssertNotEqual(copied.source.bodyId, runner.id)
         XCTAssertNotEqual(copied.child.bodyId, fit.id)
