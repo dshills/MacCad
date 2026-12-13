@@ -962,25 +962,29 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     public let pattern: CutPattern
     public let result: Result
     public let keepOrientation: Bool
+    /// A signed rise per position along the pattern normal. In helical mode
+    /// the circular angle specifies the rotation between consecutive positions.
+    public let axialStep: Double?
+    public static let axialStepMagnitude = 0.001...100_000.0
     /// One-based addresses survive temporary changes to the pattern dimensions.
     public let omittedPositions: Set<HolePatternPosition>
 
     public var orderedOmissions: [HolePatternPosition] { omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder } }
 
     public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
-                omittedPositions: Set<HolePatternPosition> = []) throws {
+                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = []) throws {
         try self.init(plane: plane, faceFrame: nil, pattern: pattern, result: result,
-                      keepOrientation: keepOrientation, omittedPositions: omittedPositions)
+                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions)
     }
 
     public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
-                omittedPositions: Set<HolePatternPosition> = []) throws {
+                axialStep: Double? = nil, omittedPositions: Set<HolePatternPosition> = []) throws {
         try self.init(plane: nil, faceFrame: faceFrame, pattern: pattern, result: result,
-                      keepOrientation: keepOrientation, omittedPositions: omittedPositions)
+                      keepOrientation: keepOrientation, axialStep: axialStep, omittedPositions: omittedPositions)
     }
 
     private init(plane: DatumPlane?, faceFrame: SketchFrame?, pattern: CutPattern, result: Result,
-                 keepOrientation: Bool, omittedPositions: Set<HolePatternPosition>) throws {
+                 keepOrientation: Bool, axialStep: Double?, omittedPositions: Set<HolePatternPosition>) throws {
         guard (plane == nil) != (faceFrame == nil) else { throw SketchError.invalid("A body pattern requires one datum plane or face frame.") }
         if let faceFrame, !faceFrame.isValid { throw SketchError.invalid("Invalid body pattern face frame.") }
         if case .circular(let circular) = pattern { try circular.validateCenter(in: plane == nil ? .planarFace : .datum) }
@@ -989,17 +993,27 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
               omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
             throw SketchError.invalid("Omit only copy positions in this body pattern. The source must stay active.")
         }
+        if let axialStep {
+            guard case .circular = pattern else {
+                throw ModelInputError("Choose a circular layout for a helical pattern.", fields: .axialStep)
+            }
+            guard Self.axialStepMagnitude.contains(abs(axialStep)) else {
+                throw ModelInputError("Enter an axial step with magnitude from 0.001 to 100,000 mm.", fields: .axialStep)
+            }
+        }
+        self.axialStep = axialStep
         self.keepOrientation = keepOrientation
         self.omittedPositions = omittedPositions
         self.plane = plane; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation", "omittedPositions"])
+        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation", "axialStep", "omittedPositions"])
         let omissions: [HolePatternPosition] = try object.getPresent("omittedPositions") ?? []
         guard Set(omissions).count == omissions.count else { throw SketchError.invalid("Duplicate body pattern omission.") }
         try self.init(plane: object.getPresent("plane"), faceFrame: object.getPresent("faceFrame"), pattern: object.get("pattern"),
                       result: object.getPresent("result") ?? .newBody, keepOrientation: object.getPresent("keepOrientation") ?? false,
+                      axialStep: object.getPresent("axialStep"),
                       omittedPositions: Set(omissions))
     }
 
@@ -1008,6 +1022,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(plane, forKey: "plane"); try object.encodeIfPresent(faceFrame, forKey: "faceFrame")
         try object.encode(pattern, forKey: "pattern")
         if keepOrientation { try object.encode(true, forKey: "keepOrientation") }
+        try object.encodeIfPresent(axialStep, forKey: "axialStep")
         if !omittedPositions.isEmpty { try object.encode(orderedOmissions, forKey: "omittedPositions") }
         if result != .newBody { try object.encode(result, forKey: "result") }
     }
@@ -1016,8 +1031,10 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         enum Motion: Sendable {
             case rigid(RigidTransform)
             case rotate(origin: SIMD3<Double>, normal: SIMD3<Double>, angle: Double)
+            case screw(rotation: simd_quatd, translation: SIMD3<Double>)
         }
         let provenanceKey: String, label: String, motion: Motion
+        var helical = false
     }
 
     func copies(of source: EvaluatedBody, in frame: SketchFrame) throws -> [Placement] {
@@ -1042,27 +1059,36 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
             let bounds = source.scene.properties
             let relative = (bounds.minimum + bounds.maximum) * 0.5 - frame.world(circle.center)
             let radial = Point2(simd_dot(relative, frame.xDirection), simd_dot(relative, frame.yDirection))
-            if keepOrientation && hypot(radial.x, radial.y) < 1e-7 {
+            if keepOrientation && axialStep == nil && hypot(radial.x, radial.y) < 1e-7 {
                 throw GeometryFailure(.invalidInput, "Move the pattern center away from the source center to keep orientation.",
                                       fields: .patternCenterX, .patternCenterY)
             }
+            // Reduce in turns so repeated cardinal steps stay exact even at
+            // the far end of a long helix.
+            let turnsPerStep = circle.sweep / (2 * Double.pi)
             return (1..<circle.count).compactMap { position in
                 guard !omittedPositions.contains(.circular(instance: position + 1)) else { return nil }
-                let angle = circle.angle(at: position)
+                let index = Double(position)
+                let angle = axialStep == nil ? circle.angle(at: position) : (turnsPerStep * index).remainder(dividingBy: 1) * (2 * .pi)
+                let rise = frame.normal * ((axialStep ?? 0) * index)
                 let motion: Placement.Motion
                 if keepOrientation {
                     let shift = Self.rotated(radial, by: angle) - radial
                     let translation = shift.x * frame.xDirection + shift.y * frame.yDirection
-                    motion = .rigid(RigidTransform(translation: translation))
+                    motion = .rigid(RigidTransform(translation: translation + rise))
                 } else if plane != nil {
                     let movedCenter = Self.rotated(circle.center, by: angle)
-                    let translation = frame.world(circle.center - movedCenter)
+                    let translation = frame.world(circle.center - movedCenter) + rise
                     motion = .rigid(RigidTransform(rotation: frame.normal * angle, translation: translation))
+                } else if axialStep != nil {
+                    let origin = frame.world(circle.center)
+                    let rotation = simd_quatd(angle: angle, axis: simd_normalize(frame.normal))
+                    motion = .screw(rotation: rotation, translation: origin - rotation.act(origin) + rise)
                 } else {
                     motion = .rotate(origin: frame.world(circle.center), normal: frame.normal, angle: angle)
                 }
                 return Placement(provenanceKey: "\(prefix)/circular/\(position)", label: "Position \(position + 1)",
-                                 motion: motion)
+                                 motion: motion, helical: axialStep != nil)
             }
         }
     }

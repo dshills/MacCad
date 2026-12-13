@@ -3293,7 +3293,7 @@ final class SceneDocument: ObservableObject {
         } else { nil }
         return BodyPatternGuide(frame: frame, center: center,
                                 showsOrigin: isPickingPatternCenter || command.patternFace != nil,
-                                showsAxes: command.patternFace != nil)
+                                showsAxes: command.patternFace != nil, rise: command.helicalPatternSpan(unit: unit)?.rise)
     }
 
     @discardableResult
@@ -9594,7 +9594,7 @@ final class SceneDocument: ObservableObject {
             draft.omittedBodyPositions = p.omittedPositions
             draft.patternResult = p.result; draft.patternPlane = p.plane ?? .xy; draft.patternFace = feature.inputs.dropFirst().first
             if draft.patternFace != nil { draft.patternFaceFrame = part.bodyPatternFrames[feature.id]; draft.authoredPatternFaceFrame = p.faceFrame }
-            draft.loadPattern(p.pattern, unit: unit); return ready(draft)
+            draft.loadPattern(p.pattern, unit: unit, axialStep: p.axialStep); return ready(draft)
         case .bodyMirror, .bodySplit:
             guard let plane = feature.inputs.dropFirst().first, let (kind, offset) = feature.parameters.solidPlaneCommand else { return nil }
             var draft = editor(kind, amount: Dimensions.format(offset, unit: unit), value: offset)

@@ -93,6 +93,8 @@ private extension BodyPatternParameters.Placement {
                 * simd_quatd(angle: angles.y, axis: SIMD3(0, 1, 0))
                 * simd_quatd(angle: angles.x, axis: SIMD3(1, 0, 0))
             return .move(rotation: rotation, translation: move.translation)
+        case .screw(let rotation, let translation):
+            return .move(rotation: rotation, translation: translation)
         case .rotate(let origin, let normal, let angle):
             let rotation = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: simd_normalize(normal))
             return .move(rotation: rotation, translation: origin - rotation.act(origin))
@@ -2447,6 +2449,8 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(failure.kind, failure.message, fields: .rowSpacing)
             case .rectangular:
                 throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing, .rowSpacing)
+            case .circular where parameters.axialStep != nil:
+                throw GeometryFailure(failure.kind, failure.message, fields: .patternCenterX, .patternCenterY, .sweep, .axialStep)
             case .circular:
                 throw GeometryFailure(failure.kind, failure.message, fields: .patternCenterX, .patternCenterY, .sweep)
             }

@@ -2028,7 +2028,7 @@ struct WorkspaceView: View {
             return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
                 + (p.keepOrientation ? [.init("Orientation", .text("Keep parallel"))] : [])
                 + (p.omittedPositions.isEmpty ? [] : [.init("Omitted", .text("\(p.pattern.holePositions.filter(p.omittedPositions.contains).count)"))])
-                + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"))
+                + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"), axialStep: p.axialStep)
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
             let result = switch feature.parameters {
@@ -2203,7 +2203,7 @@ struct WorkspaceView: View {
         return ids.map { [.init("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))] } ?? []
     }
 
-    private func patternValues(_ pattern: CutPattern?, axes: (String, String) = ("X", "Y")) -> [FeatureValue] {
+    private func patternValues(_ pattern: CutPattern?, axes: (String, String) = ("X", "Y"), axialStep: Double? = nil) -> [FeatureValue] {
         switch pattern {
         case .rectangular(let g):
             var v: [FeatureValue] = [.init("Pattern", .text("Rectangular")), .init("Columns", .count(g.columns), input: .columns),
@@ -2212,10 +2212,15 @@ struct WorkspaceView: View {
             if g.rows > 1 { v.append(.init("Row spacing", .length(g.rowSpacing), input: .rowSpacing)) }
             return v
         case .circular(let c):
-            return [.init("Pattern", .text("Circular")), .init("Instances", .count(c.count), input: .instances),
-                    .init("Pattern center \(axes.0)", .length(c.center.x), input: .patternCenterX),
-                    .init("Pattern center \(axes.1)", .length(c.center.y), input: .patternCenterY),
-                    .init("Sweep", .angle(c.sweep), input: .sweep)]
+            var values: [FeatureValue] = [
+                .init("Pattern", .text(axialStep == nil ? "Circular" : "Helical")),
+                .init("Instances", .count(c.count), input: .instances),
+                .init("Pattern center \(axes.0)", .length(c.center.x), input: .patternCenterX),
+                .init("Pattern center \(axes.1)", .length(c.center.y), input: .patternCenterY),
+                .init(axialStep == nil ? "Sweep" : "Angle per Step", .angle(c.sweep), input: .sweep)
+            ]
+            if let axialStep { values.append(.init("Axial Step", .length(axialStep), input: .axialStep)) }
+            return values
         case nil: return []
         }
     }
@@ -4935,12 +4940,23 @@ private struct ModelingInspectorView: View {
     }
 
     private var patternFields: some View {
-        let kinds: [ModelCommand.PatternKind] = command.kind == .bodyPattern ? [.rectangular, .circular] : ModelCommand.PatternKind.allCases
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Pattern", selection: Binding(get: { command.patternKind }, set: { kind in
-                document.changeCommand { $0.setPatternKind(kind, unit: unit) }
-            })) { ForEach(kinds, id: \.self) { Text($0.rawValue).tag($0) } }
+            if command.kind == .bodyPattern {
+                Picker("Pattern", selection: Binding(get: { command.bodyLayout }, set: { layout in
+                    document.changeCommand {
+                        switch layout {
+                        case .rectangular: $0.setPatternKind(.rectangular, unit: unit)
+                        case .circular: $0.setPatternKind(.circular, unit: unit)
+                        case .helical: $0.setHelicalPattern(true, unit: unit)
+                        }
+                    }
+                })) { ForEach(ModelCommand.BodyLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            } else {
+                Picker("Pattern", selection: Binding(get: { command.patternKind }, set: { kind in
+                    document.changeCommand { $0.setPatternKind(kind, unit: unit) }
+                })) { ForEach(ModelCommand.PatternKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            }
             switch command.patternKind {
             case .none: EmptyView()
             case .rectangular: rectangularPatternFields
@@ -5050,7 +5066,12 @@ private struct ModelingInspectorView: View {
     private var circularPatternFields: some View {
         let axes = command.kind == .bodyPattern && command.patternFace == nil ? command.patternPlane.planeAxisLabels : ("X", "Y")
         let centerTitle = command.hole.map { $0.placementOrigin == .faceCentroid ? "Orbit Offset" : "Orbit Center" } ?? "Center"
+        let helical = command.usesHelicalPattern
         let hint: String = switch command.kind {
+        case .bodyPattern where helical && command.patternFace != nil:
+            "The center is relative to the face centroid. Each step turns about the outward normal and moves along it. Negative values reverse either motion."
+        case .bodyPattern where helical:
+            "Each step turns about \(command.patternPlane.normalAxisLabel) and moves along it. Negative values reverse either motion."
         case .bodyPattern where command.patternFace != nil:
             "Center coordinates start at the face centroid. A positive sweep turns about its outward normal."
         case .bodyPattern: "Instances include the source. A positive sweep turns around \(command.patternPlane.normalAxisLabel)."
@@ -5063,12 +5084,19 @@ private struct ModelingInspectorView: View {
                 GridRow { Text("Instances"); commandDimension("Instance count", input: .instances) }
                 GridRow { Text("\(centerTitle) \(axes.0) (\(document.unit.rawValue))"); commandDimension("Pattern center \(axes.0)", input: .patternCenterX) }
                 GridRow { Text("\(centerTitle) \(axes.1) (\(document.unit.rawValue))"); commandDimension("Pattern center \(axes.1)", input: .patternCenterY) }
-                GridRow { Text("Sweep (°)"); commandDimension("Pattern sweep", input: .sweep) }
+                if helical {
+                    GridRow { Text("Angle per Step (°)"); commandDimension("Angle per step", input: .sweep) }
+                        .help("Enter a nonzero rotation up to 360° per step in either direction.")
+                    GridRow { Text("Axial Step (\(document.unit.rawValue))"); commandDimension("Axial step", input: .axialStep) }
+                        .help("Distance along the pattern axis from one position to the next.")
+                } else {
+                    GridRow { Text("Sweep (°)"); commandDimension("Pattern sweep", input: .sweep) }
+                }
             }
             if command.hole != nil { holePatternPickButton(.center) }
             else if command.kind == .bodyPattern {
                 Toggle("Keep Orientation", isOn: field(\.keepPatternOrientation))
-                    .help("Move the center of the source bounds around the circle while keeping each copy parallel to the source.")
+                    .help("Move the center of the source bounds around the axis while keeping each copy parallel to the source.")
                 let onDatum = command.patternFace == nil
                 PickToggleButton(active: document.isPickingPatternCenter,
                                  title: onDatum ? "Pick Center on Datum" : "Pick Center on Pattern Plane",
@@ -5085,7 +5113,14 @@ private struct ModelingInspectorView: View {
                           : "Click to place the center on the sketch plane. Nearby sketch points and the origin snap.")
                     .disabled(!document.canPickPatternCenter)
             }
-            if case .circular(let pattern)? = try? command.repetitionPattern(unit: document.unit) {
+            if helical {
+                if let span = command.helicalPatternSpan(unit: document.unit) {
+                    LabeledContent("To instance \(span.instance)", value: "\(ModelCommand.angleText(span.angle))° · \(document.unit.formatEditableLength(span.rise))")
+                        .monospacedDigit().foregroundStyle(style.count)
+                        .help("Total rotation and axial travel from the seed to the last included position.")
+                }
+                Text("The source is instance 1. Skipped positions leave gaps.").font(.caption).foregroundStyle(.secondary)
+            } else if case .circular(let pattern)? = try? command.repetitionPattern(unit: document.unit) {
                 LabeledContent("Angle step", value: "\(ModelCommand.angleText(pattern.angularStep))°").monospacedDigit().foregroundStyle(style.count)
             }
             Text(hint).font(.caption).foregroundStyle(.secondary)

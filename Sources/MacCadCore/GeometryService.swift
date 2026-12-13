@@ -1627,11 +1627,18 @@ public final class GeometryService: Sendable {
         do {
             return try makeSolid {
                 switch copy.motion {
-                case .rigid(let t): mcg_transform(source.pointer, MCGPoint(t.rotation), MCGPoint(t.translation), $0)
-                case .rotate(let o, let n, let a): mcg_rotate_about(source.pointer, MCGPoint(o), MCGPoint(n), a, $0)
+                case .rigid(let t): return mcg_transform(source.pointer, MCGPoint(t.rotation), MCGPoint(t.translation), $0)
+                case .rotate(let o, let n, let a): return mcg_rotate_about(source.pointer, MCGPoint(o), MCGPoint(n), a, $0)
+                case .screw(let rotation, let translation):
+                    let q = rotation.vector
+                    let orientation = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
+                    return mcg_transform_quaternion(source.pointer, orientation, MCGPoint(translation), $0)
                 }
             }
         } catch let failure as GeometryFailure {
+            if copy.helical && [.invalidInput, .invalidShape].contains(failure.kind) {
+                throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)", fields: .axialStep, .sweep, .patternCenterX, .patternCenterY)
+            }
             throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)")
         }
     }

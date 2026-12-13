@@ -39,6 +39,16 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
+    // The same stored angle drives a total circular sweep or a per-copy helical step.
+    private static let helicalPatternFields: [String: ModelInputError.Field] = [
+        "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY,
+        "angleStepDegrees": .sweep, "axialStep": .axialStep
+    ]
+
+    private static let bodyPatternFormulas = modelingObject(
+        patternFields.merging(helicalPatternFields, uniquingKeysWith: { current, _ in current }).mapValues { _ in string },
+        requiring: [])
+
     private static let profileFields = patternFields.merging(["thinWallThickness": .thinWallThickness],
                                                             uniquingKeysWith: { _, value in value })
 
@@ -183,20 +193,20 @@ extension MacCadMCP {
     }
 
     static var editBodyPatternTool: Tool {
-        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or result for either layout. Use omittedPositions with one-based row/column or instance addresses to skip copies, or [] to restore all. A complete replacement pattern resets omissions and dimension formulas. Without pattern, formulas update only the named dimensions. A rectangular replacement turns off keepOrientation. Review the plan before applying.",
-             ["revision": integer, "featureID": string, "pattern": cutPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
+        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or helices, or result for any layout. Use omittedPositions with one-based row/column or instance addresses to skip copies, or [] to restore all. A replacement pattern resets omissions and dimension formulas. Without pattern, formulas update only the named dimensions. Use angleStepDegrees and axialStep formulas for per-copy helical steps, sweep for a circle's total angle. A rectangular replacement turns off keepOrientation.",
+             ["revision": integer, "featureID": string, "pattern": bodyPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
               "result": choice(BodyCopyResult.allCases.map(\.rawValue)),
-              "formulas": modelingObject(patternFields.mapValues { _ in string }, requiring: [])], requiring: ["revision", "featureID"])
+              "formulas": bodyPatternFormulas], requiring: ["revision", "featureID"])
     }
 
     static var bodyPatternTool: Tool {
         var fields = supportFields
-        fields["pattern"] = cutPatternSelector
+        fields["pattern"] = bodyPatternSelector
         fields["keepOrientation"] = boolean
         fields["omittedPositions"] = patternOmissions
         fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
-        fields["formulas"] = modelingObject(patternFields.mapValues { _ in string }, requiring: [])
-        return tool("body_pattern", "Preview a rectangular or circular pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. Supply lengths in mm, sweepDegrees in degrees. For circular patterns set keepOrientation true to orbit the source bounding box center without rotating each copy. Default newBody, or joinSource for overlapping copies. Apply or cancel the plan.",
+        fields["formulas"] = bodyPatternFormulas
+        return tool("body_pattern", "Preview a rectangular, circular or helical pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. A circle takes center, count and total sweepDegrees. A helix takes center, count, signed angleStepDegrees and signed axialStep in mm along the support normal per position. Use those same step names in formulas. Set keepOrientation true on circles or helices to orbit the source bounds center without rotating copies. Default newBody, or joinSource for overlapping copies.",
                     fields, requiring: ["revision", "target", "pattern"])
     }
 
@@ -298,22 +308,27 @@ extension MacCadMCP {
         guard (args.values["plane"] != nil) != (args.values["face"] != nil) else {
             throw MCPFailure("Choose exactly one datum plane or planar face for Body Pattern.")
         }
-        guard let pattern = try cutPattern(args) else { throw MCPFailure("Choose a rectangular or circular pattern.") }
+        guard let (pattern, axialStep) = try patternLayout(args, forBodies: true) else {
+            throw MCPFailure("Choose a rectangular, circular or helical body pattern.")
+        }
         let result: BodyCopyResult = try args.optional("result") ?? .newBody
         let fixed: Bool = try args.optional("keepOrientation") ?? false
         let omitted = try bodyPatternOmissions(args) ?? []
         var inputs: [FeatureInput] = [.target(target)]
         let parameters: Feature.Parameters
         if let plane: DatumPlane = try args.optional("plane") {
-            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: fixed, omittedPositions: omitted))
+            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: fixed,
+                                                axialStep: axialStep, omittedPositions: omitted))
         } else {
             let face = try planarFace(Arguments(values: args.object("face")), in: part)
             let frame = try await geometry.patternFaceFrame(of: face.key, on: face.body.scene.solid)
-            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed, omittedPositions: omitted))
+            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed,
+                                                axialStep: axialStep, omittedPositions: omitted))
             inputs.append(face.input)
         }
         return try Feature(parameters, inputs: inputs, name: args.optional("name"),
-                           expressions: dimensionExpressions(args, parameters: parameters, fields: Self.patternFields),
+                           expressions: dimensionExpressions(args, parameters: parameters,
+                                                             fields: axialStep == nil ? Self.patternFields : Self.helicalPatternFields),
                            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
     }
 
@@ -344,20 +359,23 @@ extension MacCadMCP {
             throw MCPFailure("Choose an enabled Body Pattern feature.")
         }
         var feature = package.manifest.features[index]
-        let replacement = try cutPattern(args)
-        let pattern = replacement ?? prior.pattern
+        let replacement = try patternLayout(args, forBodies: true)
+        let (pattern, axialStep) = replacement ?? (prior.pattern, prior.axialStep)
         let omitted = try bodyPatternOmissions(args) ?? (replacement == nil ? prior.omittedPositions : [])
         let result: BodyCopyResult = try args.optional("result") ?? prior.result
         let parallel: Bool = if let fixed: Bool = try args.optional("keepOrientation") { fixed }
             else if case .circular = pattern { prior.keepOrientation }
             else { false }
         if let plane = prior.plane {
-            feature.parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: parallel, omittedPositions: omitted))
+            feature.parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: parallel,
+                                                        axialStep: axialStep, omittedPositions: omitted))
         } else if let frame = prior.faceFrame {
-            feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel, omittedPositions: omitted))
+            feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel,
+                                                        axialStep: axialStep, omittedPositions: omitted))
         } else { throw MCPFailure("Repair the pattern plane before editing the layout.") }
 
-        let updates = try dimensionExpressions(args, parameters: feature.parameters, fields: Self.patternFields)
+        let updates = try dimensionExpressions(args, parameters: feature.parameters,
+                                               fields: axialStep == nil ? Self.patternFields : Self.helicalPatternFields)
         let changed = Set(updates.map(\.field))
         feature.expressions.removeAll { replacement != nil || changed.contains($0.field) }
         feature.expressions += updates

@@ -22,6 +22,7 @@ struct ViewportSketchPath {
 
 struct BodyPatternGuide {
     let frame: SketchFrame; let center: Point2?; let showsOrigin: Bool; let showsAxes: Bool
+    var rise: Double?
 }
 
 struct SketchPatternLayout: Equatable {

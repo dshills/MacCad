@@ -889,6 +889,15 @@ struct SolidViewportWorkspace: View {
                 context.fill(diamond, with: .color(style.paper)); context.stroke(diamond, with: .color(style.linear), lineWidth: 1.5)
             }
             if let center = guide.center, let point = project(frame.world(center)) {
+                if let rise = guide.rise, let end = project(frame.world(center) + rise * frame.normal),
+                   hypot(end.x - point.x, end.y - point.y) > 14 {
+                    var axis = Path()
+                    axis.move(to: point)
+                    axis.addLine(to: end)
+                    context.stroke(axis, with: .color(style.paper), lineWidth: 3)
+                    context.stroke(axis, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    strokeCrosshair(at: end, radius: 5, arm: 7, filled: false, haloWidth: 3, tint: style.linear, in: &context)
+                }
                 strokeCrosshair(at: point, radius: 7, arm: 10, filled: false, haloWidth: 4, tint: style.count, in: &context)
             }
         }

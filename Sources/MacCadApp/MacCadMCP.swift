@@ -55,11 +55,21 @@ struct MacCadMCP {
         "type": "array", "maxItems": CutPattern.maximumInstances,
         "items": modelingObject(["row": integer, "column": integer, "instance": integer], requiring: [])
     ]
-    static let cutPatternSelector = modelingObject([
-        "type": choice(["rectangular", "circular"]),
-        "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
-        "count": integer, "center": coordinates, "sweepDegrees": number
-    ], requiring: ["type"])
+    static let cutPatternSelector = patternSelector(forBodies: false)
+    static let bodyPatternSelector = patternSelector(forBodies: true)
+
+    private static func patternSelector(forBodies: Bool) -> Object {
+        var properties: Object = [
+            "type": choice(forBodies ? ["rectangular", "circular", "helical"] : ["rectangular", "circular"]),
+            "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
+            "count": integer, "center": coordinates, "sweepDegrees": number
+        ]
+        if forBodies {
+            properties["angleStepDegrees"] = number
+            properties["axialStep"] = number
+        }
+        return modelingObject(properties, requiring: ["type"])
+    }
 
     private static let faceArguments: Object = ["body": string, "featureID": string, "reference": string, "cap": choice(["start", "end"])]
     static let faceSelector = modelingObject(faceArguments, requiring: ["body"])
@@ -1351,6 +1361,10 @@ struct MacCadMCP {
     }
 
     func cutPattern(_ args: Arguments) throws -> CutPattern? {
+        try patternLayout(args, forBodies: false)?.pattern
+    }
+
+    func patternLayout(_ args: Arguments, forBodies: Bool) throws -> (pattern: CutPattern, axialStep: Double?)? {
         guard args.values["pattern"] != nil else { return nil }
         let pattern = Arguments(values: try args.object("pattern"))
         switch try pattern.required("type") as String {
@@ -1358,16 +1372,27 @@ struct MacCadMCP {
             guard Set(pattern.values.keys).isSubset(of: ["type", "columns", "rows", "columnSpacing", "rowSpacing"]) else {
                 throw MCPFailure("A rectangular pattern uses rows, columns, and their spacings.")
             }
-            return try .rectangular(.init(columns: pattern.required("columns"), rows: pattern.required("rows"),
-                                          columnSpacing: pattern.optional("columnSpacing") ?? 0,
-                                          rowSpacing: pattern.optional("rowSpacing") ?? 0))
+            let grid = try RectangularCutPattern(columns: pattern.required("columns"), rows: pattern.required("rows"),
+                                                 columnSpacing: pattern.optional("columnSpacing") ?? 0,
+                                                 rowSpacing: pattern.optional("rowSpacing") ?? 0)
+            return (.rectangular(grid), nil)
         case "circular":
             guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "sweepDegrees"]) else {
                 throw MCPFailure("A circular pattern uses a count, center, and sweep angle.")
             }
             let sweep: Double = try pattern.required("sweepDegrees")
-            return try .circular(.init(count: pattern.required("count"), center: point2(pattern, "center"), sweep: sweep * .pi / 180))
-        default: throw MCPFailure("Choose a rectangular or circular pattern.")
+            let circle = try CircularCutPattern(count: pattern.required("count"), center: point2(pattern, "center"), sweep: sweep * .pi / 180)
+            return (.circular(circle), nil)
+        case "helical" where forBodies:
+            guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "angleStepDegrees", "axialStep"]) else {
+                throw MCPFailure("A helical body pattern uses a count, center, angleStepDegrees and axialStep.")
+            }
+            let angle: Double = try pattern.required("angleStepDegrees")
+            let rise: Double = try pattern.required("axialStep")
+            let circle = try CircularCutPattern(count: pattern.required("count"), center: point2(pattern, "center"), sweep: angle * .pi / 180)
+            return (.circular(circle), rise)
+        default:
+            throw MCPFailure(forBodies ? "Choose a rectangular, circular or helical body pattern." : "Choose a rectangular or circular pattern.")
         }
     }
 
@@ -1779,6 +1804,12 @@ struct MacCadMCP {
                     receipt["keepOrientation"] = p.keepOrientation
                     receipt["omittedPositions"] = try? json(p.orderedOmissions)
                     receipt["result"] = p.result.rawValue
+                    if let step = p.axialStep, case .circular(let circle) = p.pattern {
+                        receipt["angleStepDegrees"] = circle.sweep * 180 / .pi
+                        receipt["axialStep"] = step
+                        receipt["count"] = circle.count
+                        receipt["center"] = [circle.center.x, circle.center.y]
+                    }
                 }
                 receipt["copyBodyIDs"] = live.filter { $0.disposition == .create }.map { $0.bodyId.description }
             }

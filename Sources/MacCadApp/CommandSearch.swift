@@ -83,7 +83,7 @@ struct CommandSearch: View {
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
-            case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
+            case .bodyPattern: ("rectangular circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
             case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)

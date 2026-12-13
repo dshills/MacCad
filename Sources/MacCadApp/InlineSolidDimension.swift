@@ -47,6 +47,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields
         case .fillet(let radius): return [(.amount, "Radius", radius)]
+        case .bodyPattern(let p):
+            guard let step = p.axialStep, case .circular(let circle) = p.pattern else { return [] }
+            return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep),
+                    (.axialStep, "Axial Step", step)]
         case .spurGear(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), (.gearBore, "Bore Diameter", p.boreDiameter),

@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Pattern bodies along a helix | [Twist a 21-vane rotor](#151-antares-helical-rotor) | [Helical Body Pattern](../docs/solid-modeling.md#pattern-bodies-along-a-helix) |
 | Wind hollow tubing | [Thicken two coils without moving them](#150-arcturus-counterflow-coil) | [Hollow Tube](../docs/solid-modeling.md#wind-a-hollow-tube) |
 | Wind a helical coil | [Change the pitch of two press springs](#149-capella-spring-press) | [Helical Coil](../docs/solid-modeling.md#wind-a-helical-coil) |
 | Sketch D shafts and bores | [Fit two shaft profiles to their sockets](#148-aldebaran-twin-coupler) | [Dimensioned D Shaft](../docs/sketching.md#sketch-a-d-shaft-or-matching-bore) |
@@ -1858,3 +1859,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Front**. Follow the copper tube around the blue return tube. The two coils wind in opposite directions.
 2. In **Model → Parameters…**, change `tube_wall` from **1.25 mm to 3.5 mm**. The four visible openings shrink from 9.5 mm to 5 mm across. The tubing keeps its 12 mm outside diameter.
 3. Check the clearance between **Copper jacket** and **Return tube**. The closest surfaces remain **4 mm** apart.
+
+### 151 Antares Helical Rotor
+
+[Editable rotor](151%20Antares%20Helical%20Rotor.maccad) · [Helical Body Pattern](../docs/solid-modeling.md#pattern-bodies-along-a-helix) · [MCP](../docs/mcp.md#pattern-a-body-along-a-helix)
+
+| 12° per step | 27° per step |
+| --- | --- |
+| [![Slotted metal vanes stacked around a central shaft](screenshots/151-antares.png)](screenshots/151-antares.png) | [![The same stack of vanes through a turn and a half](screenshots/151-antares-twist.png)](screenshots/151-antares-twist.png) |
+
+1. Open a copy and edit **Twisted rotor**. The 21 vanes include the starting vane, so there are 20 steps. Each vane is 3 mm thick and each spacer is 1 mm thick.
+2. In **Model → Parameters…**, change `index_angle` from **12° to 27°**. Total rotation grows from 240° to 540°, a turn and a half.
+3. Inspect the stack from the front. The vane spacing stays at **4 mm** and the top vane still starts **80 mm** above the first.

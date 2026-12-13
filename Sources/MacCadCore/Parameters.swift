@@ -604,7 +604,10 @@ extension Feature.Parameters {
             if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
             if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
-        case .bodyPattern(let p): return patternFields(p.pattern)
+        case .bodyPattern(let p):
+            var fields = patternFields(p.pattern)
+            if p.axialStep != nil { fields.append((.axialStep, .length)) }
+            return fields
         case .repeatFeature(let p):
             let count = (p.countField, ParameterKind.number)
             return p.arrangement == .circular ? patternFields(p.cutPattern) : [count, (p.spacingField, .length)]
@@ -847,9 +850,10 @@ extension Feature.Parameters {
             return .extrude(p)
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
-            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, omittedPositions: p.omittedPositions)) }
+            let step = p.axialStep.map { value(.axialStep, $0) }
+            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, axialStep: step, omittedPositions: p.omittedPositions)) }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
-            return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, omittedPositions: p.omittedPositions))
+            return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation, axialStep: step, omittedPositions: p.omittedPositions))
         case .repeatFeature(let p):
             return .repeatFeature(try FeatureRepeatParameters(mode: p.mode, arrangement: p.arrangement,
                 count: count(p.countField, p.count), spacing: value(p.spacingField, p.spacing),

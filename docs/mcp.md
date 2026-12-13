@@ -827,6 +827,32 @@ New bodies from a pattern, mirror or split start with the source appearance. Set
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
 - **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.
 
+### Pattern a body along a helix
+
+Use `type: "helical"` on `maccad_body_pattern` or `maccad_edit_body_pattern` to rotate and advance a solid at each position. These `maccad_preview_plan` steps place 21 tabs around the Z axis. The source is position 1 at a radius of 10 mm. After 20 steps, the last tab has turned 240° and risen 80 mm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"index_angle","kind":"angle","formula":{"text":"12 deg","lengthUnit":"mm"}},
+    {"name":"spacing","kind":"length","formula":{"text":"4 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch","as":"tab","arguments":{
+    "plane":"XY","shape":"rectangle","origin":[8,-1],"width":4,"height":2}},
+  {"command":"maccad_extrude","as":"source","arguments":{"sketch":"$tab","distance":2}},
+  {"command":"maccad_body_pattern","as":"stairs","arguments":{
+    "target":"$source.bodyID","plane":"XY",
+    "pattern":{"type":"helical","center":[0,0],"count":21,"angleStepDegrees":12,"axialStep":4},
+    "formulas":{"angleStepDegrees":"index_angle","axialStep":"spacing"}}}
+]
+```
+
+Choose one datum plane or planar face. The axis passes through `center` in that support's coordinates. A positive angle turns counterclockwise viewed from the positive normal, and a positive axial step advances along that normal. Reverse either sign independently. Each angular step can reach ±360° with a minimum magnitude of 0.000001 radians. Each axial step has a magnitude of 0.001–100,000 mm. The count includes the source and ranges from 2 to 100. The preview reports the resolved `center`, `count`, `angleStepDegrees` and `axialStep`.
+
+Try `maccad_edit_body_pattern` with the saved feature ID and `"formulas":{"axialStep":"-spacing"}`. The tabs now descend while retaining their angular spacing. Add `"keepOrientation":true` to keep the tabs parallel, or `"omittedPositions":[{"instance":3}]` to skip the third position without shifting later copies. Use `"result":"joinSource"` when the copies overlap to form a single connected solid.
+
+The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `angleStepDegrees` and `axialStep`. To return to a circular pattern, supply a complete circular layout with a total `sweepDegrees` and use `sweep` for its angle formula. Helical steps apply only to Body Pattern.
+
 ### Sweep a section along a route
 
 These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm along the first line. The connected sweep follows the remaining 16 mm of that line and a quarter turn. Inspect the returned `segments` before Apply.

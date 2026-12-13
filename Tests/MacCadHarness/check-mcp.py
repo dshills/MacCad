@@ -253,6 +253,7 @@ def check(client, scratch):
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
+    check_helical_body_pattern(client, scratch)
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -6880,6 +6881,73 @@ def check_solid_operations(client, scratch):
     assert joined["bodyID"] == plate and math.isclose(joined["bodies"][0]["volumeMM3"], 31 * 10 * 8)
     client.call("save_document", document=document)
     client.call("close_document", document=document)
+
+
+def check_helical_body_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    helix = dict(type="helical", center=[0, 0], count=6, angleStepDegrees=12, axialStep=3)
+    circle = dict(type="circular", center=[0, 0], count=4, sweepDegrees=360)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [
+            dict(name="index_angle", kind="angle", formula=dict(text="90 deg", lengthUnit="mm")),
+            dict(name="spacing", kind="length", formula=dict(text="4 mm", lengthUnit="mm"))]}},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[8, -1], width=4, height=2)},
+        {"command": "maccad_extrude", "as": "source", "arguments": dict(sketch="$tab", distance=2)},
+        {"command": "maccad_body_pattern", "arguments": dict(target="$source.bodyID", plane="XY", pattern=helix,
+            omittedPositions=[dict(instance=3)], formulas=dict(angleStepDegrees="index_angle", axialStep="spacing"))}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    source, pattern = plan["results"][-2:]
+    assert pattern["count"] == 6 and pattern["center"] == [0, 0] and pattern["axialStep"] == 4
+    assert math.isclose(pattern["angleStepDegrees"], 90) and not pattern["keepOrientation"]
+    bodies = {b["id"]: b for b in pattern["bodies"]}
+    second, fourth, fifth, sixth = pattern["copyBodyIDs"]
+    # Omission leaves the original angular and axial indices intact, including past a full turn.
+    assert_body_bounds(bodies[second], [-1, 8, 4], [1, 12, 6])
+    assert_body_bounds(bodies[fourth], [-1, -12, 12], [1, -8, 14])
+    assert_body_bounds(bodies[fifth], [8, -1, 16], [12, 1, 18])
+    assert_body_bounds(bodies[sixth], [-1, 8, 20], [1, 12, 22])
+    applied = call("apply_plan", planId=plan["planId"])
+    path = str(scratch / "Helical body pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == applied["bodies"]
+    doc = saved["id"]
+
+    def edit(expected="ready", **changes):
+        rev = call("get_model")["document"]["revision"]
+        preview = call("edit_body_pattern", revision=rev, featureID=pattern["featureID"], **changes)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    edit("failed", pattern=dict(helix, axialStep=0))
+    edit("failed", pattern=dict(helix, sweepDegrees=360))
+    edit("failed", formulas=dict(sweep="20 deg"))
+    edit("failed", pattern=dict(circle, axialStep=4))
+    fixed = edit(keepOrientation=True, formulas=dict(axialStep="-spacing"))
+    assert fixed["copyBodyIDs"] == pattern["copyBodyIDs"] and fixed["omittedPositions"] == [dict(instance=3)]
+    assert fixed["axialStep"] == -4 and math.isclose(fixed["angleStepDegrees"], 90)
+    assert_body_bounds(next(b for b in fixed["bodies"] if b["id"] == second), [-2, 9, -4], [2, 11, -2])
+    reversed_turn = edit(formulas=dict(angleStepDegrees="-index_angle"))
+    assert_body_bounds(next(b for b in reversed_turn["bodies"] if b["id"] == second), [-2, -11, -4], [2, -9, -2])
+    orbit = edit(pattern=circle)
+    assert "axialStep" not in orbit and "angleStepDegrees" not in orbit and orbit["omittedPositions"] == []
+    assert_body_bounds(next(b for b in orbit["bodies"] if b["id"] == second), [-2, 9, 0], [2, 11, 2])
+    edit("failed", formulas=dict(angleStepDegrees="45 deg"))
+    # Two 4 x 2 x 2 tabs overlap by 2 x 2 x 1 when twisted about their own center.
+    joined = edit(pattern=dict(helix, count=2, center=[10, 0], angleStepDegrees=90, axialStep=1),
+                  keepOrientation=False, result="joinSource")
+    assert not joined["copyBodyIDs"] and joined["bodyID"] == source["bodyID"]
+    assert math.isclose(joined["bodies"][0]["volumeMM3"], 28)
+    call("save_document")
+    call("close_document")
 
 
 def check_sheet_metal(client, scratch):

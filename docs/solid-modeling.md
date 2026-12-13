@@ -372,6 +372,15 @@ Changing the source sketch or source machining dimensions updates the copies. Su
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+### Pattern bodies along a helix
+
+1. Select the seed body. Choose **Model → Body Pattern** and select **Helical**. Use a datum plane or pick a planar face. The pattern axis passes through the chosen center, normal to that plane.
+2. Enter **Instances**, including the seed. Set **Angle per Step** and **Axial Step**. Each step rotates by that angle and advances by that distance along the axis. Reverse either sign independently. An XY pattern with 21 instances, 27° and 4 mm gives 20 steps, 540° of rotation and 80 mm of rise.
+3. Use **Keep Orientation** if each copy should stay parallel to the seed as its center follows the helix. Skip positions to leave gaps. All remaining copies keep their original angular and axial positions.
+4. Choose **New Bodies** or **Join Source**. A joined pattern needs enough contact between copies to form one connected solid. Preview the pattern and choose **Apply**.
+
+In [Antares Helical Rotor](../Examples/README.md#151-antares-helical-rotor), change the angular step while the axial step stays fixed. See [helical patterns through MCP](mcp.md#pattern-a-body-along-a-helix) to create or edit a pattern by formula.
+
 ### Skip body copies
 
 In **Body Pattern**, open **Pattern Positions**. Clear the checkboxes for gaps in a row, grid or circle. The seed stays in place. Keep at least one copy. Preview the remaining copies before applying, especially with **Join Source**, which still needs one connected solid.

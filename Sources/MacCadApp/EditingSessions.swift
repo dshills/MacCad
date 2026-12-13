@@ -44,7 +44,7 @@ private extension ModelInputError.Field {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
-             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
+             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearThinning, .gearPhase, .rackBase, .rackTravel,
              .coilDiameter, .coilWire, .coilWall, .coilPitch, .coilPhase: true
@@ -128,6 +128,18 @@ struct NumericFieldStore: Equatable {
     mutating func copy(_ source: ModelInputError.Field, to destination: ModelInputError.Field) {
         texts[destination] = texts[source]; formulas[destination] = formulas[source]
         originals[destination] = originals[source]; exactValues[destination] = exactValues[source]
+    }
+    struct SavedValue: Equatable {
+        let text: String
+        let original: Double?, exact: Double?
+        let formula: ParameterFormula?
+    }
+    func savedValue(_ field: ModelInputError.Field) -> SavedValue {
+        .init(text: self[field], original: originals[field], exact: exactValues[field], formula: formulas[field])
+    }
+    mutating func restore(_ value: SavedValue, for field: ModelInputError.Field) {
+        self[field] = value.text; originals[field] = value.original
+        exactValues[field] = value.exact; formulas[field] = value.formula
     }
     mutating func reset(_ fields: [ModelInputError.Field]) { for field in fields { exactValues[field] = nil; originals[field] = nil } }
     private func format(_ value: Double, ofAngle: Bool, unit: LengthUnit) -> String {
@@ -1206,6 +1218,7 @@ struct ModelCommand: Equatable {
     }
 
     enum PatternKind: String, CaseIterable, Hashable { case none = "None", rectangular = "Rectangular", circular = "Circular" }
+    enum BodyLayout: String, CaseIterable, Hashable { case rectangular = "Rectangular", circular = "Circular", helical = "Helical" }
     enum ChamferMethod: String, CaseIterable { case symmetric = "Symmetric", twoDistances = "Two Distances", distanceAngle = "Distance and Angle" }
     enum BodyRole: String { case target = "Target", tool = "Tool" }
     enum RevolveDirection: String, CaseIterable {
@@ -1296,6 +1309,10 @@ struct ModelCommand: Equatable {
     var keepPatternOrientation = false
     var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
+    var helicalPattern = false
+    var usesHelicalPattern: Bool { kind == .bodyPattern && patternKind == .circular && helicalPattern }
+    var bodyLayout: BodyLayout { usesHelicalPattern ? .helical : patternKind == .circular ? .circular : .rectangular }
+    private var inactivePatternAngle: NumericFieldStore.SavedValue?
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
     var axis: CADID?, revolveAxisSource = RevolveAxisSource.constructionLine, revolveAxisEdge: EdgeSlot?
@@ -1678,6 +1695,7 @@ struct ModelCommand: Equatable {
     var circularCenterX: String { get { fields[.patternCenterX] } set { fields[.patternCenterX] = newValue } }
     var circularCenterY: String { get { fields[.patternCenterY] } set { fields[.patternCenterY] = newValue } }
     var circularSweep: String { get { fields[.sweep] } set { fields[.sweep] = newValue } }
+    var axialStep: String { get { fields[.axialStep] } set { fields[.axialStep] = newValue } }
     var alignmentGap: String { get { fields[.alignmentGap] } set { fields[.alignmentGap] = newValue } }
     var alignmentTwist: String { get { fields[.alignmentTwist] } set { fields[.alignmentTwist] = newValue } }
     var rotation: [String] {
@@ -2251,14 +2269,17 @@ struct ModelCommand: Equatable {
             inputs = [.featureSource(repeatSource)] + repeatTargets.map(FeatureInput.target)
             return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .bodyPattern:
-            guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
+            guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular, circular or helical pattern.") }
             let parallel = patternKind == .circular && keepPatternOrientation
+            let step = usesHelicalPattern ? try dimensionValue(.axialStep, unit: unit) : nil
             if let patternFace {
                 guard let patternFaceFrame else { throw ModelInputError("Replace the unavailable pattern face.", fields: .support) }
                 inputs.append(patternFace)
-                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern, result: patternResult, keepOrientation: parallel, omittedPositions: omittedBodyPositions))
+                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern,
+                                              result: patternResult, keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions))
             }
-            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult, keepOrientation: parallel, omittedPositions: omittedBodyPositions))
+            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult,
+                                          keepOrientation: parallel, axialStep: step, omittedPositions: omittedBodyPositions))
         case .bodyMirror, .bodySplit:
             inputs.append(solidPlane)
             let offset = try dimensionValue(.amount, unit: unit)
@@ -2343,6 +2364,7 @@ struct ModelCommand: Equatable {
         for (field, type) in parameters.expressionFields {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum, unit: unit)?.text(in: self) else { continue }
             let preserveArithmetic = kind == .repeatFeature || kind.usesGearDimensions || kind == .helicalCoil
+                || usesHelicalPattern
                 || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle))
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
@@ -2388,7 +2410,13 @@ struct ModelCommand: Equatable {
         try fields.count(text, field: field, unit: unit)
     }
 
-    mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit) {
+    mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit, axialStep: Double? = nil) {
+        if kind == .bodyPattern {
+            helicalPattern = axialStep != nil
+            inactivePatternAngle = nil
+            fields.reset([.axialStep])
+            fields.setLoaded(axialStep ?? Self.defaultPatternStep, for: .axialStep, unit: unit)
+        }
         fields.reset([.columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep])
         fields.setLoaded(Self.defaultPatternStep, for: .columnSpacing, unit: unit)
         fields.setLoaded(Self.defaultPatternStep, for: .rowSpacing, unit: unit)
@@ -2517,7 +2545,40 @@ struct ModelCommand: Equatable {
         return simd_reduce_max(simd_abs(cartesian - polar)) <= 8 * scale.ulp
     }
 
+    mutating func setHelicalPattern(_ enabled: Bool, unit: LengthUnit) {
+        guard kind == .bodyPattern else { return }
+        if enabled, patternKind != .circular { setPatternKind(.circular, unit: unit) }
+        guard helicalPattern != enabled else { return }
+        // The two layouts share instance addresses and center coordinates, but one
+        // angle is a total sweep and the other is a step. Retain each independently.
+        let previous = fields.savedValue(.sweep)
+        if let inactivePatternAngle {
+            fields.restore(inactivePatternAngle, for: .sweep)
+        } else if !enabled {
+            fields.restore(.init(text: "360", original: nil, exact: nil, formula: nil), for: .sweep)
+        } else if case .circular(let circle)? = try? repetitionPattern(unit: unit), abs(circle.angularStep) >= 1e-6 {
+            // A linked total sweep must not become the per-position rotation.
+            let step = circle.angularStep
+            fields.restore(.init(text: Self.angleText(step), original: nil, exact: step, formula: nil), for: .sweep)
+        } else {
+            fields.restore(.init(text: "60", original: nil, exact: nil, formula: nil), for: .sweep)
+        }
+        if enabled, axialStep.isEmpty { fields.setLoaded(Self.defaultPatternStep, for: .axialStep, unit: unit) }
+        inactivePatternAngle = previous
+        helicalPattern = enabled
+    }
+
+    func helicalPatternSpan(unit: LengthUnit) -> (instance: Int, angle: Double, rise: Double)? {
+        guard usesHelicalPattern, case .circular(let circle)? = try? repetitionPattern(unit: unit),
+              let step = try? dimensionValue(.axialStep, unit: unit),
+              BodyPatternParameters.axialStepMagnitude.contains(abs(step)),
+              let last = (2...circle.count).last(where: { !omittedBodyPositions.contains(.circular(instance: $0)) }) else { return nil }
+        let intervals = Double(last - 1)
+        return (last, circle.sweep * intervals, step * intervals)
+    }
+
     mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {
+        if usesHelicalPattern { setHelicalPattern(false, unit: unit) }
         guard patternKind != pattern else { return }
         if usesPitchCircle, pattern != .circular {
             setHoleSeedPlacement(.cartesian, unit: unit)
@@ -3104,6 +3165,9 @@ struct ModelNumericInput {
         case .columns: self.init(field, .count, count(command.patternRows))
         case .rows: self.init(field, .count, count(command.patternColumns))
         case .columnSpacing, .rowSpacing: self.init(field, .length, RectangularCutPattern.spacingMagnitude, keepSign: true)
+        case .axialStep:
+            guard command.usesHelicalPattern else { return nil }
+            self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)
         case .instances: self.init(field, .count, 2...Double(CutPattern.maximumInstances))
         case .patternCenterX, .patternCenterY: self.init(field, .length, -patternLimit...patternLimit)
         case .sweep: self.init(field, .angle, sweep, keepSign: true)

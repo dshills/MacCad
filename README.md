@@ -6,7 +6,7 @@ The Apple-notarized app requires an Apple Silicon Mac running macOS 15 or later.
 
 MacCad is open-source parametric mechanical CAD for macOS. Sketch a part, build an assembly, and check how it moves. When a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild from the editable feature history.
 
-**[Explore what’s new](docs/whats-new.md)** · [Browse 150 editable examples](Examples/README.md) · [Start the in-app tutorial](docs/getting-started.md#start-the-visual-tutorial)
+**[Explore what’s new](docs/whats-new.md)** · [Browse 151 editable examples](Examples/README.md) · [Start the in-app tutorial](docs/getting-started.md#start-the-visual-tutorial)
 
 The guides and examples follow the source tree. For features newer than the packaged release, [build MacCad from the same checkout](#build-and-test).
 

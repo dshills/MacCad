@@ -5,7 +5,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
     public enum Field: Hashable, Codable, Sendable {
         case profile, path, axis, target, tool, edges, faces, vertices, support, endFace, amount, planeOffset, planeAngle, pathAngle, pathDistance
         case centerX, centerY, diameter, blindDepth, drillPointAngle, entranceDiameter, entranceDepth, entranceAngle, floorThickness, outwardThickness
-        case columns, rows, columnSpacing, rowSpacing, instances, patternCenterX, patternCenterY, sweep
+        case columns, rows, columnSpacing, rowSpacing, axialStep, instances, patternCenterX, patternCenterY, sweep
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist, fitClearance
         case threadDiameter, threadPitch, threadLength, threadStartOffset, leadStarts, nutClearance
         case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, endOffset, reverseDistance, reverseAngle, extrudeDraftAngle
