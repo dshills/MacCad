@@ -1026,6 +1026,14 @@ Draw eight lines for each rectangle. Give all four corner cuts the same horizont
 
 In [Nereid](../Examples/README.md#118-nereid-jet-bank), the inlet measures 20 × 24 mm with 4 mm cuts. The mouth measures 32 × 32 mm with 6 mm cuts. At Z = 48 mm, set `waist` to 52 mm. The outside section measures 52 × 28 mm with 5 mm cuts and a 2 mm wall. A loft made entirely of regular octagons follows the regular polygon rule below.
 
+### Guide a trapezoid with two splines
+
+Start with two to eight convex sections of 4 to 16 sides. Give each section two parallel flats, like the bases of a trapezoid. The two ends can have different slopes or different numbers of facets. Keep corresponding edges parallel and the same number of sides in every section.
+
+In one sketch, draw a guide through each end. Connect matching vertices or the same fraction along matching end edges. In each section, the line from one guide to the other must run parallel to the two flats. A perpendicular through its midpoint must cut both flats and the inset flats of a hollow duct. Match control heights and keep the corresponding corners on the same side of that midpoint at each station.
+
+The guides stretch the two flats as the duct turns. Leave room for both flats on the inside throughout the bend. In [Canopus](../Examples/README.md#129-canopus-offset-manifold), the mouth has a vertical side opposite a 3–4–5 slope. Change `flare` to narrow the middle without moving either mouth.
+
 ### Stretch a pointed hexagon with two guides
 
 Use two to eight convex sections with 6 to 16 sides. Make each outline symmetric about the line between the two guide endpoints and about its perpendicular bisector. Leave straight flats parallel to that line at the top and bottom. Keep the corresponding sides parallel from section to section. For a pointed hexagon, connect opposite tips. For flat ends, use the two flat midpoints. For regular polygons, see the next section.
@@ -1081,7 +1089,7 @@ In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports ha
 
 ### Straight transitions and hollow sections
 
-For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons and [rectangles with clipped corners](#vary-the-width-of-a-clipped-rectangle) can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
+For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons, [trapezoids and other profiles with two parallel flats](#guide-a-trapezoid-with-two-splines) and [rectangles with clipped corners](#vary-the-width-of-a-clipped-rectangle) can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
 
 Try an offset hexagonal duct. Draw two **Flat bottom** hexagons on parallel planes 30 mm apart with radii of 16 and 10 mm. Offset the smaller center by 5 mm. Loft both sketches and set **Hollow Loft** to 1.5 mm. **Section** shows the opening and six flat walls. Edit either sketch radius to resize the duct.
 

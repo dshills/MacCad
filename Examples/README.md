@@ -1567,3 +1567,13 @@ Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphe
 | [![Copper sleeve on a blue carriage above a brass bush](screenshots/128-acrux-start.png)](screenshots/128-acrux-start.png) | [![Front view of the two rims as the sleeve clears the bush](screenshots/128-acrux-closest.png)](screenshots/128-acrux-closest.png) |
 
 Check **Climb** to **74 mm** with **Gap against → Reference bush**. At a **0.13 mm** minimum, Quick misses the tight spot. Adaptive detects a shortfall. Reduce the minimum to **0.125 mm** and the full stroke clears. Set **Climb** to **42.37 mm** and measure **Travelling sleeve** to **Reference bush** to see the closest points.
+
+### 129 Canopus Offset Manifold
+
+[Editable manifold](129%20Canopus%20Offset%20Manifold.maccad) · [Guide a trapezoid with two splines](../docs/solid-modeling.md#guide-a-trapezoid-with-two-splines) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Flare 12 mm | Flare −12 mm |
+| --- | --- |
+| [![Wide turquoise ducts and six trapezoidal ports with copper trim](screenshots/129-canopus-wide.png)](screenshots/129-canopus-wide.png) | [![The same ducts with narrow waists and fixed flanges](screenshots/129-canopus-narrow.png)](screenshots/129-canopus-narrow.png) |
+
+Change `flare` from **12 to −12 mm**. Both flanges stay put. In **Section** at **Z = 45 mm**, check that the material area in each duct drops from **294 to 150 mm²**. The 2 mm wall follows the sloped side of each trapezoid.

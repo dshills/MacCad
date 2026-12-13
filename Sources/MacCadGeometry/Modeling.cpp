@@ -3367,40 +3367,44 @@ double polygonSpanArea(const PolygonLoftRing &a, const PolygonLoftRing &b, const
     return area * 0.5;
 }
 
-// Paired guides translate the two ends of a symmetric polygon. Only
-// the two flats crossing the centerline stretch. All other edges keep
-// their linearly interpolated length, even on a pointed end.
+// Split the rim at two flats parallel to the guide chord. Corners on
+// either side of the split follow their own rail, so the two ends can
+// have different slopes or different numbers of facets.
 std::optional<PairedGuideEnd> facetedGuideEnd(const PolygonLoftProfile &profile,
+                                              const gp_Pnt &left, const gp_Pnt &right,
                                               const gp_Vec &x, const gp_Vec &y) {
     const auto &points = profile.outer.corners;
-    if (points.size() < 6 || points.size() % 2) { return std::nullopt; }
-    const gp_Pnt center((points[0].XYZ() + points[points.size() / 2].XYZ()) * 0.5);
-    double w = 0, d = 0, halfFlat = std::numeric_limits<double>::infinity();
+    const auto &inside = profile.inner.corners;
+    const gp_Vec chord(right, left);
+    const auto center = right.Translated(chord * 0.5);
+    const double width = chord.Dot(x);
+    if (width <= tolerance) { return std::nullopt; }
+    double minY = 0, maxY = 0, flat = std::numeric_limits<double>::infinity();
+    size_t crossings = 0;
     for (size_t i = 0; i < points.size(); ++i) {
+        const size_t next = (i + 1) % points.size();
         const gp_Vec v(center, points[i]);
         const double u = v.Dot(x);
-        w = std::max(w, std::abs(u));
-        d = std::max(d, std::abs(v.Dot(y)));
-        // Each corner must have a mirror across the centerline and an
-        // opposite corner. This also implies symmetry about the rail chord.
-        const auto mirror = points[i].Translated(-2 * u * x);
-        const auto opposite = center.Translated(-v);
-        if (opposite.Distance(points[(i + points.size() / 2) % points.size()]) > tolerance
-            || std::none_of(points.begin(), points.end(), [&](const auto &p) { return p.Distance(mirror) <= tolerance; })) {
+        minY = std::min(minY, v.Dot(y));
+        maxY = std::max(maxY, v.Dot(y));
+        // LoftRail::pole assigns the inset corner to the same moving end.
+        if (std::abs(u) <= tolerance || (!inside.empty() && u * gp_Vec(center, inside[i]).Dot(x) <= 0)) {
             return std::nullopt;
         }
-        // Exclude a centerline vertex: it could not move with both ends.
-        // The inset must stay on the same side of the centerline.
-        if (!loftOpeningFits(2 * std::abs(u))) { return std::nullopt; }
-        const double inside = profile.inner.corners.empty() ? u : gp_Vec(center, profile.inner.corners[i]).Dot(x);
-        if (u * inside <= 0 || !loftOpeningFits(2 * std::abs(inside))) { return std::nullopt; }
-        halfFlat = std::min(halfFlat, std::abs(inside));
+        if (u * gp_Vec(center, points[next]).Dot(x) >= 0) { continue; }
+        const gp_Vec edge(points[i], points[next]);
+        if (std::abs(edge.Dot(y)) > 1e-10 * edge.Magnitude()) { return std::nullopt; }
+        ++crossings;
+        flat = std::min(flat, edge.Magnitude());
+        if (!inside.empty()) { flat = std::min(flat, inside[i].Distance(inside[next])); }
     }
-    PairedGuideEnd end(center, w);
+    if (crossings != 2) { return std::nullopt; }
+    PairedGuideEnd end(center, width / 2);
     end.axes = std::make_pair(x, y);
-    end.halfDepth = d;
-    // At each cubic extremum check the narrower inset flat as well.
-    end.corner = w - halfFlat;
+    end.halfDepth = (maxY - minY) / 2;
+    // Linear interpolation of the two minimum lengths is a lower bound
+    // on every flat. Add the same cubic change in width to all of them.
+    end.corner = (width - flat) / 2;
     return end;
 }
 
@@ -3508,10 +3512,26 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
                 return status(MCG_INVALID_INPUT, "Choose opposite tips or flat midpoints for the two guides.", MCG_INPUT_PATH);
             }
             const auto x = across.Normalized(), y = axis.Crossed(x);
-            const auto start = facetedGuideEnd(a, x, y);
-            const auto end = facetedGuideEnd(b, x, y);
+            const auto start = facetedGuideEnd(a, left.front(), right.front(), x, y);
+            const auto end = facetedGuideEnd(b, left.back(), right.back(), x, y);
             if (!start || !end) {
-                return status(MCG_INVALID_INPUT, "For two guides on unequal polygons, join opposite tips or flat midpoints on symmetric sections. Keep a flat across the center on each side parallel to the guide chord.", MCG_INPUT_PATH);
+                return status(MCG_INVALID_INPUT, "Keep two flats parallel to the guide chord, one on either side. Both must cross its perpendicular bisector.", MCG_INPUT_PATH);
+            }
+            const auto &p = a.outer.corners, &q = b.outer.corners;
+            bool onLeft = false, onRight = false;
+            for (size_t j = 0; j < sides; ++j) {
+                const size_t next = (j + 1) % sides;
+                if (gp_Vec(start->center, p[j]).Dot(x) * gp_Vec(end->center, q[j]).Dot(x) <= 0) {
+                    return status(MCG_INVALID_INPUT, "Keep matching corners on the same side of the guide midpoint.", MCG_INPUT_PATH);
+                }
+                // A rail must stay on its own end, not on a stretching flat.
+                const double here = gp_Vec(start->center, p[j]).Dot(x);
+                const double there = gp_Vec(start->center, p[next]).Dot(x);
+                if (here > 0 && there > 0 && matchLoftEdge(left, p[j], p[next], q[j], q[next])) { onLeft = true; }
+                if (here < 0 && there < 0 && matchLoftEdge(right, p[j], p[next], q[j], q[next])) { onRight = true; }
+            }
+            if (!onLeft || !onRight) {
+                return status(MCG_INVALID_INPUT, "Join matching vertices or the same fraction along corresponding end edges.", MCG_INPUT_PATH);
             }
             const auto checked = readPairedLoftRails(first, other, guide.frame, axis, *start, *end, thickness, rail);
             if (checked.code != MCG_OK) { return checked; }
@@ -3638,7 +3658,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             const auto result = hasPolygons ? loftPolygonalBody(stations, thickness, seed, out, rails)
                                             : loftRectangularBody(stations, thickness, seed, out, rails);
             const auto sides = stations.front().count;
-            if (sides > 16 || (rails.paired() && (sides < 6 || sides % 2))
+            if (sides > 16 || (rails.paired() && sides < 4)
                 || result.code != MCG_UNSUPPORTED_TOPOLOGY || result.input != MCG_INPUT_PROFILE) { return result; }
             return loftPolygonalBody(stations, thickness, seed, out, rails, true);
         }

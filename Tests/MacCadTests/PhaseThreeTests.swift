@@ -11167,6 +11167,37 @@ final class PhaseThreeTests: XCTestCase {
         assertSolid(reverse.scene.properties, volume: factor * 2 * (18 + 16), volumeAccuracy: 1e-6)
     }
 
+    func testPairedRailsDriveAScaleneTrapezoidAndRejectAClosedInset() async throws {
+        let service = geometry
+        let outline = SketchDraft.polygon([Point2(-12, -4), Point2(12, -4), Point2(12, 4), Point2(-6, 4)])
+        let plane = SketchFrame(.xy)
+        let sections = [(CADID(), outline, plane), (CADID(), outline, plane.offsetAlongNormal(by: 30))]
+        func guides(_ x: Double, end: Double = -9) -> (SketchDraft, SketchFrame) {
+            let right = SketchEntity(.spline(start: Point2(12, 0), control1: Point2(x, 10),
+                                              control2: Point2(x, 20), end: Point2(12, 30)))
+            let left = SketchEntity(.spline(start: Point2(end, 30), control1: Point2(-13, 20),
+                                             control2: Point2(-13, 10), end: Point2(-9, 0)))
+            return (SketchDraft(entities: [right, left]), SketchFrame(.xz))
+        }
+        // One side is vertical, the other is a 3-4-5 slope. A 1 mm
+        // inset trims the middle width by 1 + 5/4 and the height by 2.
+        for hollow in [false, true] {
+            let body = try await service.loft(hollow ? Array(sections.reversed()) : sections, id: CADID(),
+                                               wallThickness: hollow ? 1 : nil, rail: guides(24))
+            let volume = try await service.properties(of: body).volume
+            XCTAssertEqual(volume, hollow ? 2145 : 6960, accuracy: 1e-4)
+            let slice = try await service.section(of: body, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            XCTAssertEqual(try XCTUnwrap(slice).area, hollow ? 79.5 : 264, accuracy: 1e-4)
+        }
+        // At mid-height the upper outside edge still measures 0.75 mm.
+        try await expectGeometryFailure("The top edge of the inset disappears between stations.") {
+            _ = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: guides(-15))
+        } verify: { error in XCTAssertEqual(error.fields, [.path]) }
+        try await expectGeometryFailure("The left spline ends inside the outlet.") {
+            _ = try await service.loft(sections, id: CADID(), rail: guides(24, end: -8))
+        } verify: { error in XCTAssertEqual(error.fields, [.path]) }
+    }
+
     func testPairedRailsStretchOnlyTheFlatsOfPointedHexagons() async throws {
         let service = geometry, plane = SketchFrame(.xy)
         let corners = [Point2(10, 0), Point2(6, 3), Point2(-6, 3), Point2(-10, 0), Point2(-6, -3), Point2(6, -3)]

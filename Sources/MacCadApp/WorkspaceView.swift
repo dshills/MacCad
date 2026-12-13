@@ -4002,7 +4002,7 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on an elongated polygon, join opposite tips or flat midpoints. Keep the two ends mirrored and the sides between them straight.")
+            Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("Guide Rail", selection: field(\.loftGuide)) {
                 Text("None").tag(nil as CADID?)
@@ -4012,7 +4012,7 @@ private struct ModelingInspectorView: View {
                 Text("Guide one side or two opposite sides with cubic splines in one sketch. Join segments at section rims. Match the control heights on opposite guides.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Join matching rim points with a cubic spline. For two guides in one sketch, cross every rim at opposite points through circle or polygon centers or at opposite side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")
+                Text("Join matching rim points with a cubic spline. For two guides in one sketch, cross every rim at opposite points through circle or regular polygon centers or at opposite side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
