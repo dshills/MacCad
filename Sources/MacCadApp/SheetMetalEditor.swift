@@ -18,6 +18,22 @@ struct SheetMetalDraft: Equatable {
         }
     }
 
+    struct Punch: Equatable, Identifiable {
+        let source: SheetMetalParameters.Punch
+        var id: CADID { source.id }
+        var run: Int
+        var along, across, diameter: String
+
+        init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
+            self.source = source
+            run = source.run
+            along = Dimensions.format(source.along, unit: unit)
+            across = Dimensions.format(source.across, unit: unit)
+            diameter = Dimensions.format(source.diameter, unit: unit)
+        }
+    }
+
+    var punches: [Punch]
     private let original: SheetMetalParameters?
     var width, radius, kFactor, firstRun: String
     var flat: Bool
@@ -25,6 +41,7 @@ struct SheetMetalDraft: Equatable {
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
         original = source
+        punches = (source?.roundPunches ?? []).map { Punch($0, unit: unit) }
         func text(_ length: Double) -> String { Dimensions.format(length, unit: unit) }
         width = text(source?.width ?? 60)
         radius = text(source?.insideRadius ?? 2)
@@ -39,12 +56,29 @@ struct SheetMetalDraft: Equatable {
         }
     }
 
+    func canRemoveBend(_ id: UUID) -> Bool {
+        guard let index = bends.firstIndex(where: { $0.id == id }) else { return false }
+        return !punches.contains { $0.run == index + 2 }
+    }
+
+    mutating func removeBend(_ id: UUID) {
+        guard canRemoveBend(id), let index = bends.firstIndex(where: { $0.id == id }) else { return }
+        bends.remove(at: index)
+        for i in punches.indices where punches[i].run > index + 2 { punches[i].run -= 1 }
+    }
+
     typealias Field = ModelInputError.Field
 
     mutating func restore(_ expressions: [FeatureExpression]) {
         for expression in expressions {
             let text = expression.formula.localized()
             switch expression.field {
+            case .punchAlong(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].along = text }
+            case .punchAcross(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].across = text }
+            case .punchDiameter(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].diameter = text }
             case .sheetWidth: width = text
             case .sheetRadius: radius = text
             case .sheetKFactor: kFactor = text
@@ -95,28 +129,39 @@ struct SheetMetalDraft: Equatable {
             runs.append(try read(bend.run, .sheetRun(i + 1), .length, bend.length,
                                  originalField: bend.savedIndex.map { .sheetRun($0 + 1) }))
         }
+        let cuts = try punches.map { p in
+            try SheetMetalParameters.Punch(id: p.id, run: p.run,
+                along: read(p.along, .punchAlong(p.id), .length, p.source.along),
+                across: read(p.across, .punchAcross(p.id), .length, p.source.across),
+                diameter: read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter))
+        }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
-                                         runs: runs, bendDegrees: angles, flat: flat), expressions)
+                                         runs: runs, bendDegrees: angles, flat: flat, punches: cuts), expressions)
     }
 }
 
 struct SheetMetalEditor: View {
     @Binding var draft: SheetMetalDraft
     let unit: LengthUnit
-    let sheet: SheetMetalParameters?
+    let resolution: Result<SheetMetalParameters, Error>
+    private var sheet: SheetMetalParameters? { try? resolution.get() }
     @State private var exportError: String?
     @State private var showsTable = false
+    @State private var showsPunches = false
 
     var body: some View {
         Picker("Form", selection: $draft.flat) {
             Text("Folded").tag(false)
             Text("Flat").tag(true)
         }.pickerStyle(.segmented)
-        if let sheet, !sheet.bendDegrees.isEmpty {
-            Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
-                .popover(isPresented: $showsTable, arrowEdge: .leading) {
-                    bendTable(sheet)
-                }
+        HStack {
+            if !draft.bends.isEmpty {
+                Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
+                    .disabled(sheet == nil)
+                    .popover(isPresented: $showsTable, arrowEdge: .leading) { if let sheet { bendTable(sheet) } }
+            }
+            Button("Punches (\(draft.punches.count))…", systemImage: "circle.dashed") { showsPunches = true }
+                .popover(isPresented: $showsPunches, arrowEdge: .leading) { punchEditor }
         }
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
@@ -136,9 +181,10 @@ struct SheetMetalEditor: View {
                 entry("Bend angle", $bend.angle)
                 entry("Next straight run", $bend.run)
                 Button("Remove bend", systemImage: "minus.circle") {
-                    let id = bend.id
-                    draft.bends.removeAll { $0.id == id }
+                    draft.removeBend(bend.id)
                 }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .disabled(!draft.canRemoveBend(bend.id))
+                    .help(draft.canRemoveBend(bend.id) ? "Remove bend and next run" : "Move or remove punches on the next run first.")
             }
         }
         Button("Add Bend", systemImage: "plus") {
@@ -157,6 +203,62 @@ struct SheetMetalEditor: View {
             }.help("Export this sheet blank in millimeters, before downstream operations.")
         }
         if let exportError { Text(exportError).foregroundStyle(.red) }
+    }
+
+    private var punchEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Round Punches").font(.headline)
+            Text("Measure along each straight run from its start, and across the sheet from Y = 0. Enter lengths in \(unit.rawValue) or use parameter names.")
+                .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+            if !draft.punches.isEmpty {
+                HStack {
+                    Text("#").frame(width: 22)
+                    Text("Run").frame(width: 66)
+                    ForEach(["Along", "Across", "Diameter"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
+                    Spacer().frame(width: 24)
+                }.font(.caption)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack {
+                            ForEach($draft.punches) { $punch in
+                                HStack {
+                                    let number = (draft.punches.firstIndex { $0.id == punch.id } ?? 0) + 1
+                                    Text("\(number)").foregroundStyle(.secondary).frame(width: 22)
+                                    Picker("Run", selection: $punch.run) {
+                                        ForEach(1...(draft.bends.count + 1), id: \.self) { Text("\($0)").tag($0) }
+                                    }.labelsHidden().frame(width: 66)
+                                    entry("Along run", $punch.along)
+                                    entry("Across sheet", $punch.across)
+                                    entry("Punch diameter", $punch.diameter)
+                                    Button("Remove punch", systemImage: "minus.circle") {
+                                        let id = punch.id
+                                        draft.punches.removeAll { $0.id == id }
+                                    }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 24)
+                                }.id(punch.id)
+                            }
+                        }.padding(.vertical, 3)
+                    }.frame(height: min(250, CGFloat(draft.punches.count) * 33 + 8))
+                        .onChange(of: draft.punches.count) { old, new in
+                            if new > old, let last = draft.punches.last { reader.scrollTo(last.id) }
+                        }
+                }
+            }
+            if case .failure(let error) = resolution {
+                Text(error.localizedDescription)
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Add Punch", systemImage: "plus") { addPunch() }
+                    .disabled(sheet == nil || draft.punches.count >= SheetMetalParameters.maxPunches)
+                Spacer()
+                Button("Done") { showsPunches = false }
+            }
+        }.padding(16).frame(width: 540)
+    }
+
+    private func addPunch() {
+        guard let sheet else { return }
+        draft.punches.append(.init(sheet.suggestedPunch(), unit: unit))
     }
 
     private func bendTable(_ sheet: SheetMetalParameters) -> some View {
@@ -226,5 +328,32 @@ struct SheetMetalEditor: View {
             do { try data().write(to: url, options: .atomic) }
             catch { exportError = error.localizedDescription }
         }
+    }
+}
+
+extension SheetMetalParameters {
+    /// Continue the previous row if possible, otherwise try open positions on the same run.
+    func suggestedPunch() -> Punch {
+        let previous = roundPunches.last
+        let run = previous?.run ?? 1
+        let length = runs[run - 1]
+        let diameter = previous?.diameter ?? max(0.02, min(4, min(length, width) / 3))
+        let along = previous?.along ?? length / 2
+        let margin = diameter / 2 + 0.01
+        var candidates = [Point2(along, previous.map { $0.across + 2 * diameter } ?? width / 2)]
+        let existing = roundPunches.filter { $0.run == run }
+        let rows = existing.map(\.across).sorted()
+        let gaps = zip(rows, rows.dropFirst()).map { ($0 + $1) / 2 }
+        let across = [0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875].map { $0 * width } + gaps
+        for x in [along, length / 2, length / 4, length * 0.75] {
+            candidates += across.map { Point2(x, $0) }
+        }
+        let center = candidates.first { point in
+            point.x >= margin && point.x <= length - margin && point.y >= margin && point.y <= width - margin &&
+                existing.allSatisfy { other in
+                    hypot(point.x - other.along, point.y - other.across) >= margin + other.diameter / 2
+                }
+        } ?? Point2(length / 2, width / 2)
+        return Punch(run: run, along: center.x, across: center.y, diameter: diameter)
     }
 }

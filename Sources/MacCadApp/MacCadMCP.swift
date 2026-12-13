@@ -18,6 +18,8 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let sheetDimension: Object = ["type": ["number", "string"]]
+    static let sheetPunch = modelingObject(["run": integer, "along": sheetDimension, "across": sheetDimension,
+                                            "diameter": sheetDimension], requiring: ["run", "along", "across", "diameter"])
     static let coordinates: Object = ["type": "array", "items": number]
 
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
@@ -116,9 +118,10 @@ struct MacCadMCP {
              ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
              requiring: ["revision", "opening", "thickness"]),
-        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Returns flat length, width and bend stations in mm.",
+        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Punches use one-based run, along from its start, across from Y=0 and diameter. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
               "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
+              "punches": ["type": "array", "items": sheetPunch, "maxItems": SheetMetalParameters.maxPunches],
               "runs": ["type": "array", "items": sheetDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
               "bendDegrees": ["type": "array", "items": sheetDimension, "maxItems": SheetMetalParameters.maxBends]],
              requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
@@ -942,7 +945,11 @@ struct MacCadMCP {
             ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
              "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
         }
-        return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius,
+        let holes: [Object] = zip(sheet.roundPunches, sheet.flatPunchCenters).map { punch, center in
+            ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
+             "diameter": punch.diameter, "flatCenter": [center.x, center.y]]
+        }
+        return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius, "punches": holes,
                 "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
     }
 
@@ -962,12 +969,23 @@ struct MacCadMCP {
         guard angles.count <= SheetMetalParameters.maxBends, runs.count == angles.count + 1 else {
             throw MCPFailure("Use one more straight run than bends, with up to 16 bends.")
         }
+        let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
+        guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
+        let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
+            guard let item = raw as? Object, Set(item.keys) == ["run", "along", "across", "diameter"] else {
+                throw MCPFailure("Each punch needs run, along, across and diameter.")
+            }
+            let id = CADID()
+            return try .init(id: id, run: Arguments(values: item).required("run"),
+                             along: dimension(item["along"], .punchAlong(id)), across: dimension(item["across"], .punchAcross(id)),
+                             diameter: dimension(item["diameter"], .punchDiameter(id)))
+        }
         let sheet = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
             insideRadius: dimension(args.values["insideRadius"], .sheetRadius), kFactor: dimension(args.values["kFactor"], .sheetKFactor, .number),
             runs: runs.enumerated().map { try dimension($1, .sheetRun($0)) },
             bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
-            flat: args.optional("flat") ?? false)
+            flat: args.optional("flat") ?? false, punches: punches)
         return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
     }
 

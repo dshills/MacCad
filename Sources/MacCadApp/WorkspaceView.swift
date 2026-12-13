@@ -2028,7 +2028,8 @@ struct WorkspaceView: View {
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
                     .init("Width", .length(p.width)), .init("Inside Radius", .length(p.insideRadius)),
-                    .init("Bends", .text(String(p.bendDegrees.count))), .init("Flat Length", .length(p.flatLength))]
+                    .init("Bends", .text(String(p.bendDegrees.count))), .init("Punches", .text(String(p.roundPunches.count))),
+                    .init("Flat Length", .length(p.flatLength))]
         case .socketHeadFastener(let p):
             return [.init("Fastener Size", .text(p.size.label)),
                     .init("Length Below Head", .length(p.length), input: .amount),
@@ -5260,7 +5261,7 @@ private struct ModelingInspectorView: View {
     @ViewBuilder private var sheetMetalFields: some View {
         labeledDimension("Thickness", label: "Sheet thickness", input: .amount, maxWidth: 130)
         SheetMetalEditor(draft: field(\.sheet), unit: document.unit,
-                         sheet: try? command.resolvedSheet(unit: document.unit).sheet)
+                         resolution: Result { try command.resolvedSheet(unit: document.unit).sheet })
     }
 
     private var leadScrewFields: some View {

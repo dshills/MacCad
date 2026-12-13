@@ -616,4 +616,16 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 2. On a copy, change `fin_wall` from **22 mm** to **34 mm** in Parameters. The four fins grow from **27 mm** to **39 mm** above the spreader. The mounting holes and hardware stay put.
 3. Edit **Copper fins** again. The new blank measures **392.255 × 72 mm**. Each of the eight vertical walls uses 12 mm more copper. In **Bend Table…** the last center has moved to **382.747 mm** while the first stays at **9.508 mm**. Choose **Export Flat DXF… → Outline and Bend Lines…** to see eight up bends and eight down bends.
 
+### 48 Cygnus Vent Bridge
+
+[Editable assembly](48%20Cygnus%20Vent%20Bridge.maccad) · [Original blank DXF](drawings/cygnus-blank.dxf) · [Round punches](../docs/solid-modeling.md#punch-holes-in-a-folded-sheet) · [Sheet punches through MCP](../docs/mcp.md#punch-straight-runs)
+
+| Original Ø8 mm vents | Enlarged Ø11 mm vents | Enlarged blank |
+| --- | --- | --- |
+| [![Blue cover over copper fins and a silver carrier](screenshots/48-cygnus-assembled.png)](screenshots/48-cygnus-assembled.png) | [![Larger vents expose the copper fins below](screenshots/48-cygnus-open.png)](screenshots/48-cygnus-open.png) | [![Developed blank with 35 vents and four corner mounting holes](screenshots/48-cygnus-blank.png)](screenshots/48-cygnus-blank.png) |
+
+1. On a copy, change `vent_diameter` from **8 mm** to **11 mm**. The 21 top vents and seven vents on each side open up. The four mounting holes stay at **7 mm**.
+2. Edit **Vent bridge** and choose **Punches (39)…**. The first four rows place the fasteners on runs 1 and 5. Rows on runs 2 and 4 use `wall_rise / 2` to stay halfway up each wall.
+3. Click **Done**, choose **Flat** and preview the **145.844 × 112 mm** blank. Export the outline with bend lines. The DXF has 39 circles and four bend lines. Return to **Folded** or cancel the preview.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

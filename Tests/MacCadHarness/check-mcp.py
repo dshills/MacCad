@@ -5066,6 +5066,33 @@ def check_sheet_metal(client, scratch):
     assert client.call("get_sheet_metal", **ref) == table
     client.call("close_document", document=reopened["id"])
 
+    document = client.call("new_document")["id"]
+    rev = client.call("set_parameters", document=document, revision=0, parameters=drivers(30, 60))["revision"]
+    punches = [dict(run=1, along=5, across="span", diameter="stock * 2"),
+               dict(run=2, along="span / 2", across=15, diameter=5)]
+    client.call("sheet_metal", document=document, revision=rev, error=True,
+                punches=[dict(punches[0], along=2)], **linked)
+    made = client.call("sheet_metal", document=document, revision=rev, punches=punches, **linked)
+    ref = dict(document=document, featureID=made["feature"]["id"])
+    table = client.call("get_sheet_metal", **ref)
+    assert [p["diameter"] for p in table["punches"]] == [4, 5]
+    assert math.isclose(table["punches"][1]["flatCenter"][0], 25 + 3.8 * math.pi / 3)
+    changed = client.call("set_parameters", document=document, revision=made["revision"], parameters=drivers(40, 90))
+    assert math.isclose(changed["bodies"][0]["volumeMM3"], 160 * (70 + 4 * math.pi) - 20.5 * math.pi)
+    result = client.call("get_sheet_metal", **ref)
+    assert result["punches"][0]["across"] == 40 and result["punches"][1]["along"] == 20
+    assert [p["id"] for p in result["punches"]] == [p["id"] for p in table["punches"]]
+    path = scratch / "pierced.dxf"
+    client.call("export_flat_dxf", **ref, revision=changed["revision"], path=str(path))
+    assert path.read_text().count("CIRCLE") == 2 and path.read_text().count("CUT") == 6
+    feature = client.call("get_model", document=document)["manifest"]["features"][0]
+    feature["parameters"]["flat"] = True
+    flat = client.call("edit_feature", **ref, revision=changed["revision"], action="replace", feature=feature)
+    assert flat["bodies"][0]["id"] == made["bodies"][0]["id"]
+    assert math.isclose(flat["bodies"][0]["volumeMM3"], 160 * result["flatLength"] - 20.5 * math.pi)
+    client.call("save_document", document=document, path=str(scratch / "pierced.maccad"))
+    client.call("close_document", document=document)
+
 
 def check_assembly_travel(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "18 Meridian Screw Lift.maccad"

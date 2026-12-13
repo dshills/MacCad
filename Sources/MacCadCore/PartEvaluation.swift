@@ -1563,12 +1563,8 @@ public struct PartEvaluator: Sendable {
             }
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
         case .sheetMetal(let p):
-            let parts = try await geometry.extrude(p.profile(id: feature.id), frame: SketchFrame(.xz),
-                                                   start: -p.width, distance: p.width)
-            guard parts.count == 1, let body = parts.first else {
-                throw GeometryFailure(.invalidInput, "The sheet must form one continuous strip.", fields: .profile)
-            }
-            try publishBodies([(Feature.sheetMetalOutputKey(for: feature.id), try await geometry.scene(for: body.solid), nil)],
+            let sheet = try await p.makeSolid(id: feature.id, using: geometry)
+            try publishBodies([(Feature.sheetMetalOutputKey(for: feature.id), try await geometry.scene(for: sheet), nil)],
                               initialName: "Sheet Metal", for: feature, at: index, result: &result)
         case .socketHeadFastener(let parameters):
             let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)

@@ -625,6 +625,9 @@ extension Feature.Parameters {
             ]
             fields += p.runs.indices.map { (.sheetRun($0), .length) }
             fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            for punch in p.roundPunches {
+                fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
+            }
             return fields
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
@@ -827,10 +830,16 @@ extension Feature.Parameters {
             let bends = p.bendDegrees.indices.map { index in
                 values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
             }
+            let punches = p.roundPunches.map { punch in
+                SheetMetalParameters.Punch(id: punch.id, run: punch.run,
+                                           along: value(.punchAlong(punch.id), punch.along),
+                                           across: value(.punchAcross(punch.id), punch.across),
+                                           diameter: value(.punchDiameter(punch.id), punch.diameter))
+            }
             return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
                                                         insideRadius: value(.sheetRadius, p.insideRadius),
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
-                                                        bendDegrees: bends, flat: p.flat))
+                                                        bendDegrees: bends, flat: p.flat, punches: punches))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

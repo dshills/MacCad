@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import XCTest
 import MacCadSketch
 @testable import MacCadCore
@@ -109,6 +110,75 @@ final class SheetMetalTests: XCTestCase {
             XCTAssertEqual(b.x, x, accuracy: 1e-9)
             XCTAssertEqual(b.y - a.y, 30)
         }
+    }
+
+    @MainActor func testPunchFollowsReturnFlangeWithoutPiercingOtherSkin() async throws {
+        let history = makeHistory()
+        let p = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                         runs: [30, 16, 30], bendDegrees: [90, 90],
+                                         punches: [.init(run: 2, along: 8, across: 20, diameter: 5),
+                                                   .init(run: 3, along: 8, across: 12, diameter: 4)])
+        let (body, feature) = try await addBody(.sheetMetal(p), inputs: [], to: history)
+        let expected = p.flatLength * 40 * 2 - 2 * .pi * (6.25 + 4)
+        XCTAssertEqual(body.scene.properties.volume, expected, accuracy: 1e-5)
+        let mesh = body.scene.mesh
+        let rims = mesh.circularEdges.map { mesh.worldPoint($0.center) }
+        for center in [SIMD3<Double>(35, 20, 13), SIMD3(33, 20, 13), SIMD3(22, 12, 26), SIMD3(22, 12, 24)] {
+            XCTAssertTrue(rims.contains { simd_distance($0, center) < 1e-6 })
+        }
+        XCTAssertFalse(rims.contains { simd_distance($0, SIMD3(22, 12, 0)) < 1e-6 })
+
+        var draft = SheetMetalDraft(p, unit: .inch)
+        draft.removeBend(draft.bends[0].id)
+        XCTAssertEqual(draft.bends.count, 2, "A punched run must stay in the sheet")
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(flat.roundPunches, p.roundPunches)
+        try await edit(history, editing: feature.id) { package in package.manifest.features[0].parameters = .sheetMetal(flat) }
+        let blank = try firstBody(in: history)
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.volume, expected, accuracy: 1e-5)
+        let circles = try SketchDXF.decode(p.flatDXF(includeBends: true)).entities.compactMap { entity -> Point2? in
+            if case .circle(let center, _) = entity.curve { return center }
+            return nil
+        }
+        XCTAssertEqual(circles.count, 2)
+        let blankMesh = blank.scene.mesh
+        for (i, center) in [Point2(38 + 2 * .pi, 20), Point2(54 + 4 * .pi, 12)].enumerated() {
+            XCTAssertEqual(simd_distance(circles[i], center), 0, accuracy: 1e-8)
+            XCTAssertTrue(blankMesh.circularEdges.contains { simd_distance(blankMesh.worldPoint($0.center), SIMD3(center.x, center.y, 2)) < 1e-6 })
+        }
+        draft.punches.removeFirst()
+        draft.removeBend(draft.bends[0].id)
+        XCTAssertEqual(draft.punches.first?.run, 2)
+    }
+
+    func testNewPunchFitsBetweenVentsWhenRowReachesSheetEdge() throws {
+        let vents = (0..<7).map { i in
+            SheetMetalParameters.Punch(run: 1, along: 12, across: Double(11 + i * 15), diameter: 8)
+        }
+        let sheet = try SheetMetalParameters(width: 112, thickness: 2, insideRadius: 2, kFactor: 0.42,
+                                            runs: [24], bendDegrees: [], punches: vents)
+        var draft = SheetMetalDraft(sheet)
+        draft.punches.append(.init(sheet.suggestedPunch(), unit: .mm))
+        let revised = try draft.parameters(thickness: 2, unit: .mm)
+        XCTAssertEqual(revised.roundPunches.count, 8)
+        XCTAssertEqual(revised.roundPunches.last?.diameter, 8)
+    }
+
+    func testPunchesRejectEdgeBreakoutsOverlapAndMissingRuns() throws {
+        func sheet(_ holes: [SheetMetalParameters.Punch]) throws -> SheetMetalParameters {
+            try .init(width: 20, thickness: 1, insideRadius: 1, kFactor: 0.4,
+                      runs: [10, 20], bendDegrees: [-90], punches: holes)
+        }
+        let p = SheetMetalParameters.Punch(run: 1, along: 4, across: 5, diameter: 4)
+        XCTAssertThrowsError(try sheet([p, p]))
+        XCTAssertThrowsError(try sheet([p, .init(run: 1, along: 4, across: 9, diameter: 4)]))
+        XCTAssertThrowsError(try sheet([.init(run: 3, along: 5, across: 5, diameter: 2)]))
+        XCTAssertThrowsError(try sheet([.init(run: 1, along: 9, across: 5, diameter: 2)]))
+        XCTAssertThrowsError(try sheet([.init(run: 2, along: 9, across: 1, diameter: 2)]))
+        let valid = try sheet([p, .init(run: 2, along: 4, across: 5, diameter: 4)])
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(valid)), valid)
     }
 
     func testBendTableAgreesWithTangentRunsAndSignedDXFStations() throws {

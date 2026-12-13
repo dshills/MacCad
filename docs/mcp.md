@@ -954,6 +954,16 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Punch straight runs
+
+Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses a one-based `run`, an `along` distance measured from that straight segment’s start, an `across` distance from Y = 0 and a `diameter`. The three lengths take numbers in mm or expressions. For the bracket above with `span` set to 40 mm, try these holes.
+
+```json
+{"punches":[{"run":1,"along":5,"across":"span","diameter":4},{"run":2,"along":"span / 2","across":15,"diameter":5}]}
+```
+
+Inspect `punches` with `maccad_get_sheet_metal`. Each entry includes its persistent ID, evaluated dimensions and `flatCenter` as [X, Y] in millimeters. The exported CUT circles use those centers whether the solid is folded or flat. See the [Cygnus example](../Examples/README.md#48-cygnus-vent-bridge).
+
 ### Inspect and export bend stations
 
 Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.

@@ -5,13 +5,37 @@ import MacCadSketch
 /// Positive bends turn from +X toward +Z. Width lies along +Y.
 public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public static let maxBends = 16
+    public static let maxPunches = 64
+
+    /// A round cut on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
+    public struct Punch: Identifiable, Equatable, Codable, Sendable {
+        public let id: CADID
+        public let run: Int
+        public let along, across, diameter: Double
+
+        public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double) {
+            self.id = id
+            self.run = run
+            self.along = along
+            self.across = across
+            self.diameter = diameter
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter"])
+            try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"), diameter: c.get("diameter"))
+        }
+    }
+
+    private let punches: [Punch]?
+    public var roundPunches: [Punch] { punches ?? [] }
     public let width, thickness, insideRadius, kFactor: Double
     public let runs: [Double]
     public let bendDegrees: [Double]
     public let flat: Bool
 
     public init(width: Double, thickness: Double, insideRadius: Double, kFactor: Double,
-                runs: [Double], bendDegrees: [Double], flat: Bool = false) throws {
+                runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = []) throws {
         guard (0.01...100_000).contains(width), (0.01...1000).contains(thickness),
               (0.01...10_000).contains(insideRadius) else {
             throw ModelInputError("Enter a positive sheet width, thickness and inside radius of at least 0.01 mm.", fields: .amount)
@@ -26,6 +50,23 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) }) else {
             throw ModelInputError("Bend angles must be 1° to 179° in either direction.", fields: .profile)
         }
+        guard punches.count <= Self.maxPunches, Set(punches.map(\.id)).count == punches.count else {
+            throw ModelInputError("Use up to 64 distinct sheet punches.", fields: .profile)
+        }
+        for (i, punch) in punches.enumerated() {
+            let margin = punch.diameter / 2 + 0.01
+            guard (1...runs.count).contains(punch.run), punch.diameter >= 0.02,
+                  punch.along >= margin, punch.along <= runs[punch.run - 1] - margin,
+                  punch.across >= margin, punch.across <= width - margin else {
+                throw ModelInputError("Punch \(i + 1) needs a diameter of at least 0.02 mm and 0.01 mm clearance to edges and bend tangencies.", fields: .profile)
+            }
+            for other in punches.prefix(i) where other.run == punch.run {
+                guard hypot(punch.along - other.along, punch.across - other.across) >= margin + other.diameter / 2 else {
+                    throw ModelInputError("Punch \(i + 1) needs 0.01 mm clearance from other punches on run \(punch.run).", fields: .profile)
+                }
+            }
+        }
+        self.punches = punches.isEmpty ? nil : punches
         self.width = width
         self.thickness = thickness
         self.insideRadius = insideRadius
@@ -39,9 +80,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat"])
+        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches"])
         try self.init(width: c.get("width"), thickness: c.get("thickness"), insideRadius: c.get("insideRadius"),
-                      kFactor: c.get("kFactor"), runs: c.get("runs"), bendDegrees: c.get("bendDegrees"), flat: c.get("flat"))
+                      kFactor: c.get("kFactor"), runs: c.get("runs"), bendDegrees: c.get("bendDegrees"), flat: c.get("flat"),
+                      punches: c.getPresent("punches") ?? [])
     }
 
     public var allowances: [Double] {
@@ -81,7 +123,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
     /// Construct both skins of a tangent line/arc chain. Neutral-axis allowance
     /// affects the blank only; the formed radii are independent of K.
-    func profile(id: CADID) -> SketchDraft {
+    func profile(id: CADID) -> (section: SketchDraft, frames: [SketchFrame]) {
+        var frames = [SketchFrame]()
         var curves: [SketchEntity] = []
         func add(_ curve: Curve, _ label: String) {
             let state = flat ? "flat" : "folded"
@@ -94,6 +137,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         var top = Point2(0, thickness)
         add(.line(top, foot), "start")
         for (i, length) in lengths.enumerated() {
+            frames.append(SketchFrame(origin: SIMD3(foot.x, 0, foot.y),
+                                      xDirection: SIMD3(cos(heading), 0, sin(heading)), yDirection: SIMD3(0, 1, 0)))
             let delta = Point2(cos(heading), sin(heading)) * length
             add(.line(foot, foot + delta), "a/\(i)")
             add(.line(top + delta, top), "b/\(i)")
@@ -113,13 +158,47 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             heading += angle
         }
         add(.line(foot, top), "end")
-        return SketchDraft(entities: curves)
+        return (SketchDraft(entities: curves), frames)
+    }
+
+    public var flatPunchCenters: [Point2] {
+        let starts = [0.0] + bendStations.map(\.end)
+        return roundPunches.map { Point2(starts[$0.run - 1] + $0.along, $0.across) }
+    }
+
+    func makeSolid(id: CADID, using geometry: GeometryService) async throws -> Solid {
+        let layout = profile(id: id)
+        let parts = try await geometry.extrude(layout.section, frame: SketchFrame(.xz), start: -width, distance: width)
+        guard parts.count == 1, let body = parts.first else {
+            throw GeometryFailure(.invalidInput, "The sheet must form one continuous strip.", fields: .profile)
+        }
+        guard !roundPunches.isEmpty else { return body.solid }
+
+        let centers = flat ? flatPunchCenters : roundPunches.map { Point2($0.along, $0.across) }
+        var tools = [Solid]()
+        for (punch, center) in zip(roundPunches, centers) {
+            try Task.checkCancellation()
+            let frame = layout.frames[flat ? 0 : punch.run - 1]
+            let circle = SketchEntity(.circle(center: center, radius: punch.diameter / 2),
+                                      id: .derived(from: "sheet/\(id)/punch/\(punch.id)"))
+            // Stop at the two skins so a close return flange cannot be punched through as well.
+            let solids = try await geometry.extrude(SketchDraft(entities: [circle]), frame: frame, distance: thickness)
+            guard solids.count == 1, let tool = solids.first else {
+                throw GeometryFailure(.invalidInput, "Check the punch on run \(punch.run).", fields: .profile)
+            }
+            tools.append(tool.solid)
+        }
+        return try await geometry.cut(body.solid, with: tools)
     }
 
     public func flatDXF(includeBends: Bool) throws -> Data {
         let corners = [Point2.zero, Point2(flatLength, 0), Point2(flatLength, width), Point2(0, width)]
         var curves = corners.indices.map { Curve.line(corners[$0], corners[($0 + 1) % 4]) }
         var layers = Array(repeating: SketchDXF.Layer.cut, count: 4)
+        for (punch, center) in zip(roundPunches, flatPunchCenters) {
+            curves.append(.circle(center: center, radius: punch.diameter / 2))
+            layers.append(.cut)
+        }
         if includeBends {
             for (x, degrees) in zip(bendCenters, bendDegrees) {
                 curves.append(.line(Point2(x, 0), Point2(x, width)))

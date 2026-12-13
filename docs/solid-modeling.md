@@ -439,6 +439,17 @@ Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). 
 
 The strip supports up to 16 parallel bends with a shared radius and thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
+### Punch holes in a folded sheet
+
+Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on the developed blank. Run 1 is the first straight segment. Each bend starts the next run at its outgoing tangent. For a 20 mm first run and 60 mm width, enter run 1, **Along** 10 mm, **Across** 30 mm and **Diameter** 6 mm to center a hole on that first panel.
+
+- **Along** measures from the start of the selected straight run. **Across** measures from the Y = 0 edge. Diameter and both positions accept named length formulas.
+- A punch cuts through its own wall only. It follows that wall as you edit bend angles. When unfolded, its center moves by the lengths and allowances of all preceding runs and bends.
+- Place up to 64 punches. The minimum diameter is 0.02 mm. Keep 0.01 mm or more between hole edges and clear of sheet edges and bend tangencies. These are model limits. Check actual clearances against your tooling.
+- Move or remove the punches on a run before removing its preceding bend. To remove a single hole, click the minus beside its row. Click **Done**, preview the result and apply the feature.
+
+Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
+
 ### Read a bend table
 
 Edit a Sheet Metal feature and open **Bend Table…** beneath the form selector. The table follows the current inputs and uses document units. Read rows from the start of the first straight run, the same edge as X = 0 in the flat DXF.
