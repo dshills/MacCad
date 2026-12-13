@@ -25,7 +25,8 @@ extension MacCadMCP {
     private static let rackFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "baseThickness": .rackBase,
         "leftExtension": .rackLeftExtension, "rightExtension": .rackRightExtension,
-        "toothThinning": .gearThinning, "travel": .rackTravel, "pressureAngleDegrees": .gearPressure
+        "toothThinning": .gearThinning, "travel": .rackTravel, "pressureAngleDegrees": .gearPressure,
+        "helixAngleDegrees": .gearHelix
     ]
 
     private static let coilFields: [String: ModelInputError.Field] = [
@@ -100,7 +101,13 @@ extension MacCadMCP {
         let extensionLength: Object = ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
         arguments["leftExtension"] = extensionLength
         arguments["rightExtension"] = extensionLength
-        return tool("gear_rack", "Preview a gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match both module and pressure angle on mating parts. baseThickness extends below the roots. travel sets the X midpoint of the toothed span. leftExtension and rightExtension add plain mounting stock to the base along −X and +X without shifting teeth. toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Travel, both extensions and thinning default to zero. The preview reports basePitchMM, toothedLengthMM, overall lengthMM and signed leftEndMM and rightEndMM. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
+        let helix = GearRackParameters.helixAngleRange
+        arguments["helixAngleDegrees"] = ["type": "number", "minimum": helix.lowerBound * 180 / .pi,
+                                          "maximum": helix.upperBound * 180 / .pi,
+                                          "description": "Signed tooth angle from +Z toward +X, matching a +Y pinion with aligned +Z."] as Object
+        arguments["herringbone"] = ["type": "boolean", "default": false,
+                                    "description": "Reverse the helix at mid-width to return the teeth to their starting X coordinates."] as Object
+        return tool("gear_rack", "Preview a gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match transverse module and pressure angle. For a pinion on +Y with aligned +Z, use the same signed helixAngleDegrees (−45 to 45, default 0). Positive angles lean toward +X as Z increases. For joined chevrons set herringbone true on both parts. baseThickness extends below the roots. travel sets the X midpoint of the toothed span at Z=0. spanShiftMM gives the signed X shift over the full width or to mid-width on a herringbone rack. The backing automatically extends toward the shift. leftExtension and rightExtension add plain mounting stock to the base along −X and +X without shifting teeth. toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Travel, both extensions and thinning default to zero. The preview reports basePitchMM, toothedLengthMM, overall lengthMM and signed leftEndMM and rightEndMM. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth", "baseThickness"])
     }
 
@@ -125,12 +132,14 @@ extension MacCadMCP {
     }
 
     func gearRack(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        let helix: Double = try args.optional("helixAngleDegrees") ?? 0
         let rack = try GearRackParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), baseThickness: args.required("baseThickness"),
                                           toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0,
                                           pressureAngleRadians: gearPressureAngle(args),
                                           leftExtension: args.optional("leftExtension") ?? 0,
-                                          rightExtension: args.optional("rightExtension") ?? 0)
+                                          rightExtension: args.optional("rightExtension") ?? 0,
+                                          helixAngle: helix * .pi / 180, herringbone: args.optional("herringbone") ?? false)
         return try hardwareFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
     }
 

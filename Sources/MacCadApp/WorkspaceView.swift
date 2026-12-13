@@ -28,6 +28,14 @@ private extension SpurGearParameters {
     }
 }
 
+private extension GearRackParameters {
+    var toothStyle: String {
+        if herringbone { return "Herringbone" }
+        return helixAngle == 0 ? "Straight" : "Helical"
+    }
+    var shiftLabel: String { herringbone ? "Center Shift X" : "End Shift X" }
+}
+
 private extension FeatureRepeatParameters.Arrangement {
     var repeatTitle: String {
         switch self { case .linearX: "Linear X"; case .linearY: "Linear Y"; case .circular: "Circular" }
@@ -2144,9 +2152,12 @@ struct WorkspaceView: View {
             if p.isInternal { values.append(.init("Tip Diameter", .length(p.tipDiameter))) }
             return values
         case .gearRack(let p):
-            return [.init("Teeth", .count(p.teeth), input: .gearTeeth),
+            return [.init("Tooth Style", .text(p.toothStyle)),
+                    .init("Teeth", .count(p.teeth), input: .gearTeeth),
                     .init("Module", .length(p.module), input: .gearModule),
                     .init("Face Width", .length(p.faceWidth), input: .amount),
+                    .init("Helix Angle", .angle(p.helixAngle), input: .gearHelix),
+                    .init(p.shiftLabel, .length(p.spanShift)),
                     .init("Base Thickness", .length(p.baseThickness), input: .rackBase),
                     .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
                     .init("Travel", .length(p.travel), input: .rackTravel),
@@ -3533,22 +3544,40 @@ private struct NavigatorSidebarView: View {
 }
 
 private struct GearToothPreview: View {
-    let gear: SpurGearParameters
+    let helixAngle: Double
+    let herringbone: Bool
+    let heading: String
+    let detail: String
     let style: WorkspaceStyle
 
-    private var hand: String {
-        if gear.helixAngle == 0 { return "Straight teeth" }
-        if !gear.herringbone { return gear.gearTypeLabel }
-        return gear.helixAngle > 0 ? "Right-hand then left-hand" : "Left-hand then right-hand"
+    init(gear: SpurGearParameters, style: WorkspaceStyle) {
+        self.style = style
+        helixAngle = gear.helixAngle
+        herringbone = gear.herringbone
+        if helixAngle == 0 { heading = "Straight teeth" }
+        else if !herringbone { heading = gear.gearTypeLabel }
+        else { heading = helixAngle > 0 ? "Right-hand then left-hand" : "Left-hand then right-hand" }
+        let face = "\(Dimensions.formatAngle(gear.faceTwist))° face twist"
+        detail = herringbone ? "\(Dimensions.formatAngle(gear.centerTwist))° center twist · \(face)" : face
+    }
+
+    init(rack: GearRackParameters, unit: LengthUnit, style: WorkspaceStyle) {
+        self.style = style
+        helixAngle = rack.helixAngle
+        herringbone = rack.herringbone
+        if helixAngle == 0 { heading = "Straight teeth" }
+        else if herringbone { heading = helixAngle > 0 ? "Right then left" : "Left then right" }
+        else { heading = helixAngle > 0 ? "Leans right" : "Leans left" }
+        let shift = (rack.spanShift > 0 ? "+" : "") + unit.formatEditableLength(rack.spanShift)
+        detail = "\(rack.shiftLabel)  \(shift)"
     }
 
     var body: some View {
-        let herringbone = gear.herringbone
-        let slope = CGFloat(tan(gear.helixAngle))
+        let slope = CGFloat(tan(helixAngle))
         let tint = style.linear
         HStack(spacing: 8) {
             Canvas { context, size in
-                // Unwrap the pitch cylinder with +Z up and positive rotation to the right.
+                // The unwrapped pinion and its mating rack both lean right for a positive angle.
                 let offset = size.height / 2 * slope
                 var teeth = Path()
                 for i in -5...5 {
@@ -3570,17 +3599,13 @@ private struct GearToothPreview: View {
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(hand).fontWeight(.medium)
-                if herringbone {
-                    Text("\(Dimensions.formatAngle(gear.centerTwist))° center twist · \(Dimensions.formatAngle(gear.faceTwist))° face twist")
-                } else {
-                    Text("\(Dimensions.formatAngle(gear.faceTwist))° face twist")
-                }
+                Text(heading).fontWeight(.medium)
+                Text(detail)
             }.fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption).monospacedDigit()
         .accessibilityElement(children: .combine)
-        .help("Unwrapped pitch cylinder. Read from the bottom to the top along +Z. Positive twist is counterclockwise as seen from +Z.")
+        .help("Read from the bottom to the top along +Z. Positive angles lean right.")
     }
 }
 
@@ -6243,7 +6268,7 @@ private struct ModelingInspectorView: View {
             .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
         labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
             .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
-        Text(rack || command.internalGear ? "Use the same module and pressure angle on both mating parts."
+        Text(command.internalGear ? "Use the same module and pressure angle on both mating parts."
              : "Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
@@ -6385,12 +6410,22 @@ private struct ModelingInspectorView: View {
         let result = Result { try command.resolvedGearRack(unit: unit) }
         return VStack(alignment: .leading, spacing: 8) {
             gearSizeFields
+            gearHelixControls
+            if case .success(let rack) = result, rack.herringbone || rack.helixAngle != 0 {
+                GearToothPreview(rack: rack, unit: unit, style: style)
+            }
+            Text("For a pinion above the rack (+Y) with its axis along +Z, use the same signed helix angle.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if command.herringbone {
+                Text("The teeth shift to the center of the face width, then return to their starting X positions.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             labeledDimension("Base Thickness (\(unit.rawValue))", label: "Rack base thickness", input: .rackBase, maxWidth: 130)
                 .help("Distance from the tooth roots to the bottom of the rack.")
             toothThinningField
             labeledDimension("Travel (\(unit.rawValue))", label: "Rack travel", input: .rackTravel, maxWidth: 130)
                 .help("Move the rack along X. One circular pitch moves the rack by one tooth.")
-            Text("Travel sets the X coordinate of the tooth run’s center. The pitch line stays at Y = 0 and the teeth point along +Y.")
+            Text("Travel centers the tooth run at this X coordinate on the start face (Z = 0). The pitch line stays at Y = 0 and the teeth point along +Y.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             Text("Mounting Extensions").font(.subheadline.weight(.medium))
@@ -6398,7 +6433,7 @@ private struct ModelingInspectorView: View {
                 .help("Extend the base toward −X. Enter 0 for no extension.")
             labeledDimension("Right Extension (\(unit.rawValue))", label: "Right extension", input: .rackRightExtension, maxWidth: 130)
                 .help("Extend the base toward +X. Enter 0 for no extension.")
-            Text("Add flat mounting surfaces at tooth-root height. The teeth stay in place.")
+            Text("The base grows automatically to support shifted teeth. Extensions add flat mounting surfaces beyond that length.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             switch result {
@@ -6422,14 +6457,20 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    @ViewBuilder private func gearHelixField(_ gear: SpurGearParameters?) -> some View {
+    @ViewBuilder private var gearHelixControls: some View {
         let unit = document.unit
-        let limit = command.gearHelixLimit(unit: unit)
+        let rack = command.kind == .gearRack
         labeledDimension("Helix Angle (°)", label: "Helix angle", input: .gearHelix, maxWidth: 130)
-            .help("Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix starts counterclockwise.")
+            .help(rack ? "Enter −45° to 45°. Positive angles lean from +Z toward +X. Use 0° for straight teeth."
+                  : "Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix starts counterclockwise.")
         Toggle("Herringbone", isOn: Binding(get: { command.herringbone }, set: { enabled in
             document.changeCommand(livePreview: true) { $0.setHerringbone(enabled, unit: unit) }
-        })).help("Reverse the helix at the center so both end faces have the same phase.")
+        })).help("Reverse the helix at the center so the teeth line up at both ends of the face width.")
+    }
+
+    @ViewBuilder private func gearHelixField(_ gear: SpurGearParameters?) -> some View {
+        let limit = command.gearHelixLimit(unit: document.unit)
+        gearHelixControls
         if let gear, gear.herringbone || gear.helixAngle != 0 {
             GearToothPreview(gear: gear, style: style)
         }

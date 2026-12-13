@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Mesh a herringbone rack | [Straighten the teeth on Kochab](#183-kochab-rack-drive) | [Helical racks](../docs/solid-modeling.md#mesh-a-helical-rack) |
 | Reverse a herringbone gear | [Change the hand on Rotanev](#182-rotanev-herringbone-drive) | [Herringbone gears](../docs/solid-modeling.md#make-a-herringbone-gear) |
 | Fit helical gears | [Straighten the Mirzam drive](#181-mirzam-helical-drive) | [Helical gears](../docs/solid-modeling.md#mesh-two-helical-gears) |
 | Twist a hollow loft | [Turn the columns on Thalassa](#180-thalassa-twist-column) | [Twist a polygon loft](../docs/solid-modeling.md#twist-a-polygon-loft) |
@@ -2300,3 +2301,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Chevron**. Look at the front of **Center**, the brass 24-tooth wheel. Each tooth changes direction halfway across its **26 mm** width.
 2. Open **Model → Parameters…**. Change `helix` from **28 deg** to **−28 deg** and choose **Preview → Apply**. The two 18-tooth steel pinions reverse along with the wheel. The top and bottom of each tooth stay put.
 3. Measure clearance between **Center** and **West**. In both saved and reversed positions, expect approximately **0.118 mm** with zero overlap.
+
+### 183 Kochab Rack Drive
+
+[Editable drive](183%20Kochab%20Rack%20Drive.maccad) · [Helical racks](../docs/solid-modeling.md#mesh-a-helical-rack) · [MCP](../docs/mcp.md#mesh-a-helical-rack)
+
+| 24° herringbone | Straight teeth |
+| --- | --- |
+| [![Two steel pinions engaging a brass herringbone rack on a cobalt base](screenshots/183-kochab.png)](screenshots/183-kochab.png) | [![The same mechanism with a shorter brass backing and straight teeth](screenshots/183-kochab-straight.png)](screenshots/183-kochab-straight.png) |
+
+1. Open a copy and recall **Chevron**. Follow a tooth across the brass **Rack**. It shifts **4.452 mm** along +X at mid-width and returns to its starting position.
+2. In **Model → Parameters…**, change `helix` from **24 deg** to **0 deg** and choose **Preview → Apply**. The rack and both pinions straighten together. Recall **Front guides** to see where the right end of the backing retracts by **4.452 mm**.
+3. Measure clearance between **Rack** and either **West** or **East**. Expect **0.121 mm** at 24° and **0.132 mm** at 0°, with zero overlap in both positions.

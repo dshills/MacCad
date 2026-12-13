@@ -1,7 +1,7 @@
 import Foundation
 import MacCadSketch
 
-/// Straight rack for an unshifted spur gear of the same module and pressure angle.
+/// Rack for an unshifted pinion of the same transverse module and pressure angle.
 /// The pitch line runs along sketch X at Y = 0. Teeth point toward +Y.
 public struct GearRackParameters: Codable, Equatable, Sendable {
     public static let teethRange = 2...120
@@ -12,6 +12,7 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
     public static let extensionRange = 0.0...1000.0
     public static let pressureAngle = SpurGearParameters.pressureAngle
     public static let pressureAngleRange = SpurGearParameters.pressureAngleRange
+    public static let helixAngleRange = SpurGearParameters.helixAngleRange
 
     public let teeth: Int
     public let module: Double
@@ -26,19 +27,23 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
     /// Extra backing beyond the toothed span at the left (−X) and right (+X) ends.
     public let leftExtension: Double
     public let rightExtension: Double
+    /// Signed angle from +Z toward +X at the start of the rack face.
+    public let helixAngle: Double
+    public let herringbone: Bool
+    public var spanShift: Double { (herringbone ? faceWidth / 2 : faceWidth) * tan(helixAngle) }
 
     public var circularPitch: Double { .pi * module }
     public var basePitch: Double { circularPitch * cos(pressureAngleRadians) }
     public var toothedLength: Double { Double(teeth) * circularPitch }
-    public var length: Double { toothedLength + leftExtension + rightExtension }
-    public var leftEnd: Double { travel - toothedLength / 2 - leftExtension }
-    public var rightEnd: Double { travel + toothedLength / 2 + rightExtension }
+    public var length: Double { toothedLength + leftExtension + rightExtension + abs(spanShift) }
+    public var leftEnd: Double { travel - toothedLength / 2 - leftExtension + min(0, spanShift) }
+    public var rightEnd: Double { travel + toothedLength / 2 + rightExtension + max(0, spanShift) }
     public var overallHeight: Double { baseThickness + 2.25 * module }
     public var pitchToothThickness: Double { circularPitch / 2 - toothThinning }
 
     public init(teeth: Int, module: Double, faceWidth: Double, baseThickness: Double,
                 toothThinning: Double = 0, travel: Double = 0, pressureAngleRadians: Double = Self.pressureAngle,
-                leftExtension: Double = 0, rightExtension: Double = 0) throws {
+                leftExtension: Double = 0, rightExtension: Double = 0, helixAngle: Double = 0, herringbone: Bool = false) throws {
         guard Self.teethRange.contains(teeth) else {
             throw ModelInputError("Choose 2 to 120 rack teeth.", fields: .gearTeeth)
         }
@@ -56,6 +61,9 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
                                                "Enter a left extension from 0 to 1,000 mm.", fields: .rackLeftExtension)
         self.rightExtension = try requireInRange(rightExtension, Self.extensionRange,
                                                 "Enter a right extension from 0 to 1,000 mm.", fields: .rackRightExtension)
+        self.helixAngle = try requireInRange(helixAngle, Self.helixAngleRange,
+                                            "Enter a helix angle from −45° to 45°.", fields: .gearHelix)
+        self.herringbone = herringbone
         // Check each tip and the unextended end land, half of a normal root gap.
         let slope = tan(pressureAngleRadians), minimum = SketchConstraint.linearDimensionRange.lowerBound
         guard pitchToothThickness - 2 * module * slope >= minimum,
@@ -67,13 +75,15 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "baseThickness", "toothThinning",
-                                                           "travel", "pressureAngleRadians", "leftExtension", "rightExtension"])
+                                                           "travel", "pressureAngleRadians", "leftExtension", "rightExtension",
+                                                           "helixAngle", "herringbone"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"), faceWidth: object.get("faceWidth"),
                       baseThickness: object.get("baseThickness"), toothThinning: object.getPresent("toothThinning") ?? 0,
                       travel: object.getPresent("travel") ?? 0,
                       pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
                       leftExtension: object.getPresent("leftExtension") ?? 0,
-                      rightExtension: object.getPresent("rightExtension") ?? 0)
+                      rightExtension: object.getPresent("rightExtension") ?? 0,
+                      helixAngle: object.getPresent("helixAngle") ?? 0, herringbone: object.getPresent("herringbone") ?? false)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -87,6 +97,8 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
         if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
         if leftExtension != 0 { try object.encode(leftExtension, forKey: "leftExtension") }
         if rightExtension != 0 { try object.encode(rightExtension, forKey: "rightExtension") }
+        if helixAngle != 0 { try object.encode(helixAngle, forKey: "helixAngle") }
+        if herringbone { try object.encode(true, forKey: "herringbone") }
     }
 
     func profile(id: CADID) throws -> SketchDraft {

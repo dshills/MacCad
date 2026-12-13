@@ -260,6 +260,7 @@ def check(client, scratch):
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
     check_gear_rack_extensions(client, scratch)
+    check_helical_rack(client, scratch)
     check_gear_pressure_angle(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
@@ -4144,6 +4145,7 @@ def check_gear_rack(client, scratch):
     record = plan["results"][-1]
     length = 16 * 2 * math.pi
     assert record["teeth"] == 16 and record["travelMM"] == -3 and record["baseThicknessMM"] == 4, record
+    assert not record["herringbone"] and record["helixAngleDegrees"] == record["spanShiftMM"] == 0
     assert math.isclose(record["lengthMM"], length) and math.isclose(record["circularPitchMM"], 2 * math.pi)
     assert math.isclose(record["pitchToothThicknessMM"], math.pi - 0.1) and record["overallHeightMM"] == 8.5
     applied = call("apply_plan", planId=plan["planId"])
@@ -4224,6 +4226,73 @@ def check_gear_rack_extensions(client, scratch):
     assert_body_bounds(longer, [left - 18, -6.5, 0], [right + 14, 2, 8])
     assert math.isclose(longer["volumeMM3"] - stock["volumeMM3"], 10 * 4 * 8)
     assert center_tip() == tip
+    call("save_document")
+    call("close_document")
+
+
+def check_helical_rack(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(angle):
+        return [dict(name="helix", kind="angle", formula=dict(text=f"{angle} deg", lengthUnit="mm"))]
+
+    rack = dict(teeth=9, module=2, faceWidth=12, baseThickness=4, travel=4, leftExtension=6, rightExtension=10)
+    invalid = client.request("tools/call", name="maccad_gear_rack", arguments=dict(
+        rack, document=doc, revision=0, helixAngleDegrees=45.1))
+    assert invalid["error"]["code"] == -32602
+    for bad in ["-46 deg", "24 mm"]:
+        trial = call("gear_rack", revision=0, **rack, formulas=dict(helixAngleDegrees=bad))
+        wait_for_plan(client, doc, trial, "failed")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(24))},
+        {"command": "maccad_gear_rack", "arguments": dict(rack, herringbone=True, formulas=dict(helixAngleDegrees="helix"))}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    gear = ready["results"][-1]
+    shift = 6 * math.tan(math.radians(24))
+    start, end = 4 - 9 * math.pi - 6, 4 + 9 * math.pi + 10
+    assert gear["herringbone"] and math.isclose(gear["helixAngleDegrees"], 24)
+    assert math.isclose(gear["spanShiftMM"], shift) and math.isclose(gear["toothedLengthMM"], 18 * math.pi)
+    assert math.isclose(gear["lengthMM"], end - start + shift)
+    assert math.isclose(gear["leftEndMM"], start) and math.isclose(gear["rightEndMM"], end + shift)
+
+    def check(result, dx, chevron=True):
+        body, = result["bodies"]
+        assert body["id"] == gear["bodyID"] and body["solidCount"] == 1
+        left, right = start + min(0, dx), end + max(0, dx)
+        assert_body_bounds(body, [left, -6.5, 0], [right, 2, 12], tolerance=1e-6)
+        slope = math.tan(math.radians(20))
+        tooth_area = 4.5 * (math.pi + 0.5 * slope)
+        assert math.isclose(body["volumeMM3"], 12 * (4 * (right - left) + 9 * tooth_area), rel_tol=1e-7)
+        # The middle tooth returns to its initial X at the back face only in chevron mode.
+        stations = [(0, 0), (12, 0 if chevron else dx)]
+        if chevron and dx:
+            stations.append((6, dx))
+        for z, delta in stations:
+            point = [4 + delta + math.pi / 2 - 2 * slope, 2, z]
+            call("get_topology", body=body["id"], kind="vertex", expectedCount=1,
+                 filter=dict(nearPointMM=point, withinMM=1e-5))
+
+    check(call("apply_plan", planId=ready["planId"]), shift)
+    path = str(scratch / "Herringbone rack.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    definition = call("get_model")["manifest"]["features"][-1]["parameters"]
+    assert definition["herringbone"] and math.isclose(definition["helixAngle"], math.radians(24))
+    straight = call("set_parameters", revision=opened["revision"], parameters=parameters(0))
+    check(straight, 0)
+    flipped = call("set_parameters", revision=straight["revision"], parameters=parameters(-24))
+    check(flipped, -shift)
+    edit = call("gear_rack", **rack, revision=flipped["revision"], replace=gear["featureID"],
+                helixAngleDegrees=-24, herringbone=False, formulas={})
+    single = wait_for_plan(client, doc, edit, "ready")["results"][0]
+    assert not single["herringbone"] and math.isclose(single["spanShiftMM"], -2 * shift)
+    assert math.isclose(single["leftEndMM"], start - 2 * shift) and math.isclose(single["rightEndMM"], end)
+    check(call("apply_plan", planId=edit["planId"]), -2 * shift, chevron=False)
     call("save_document")
     call("close_document")
 

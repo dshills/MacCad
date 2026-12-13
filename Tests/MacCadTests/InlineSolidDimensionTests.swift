@@ -309,6 +309,48 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(try pinion.resolvedSpurGear(unit: .inch).pressureAngleRadians, .pi / 8, accuracy: 1e-12)
     }
 
+    @MainActor func testRackHelixUsesThePinionSignAndUpdatesTheBackingAcrossUnits() throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        XCTAssertEqual(CommandSearch.Command.search("herringbone rack", in: doc).defaultCommand, .modeling(.gearRack))
+        let lean: Double = atan(0.5)
+        let values: [String: ParameterValue] = ["mesh_lean": .init(kind: .angle, value: lean)]
+        var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
+        draft.loadGearRack(nil, unit: .mm)
+        draft.amount = "12"
+        draft.rackTravel = "3"
+        draft.rackLeftExtension = "2"
+        draft.rackRightExtension = "4"
+        let straight = try draft.resolvedGearRack(unit: .mm)
+        draft.gearHelix = "mesh_lean"
+        draft.setHerringbone(true, unit: .mm)
+        let feature = try draft.feature(unit: .mm)
+        guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
+        let pinion = try SpurGearParameters(teeth: 24, module: 2, faceWidth: 12, helixAngle: lean, herringbone: true)
+        XCTAssertEqual(rack.spanShift, pinion.centerTwist * pinion.pitchDiameter / 2, accuracy: 1e-10)
+        XCTAssertEqual(rack.leftEnd, straight.leftEnd)
+        XCTAssertEqual(rack.rightEnd, straight.rightEnd + 3, accuracy: 1e-10)
+        let inline = InlineSolidDimension.fields(of: feature.parameters)
+        XCTAssertEqual(try XCTUnwrap(inline.first { $0.0 == .gearHelix }?.2), lean, accuracy: 1e-12)
+
+        var edit = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
+        edit.loadGearRack(rack, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        _ = try angle.scrub(to: -lean, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertNotNil(angle.linkedExpression(in: edit, unit: .inch))
+        edit.setHerringbone(false, unit: .inch)
+        let skewed = try edit.resolvedGearRack(unit: .inch)
+        XCTAssertEqual(skewed.spanShift, -6, accuracy: 1e-10)
+        XCTAssertEqual(skewed.leftEnd, straight.leftEnd - 6, accuracy: 1e-10)
+        XCTAssertEqual(skewed.rightEnd, straight.rightEnd)
+        XCTAssertEqual(skewed.length, straight.length + 6, accuracy: 1e-10)
+        edit.amount = "200 mm"
+        let wide = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(wide.bounds(at: -lean), GearRackParameters.helixAngleRange)
+    }
+
     func testGearRackExtensionsScrubIndependentlyAndKeepToothCenterAcrossUnits() throws {
         let values: [String: ParameterValue] = ["mount": .init(kind: .length, value: 12)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)

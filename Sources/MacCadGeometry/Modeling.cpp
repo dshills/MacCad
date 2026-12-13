@@ -2331,7 +2331,7 @@ private:
     bool preserveRims;
 };
 
-// A screw sweep preserves the same rim ancestry as a prism. The return
+// A gear or rack sweep preserves the same rim ancestry as a prism. The return
 // flank of a herringbone tooth has its own lateral identity. At the center
 // ridge, both halves contribute to the same edge or vertex.
 struct ProfileWallName { std::string source, lateral; };
@@ -4064,6 +4064,87 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
             return finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
                                       tolerance, 1e-6, false, std::nullopt, false, true, &names);
         } catch (const ProfileError &error) { return error.diagnostic(); }
+    });
+}
+
+MCGStatus mcg_helical_rack(const MCGCurve *curves, size_t count, double width, double shift, int herringbone,
+                           const char *startKey, const char *endKey, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A rack output is required."); }
+    *out = nullptr;
+    if (!curves || count < 12 || count > 4 * 120 + 4 || count % 4 || !startKey || !*startKey || !endKey || !*endKey) {
+        return status(MCG_INVALID_INPUT, "Supply a rack profile and both cap identifiers.", MCG_INPUT_PROFILE);
+    }
+    const double span = herringbone ? width / 2 : width;
+    if ((herringbone != 0 && herringbone != 1) || !(width >= 0.1 && width <= 1000 && std::abs(shift) <= span + 1e-12)) {
+        return status(MCG_INVALID_INPUT, "Use a rack width of 0.1–1,000 mm and a helix angle within ±45°.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        // The ordered rack outline begins with the bottom and right end.
+        // All corners except the four backing corners move by the same X
+        // displacement. Check both extremes to prove every end land survives.
+        const auto moving = [count](size_t i) { return i >= 3 && i < count - 1; };
+        const auto badProfile = status(MCG_INVALID_INPUT, "Use an ordered rack outline with a flat base and space at both ends.",
+                                       MCG_INPUT_PROFILE);
+        const auto bottom = curves[0].start, right = curves[1].start;
+        const double root = curves[2].start.y, tip = curves[4].start.y;
+        if (right.y != bottom.y || right.x != curves[2].start.x || bottom.x != curves[count - 1].start.x
+            || !loftOpeningFits(root - bottom.y) || !loftOpeningFits(tip - root)) { return badProfile; }
+        PolygonLoftRing near, far;
+        std::vector<gp_Pnt> peak;
+        double area = 0;
+        for (size_t i = 0; i < count; ++i) {
+            const auto &edge = curves[i];
+            const auto p = edge.start, q = curves[(i + 1) % count].start;
+            if (edge.kind != MCG_LINE || !localProfilePoint(p) || edge.end.x != q.x || edge.end.y != q.y
+                || (i >= 2 && p.y != (i % 4 < 2 ? tip : root))) { return badProfile; }
+            const double x = p.x + (moving(i) ? shift : 0);
+            if (i >= 2 && i < count - 1) {
+                if (!loftOpeningFits(p.x - q.x) || !loftOpeningFits(x - (q.x + (moving(i + 1) ? shift : 0)))) {
+                    return badProfile;
+                }
+                // Trapezoids above the backing underside. Only the lengths
+                // of the two end lands change, by opposite amounts.
+                area += (p.x - q.x) * ((p.y - bottom.y) + (q.y - bottom.y)) / 2;
+            }
+            near.corners.emplace_back(p.x, p.y, 0);
+            peak.emplace_back(x, p.y, span);
+            far.corners.emplace_back(herringbone ? p.x : x, p.y, width);
+        }
+        const auto planar = [](const PolygonLoftRing &ring, const gp_Dir &normal) {
+            return loftLoopCap<PolygonLoftRing>(gp_Pln(ring.corners.front(), normal), ring, nullptr);
+        };
+        const auto first = planar(near, gp_Dir(0, 0, -1)), last = planar(far, gp_Dir(0, 0, 1));
+        const auto failed = status(MCG_INVALID_SHAPE, "OCCT could not form a planar rack face.");
+        if (first.IsNull() || last.IsNull()) { return failed; }
+        std::vector<AnalyticBoundaryFace> faces{{first, startKey, 0}, {last, endKey, 1}};
+        std::vector<ProfileWallName> names;
+        const auto &a = near.corners, &b = far.corners;
+        for (size_t i = 0; i < count; ++i) {
+            const size_t j = (i + 1) % count;
+            const auto source = profileKey(curves[i]);
+            const auto addWall = [&](const TopoDS_Face &face, bool returning = false) {
+                if (face.IsNull()) { return false; }
+                names.push_back({source, returning ? source + "/return" : source});
+                faces.push_back({face, subshapeKey("profile", "lateral", names.back().lateral)});
+                return true;
+            };
+            if (!herringbone || (!moving(i) && !moving(j))) {
+                if (!addWall(loftQuadrilateral({a[i], a[j], b[j], b[i]}))) { return failed; }
+            } else if (a[i].Y() == a[j].Y()) {
+                // A crest or land is one plane, even across the reversal.
+                PolygonLoftRing land{{a[i], a[j]}};
+                if (moving(j)) { land.corners.push_back(peak[j]); }
+                land.corners.push_back(b[j]);
+                land.corners.push_back(b[i]);
+                if (moving(i)) { land.corners.push_back(peak[i]); }
+                if (!addWall(planar(land, gp_Dir(0, 1, 0)))) { return failed; }
+            } else {
+                if (!addWall(loftQuadrilateral({a[i], a[j], peak[j], peak[i]}))
+                    || !addWall(loftQuadrilateral({peak[i], peak[j], b[j], b[i]}), true)) { return failed; }
+            }
+        }
+        return finishAnalyticBody(faces, area * width, "helical-rack", startKey, out,
+                                  tolerance, 1e-6, false, std::nullopt, false, true, &names);
     });
 }
 

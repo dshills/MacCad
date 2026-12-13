@@ -681,7 +681,7 @@ extension Feature.Parameters {
         case .gearRack:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
                     (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length), (.gearPressure, .angle),
-                    (.rackLeftExtension, .length), (.rackRightExtension, .length)]
+                    (.rackLeftExtension, .length), (.rackRightExtension, .length), (.gearHelix, .angle)]
         case .spurGear(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = [
                 (.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
@@ -966,7 +966,8 @@ extension Feature.Parameters {
                                                     travel: value(.rackTravel, p.travel),
                                                     pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
                                                     leftExtension: value(.rackLeftExtension, p.leftExtension),
-                                                    rightExtension: value(.rackRightExtension, p.rightExtension)))
+                                                    rightExtension: value(.rackRightExtension, p.rightExtension),
+                                                    helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),

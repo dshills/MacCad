@@ -1938,6 +1938,9 @@ struct MacCadMCP {
             receipt["baseThicknessMM"] = rack.baseThickness
             receipt["toothThinningMM"] = rack.toothThinning
             receipt["travelMM"] = rack.travel
+            receipt["helixAngleDegrees"] = rack.helixAngle * 180 / .pi
+            receipt["herringbone"] = rack.herringbone
+            receipt["spanShiftMM"] = rack.spanShift
             receipt["circularPitchMM"] = rack.circularPitch
             receipt["basePitchMM"] = rack.basePitch
             receipt["pitchToothThicknessMM"] = rack.pitchToothThickness

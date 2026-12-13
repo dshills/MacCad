@@ -155,6 +155,10 @@ MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, doub
 // or, for a herringbone gear, to the midpoint before returning to zero.
 MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone,
                            const char *startKey, const char *endKey, MCGShape **out);
+// Ordered XY rack outline starting with the bottom and right end. Teeth
+// shift in X to the far end or the herringbone midpoint. The backing is fixed.
+MCGStatus mcg_helical_rack(const MCGCurve *curves, size_t count, double width, double shift, int herringbone,
+                           const char *startKey, const char *endKey, MCGShape **out);
 MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                               double distance, double draftAngle, MCGSweepMode mode, MCGSolids **out);
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,

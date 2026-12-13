@@ -2056,15 +2056,24 @@ public final class GeometryService: Sendable {
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
         try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.spurGearOutputKey(for: id),
-                            twist: parameters.spanTwist, herringbone: parameters.herringbone)
+                            path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
     }
 
     func gearRack(_ parameters: GearRackParameters, id: CADID) async throws -> Solid {
-        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.gearRackOutputKey(for: id))
+        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.gearRackOutputKey(for: id),
+                            path: .translate(parameters.spanShift), herringbone: parameters.herringbone)
     }
 
-    private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, twist: Double = 0,
-                           herringbone: Bool = false) async throws -> Solid {
+    private enum ToothPath: Sendable {
+        case rotate(Double), translate(Double)
+
+        var isStraight: Bool {
+            switch self { case .rotate(let angle): angle == 0; case .translate(let distance): distance == 0 }
+        }
+    }
+
+    private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, path: ToothPath,
+                           herringbone: Bool) async throws -> Solid {
         // A tooth-count edit changes the profile hash. Key the two end faces
         // by feature so attachments still resolve when the number of teeth changes.
         func key(_ side: String) -> String {
@@ -2072,12 +2081,19 @@ public final class GeometryService: Sendable {
             return "shape/\(bytes.sha256Hex)"
         }
         let caps = SweepCapKeys(start: key("start"), end: key("end"))
-        if twist != 0 {
+        if !path.isStraight {
             return try await run {
                 let curves = profile.entities.compactMap(\.nativeProfileCurve)
                 return try caps.start.withCString { start in
                     try caps.end.withCString { end in
-                        try self.makeSolid { mcg_helical_gear(curves, curves.count, width, twist, herringbone ? 1 : 0, start, end, $0) }
+                        try self.makeSolid { out in
+                            switch path {
+                            case .rotate(let angle):
+                                mcg_helical_gear(curves, curves.count, width, angle, herringbone ? 1 : 0, start, end, out)
+                            case .translate(let shift):
+                                mcg_helical_rack(curves, curves.count, width, shift, herringbone ? 1 : 0, start, end, out)
+                            }
+                        }
                     }
                 }
             }

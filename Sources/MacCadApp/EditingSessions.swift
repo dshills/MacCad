@@ -1566,6 +1566,7 @@ struct ModelCommand: Equatable {
     }
 
     func gearHelixLimit(unit: LengthUnit) -> Double {
+        if kind == .gearRack { return GearRackParameters.helixAngleRange.upperBound }
         guard let teeth = try? fields.count(gearTeeth, field: .gearTeeth, unit: unit), gearTeethRange.contains(teeth),
               let module = try? dimensionValue(.gearModule, unit: unit), SpurGearParameters.moduleRange.contains(module),
               let width = try? dimensionValue(.amount, unit: unit), SpurGearParameters.faceWidthRange.contains(width)
@@ -1593,7 +1594,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func setHerringbone(_ enabled: Bool, unit: LengthUnit) {
-        guard kind == .spurGear, !internalGear, enabled != herringbone else { return }
+        guard kind.usesGearDimensions, !internalGear, enabled != herringbone else { return }
         herringbone = enabled
         if enabled {
             // Only seed a literal zero. A driving expression can pass through straight teeth.
@@ -1648,6 +1649,8 @@ struct ModelCommand: Equatable {
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
+        herringbone = parameters?.herringbone ?? false
+        suggestedHelix = nil
         gearTeeth = String(parameters?.teeth ?? 20)
         fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
         fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
@@ -1656,6 +1659,7 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.travel ?? 0, for: .rackTravel, unit: unit)
         fields.setLoaded(parameters?.leftExtension ?? 0, for: .rackLeftExtension, unit: unit)
         fields.setLoaded(parameters?.rightExtension ?? 0, for: .rackRightExtension, unit: unit)
+        fields.setLoaded(parameters?.helixAngle ?? 0, for: .gearHelix, ofAngle: true, unit: unit)
         fields.setLoaded(parameters?.pressureAngleRadians ?? GearRackParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
     }
@@ -1669,7 +1673,8 @@ struct ModelCommand: Equatable {
                                travel: dimensionValue(.rackTravel, unit: unit),
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                leftExtension: dimensionValue(.rackLeftExtension, unit: unit),
-                               rightExtension: dimensionValue(.rackRightExtension, unit: unit))
+                               rightExtension: dimensionValue(.rackRightExtension, unit: unit),
+                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone)
     }
 
     var coilDiameter: String { get { fields[.coilDiameter] } set { fields[.coilDiameter] = newValue } }
@@ -3408,7 +3413,7 @@ struct ModelNumericInput {
             guard command.kind == .spurGear else { return nil }
             self.init(field, .angle, SpurGearParameters.phaseRange)
         case .gearHelix:
-            guard command.kind == .spurGear, !command.internalGear else { return nil }
+            guard command.kind.usesGearDimensions, !command.internalGear else { return nil }
             let limit = command.gearHelixLimit(unit: unit)
             self.init(field, .angle, -limit...limit)
         case .gearPressure:

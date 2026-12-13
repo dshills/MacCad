@@ -9,7 +9,8 @@ final class GearRackTests: XCTestCase {
     func testGearRackWireFormatAndDimensionLimits() throws {
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4,
-                                          toothThinning: 0.1, travel: -12.5, leftExtension: 7.5, rightExtension: 1000)
+                                          toothThinning: 0.1, travel: -12.5, leftExtension: 7.5, rightExtension: 1000,
+                                          helixAngle: -.pi / 4, herringbone: true)
         let data = try encoder.encode(rack)
         XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: data), rack)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -18,6 +19,7 @@ final class GearRackTests: XCTestCase {
             ("faceWidth", 1001, .amount), ("baseThickness", 0, .rackBase), ("baseThickness", 1001, .rackBase),
             ("toothThinning", -0.01, .gearThinning), ("toothThinning", 0.51, .gearThinning),
             ("travel", -10_001, .rackTravel), ("travel", 10_001, .rackTravel),
+            ("helixAngle", .pi / 4 + 0.001, .gearHelix),
             ("leftExtension", -0.01, .rackLeftExtension), ("leftExtension", 1000.01, .rackLeftExtension),
             ("rightExtension", -0.01, .rackRightExtension), ("rightExtension", 1000.01, .rackRightExtension),
             ("pressureAngleRadians", 14 * .pi / 180, .gearPressure), ("pressureAngleRadians", 26 * .pi / 180, .gearPressure)
@@ -30,7 +32,8 @@ final class GearRackTests: XCTestCase {
                 XCTAssertEqual((error as? ModelInputError)?.fields, [field])
             }
         }
-        for key in ["toothThinning", "travel", "pressureAngleRadians", "leftExtension", "rightExtension", "extra"] {
+        for key in ["toothThinning", "travel", "pressureAngleRadians", "leftExtension", "rightExtension",
+                    "helixAngle", "herringbone", "extra"] {
             var bad = record
             bad[key] = NSNull()
             let bytes = try JSONSerialization.data(withJSONObject: bad)
@@ -42,6 +45,38 @@ final class GearRackTests: XCTestCase {
         let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: defaults) as? [String: Any]).keys
         XCTAssertEqual(Set(keys), ["teeth", "module", "faceWidth", "baseThickness"])
         XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: defaults), standard)
+    }
+
+    func testSlantedRackSectionsTrackEachHandAndKeepSquareBacking() async throws {
+        let id = CADID(), service = geometry
+        func rack(_ slope: Double, mirrored: Bool) throws -> GearRackParameters {
+            try GearRackParameters(teeth: 6, module: 2, faceWidth: 12, baseThickness: 4, travel: 3,
+                                   leftExtension: 1, rightExtension: 2, helixAngle: atan(slope), herringbone: mirrored)
+        }
+        let straight = try rack(0, mirrored: false)
+        let baseline = try await service.scene(for: service.gearRack(straight, id: id))
+        guard case .line(_, let tip) = try straight.profile(id: id).entities[3].curve else {
+            return XCTFail("Expected a line up to the first tip.")
+        }
+        for (slope, mirrored) in [(0.5, false), (-0.5, true)] {
+            let parameters = try rack(slope, mirrored: mirrored)
+            let solid = try await service.gearRack(parameters, id: id)
+            let scene = try await service.scene(for: solid)
+            let shift = mirrored ? -3.0 : 6.0
+            assertSolid(scene.properties, volume: baseline.properties.volume + abs(shift) * 12 * 4,
+                        min: SIMD3(straight.leftEnd + min(0, shift), -6.5, 0),
+                        max: SIMD3(straight.rightEnd + max(0, shift), 2, 12))
+            let references = Set(scene.mesh.faceReferences.values)
+            XCTAssertEqual(references.count, (mirrored ? 6 : 4) * parameters.teeth + 6)
+            XCTAssertTrue(Set(baseline.mesh.faceReferences.values).isSubset(of: references))
+            for z in [3.0, 9.0] {
+                let cut = try await service.section(of: solid, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+                let mesh = try XCTUnwrap(cut).mesh
+                let target = SIMD3(tip.x + slope * (mirrored ? min(z, 12 - z) : z), tip.y, z)
+                let error = mesh.vertices.map { simd_distance($0.position + mesh.origin, target) }.min()
+                XCTAssertLessThan(try XCTUnwrap(error), 1e-6)
+            }
+        }
     }
 
     func testRackMountingExtensionsPreserveToothGeometryAndFaceReferences() async throws {

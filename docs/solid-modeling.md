@@ -359,11 +359,22 @@ In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), thr
 1. Press **Command-K** and choose **Gear Rack**. The rack lies along X with the pitch line at Y = 0. The teeth face +Y. **Face Width** extends along +Z.
 2. Set **Teeth** (2–120) and **Module** (0.5–5 mm). Each pitch is π times the module. **Toothed Length** is the tooth count times the pitch. Even counts center a gap and odd counts center a tooth.
 3. Enter **Base Thickness** for the material below the roots. The tooth tips sit one module above the pitch line and the roots sit 1.25 modules below it. **Tooth Thinning** reduces the tooth width at the pitch line.
-4. Enter **Travel** to shift the center of the toothed span along X. A positive value moves it right in Top view. Preview and apply.
+4. Enter **Travel** to position the center of the toothed span at Z = 0. A positive value moves it right in Top view. Leave **Helix Angle** at zero for straight teeth. Preview and apply.
 
 Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and [pressure angle](#match-pressure-angles). Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
 
 The rack has straight flanks and sharp roots. A parameter edit sets one position. Check for collisions at the positions you need. See the [MCP example](mcp.md#create-and-edit-a-gear-rack) for the same setup with one rack.
+
+### Mesh a helical rack
+
+In [Kochab Rack Drive](../Examples/README.md#183-kochab-rack-drive), one angle controls the brass rack and both pinions. Open a copy and recall **Chevron** to inspect the V-shaped teeth.
+
+1. Set **Helix Angle** between −45° and 45°. With the pinion on the +Y side and both widths along +Z, give the rack and pinion the **same signed angle**. A positive angle moves a rack tooth toward +X as Z increases. At the bottom of the pinion the tooth moves in the same direction.
+2. For a single helix, **End Shift X** is the face width times the tangent of the angle. For a chevron, select **Herringbone** on both parts and match their widths and starting planes. The tooth reverses at half width and returns to its starting X. At 24° over a 20 mm face, **Center Shift X** is 4.452 mm.
+3. Check **Overall Length** before adding mounting holes. The backing stays square and grows by the absolute shift on the side the teeth lean toward. The two [mounting extensions](#extend-a-gear-rack) add stock beyond that envelope.
+4. Change `helix` to `0 deg` in **Model → Parameters…**. The teeth straighten and the backing shortens from 120.983 to 116.531 mm. The pinion centers stay fixed. Check clearance between the rack and each pinion at the new setting.
+
+See [Mesh a helical rack through MCP](mcp.md#mesh-a-helical-rack) for a scripted example.
 
 ### Extend a gear rack
 

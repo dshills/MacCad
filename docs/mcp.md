@@ -995,7 +995,7 @@ Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`.
 
 ### Create and edit a gear rack
 
-Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of the midpoint of the toothed span. With an even tooth count a gap sits at that midpoint.
+Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X midpoint of the toothed span at Z = 0. With an even tooth count a gap sits at that midpoint.
 
 This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and share a 25° [pressure angle](#match-the-pressure-angle). The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
 
@@ -1019,13 +1019,37 @@ In the rack's result, `circularPitchMM` is π × module, about 6.2832 mm. The ra
 
 Both previews report `basePitchMM` of about 5.6945 mm. Change `mesh_angle` to 20° using `maccad_set_parameters`. The base pitch increases to about 5.9043 mm on both parts while the pinion stays at the same center distance.
 
-Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all rack dimensions, including [mounting extensions](#extend-a-gear-rack). Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
+Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all rack dimensions, including [mounting extensions](#extend-a-gear-rack). Use a unitless number for `teeth`, angles for `pressureAngleDegrees` and [`helixAngleDegrees`](#mesh-a-helical-rack), and lengths for the others.
 
 To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
 
+#### Mesh a helical rack
+
+Open a copy of [Kochab Rack Drive](../Examples/README.md#183-kochab-rack-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `helix` from 24° to 0°. Apply the ready plan. The chevrons straighten and the backing shortens as the extra stock for the angled teeth disappears.
+
+With the pinion on the rack's +Y side and both +Z axes aligned, use the **same signed helix angle** for the rack and pinion. Match their transverse module and pressure angle. For a [herringbone pinion](#make-a-herringbone-gear), set `herringbone: true` on both parts and align the centers of their face widths.
+
+To inspect the rack alone, pass these steps to `maccad_preview_plan` in an empty document.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"helix","kind":"angle","formula":{"text":"24 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_gear_rack","arguments":{
+    "teeth":9,"module":2,"faceWidth":12,"baseThickness":4,"travel":4,
+    "leftExtension":6,"rightExtension":10,"herringbone":true,
+    "formulas":{"helixAngleDegrees":"helix"}}}
+]
+```
+
+The angle runs from +Z toward +X and accepts −45° to +45°. In this example `spanShiftMM` is 6 × tan(24°), about +2.671 mm. The middle tooth starts at X = 4 mm, reaches X = 6.671 mm halfway across, and returns to X = 4 mm at Z = 12 mm. The backing grows to the right. Including both mounting extensions, `lengthMM` is about 75.220 mm. At 0° it drops to 72.549 mm.
+
+For a single helix, set `herringbone: false` (the default). The shift then spans the whole face width. Try `helixAngleDegrees: -24` with `"formulas":{}` in a replacement. The teeth shift about 5.343 mm toward −X, so `leftEndMM` moves left while `rightEndMM` stays at its straight-rack coordinate. The tooth count and `toothedLengthMM` stay fixed.
+
 #### Extend a gear rack
 
-Use `leftExtension` and `rightExtension` to leave flat stock for mounting holes beyond the teeth. Each adds 0–1,000 mm of base along −X or +X, respectively. Both default to zero. The teeth stay centered at `travel` even when one end is longer.
+Use `leftExtension` and `rightExtension` to leave flat stock for mounting holes beyond the teeth. Each adds 0–1,000 mm of base along −X or +X, respectively. Both default to zero. The teeth at Z = 0 stay centered at `travel` even when one end is longer.
 
 Try these steps in an empty document. The middle tooth sits at X = 4 mm.
 
