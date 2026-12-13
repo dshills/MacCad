@@ -158,7 +158,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          openDroppedProject: ((URL) -> Bool)? = nil,
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
-         startsTutorial: Bool = false, templateName: String? = nil, untitledName: String = "Untitled") {
+         startsTutorial: Bool = false, templateName: String? = nil, untitledName: String = "Untitled",
+         attachWorkspace: Bool = !Application.backgroundTests) {
         self.sceneDocument = document
         self.templateName = templateName
         self.save = save
@@ -177,7 +178,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.minSize = NSSize(width: 790, height: 460)
         // A background MCP document keeps its normal window lifetime, but
         // renders on demand without attaching the interactive workspace.
-        if Application.backgroundTests { return }
+        if !attachWorkspace { return }
         window.contentViewController = NSHostingController(rootView:
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },

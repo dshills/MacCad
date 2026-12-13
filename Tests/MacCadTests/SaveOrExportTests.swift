@@ -10,10 +10,21 @@ final class SaveOrExportTests: XCTestCase {
     @MainActor func testCommandSearchOpensNativePanelAndCancelKeepsDocumentUnchanged() async throws {
         let document = try makeDocument()
         let original = document.part.package.manifest
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil },
+                                        attachWorkspace: true)
         defer { controller.close(); document.cancelOperations() }
         let window = try XCTUnwrap(controller.window)
-        controller.showWindow(nil)
+        if Application.backgroundTests {
+            // SwiftUI needs an ordered host to present its real sheets. Keep
+            // the entire parent and sheet outside all attached displays.
+            let right = NSScreen.screens.map { $0.frame.maxX }.max() ?? 0
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.setFrameOrigin(NSPoint(x: right + window.frame.width, y: 0))
+            window.orderBack(nil)
+        } else {
+            controller.showWindow(nil)
+        }
         document.showCommandSearch()
         try await waitUntil(iterations: 600) { window.attachedSheet != nil }
         let search = try XCTUnwrap(window.attachedSheet)
