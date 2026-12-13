@@ -8184,7 +8184,14 @@ MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endM
                                               false, std::nullopt, false, true);
         std::unique_ptr<MCGShape> result(built);
         if (cancelled()) { return stopped; }
-        if (check.code == MCG_OK) { *out = result.release(); }
+        if (check.code == MCG_OK) {
+            // Bound the centerline's second derivative per radian, including taper and changing lead.
+            const auto bend = std::hypot(std::max(radius, endRadius), 2 * slope, riseSlope);
+            MCGShape::CoilGrid grid{angle, wire, bend + wire, {}};
+            for (size_t i = 0; i < faces.size(); ++i) { grid.faces[i] = result->tags[i].ordinal; }
+            result->coilGrid = grid;
+            *out = result.release();
+        }
         return check;
     });
 }
@@ -12467,9 +12474,21 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     }
     mapHistory(*result, operation, {&target});
     if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
-    if (!target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {
+    if (target.coilGrid || !target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {
         const auto originalFaces = mapShapes(target.solid, TopAbs_FACE),
                    transformedFaces = mapShapes(result->solid, TopAbs_FACE);
+        if (target.coilGrid) {
+            auto grid = *target.coilGrid;
+            const auto scale = std::abs(transform.ScaleFactor());
+            grid.wireRadius *= scale;
+            grid.bendScale *= scale;
+            for (auto &key : grid.faces) {
+                if (!key) { continue; }
+                key = transformedFaces.FindIndex(operation.ModifiedShape(originalFaces(static_cast<int>(key))));
+                if (!key) { return status(MCG_KERNEL_ERROR, "Could not map a transformed coil face."); }
+            }
+            result->coilGrid = grid;
+        }
         const auto mapFaces = [&](const std::vector<uint32_t> &source, std::vector<uint32_t> &destination) {
             for (const auto face : source) {
                 const auto mapped = transformedFaces.FindIndex(operation.ModifiedShape(originalFaces(static_cast<int>(face))));

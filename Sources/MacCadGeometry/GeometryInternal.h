@@ -75,6 +75,12 @@ struct MCGShape {
     std::vector<FaceLineage> faceLineage;        // One unchanged key per face with unique direct ancestry.
     std::optional<double> rigidVolume;          // Verified source volume preserved by a direct unit rigid transform.
     std::optional<PrismEnvelope> prismEnvelope; // The finished solid is contained in this original straight extrusion.
+    // Only intact coils have two complete circular end sections and untrimmed walls.
+    struct CoilGrid {
+        double angle, wireRadius, bendScale;
+        std::array<uint32_t, 4> faces; // Start, end, outside, optional bore (one-based).
+    };
+    std::optional<CoilGrid> coilGrid;
     struct CachePtr {
         mutable std::unique_ptr<ShapeLookupCache> ptr;
         CachePtr() = default;

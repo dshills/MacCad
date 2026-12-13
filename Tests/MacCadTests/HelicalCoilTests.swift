@@ -6,6 +6,52 @@ import XCTest
 @testable import MacCadCore
 
 final class HelicalCoilTests: XCTestCase {
+    func testTwinHelixWallsFollowTheirNormalsAndExportAsClosedTubes() async throws {
+        let service = geometry
+        for phase in [0.0, Double.pi] {
+            // Almach, example 163. Both phases previously had faces spanning the bore.
+            let parameters = try HelicalCoilParameters(meanDiameter: 80, wireDiameter: 9, pitch: 26, turns: 4,
+                                                      phase: phase, wallThickness: 1.4, endMeanDiameter: 32)
+            let tube = try await service.helicalCoil(parameters, id: CADID())
+            let mesh = try await service.mesh(for: tube)
+            XCTAssertEqual(mesh.freeformFaceKeys.count, 2)
+            let rims = mesh.edges.filter(\.isCircular)
+            XCTAssertEqual(rims.count, 4)
+            XCTAssertTrue(rims.allSatisfy { !$0.displayIndices.isEmpty })
+            var minimumAlignment = 1.0
+            for i in stride(from: 0, to: mesh.indices.count, by: 3) {
+                let a = mesh.vertices[Int(mesh.indices[i])]
+                let b = mesh.vertices[Int(mesh.indices[i + 1])]
+                let c = mesh.vertices[Int(mesh.indices[i + 2])]
+                let normal = simd_normalize(simd_cross(b.position - a.position, c.position - a.position))
+                for vertex in [a, b, c] {
+                    let alignment = simd_dot(normal, SIMD3<Double>(vertex.normal))
+                    guard alignment.isFinite else { return XCTFail("Degenerate coil facet") }
+                    minimumAlignment = min(minimumAlignment, alignment)
+                }
+            }
+            XCTAssertGreaterThan(minimumAlignment, cos(0.25))
+            let limited = try await service.refinedDisplayMesh(for: tube, linear: 0.01, angular: 0.1,
+                                                               maximumTriangleCount: 100_000)
+            XCTAssertNil(limited)
+            let stl = try await service.verifiedSTL(for: tube)
+            XCTAssertLessThanOrEqual(stl.triangleCount, 100_000)
+            let volume = Double.pi * (4.5 * 4.5 - 3.1 * 3.1) * parameters.wireLength
+            XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
+        }
+    }
+
+    func testPlacedVariablePitchWireHasClosedEndCaps() async throws {
+        let service = geometry
+        let p = try HelicalCoilParameters(meanDiameter: 30, wireDiameter: 4, pitch: 7, turns: 2.25,
+                                          hand: .left, endMeanDiameter: 44, endPitch: 12)
+        let wire = try await service.helicalCoil(p, id: CADID())
+        let placed = try await service.transform(wire, by: .init(rotation: SIMD3(0.35, 0.7, 0), translation: SIMD3(10, 20, 30)))
+        let stl = try await service.verifiedSTL(for: placed)
+        let volume = 4 * Double.pi * p.wireLength
+        XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
+    }
+
     func testVariablePitchChecksBothEndsAndKeepsASharedEndFormulaAtEqualPitch() throws {
         func coil(_ end: Double, _ count: Double = 4) throws -> HelicalCoilParameters {
             try .init(meanDiameter: 20, wireDiameter: 4, pitch: 6, turns: count, endPitch: end)

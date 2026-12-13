@@ -1109,12 +1109,95 @@ struct DisplayMeshLimit {
 
 MCGStatus cancelledTessellation() { return status(MCG_CANCELLED, "The display tessellation was canceled."); }
 
-template <typename Append>
-MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append,
-                          const DisplayMeshLimit &limit = {}) {
-    if (limit.cancelled()) { return cancelledTessellation(); }
-    // OCCT stores triangulations on the shape. Mesh a private topological copy.
-    BRepBuilderAPI_Copy copy(shape.solid, true, false);
+// A coil wall is one closed-U spline spanning many turns. Unstructured UV
+// triangulation can bridge the bore or an entire bend. Join neighboring rings
+// instead, with identical subdivisions for the two walls and their end caps.
+MCGStatus meshCoil(const MCGShape::CoilGrid &grid, const ShapeMap &faces, const BRepBuilderAPI_Copy &copy,
+                   const IMeshTools_Parameters &parameters, const DisplayMeshLimit &limit) {
+    const bool hollow = grid.faces[3] != 0;
+    // Reserve half the linear error for each direction (sagitta <= R * step^2 / 8).
+    // Also limit the change of normal along a chord, even on very small sections.
+    const auto step = [&](double scale) {
+        return std::min({0.5 * parameters.Angle, 2 * std::sqrt(parameters.Deflection / scale), kPi / 12});
+    };
+    const double sides = std::ceil(kTwoPi / step(grid.wireRadius));
+    const double spans = std::ceil(grid.angle / step(grid.bendScale));
+    const double count = (hollow ? 4 : 2) * sides * (spans + 1);
+    if (count > std::numeric_limits<int>::max() || (limit.maximumTriangleCount && count > limit.maximumTriangleCount)) {
+        return status(MCG_MESH_BUDGET_EXCEEDED, "The coil exceeds its triangle budget.");
+    }
+    const int n = static_cast<int>(sides), rows = static_cast<int>(spans);
+    const auto faceAt = [&](int i) { return TopoDS::Face(copy.ModifiedShape(faces(static_cast<int>(grid.faces[i])))); };
+    BRep_Builder builder;
+    std::array<std::vector<gp_Pnt>, 2> rims;
+    for (int wall = 0; wall < (hollow ? 2 : 1); ++wall) {
+        const auto face = faceAt(2 + wall);
+        TopLoc_Location location;
+        const auto &surface = BRep_Tool::Surface(face, location);
+        double u0, u1, v0, v1;
+        surface->Bounds(u0, u1, v0, v1);
+        const occ::handle<Poly_Triangulation> mesh = new Poly_Triangulation(n * (rows + 1), 2 * n * rows, true);
+        int triangle = 0;
+        for (int j = 0; j <= rows; ++j) {
+            if (limit.cancelled()) { return cancelledTessellation(); }
+            const double v = v0 + (v1 - v0) * j / rows;
+            for (int i = 0; i < n; ++i) {
+                const double u = u0 + (u1 - u0) * i / n;
+                const auto point = surface->Value(u, v);
+                const int a = j * n + i + 1, b = j * n + (i + 1) % n + 1;
+                mesh->SetNode(a, point);
+                mesh->SetUVNode(a, gp_Pnt2d(u, v));
+                if (j == 0 || j == rows) {
+                    rims[j == rows].push_back(point.Transformed(location.Transformation()));
+                }
+                if (j == rows) { continue; }
+                mesh->SetTriangle(++triangle, Poly_Triangle(a, b, b + n));
+                mesh->SetTriangle(++triangle, Poly_Triangle(a, b + n, a + n));
+            }
+        }
+        builder.UpdateFace(face, mesh);
+    }
+    // Reuse the actual end nodes, including at the wrap. Independent circle
+    // sampling would leave cracks when facets are rounded to Float32 for STL.
+    for (int end = 0; end < 2; ++end) {
+        if (limit.cancelled()) { return cancelledTessellation(); }
+        const auto face = faceAt(end);
+        const auto &points = rims[end];
+        const auto local = face.Location().Transformation().Inverted();
+        const auto plane = BRepAdaptor_Surface(face).Plane();
+        const auto normal = plane.Axis().Direction();
+        const occ::handle<Poly_Triangulation> cap =
+            new Poly_Triangulation(hollow ? 2 * n : n + 1, hollow ? 2 * n : n, false, true);
+        for (int i = 0; i < static_cast<int>(points.size()); ++i) { cap->SetNode(i + 1, points[i].Transformed(local)); }
+        for (int i = 1; i <= cap->NbNodes(); ++i) { cap->SetNormal(i, normal.Transformed(local)); }
+        const bool flip = gp_Vec(points[0], points[1]).Crossed(gp_Vec(points[0], points[n / 2])).Dot(normal) < 0;
+        int triangle = 0;
+        const auto add = [&](int a, int b, int c) {
+            cap->SetTriangle(++triangle, flip ? Poly_Triangle(a, c, b) : Poly_Triangle(a, b, c));
+        };
+        for (int i = 0; i < n; ++i) {
+            const int a = i + 1, b = (i + 1) % n + 1;
+            if (hollow) {
+                add(a, b, b + n);
+                add(a, b + n, a + n);
+            } else { add(a, b, n + 1); }
+        }
+        builder.UpdateFace(face, cap);
+        for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+            const auto edge = TopoDS::Edge(edges.Current());
+            const auto circle = BRepAdaptor_Curve(edge).Circle();
+            if (!hollow) { cap->SetNode(n + 1, circle.Location().Transformed(local)); }
+            const int offset = hollow && circle.Radius() < grid.wireRadius - Precision::Confusion() ? n : 0;
+            const occ::handle<Poly_PolygonOnTriangulation> polygon = new Poly_PolygonOnTriangulation(n + 1, false);
+            for (int i = 0; i <= n; ++i) { polygon->SetNode(i + 1, offset + i % n + 1); }
+            builder.UpdateEdge(edge, polygon, cap, face.Location());
+        }
+    }
+    return status();
+}
+
+MCGStatus meshFaces(const MCGShape &shape, BRepBuilderAPI_Copy &copy, const IMeshTools_Parameters &parameters,
+                    const DisplayMeshLimit &limit) {
     BRepMesh_IncrementalMesh mesher;
     mesher.SetShape(copy.Shape());
     auto &meshParameters = mesher.ChangeParameters();
@@ -1137,7 +1220,19 @@ MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &pa
     else { mesher.Perform(context, limit.progress->Start()); }
     if (limit.cancelled() || (mesher.GetStatusFlags() & IMeshData_UserBreak)) { return cancelledTessellation(); }
     if (!mesher.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the shape."); }
+    return status();
+}
+
+template <typename Append>
+MCGStatus tessellateFaces(const MCGShape &shape, const IMeshTools_Parameters &parameters, Append append,
+                          const DisplayMeshLimit &limit = {}) {
+    if (limit.cancelled()) { return cancelledTessellation(); }
+    // OCCT stores triangulations on the shape. Mesh a private topological copy.
+    BRepBuilderAPI_Copy copy(shape.solid, true, false);
     const auto faces = mapShapes(shape.solid, TopAbs_FACE);
+    const auto result = shape.coilGrid ? meshCoil(*shape.coilGrid, faces, copy, parameters, limit)
+                                       : meshFaces(shape, copy, parameters, limit);
+    if (result.code != MCG_OK) { return result; }
     if (limit.maximumTriangleCount != 0) {
         // Count before packing positions, normals, and boundary polylines.
         size_t remaining = limit.maximumTriangleCount;
