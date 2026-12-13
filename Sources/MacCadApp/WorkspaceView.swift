@@ -1887,9 +1887,11 @@ struct WorkspaceView: View {
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
+            let sweep: [FeatureValue] = [.init("Axis", .text(axis)), .init("Direction", .text(r.symmetric ? "Symmetric" : "One Direction")),
+                                         .init(r.symmetric ? "Total Angle" : "Angle", .angle(r.angle), input: .amount),
+                                         .init("Result", .text(r.mode.title))]
             return thinWallValues(r.thinWallThickness, placement: r.thinWallPlacement) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
-                + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
-                + profileScopeValues(feature) + patternValues(r.pattern)
+                + sweep + profileScopeValues(feature) + patternValues(r.pattern)
         case .repeatFeature(let repeatParameters):
             let sourceName = feature.repeatSourceID.flatMap { id in
                 document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name
@@ -3334,6 +3336,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
+                        else if command.kind == .revolve { revolveAngleFields }
                         else if command.isToFace { sweepEndFaceFields }
                         else if command.usesTwoSidedDepth { twoSidedDepthFields }
                         else if command.kind != .loft && command.kind != .sweep && !command.isThroughCut { modelAmount }
@@ -3493,6 +3496,10 @@ private struct ModelingInspectorView: View {
         }
         if command.kind == .revolve {
             revolveAxisFields
+            Picker("Direction", selection: field(\.revolveSymmetric)) {
+                Text("One Direction").tag(false)
+                Text("Symmetric").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("revolve-direction")
         } else {
             if command.acceptsSweepExtent {
                 Picker("Start", selection: Binding(get: { command.usesStartOffset }, set: document.setUsesStartOffset)) {
@@ -4332,6 +4339,29 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private var revolveAngleFields: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            modelAmount
+            if command.revolveSymmetric {
+                let angle = try? command.dimensionValue(.amount, unit: document.unit)
+                if let angle, abs(angle) == 2 * .pi {
+                    Text("A full turn keeps the seam on the sketch plane. Enter a smaller angle to see both ends.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    if let angle, (1e-6..<(2 * Double.pi)).contains(abs(angle)) {
+                        LabeledContent("Start → End", value: "\(ModelCommand.angleText(-angle / 2))° → \(ModelCommand.angleText(angle / 2))°")
+                            .monospacedDigit().foregroundStyle(style.count)
+                    }
+                    Text("Half the angle sweeps to each side of the sketch. A negative angle swaps the start and end while keeping the same material.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if document.showsModelInputs, !document.viewportRevolveEndGuides.isEmpty {
+                        Text("Amber outlines mark the two limits of the sweep.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
     private var twoSidedDepthFields: some View {
         let unit = document.unit.rawValue
         return VStack(alignment: .leading, spacing: 7) {
@@ -4786,7 +4816,7 @@ private struct ModelingInspectorView: View {
             case .circular: circularPatternFields
             }
             if command.kind == .revolve, command.patternKind != .none {
-                Text("Each copy moves the profile and its construction axis together.").font(.caption).foregroundStyle(.secondary)
+                Text("Each copy moves the profile and its revolve axis together.").font(.caption).foregroundStyle(.secondary)
             }
             if command.patternKind != .none {
                 if let hole = command.hole { patternPositions(hole.omittedPositions, bodies: false) }

@@ -532,7 +532,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             || displayedHoleSelectionGuide != holeSelectionGuide || displayedTheme != modelTheme
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements || explodedChanged
         let layout = exploded ? nil : document.viewportSketchPatternLayout
-        let guides = exploded ? [] : (layout == nil ? document.viewportExtrusionStartGuide : []) + document.viewportExtrusionEndGuides
+        let guides = exploded ? [] : (layout == nil ? document.viewportExtrusionStartGuide : [])
+            + document.viewportExtrusionEndGuides + document.viewportRevolveEndGuides
         if layout != sketchPatternLayout || guides != extrusionGuides {
             sketchPatternLayout = layout; extrusionGuides = guides; sketchProjection = nil
         }

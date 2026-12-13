@@ -3131,6 +3131,23 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    var viewportRevolveEndGuides: [ViewportSketch] {
+        guard showsModelInputs, let command, command.kind == .revolve, command.revolveSymmetric,
+              let angle = try? command.dimensionValue(.amount, unit: unit), (1e-6..<(2 * Double.pi)).contains(abs(angle)),
+              let profile = command.profile, let sketch = authoringPart.sketches[profile],
+              let axis = revolveAxisGuide(for: command, sketch: sketch),
+              case .line(let start, let end) = axis.curve else { return [] }
+        let manifest = authoringPart.package.manifest
+        let owner = manifest.features.first { $0.id == profile }?.componentID
+        let frame = viewportFrame(sketch.frame, owner: owner, manifest: manifest)
+        let curves = commandProfileCurves(from: sketch.solution.sketch, command: command)
+        guard let first = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: -angle / 2),
+              let last = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: angle / 2) else { return [] }
+        return [first, last].flatMap { limit in
+            curves.map { ViewportSketch(reference: .init(profile: profile, entity: $0.id, isAxis: false), curve: $0.curve, frame: limit) }
+        }
+    }
+
     private func extrusionStartFrame(for command: ModelCommand, from frame: SketchFrame) -> SketchFrame? {
         try? ExtrudeParameters.startFrame(from: frame, offset: command.extrusionStartOffset(unit: unit))
     }
@@ -4410,7 +4427,7 @@ final class SceneDocument: ObservableObject {
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
-        for sketch in viewportSketches + viewportExtrusionStartGuide + viewportExtrusionEndGuides {
+        for sketch in viewportSketches + viewportExtrusionStartGuide + viewportExtrusionEndGuides + viewportRevolveEndGuides {
             for point in sketch.extentPoints(in: section) { bounds.include(point) }
         }
         for datum in sketchSupportDatums { for point in datum.corners { bounds.include(SIMD3<Double>(point)) } }
@@ -8182,6 +8199,15 @@ final class SceneDocument: ObservableObject {
     func beginThinExtrude() { if canBegin(.extrude) { beginCommand(.extrude); setUsesThinWall(true) } }
     func beginThinRevolve() { if canBegin(.revolve) { beginCommand(.revolve); setUsesThinWall(true) } }
 
+    func beginSymmetricRevolve() {
+        guard canBegin(.revolve) else { return }
+        beginCommand(.revolve)
+        changeCommand {
+            $0.revolveSymmetric = true
+            $0.amount = ModelCommand.angleText(.pi / 2)
+        }
+    }
+
     func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
         authoringPart.leadScrewParameters(for: version)
     }
@@ -9490,6 +9516,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
+            draft.revolveSymmetric = p.symmetric
             draft.loadThinWall(p.thinWallThickness, placement: p.thinWallPlacement, anchor: p.thinWallAnchor, unit: unit)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil

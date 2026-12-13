@@ -200,6 +200,7 @@ def check(client, scratch):
     check_sweep(client, scratch)
     check_thin_extrude(client, scratch)
     check_thin_revolve(client, scratch)
+    check_symmetric_revolve(client, scratch)
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
@@ -511,6 +512,41 @@ def check_thin_revolve(client, scratch):
     call("close_document")
     reopened = client.call("open_document", path=dest)
     assert reopened["bodies"] == [thicker]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_symmetric_revolve(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def angle(revision, degrees):
+        parameter = dict(name="sector_angle", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))
+        return call("set_parameters", revision=revision, parameters=[parameter])
+
+    profile = call("create_sketch", revision=0, plane="XZ", shape="rectangle", origin=[9, 0], width=2, height=8)
+    named = angle(profile["revision"], 120)
+    preview = call("revolve", revision=named["revision"], sketch=profile["feature"]["id"], axis=dict(type="sketchY"),
+                   angleDegrees=90, angleFormula="sector_angle", symmetric=True)
+    ready = wait_for_plan(client, doc, preview, "ready")
+    applied = call("apply_plan", planId=ready["planId"])
+    (sector,) = applied["bodies"]
+    # The 120° sector spans ±60° about the XZ plane.
+    y = 11 * math.sin(math.radians(60))
+    assert_body_bounds(sector, [4.5, -y, 0], [11, y, 8])
+    volume = 8 * math.pi * (11**2 - 9**2)
+    assert math.isclose(sector["volumeMM3"], volume / 3)
+    (half,) = angle(applied["revision"], -180)["bodies"]
+    assert half["id"] == sector["id"] and math.isclose(half["volumeMM3"], volume / 2)
+    assert_body_bounds(half, [0, -11, 0], [11, 11, 8])
+    dest = str(scratch / "Symmetric revolve.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == [half]
+    saved = client.call("get_model", document=reopened["id"])["manifest"]["features"][-1]["parameters"]
+    assert saved["symmetric"] is True and math.isclose(saved["angle"], -math.pi), saved
     client.call("close_document", document=reopened["id"])
 
 

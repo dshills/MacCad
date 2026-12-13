@@ -1214,6 +1214,7 @@ struct ModelCommand: Equatable {
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
     var axis: CADID?, revolveAxisSource = RevolveAxisSource.constructionLine, revolveAxisEdge: EdgeSlot?
+    var revolveSymmetric = false
     var booleanTools: [BodyVersion] = [], operation = BooleanOperation.union, keepBooleanTool = false
     var storedTransform: RigidTransform? {
         didSet {
@@ -1776,6 +1777,7 @@ struct ModelCommand: Equatable {
         case .fillet where variableFillet: "Start Radius"
         case .fillet: "Radius"
         case .chamfer where usesChamferReferenceFace: "Reference face distance"
+        case .revolve where revolveSymmetric: "Total angle (degrees)"
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
@@ -1976,7 +1978,8 @@ struct ModelCommand: Equatable {
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
                                   pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
                                   thinWallThickness: try resolvedThinWallThickness(unit: unit),
-                                  thinWallPlacement: activeThinWallPlacement, thinWallAnchor: activeThinWallAnchor))
+                                  thinWallPlacement: activeThinWallPlacement, thinWallAnchor: activeThinWallAnchor,
+                                  symmetric: revolveSymmetric))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {

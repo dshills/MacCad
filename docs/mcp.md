@@ -949,6 +949,12 @@ Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `ki
 
 For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
 
+#### Center a revolve on the sketch
+
+Set `"symmetric":true` on `maccad_revolve` to split the total signed angle equally across the sketch plane. For example, `{"axis":{"type":"sketchY"},"angleDegrees":120,"symmetric":true}` sweeps from −60° to +60°. Changing the angle to −120° swaps the start and end faces and covers the same sector. A named `angleFormula` also sets the total angle.
+
+Omit `symmetric` or set it to `false` to start at the sketch and sweep the entire angle in one direction. Full turns of ±360° keep the seam at the sketch in either mode.
+
 #### Revolve a thin wall
 
 Set `thinWallThickness` on `maccad_revolve` for a wall along one open or closed chain of lines and tangent arcs, or one circle. Use the whole path and omit `profileCurves` and `profileRegion`. Keep the widened profile clear of the axis. Signed angles, axis choices and Join or Cut target selection work as above.

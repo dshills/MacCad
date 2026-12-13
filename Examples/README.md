@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Center a partial turn | [Widen six curved shoes](#141-deneb-segmented-chuck) | [Symmetric Revolve](../docs/solid-modeling.md#center-a-revolve-on-the-sketch) |
 | Keep both fits fixed | [Change six concentric tube pairs](#140-elara-heat-exchanger) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-path-gets-material) |
 | Revolve an open path | [Thicken a rolled inlet](#139-altair-rolled-bellmouth) | [Thin Revolve](../docs/solid-modeling.md#revolve-a-thin-wall) |
 | Control several radii on an edge | [Reshape both sides of a grip](#138-lyra-contour-grip) | [Add fillet stations](../docs/solid-modeling.md#vary-the-radius-at-several-stations) |
@@ -1728,3 +1729,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. **Fixed bore** revolves a vertical line with **Wall Side → Right**. **Fixed envelope** extrudes a circle with **Wall Side → Inside**.
 2. In **Model → Parameters…**, change `tube_wall` from **2 to 5 mm**. Each copper feed tube grows outward by 3 mm while its jacket grows inward by 3 mm.
 3. Inspect the six pairs from above. Each radial gap narrows from **7 to 1 mm**. The feed bore stays at **Ø14 mm** and the jacket stays at **Ø36 mm**. The exercise checks geometry and clearance only.
+
+### 141 Deneb Segmented Chuck
+
+[Editable chuck](141%20Deneb%20Segmented%20Chuck.maccad) · [Center a revolve on the sketch](../docs/solid-modeling.md#center-a-revolve-on-the-sketch) · [MCP](../docs/mcp.md#center-a-revolve-on-the-sketch)
+
+| 36° shoes | 54° shoes |
+| --- | --- |
+| [![Six blue shoes with copper pads around a stepped hub](screenshots/141-deneb.png)](screenshots/141-deneb.png) | [![Wider shoes nearly close the gaps around the same hub](screenshots/141-deneb-closed.png)](screenshots/141-deneb-closed.png) |
+
+1. Open a copy. Edit **Arc shoe** and choose **Show Inputs**. The sketch lies midway between the two amber outlines, 18° from each end.
+2. In **Model → Parameters…**, change `shoe_arc` from **36° to 54°**. Each shoe extends another 9° at both ends. The copper pads widen with the shoes, and the black locators stay centered.
+3. Look down from **Top**. The nearest gap between adjacent blue shoes drops from **18.30 to 4.61 mm**. This edit changes the shoe geometry in a fixed assembly.

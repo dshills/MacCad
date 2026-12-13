@@ -7,6 +7,104 @@ import XCTest
 @testable import MacCadCore
 
 final class ScopedRevolveCutTests: XCTestCase {
+    @MainActor func testSymmetricRevolveSwapsDirectedCapsAndRestoresThemAfterAFullTurn() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let axis = try await referenceAxis(in: history)
+        let profile = try await turningProfile(in: history)
+        func angle(_ degrees: Int) throws -> DocumentParameter {
+            .init(name: "sector_angle", kind: .angle, formula: try .init("\(degrees) deg", unit: .mm))
+        }
+        try await setParameters([angle(90)], in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectFeature(profile.id)
+        document.beginCommand(.revolve)
+        XCTAssertEqual(document.command?.revolveSymmetric, false)
+        document.setRevolveAxisSource(.referenceEdge)
+        document.setRevolveAxisEdge(axis.owner, key: axis.key)
+        await document.applyCommand { $0.amount = "sector_angle"; $0.revolveSymmetric = true }
+        let turn = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(turn.parameters, .revolve(.init(angle: .pi / 2, axis: .referenceEdge, symmetric: true)))
+        let caps = try XCTUnwrap(turn.outputs.first?.sweepCaps)
+        let initial = try bodyFor(turn.id, in: document.part)
+        document.editFeature(turn.id)
+        XCTAssertEqual(document.command?.revolveSymmetric, true)
+        XCTAssertEqual(document.command?.amount, "sector_angle")
+        document.cancelCommand()
+
+        // The reference edge is parallel to Z through x = 4. Its directed sense can vary.
+        func checkSector(_ body: EvaluatedBody, positive: Bool) async throws {
+            let c = sqrt(0.5)
+            let sign = (axis.angle > 0) == positive ? 1.0 : -1.0
+            assertSolid(body.scene.properties, volume: 28 * .pi,
+                        min: SIMD3(4 + 3 * c, -5 * c, -1), max: SIMD3(9, 5 * c, 6))
+            let start = try await service.frame(of: caps.start, on: body.scene.solid)
+            let end = try await service.frame(of: caps.end, on: body.scene.solid)
+            assertDistance(start.normal, SIMD3(-c, -sign * c, 0), accuracy: 1e-8)
+            assertDistance(end.normal, SIMD3(-c, sign * c, 0), accuracy: 1e-8)
+        }
+        try await checkSector(initial, positive: true)
+        history.open(try await history.prepareOpen(document.part.package))
+        try await setParameters([angle(-90)], in: history, checkDownstream: true)
+        let reversed = try bodyFor(turn.id, in: history)
+        try await checkSector(reversed, positive: false)
+        let support = try await service.frame(of: caps.start, on: reversed.scene.solid)
+        let detail = try SketchDraft.rectangle(.zero, Point2(1, 1))
+        let attached = try await add(.sketch(.init(frame: support, draft: detail)),
+                                     inputs: [.face(reversed.version, caps.start)], to: history)
+        try await setParameters([angle(-360)], in: history)
+        let full = try bodyFor(turn.id, in: history)
+        assertSolid(full.scene.properties, volume: 112 * .pi, min: SIMD3(-1, -5, -1), max: SIMD3(9, 5, 6))
+        let seam = full.scene.mesh.corners.map(full.scene.mesh.worldPoint)
+        XCTAssertTrue(seam.contains { simd_distance($0, SIMD3(9, 0, 6)) < 1e-7 }, "The seam must stay on the authored section.")
+        XCTAssertEqual(history.current.states[attached.id]?.title, "Blocked")
+        XCTAssertFalse(full.scene.mesh.faceReferences.values.contains(caps.start))
+        XCTAssertFalse(full.scene.mesh.faceReferences.values.contains(caps.end))
+        try await setParameters([angle(-90)], in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Centered Sector.maccad")
+        assertValid(reopened, turn.id, attached.id)
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == turn.id })
+        XCTAssertEqual(saved.parameters, .revolve(.init(angle: -.pi / 2, axis: .referenceEdge, symmetric: true)))
+        XCTAssertEqual(saved.expressions, turn.expressions)
+        XCTAssertEqual(saved.outputs.first?.sweepCaps, caps)
+        try await checkSector(XCTUnwrap(reopened.versions[initial.version]), positive: false)
+    }
+
+    @MainActor func testSymmetricRevolveCutsBothSidesAndPatternsInTheOriginalSketchPlane() async throws {
+        let history = makeHistory()
+        let axis = try await referenceAxis(in: history)
+        let seed = try await disk(at: 0, depth: 1, name: "Seed Disk", in: history)
+        let copy = try await disk(at: 0, depth: 2, centerX: 24, name: "Second Disk", in: history)
+        let path = try await turningProfile(in: history)
+        let edge = FeatureInput.edge(axis.owner, axis.key)
+        var cut = RevolveParameters(angle: axis.angle, mode: .cut, axis: .referenceEdge, symmetric: true)
+        let single = Feature(.revolve(cut), inputs: [.profile(path.id), .target(seed.version), edge])
+        let trial = try await prepareEdit(history, editing: single.id) { $0.manifest.features.append(single) }
+        let cutDisk = try bodyFor(single.id, in: trial.result)
+        assertSolid(cutDisk.scene.properties, volume: 32 * .pi)
+        for y in [-1.5, 1.5] {
+            let removed = try await overlapAt(SIMD3(7.7, y, 0.5), on: cutDisk.scene.solid)
+            XCTAssertEqual(removed, 0, accuracy: 1e-10)
+        }
+        XCTAssertEqual(trial.result.active[copy.id], copy.version)
+
+        // The second column must move along sketch X, even though the start cap is tilted 45°.
+        cut.pattern = try .rectangular(.init(columns: 2, rows: 1, columnSpacing: 20, rowSpacing: 0))
+        let recipe = Feature(.revolve(cut), inputs: [.profile(path.id), edge])
+        let evaluator = PartEvaluator(geometry: geometry)
+        let targets = try await evaluator.captureIntersectedProfileCutTargets(recipe, in: history.current)
+        XCTAssertEqual(targets, [seed.version, copy.version])
+        cut.multipleTargets = true
+        let scoped = try await add(.revolve(cut), inputs: [.profile(path.id)] + targets.map(FeatureInput.target) + [edge], to: history)
+        let rows = try XCTUnwrap(history.current.scopedCutRemovals[scoped.id])
+        XCTAssertEqual(rows.map(\.target), targets)
+        let first = try XCTUnwrap(rows.first), second = try XCTUnwrap(rows.last)
+        XCTAssertEqual(first.patternDiagnostics?.positionsWithoutMaterial, [2])
+        XCTAssertEqual(second.patternDiagnostics?.positionsWithoutMaterial, [1])
+        XCTAssertEqual(first.removedVolume, 4 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(second.removedVolume, 8 * .pi, accuracy: 1e-7)
+    }
+
     @MainActor func testThinRevolvePreviewsSignedSleevesAndReopensAnEditedWall() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let path = try await add(Feature.sketch(.init(entities: [
@@ -455,5 +553,29 @@ extension ScopedRevolveCutTests {
         XCTAssertEqual(reopened.package.manifest.features.last?.parameters,
                        .revolve(.init(angle: 2 * .pi, axis: .sketchY, thinWallThickness: 4,
                                       thinWallPlacement: .right, thinWallAnchor: line.id)))
+    }
+}
+
+extension ScopedRevolveCutTests {
+    @MainActor func testSymmetricRevolveCommandDrawsBothLimitsAndHidesTheSeamOnFullTurns() async throws {
+        let history = makeHistory()
+        let profile = try await turningProfile(in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectFeature(profile.id)
+        doc.beginSymmetricRevolve()
+        doc.setRevolveAxisSource(.sketchY)
+        let limits = doc.viewportRevolveEndGuides
+        XCTAssertEqual(limits.count, 8)
+        let first = try XCTUnwrap(limits.first).frame.world(Point2(9, 6))
+        let last = try XCTUnwrap(limits.last).frame.world(Point2(9, 6))
+        XCTAssertEqual(first.x, 9 / sqrt(2), accuracy: 1e-9)
+        XCTAssertEqual(first.y, -9 / sqrt(2), accuracy: 1e-9)
+        XCTAssertEqual(last.y, -first.y, accuracy: 1e-9)
+        XCTAssertEqual(last.z, 6, accuracy: 1e-9)
+        doc.changeCommand { $0.amount = "360 deg" }
+        XCTAssertTrue(doc.viewportRevolveEndGuides.isEmpty)
+        doc.changeCommand { $0.amount = "90 deg"; $0.revolveSymmetric = false }
+        XCTAssertTrue(doc.viewportRevolveEndGuides.isEmpty)
     }
 }

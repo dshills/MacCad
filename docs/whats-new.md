@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 140 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 141 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Center a partial turn
+
+[Symmetric Revolve](solid-modeling.md#center-a-revolve-on-the-sketch) keeps the sketch midway between the two ends. In [Deneb Segmented Chuck](../Examples/README.md#141-deneb-segmented-chuck), change the angle to widen all six shoes evenly around their locators.
 
 ## Hold a bore or outside dimension fixed
 

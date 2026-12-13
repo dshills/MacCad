@@ -263,6 +263,16 @@ Selected Region uses lines, circles, and arcs. It keeps circular edges exact, in
 
 When you replace a reference edge after Preview, the picker shows the input geometry. Escape restores the preview. If the replacement crosses the profile, the last valid result stays visible and **Apply** stays disabled until the inputs are valid.
 
+### Center a revolve on the sketch
+
+In **Revolve → Direction**, choose **Symmetric**. You can also search for **Symmetric Revolve** to start with 90°. Enter the full **Total Angle**. A 90° sector starts 45° before the sketch and ends 45° after it. With **Show Inputs**, the two amber outlines show the limits of a partial turn.
+
+For a symmetric sweep, changing the sign swaps the start and end faces while keeping the same material. A sketch attached to the start face follows that face. A full 360° turn keeps its seam at the original sketch and has no end faces. If you need to restore a missing end face, return to a partial angle.
+
+**One Direction** starts the sweep at the sketch. In either mode, patterns use the original sketch plane for their center and spacing.
+
+Try [Deneb Segmented Chuck](../Examples/README.md#141-deneb-segmented-chuck). Its six shoes are spaced every 60°. A **Total Angle** of 54° leaves a 6° gap between neighbors.
+
 ## Revolve a thin wall
 
 Draw one path. MacCad creates the wall on the [chosen side](#choose-which-side-of-the-path-gets-material), closes the ends and turns the resulting section about your chosen axis.
