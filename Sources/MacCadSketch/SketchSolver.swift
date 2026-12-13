@@ -604,6 +604,12 @@ extension SketchDraft {
               Set(entities.map(\.id)).count == entities.count else { return [] }
         return ArcProfileRelations(self).keyways(in: self).map(\.dimensions)
     }
+
+    public func dimensionedSplinedShafts() -> [SplinedShaftDimensions] {
+        guard entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound,
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return ArcProfileRelations(self).splinedShafts(in: self).map(\.dimensions)
+    }
 }
 
 private extension SketchDraft {
@@ -615,7 +621,9 @@ private extension SketchDraft {
         let hasGuides = entities.count >= 4 && hasMidpoint && constraints.contains(where: { $0.kind == .angle })
         let hasFlats = hasLength && constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
         let hasKeyways = entities.count >= 5 && hasMidpoint && hasLength
-        guard hasGuides || hasFlats || hasKeyways else { return self }
+        let hasSplines = hasLength && entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound
+            && constraints.contains(where: { $0.kind == .perpendicular })
+        guard hasGuides || hasFlats || hasKeyways || hasSplines else { return self }
         let index = ArcProfileRelations(self)
         var result = self
         if hasGuides {
@@ -631,6 +639,14 @@ private extension SketchDraft {
             }
         }
         if hasFlats { try index.seedShaftFlats(in: &result) }
+        if hasSplines {
+            for shaft in index.splinedShafts(in: self) {
+                let curves = try splinedShaftCurves(center: shaft.center, rootRadius: shaft.rootRadius, tipRadius: shaft.tipRadius,
+                                                   width: shaft.width, teeth: shaft.dimensions.teeth,
+                                                   bearing: shaft.bearing, clockwise: shaft.clockwise)
+                for (i, curve) in zip(shaft.indices, curves.profile + curves.guides) { result.entities[i].curve = curve }
+            }
+        }
         if hasKeyways {
             // The side edges can reverse when an edit changes a seat into a
             // bore cutter. Keep the major arc, the original side and its winding.
@@ -704,6 +720,66 @@ private struct ArcProfileRelations {
                                   bearing: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0))
         }
         return arcs
+    }
+
+    struct SplinedShaft {
+        let dimensions: SketchDraft.SplinedShaftDimensions
+        let indices: [Int]
+        let center: Point2
+        let rootRadius, tipRadius, width, bearing: Double
+        let clockwise: Bool
+    }
+
+    func splinedShafts(in draft: SketchDraft) -> [SplinedShaft] {
+        let teethRange = SketchDraft.splinedShaftTeethRange
+        var shafts: [SplinedShaft] = []
+        for anchor in draft.constraints where anchor.kind == .fixPoint && anchor.refs.count == 1 {
+            guard anchor.refs[0].role == .center, let firstTip = anchor.refs[0].entityId,
+                  case .point(let center) = anchor.value,
+                  let tip = relation(.radius, [SketchRef(firstTip, .entity)]), case .scalar(let tipRadius) = tip.value,
+                  let firstGuide = mate(.coincident, SketchRef(firstTip, .start), .start),
+                  let span = relation(.length, [SketchRef(firstGuide, .entity)]), case .scalar(let width) = span.value,
+                  let angle = baseline(span.refs[0], in: draft.entities) else { continue }
+            // Walk the directed profile, starting with the first tip and
+            // ending with its outward flank, regardless of ledger order.
+            var profile: [CADID] = [], current = firstTip
+            repeat {
+                profile.append(current)
+                guard let next = mate(.coincident, SketchRef(current, .end), .start) else { break }
+                current = next
+            } while current != firstTip && profile.count < 4 * teethRange.upperBound
+            let teeth = profile.count / 4
+            guard teethRange.contains(teeth), profile.count == teeth * 4, current == firstTip else { continue }
+            let outward = profile.removeLast()
+            profile.insert(outward, at: 0)
+            let guides = stride(from: 1, to: profile.count, by: 2).compactMap {
+                mate(.coincident, SketchRef(profile[$0], .start), .start)
+            }
+            let indices = (profile + guides).compactMap { positions[$0] }
+            guard guides.count == 2 * teeth, Set(indices).count == 6 * teeth,
+                  let root = relation(.radius, [SketchRef(profile[3], .entity)]), case .scalar(let rootRadius) = root.value,
+                  case .arc(_, _, _, let turn) = draft.entities[indices[1]].curve,
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }) else { continue }
+            let pitch = 2 * Double.pi / Double(teeth)
+            guard profile.indices.allSatisfy({ i in
+                let entity = draft.entities[indices[i]]
+                guard entity.contributesToProfile else { return false }
+                if i.isMultiple(of: 2) { return entity.curve.kind == .line }
+                guard case .arc(_, _, _, let sweep) = entity.curve else { return false }
+                return sweep.sign == turn.sign && abs(sweep) < pitch
+            }), indices.suffix(guides.count).allSatisfy({
+                draft.entities[$0].construction && draft.entities[$0].curve.kind == .line
+            }) else { continue }
+            let vertical = relation(.vertical, span.refs) != nil
+            let links = SketchDraft.splineLinks(profile, guides, vertical: vertical)
+            guard links.allSatisfy({ relation($0.0, $0.1) != nil }) else { continue }
+            let dimensions = SketchDraft.SplinedShaftDimensions(anchor: anchor.id, rootRadius: root.id, tipRadius: tip.id,
+                                                                width: span.id, teeth: teeth)
+            let bearing = angle - (turn < 0 ? -.pi / 2 : .pi / 2)
+            shafts.append(SplinedShaft(dimensions: dimensions, indices: indices, center: center, rootRadius: rootRadius,
+                                       tipRadius: tipRadius, width: width, bearing: bearing, clockwise: turn < 0))
+        }
+        return shafts
     }
 
     struct Keyway {

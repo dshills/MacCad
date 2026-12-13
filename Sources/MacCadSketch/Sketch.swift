@@ -1278,6 +1278,117 @@ public struct SketchDraft: Equatable, Sendable {
         return KeywayDimensions(anchor: anchor.id, radius: radial.id, width: span.id, offset: reach.id)
     }
 
+    public struct SplinedShaftDimensions: Equatable, Sendable {
+        public let anchor: CADID, rootRadius: CADID, tipRadius: CADID, width: CADID
+        public let teeth: Int
+    }
+
+    public static let splinedShaftTeethRange = 4...16
+
+    /// Reserve a measurable root land between successive tooth flanks.
+    public static func maximumSplineWidth(rootRadius: Double, teeth: Int) -> Double {
+        guard Curve.supportedRadiusRange.contains(rootRadius), splinedShaftTeethRange.contains(teeth) else { return 0 }
+        return max(0, 2 * rootRadius * sin(.pi / Double(teeth)) - SketchConstraint.linearDimensionRange.lowerBound)
+    }
+
+    func splinedShaftCurves(center: Point2, rootRadius: Double, tipRadius: Double, width: Double, teeth: Int,
+                            bearing: Double, clockwise: Bool) throws -> (profile: [Curve], guides: [Curve]) {
+        guard Self.splinedShaftTeethRange.contains(teeth) else { throw SketchError.invalid("Choose 4 to 16 spline teeth.") }
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        guard Curve.supportedRadiusRange.contains(rootRadius), Curve.supportedRadiusRange.contains(tipRadius),
+              tipRadius >= rootRadius + minimum else {
+            throw SketchError.invalid("Use radii from 0.001 to 100,000 mm and a tip radius at least 0.001 mm above the root.")
+        }
+        guard width >= minimum, width <= Self.maximumSplineWidth(rootRadius: rootRadius, teeth: teeth) else {
+            throw SketchError.invalid("Use a spline tooth width of at least 0.001 mm and leave 0.001 mm between adjacent teeth.")
+        }
+        let pitch = 2 * Double.pi / Double(teeth), sign = clockwise ? -1.0 : 1.0
+        let half = width / 2, rootAngle = asin(half / rootRadius), tipAngle = asin(half / tipRadius)
+        let rootReach = sqrt((rootRadius - half) * (rootRadius + half))
+        let tipReach = sqrt((tipRadius - half) * (tipRadius + half))
+        var profile: [Curve] = [], guides: [Curve] = []
+        for tooth in 0..<teeth {
+            let angle = bearing + sign * Double(tooth) * pitch
+            let normal = Point2(cos(angle), sin(angle)), across = (sign * half) * Point2(-normal.y, normal.x)
+            let root = center + rootReach * normal, tip = center + tipReach * normal
+            let gap = Curve.arc(center: center, radius: rootRadius, startAngle: Curve.positiveAngle(angle + sign * rootAngle),
+                                sweep: sign * (pitch - 2 * rootAngle))
+            profile += [
+                .line(root - across, tip - across),
+                .arc(center: center, radius: tipRadius, startAngle: Curve.positiveAngle(angle - sign * tipAngle),
+                     sweep: sign * 2 * tipAngle),
+                .line(tip + across, root + across), gap
+            ]
+            let next = angle + sign * (pitch - rootAngle)
+            guides += [.line(tip - across, tip + across), .line(root + across, center + rootRadius * Point2(cos(next), sin(next)))]
+        }
+        guard (profile + guides).allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("Keep the spline inside the sketch range with each edge at least 0.001 mm long.")
+        }
+        for curve in profile {
+            guard case .arc(_, let radius, let start, let sweep) = curve else { continue }
+            for quadrant in 0..<4 {
+                let angle = Double(quadrant) * .pi / 2
+                if Curve.positiveAngle(sign * (angle - start)) <= abs(sweep),
+                   !coordinateSpace.contains(center + radius * Point2(cos(angle), sin(angle))) {
+                    throw SketchError.invalid("Place the entire spline inside the sketch coordinate range.")
+                }
+            }
+        }
+        return (profile, guides)
+    }
+
+    // Equal tip chords control tooth width. Equal root chords ensure uniform
+    // angular spacing without a separate driving angle for each tooth.
+    static func splineLinks(_ profile: [CADID], _ guides: [CADID], vertical: Bool) -> [(SketchConstraint.Kind, [SketchRef])] {
+        var links: [(SketchConstraint.Kind, [SketchRef])] = [(vertical ? .vertical : .horizontal, [SketchRef(guides[0], .entity)])]
+        let first = SketchRef(profile[1], .entity)
+        for i in guides.indices {
+            let index = 2 * i + 1, arc = profile[index], guide = guides[i]
+            let chord = SketchRef(guide, .entity), circle = SketchRef(arc, .entity)
+            links += [
+                (.coincident, [SketchRef(arc, .start), SketchRef(guide, .start)]),
+                (.coincident, [SketchRef(arc, .end), SketchRef(guide, .end)])
+            ]
+            if i > 0 { links.append((.concentric, [first, circle])) }
+            if i >= 2 {
+                let seed = i % 2
+                links.append((.equalRadius, [SketchRef(profile[2 * seed + 1], .entity), circle]))
+                links.append((.equalLength, [SketchRef(guides[seed], .entity), chord]))
+            }
+            if i.isMultiple(of: 2) {
+                links.append((.perpendicular, [chord, SketchRef(profile[index - 1], .entity)]))
+                links.append((.perpendicular, [chord, SketchRef(profile[index + 1], .entity)]))
+            }
+        }
+        return links
+    }
+
+    /// Straight parallel flanks join circular lands. Tooth zero faces +X.
+    @discardableResult
+    public mutating func positionedSplinedShaft(center: Point2, rootRadius: Double, tipRadius: Double,
+                                               width: Double, teeth: Int) throws -> SplinedShaftDimensions {
+        let curves = try splinedShaftCurves(center: center, rootRadius: rootRadius, tipRadius: tipRadius,
+                                            width: width, teeth: teeth, bearing: 0, clockwise: false)
+        let profile = curves.profile.map { SketchEntity($0) }
+        let guides = curves.guides.map { SketchEntity($0, construction: true) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A spline edge would coincide with an existing profile curve.")
+        }
+        let anchor = SketchConstraint(.fixPoint, [SketchRef(profile[1].id, .center)], .point(center))
+        let root = SketchConstraint(.radius, [profile[3].wholeReference], .scalar(rootRadius))
+        let tip = SketchConstraint(.radius, [profile[1].wholeReference], .scalar(tipRadius))
+        let span = SketchConstraint(.length, [guides[0].wholeReference], .scalar(width))
+        let ids = profile.map(\.id)
+        let links = Self.splineLinks(ids, guides.map(\.id), vertical: true)
+        entities += profile + guides
+        constraints += [anchor, root, tip, span] + Self.closedLoopCoincidences(ids)
+        constraints += links.map { SketchConstraint($0.0, $0.1) }
+        return SplinedShaftDimensions(anchor: anchor.id, rootRadius: root.id, tipRadius: tip.id, width: span.id, teeth: teeth)
+    }
+
     public struct ArcDimensions: Equatable, Sendable {
         public let arc: CADID
         public let anchor: CADID, radius: CADID, startAngle: CADID, sweep: CADID

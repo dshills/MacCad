@@ -9566,6 +9566,46 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testSplinedBoreResizesEveryToothThroughCutAndReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func dimensions(_ root: Int, _ tip: Int, _ width: Int) throws -> [DocumentParameter] {
+            try [.init(name: "spline_root", kind: .length, formula: .init("\(root) mm", unit: .mm)),
+                 .init(name: "spline_tip", kind: .length, formula: .init("\(tip) mm", unit: .mm)),
+                 .init(name: "tooth_width", kind: .length, formula: .init("\(width) mm", unit: .mm))]
+        }
+        try await setParameters(dimensions(12, 15, 4), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned Splined Shaft", in: doc).first, .dimensionedSplinedShaft)
+        doc.addDimensionedSplinedShaft(centerX: .init(value: 20), centerY: .init(value: 20),
+                                        rootRadius: try .init(value: 12, formula: .init("spline_root", unit: .mm)),
+                                        tipRadius: try .init(value: 15, formula: .init("spline_tip", unit: .mm)),
+                                        width: try .init(value: 4, formula: .init("tooth_width", unit: .mm)), teeth: 8)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
+        XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 3)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(dimensions(11, 17, 6), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Splined hub.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, stock.id)
+        XCTAssertEqual(body.version.featureId, cut.id)
+        // Integrate the positive half of each circle over a strip of width 6.
+        func strip(_ radius: Double) -> Double {
+            3 * sqrt(radius * radius - 9) + radius * radius * asin(3 / radius)
+        }
+        let area = 121 * Double.pi + 8 * (strip(17) - strip(11))
+        XCTAssertEqual(body.scene.properties.volume, (1600 - area) * 8, accuracy: 1e-4)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.entities.filter(\.contributesToProfile).count, 32)
+    }
+
     @MainActor func testKeywayCommandKeepsBoreWidthAndFloorDrivenThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func dimensions(_ diameter: Int, _ width: Int, _ offset: Int) throws -> [DocumentParameter] {

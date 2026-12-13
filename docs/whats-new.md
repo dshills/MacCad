@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 159 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 160 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Fit a splined shaft into a sleeve
+
+[Dimensioned Splined Shaft](sketching.md#sketch-a-splined-shaft-or-bore) creates a straight-sided shaft or the matching bore profile. In [Sargas Spline Coupling](../Examples/README.md#160-sargas-spline-coupling), widen all twelve teeth and their recesses with one edit.
 
 ## Match a gear and rack
 

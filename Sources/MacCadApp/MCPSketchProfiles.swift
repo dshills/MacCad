@@ -5,14 +5,18 @@ import MacCadSketch
 extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
+        let teeth = SketchDraft.splinedShaftTeethRange
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "keyway", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "keyway",
+                                            "splinedShaft", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
             "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
             "flat": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "flatOffset": dimension, "doubleFlat": boolean,
             "side": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "offset": dimension,
+            "rootRadius": dimension, "tipRadius": dimension,
+            "teeth": ["type": "integer", "minimum": teeth.lowerBound, "maximum": teeth.upperBound] as Object,
             "sides": integer, "orientation": choice(["flatBottom", "vertexRight"]),
             "inscribedDiameter": dimension, "diameter": dimension
         ], requiring: ["id", "shape", "x", "y"])
@@ -56,6 +60,7 @@ extension MacCadMCP {
         }
         let anchor: CADID
         var arcID: CADID?
+        var toothCount: Int?
         switch shape {
         case "slot":
             try checkFields(["width", "centerDistance", "axis", "angleDegrees"])
@@ -121,6 +126,16 @@ extension MacCadMCP {
             bind("radius", dimensions.radius, radius)
             bind("width", dimensions.width, width)
             bind("offset", dimensions.offset, offset)
+        case "splinedShaft":
+            try checkFields(["rootRadius", "tipRadius", "width", "teeth"])
+            let root = try dimension("rootRadius"), tip = try dimension("tipRadius"), width = try dimension("width")
+            let dimensions = try draft.positionedSplinedShaft(center: origin, rootRadius: root.value, tipRadius: tip.value,
+                                                              width: width.value, teeth: args.required("teeth"))
+            anchor = dimensions.anchor
+            toothCount = dimensions.teeth
+            bind("rootRadius", dimensions.rootRadius, root)
+            bind("tipRadius", dimensions.tipRadius, tip)
+            bind("width", dimensions.width, width)
         case "circle":
             try checkFields(["radius", "diameter"])
             let radius = try circularRadius()
@@ -170,7 +185,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, keyway, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {
@@ -183,6 +198,7 @@ extension MacCadMCP {
                            "edgeIDs": added.filter(\.contributesToProfile).map { $0.id.description },
                            "constructionIDs": added.filter(\.construction).map { $0.id.description }]
         if let arcID { profiles[alias]?["arc"] = arcID.description }
+        if let toothCount { profiles[alias]?["teeth"] = toothCount }
         return expressions
     }
 }

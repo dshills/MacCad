@@ -220,6 +220,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
+| [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. |
 | `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
@@ -331,6 +332,27 @@ Measure `offset` from the circle center toward the chosen side. With radius `r` 
 To drive both parts with named lengths, set `shaft_diameter` to 20 mm, `key_width` to 6 mm and `seat_depth` to 3 mm. Give both profiles `"diameter":"shaft_diameter"` and `"width":"key_width"`, removing the bore's `radius`. Use `"offset":"shaft_diameter / 2 - seat_depth"` for the shaft and `"offset":"shaft_diameter / 2 + seat_depth"` for the bore. Changing `seat_depth` to 3.5 mm increases the space between the floors to 7 mm. These dimensions are nominal and include no allowance for fit.
 
 For an existing hub, add the bore to its sketch with an `addProfile` edit. The receipt lists `anchor`, `radius`, `width` and `offset` under `profiles.bore.constraintIDs`. Use these IDs with `setDimension` to edit the profile.
+
+#### Sketch a splined shaft or bore
+
+Pass these arguments to `maccad_create_sketch_geometry` and extrude the sketch 8 mm. The shaft has eight evenly spaced teeth, a 24 mm root diameter and a 30 mm tip diameter. The first tooth points along +X. Each tooth has parallel flanks 4 mm apart, a circular tip and a circular root between neighboring teeth.
+
+```json
+{
+  "plane":"XY",
+  "entities":[],
+  "profiles":[
+    {"id":"drive","shape":"splinedShaft","x":0,"y":0,
+     "rootRadius":12,"tipRadius":15,"width":4,"teeth":8}
+  ]
+}
+```
+
+For a matching bore, use the same profile as a cutter or add it inside the hub's original sketch with an `addProfile` edit. Identical profiles give a nominal fit with zero clearance.
+
+Keep `tipRadius` at least 0.001 mm above `rootRadius`. To prevent neighboring teeth from touching, choose a width from 0.001 mm through `2 × rootRadius × sin(π / teeth) − 0.001` mm. For the example above the upper limit is about 9.18 mm.
+
+All five lengths accept formulas, including the center coordinates. For example, define `tooth_width` as 4 mm and use `"width":"tooth_width"`. Increasing it to 5 mm moves both flanks of each tooth outward by 0.5 mm and preserves the root and tip diameters. The receipt reports the fixed count in `profiles.drive.teeth` and the four driver IDs under `profiles.drive.constraintIDs` as `anchor`, `rootRadius`, `tipRadius` and `width`. Use these IDs with `setDimension`. To change the tooth count, create a new profile.
 
 ### Edit a saved sketch
 

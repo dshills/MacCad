@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Fit a splined shaft and sleeve | [Resize twelve teeth together](#160-sargas-spline-coupling) | [Dimensioned Splined Shaft](../docs/sketching.md#sketch-a-splined-shaft-or-bore) |
 | Match a gear and rack | [Adjust two sets of teeth with one angle](#159-hadar-index-drive) | [Pressure Angle](../docs/solid-modeling.md#match-pressure-angles) |
 | Fit a key to a shaft and hub | [Widen the key and both slots together](#158-regor-keyed-hub) | [Dimensioned Keyway](../docs/sketching.md#sketch-a-keyed-shaft-or-bore) |
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
@@ -1975,3 +1976,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Zoom in where the pinion meets the rack. In **Model → Parameters…**, change `mesh_angle` from **14.5° to 25°**.
 2. The rack teeth narrow at the tips. The pinion still has a **64 mm** pitch diameter. Check **Base Pitch** on both parts. It decreases from about **6.083 mm** to **5.6945 mm**.
 3. Use **Measure → Interference** to compare **Index pinion** with **Index rack**. In this position, the minimum gap drops from about **0.194 mm** to **0.181 mm**.
+
+### 160 Sargas Spline Coupling
+
+[Editable spline coupling](160%20Sargas%20Spline%20Coupling.maccad) · [Dimensioned Splined Shaft](../docs/sketching.md#sketch-a-splined-shaft-or-bore) · [MCP](../docs/mcp.md#sketch-a-splined-shaft-or-bore)
+
+| 4 mm teeth | 8 mm teeth |
+| --- | --- |
+| [![Steel shaft with twelve narrow splines in a copper sleeve](screenshots/160-sargas.png)](screenshots/160-sargas.png) | [![Wider spline teeth and matching recesses around the bore](screenshots/160-sargas-wide.png)](screenshots/160-sargas-wide.png) |
+
+1. Open a copy and choose **Top**. Zoom in on the twelve teeth where the shaft passes through the copper sleeve.
+2. In **Model → Parameters…**, change `tooth_width` from **4 mm to 8 mm**. Each recess widens from **4.24 mm to 8.24 mm**. The shaft keeps its **46 mm** outside diameter.
+3. Compare **Drive spline** with **Broached sleeve** in **Measure → Interference**. The minimum gap stays at **0.12 mm**.

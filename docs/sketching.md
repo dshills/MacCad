@@ -208,6 +208,17 @@ The opening must be narrower than the diameter. Leave at least 0.001 mm between 
 
 In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub) the key, shaft and bore share a width parameter. Each slot includes a different allowance. See [Keyways through MCP](mcp.md#sketch-a-keyed-shaft-and-matching-hub).
 
+## Sketch a splined shaft or bore
+
+Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The first tooth points along +X. Each tooth has parallel sides, a circular tip and a circular gap at its root.
+
+1. In a sketch, open **Precision tools** or press Command-K and search for **Dimensioned Splined Shaft**. Set the center and choose **4–16 teeth**. The count is fixed when you add the profile.
+2. Set **Root radius** to the radius at the bottom of a gap. Set **Tip radius** to the outer radius. Set **Tooth width** to the distance between the parallel sides. For an eight-tooth shaft, start with **12 mm**, **15 mm** and **4 mm**.
+3. Choose **Add Splined Shaft** and finish the sketch. **Extrude** it to make a shaft. To cut a matching hub, make a second profile and use **Cut → Through All**. Keep the same tooth count and orientation. Allow for clearance at the tips, roots and sides.
+4. Use a named length to drive both widths. In [Sargas Spline Coupling](../Examples/README.md#160-sargas-spline-coupling), the sleeve has **0.18 mm** more radius at the tips and roots. Its recesses are **0.24 mm** wider, leaving **0.12 mm** on either side.
+
+Leave at least 0.001 mm between root and tip radii and between neighboring teeth at the root. If the teeth meet, reduce the width or increase the root radius.
+
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.

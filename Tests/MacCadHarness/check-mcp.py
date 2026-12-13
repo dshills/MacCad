@@ -226,6 +226,7 @@ def check(client, scratch):
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
     check_keyway(client, scratch)
+    check_splined_shaft(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
@@ -2159,6 +2160,66 @@ def check_keyway(client, scratch):
     (flat,) = floor
     for endpoint in [flat["start"], flat["end"]]:
         assert math.isclose(endpoint[0], 46.5) and math.isclose(abs(endpoint[1]), 4)
+    call("save_document")
+    call("close_document")
+
+
+def check_splined_shaft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def dimensions(delta):
+        sizes = [("drive_x", delta), ("drive_y", -delta), ("root_size", 12 + delta),
+                 ("tip_size", 15 + delta), ("tooth_width", 4 + delta)]
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes]
+
+    drive = dict(id="drive", shape="splinedShaft", teeth=8, x=0, y=0, rootRadius=12, tipRadius=15, width=4)
+    for bad in [dict(width=10), dict(tipRadius=12), dict(width=0), dict(radius=15)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(drive, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+
+    drive.update(x="drive_x", y="drive_y", rootRadius="root_size", tipRadius="tip_size", width="tooth_width")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=dimensions(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "outline", "arguments": dict(
+            plane="XY", entities=[], profiles=[drive])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=8)}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = ready["results"][1]["featureID"]
+    profile = ready["results"][1]["profiles"]["drive"]
+    drivers = profile["constraintIDs"]
+    assert profile["teeth"] == 8 and len(profile["edgeIDs"]) == 32
+    assert set(drivers) == {"anchor", "rootRadius", "tipRadius", "width"}
+
+    def check(model, root, tip, width, shift):
+        (body,) = model["bodies"]
+        assert_body_bounds(body, [shift - tip, -shift - tip, 0], [shift + tip, -shift + tip, 8], tolerance=1e-5)
+
+        # Each tooth adds the area between two circular arcs over the same straight flank spacing.
+        def strip(radius):
+            half = width / 2
+            return half * math.sqrt(radius**2 - half**2) + radius**2 * math.asin(half / radius)
+
+        area = math.pi * root**2 + 8 * (strip(tip) - strip(root))
+        assert math.isclose(body["volumeMM3"], 8 * area, abs_tol=1e-5), body
+        return body["id"]
+
+    identity = check(call("apply_plan", planId=ready["planId"]), 12, 15, 4, 0)
+    dest = str(scratch / "Splined shaft.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    saved = client.call("open_document", path=dest)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=dimensions(1))
+    assert check(updated, 13, 16, 5, 1) == identity
+    edit = dict(type="setDimension", constraint=drivers["width"], field="scalar", value=6)
+    trial = call("edit_sketch_geometry", revision=updated["revision"], sketch=sketch, edits=[edit])
+    proposal = wait_for_plan(client, doc, trial, "ready")
+    assert check(call("apply_plan", planId=proposal["planId"]), 13, 16, 6, 1) == identity
+    solved = call("get_sketch", sketch=sketch, limit=100, expectedDegreesOfFreedom=0)
+    assert {e["id"] for e in solved["items"] if not e["construction"]} == set(profile["edgeIDs"])
     call("save_document")
     call("close_document")
 
