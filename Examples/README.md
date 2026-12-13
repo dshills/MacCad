@@ -920,4 +920,14 @@ On a Mac with Studio ray tracing, recall **Hard shadows** and then **Soft shadow
 
 Change `neutral` from **0.30** to **0.50**. The flat blank length grows from **239.248 mm** to **240.504 mm**. The folded bracket stays **172 mm** long. Open **Relay bracket → Bend Table…** and compare K on bends 2 and 3 with the 0.40 sheet default on bends 1 and 4.
 
+### 74 Atria Lantern
+
+[Editable assembly](74%20Atria%20Lantern.maccad) · [Paired polygon guides](../docs/solid-modeling.md#shape-a-polygon-with-two-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 5.5 mm waist | 15 mm waist |
+| --- | --- |
+| [![Five slender pentagonal lanterns around a cooling stack](screenshots/74-atria-narrow.png)](screenshots/74-atria-narrow.png) | [![The same five lanterns with widened copper bodies](screenshots/74-atria-wide.png)](screenshots/74-atria-wide.png) |
+
+Change `waist` from **5.5 mm** to **15 mm**. The five columns bow outward between fixed collars. At **Z = 54 mm** the inside flats move from **4 mm** to **13.5 mm** from each column center. The walls stay **1.5 mm** thick.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

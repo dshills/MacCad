@@ -11028,7 +11028,7 @@ final class SceneDocument: ObservableObject {
             switch input {
             case .featureSource(let id) where command.kind == .loft:
                 guard isLoftRail(id), hasComponentProfile(id) else {
-                    throw ModelInputError("Choose one guide spline or two opposite splines for circles, sharp rectangles or rounded rectangles.", fields: .path)
+                    throw ModelInputError("Choose one guide spline or two opposite splines for circles, matching regular polygons or matching rectangle styles.", fields: .path)
                 }
             case .featureSource(let id):
                 let expected: [BodyVersion]

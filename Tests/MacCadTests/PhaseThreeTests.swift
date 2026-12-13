@@ -10470,6 +10470,44 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
+    func testPairedPolygonGuidesDriveApothemAcrossOddAndEvenRims() async throws {
+        let service = geometry
+        for sides in [5, 6] {
+            let angle = Double.pi / Double(sides)
+            let positive = 1 / cos(angle), negative = sides == 5 ? 1 : positive
+            var ring = SketchDraft()
+            try ring.positionedRegularPolygon(center: .zero, radius: 6 * positive, sides: sides, orientation: .vertexRight)
+            let sections = [(CADID(), ring, SketchFrame(.xy)), (CADID(), ring, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+            func guide(_ scale: Double, _ throat: Double) -> SketchEntity {
+                let x = 6 * scale, u = 4 + throat * scale
+                return SketchEntity(.spline(start: Point2(x, 0), control1: Point2(u, 10),
+                                            control2: Point2(u, 20), end: Point2(x, 30)))
+            }
+            func pair(_ span: Double, _ back: Double) -> (SketchDraft, SketchFrame) {
+                (SketchDraft(entities: [guide(positive, span), guide(-back, span)]), SketchFrame(.xz))
+            }
+            let rails = pair(12, negative)
+            let factor = Double(sides) * tan(angle)
+            // Apothem 6 + 18t(1 - t) has mean 9 and mean square 82.8.
+            let stock = try await service.loft(sections, id: CADID(), rail: rails)
+            let result = try await service.properties(of: stock)
+            assertSolid(result, volume: factor * 2484, volumeAccuracy: 1e-4)
+            let tube = try await service.loft(Array(sections.reversed()), id: CADID(), wallThickness: 1, rail: rails)
+            let hollow = try await service.properties(of: tube)
+            assertSolid(hollow, volume: factor * 510, volumeAccuracy: 1e-4)
+            let slice = try await service.section(of: tube, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(slice)
+            XCTAssertEqual(cut.area, factor * 20, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.x, 3, accuracy: 1e-5)
+            try await expectGeometryFailure("Accepted a guide off the back rim.") {
+                _ = try await service.loft(sections, id: CADID(), rail: pair(12, negative + 0.1))
+            } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+            try await expectGeometryFailure("Allowed the bore to close between polygon stations.") {
+                _ = try await service.loft(sections, id: CADID(), wallThickness: 2, rail: pair(0, negative))
+            } verify: { failure in XCTAssertEqual(failure.fields, [.amount]) }
+        }
+    }
+
     func testPolygonGuideRailMatchesOctagonEdgeMidpointsAndRejectsCrossedRail() async throws {
         var ring = SketchDraft()
         try ring.positionedRegularPolygon(center: .zero, radius: 8 / cos(.pi / 8), sides: 8, orientation: .flatBottom)

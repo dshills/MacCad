@@ -4057,3 +4057,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Independent bend K-factors
 
 - In a disposable [Electra](../../Examples/README.md#73-electra-relay-bracket), change `neutral` from 0.30 to 0.50. Check that only bends 2 and 3 use the parameter in the bend table and CSV. Check the blank and the final flange holes move by 0.4π mm while the folded dimensions stay fixed. Clear a K override and verify it follows the default after reopening.
+
+## Paired guides on regular polygon lofts
+
+- Open a copy of [Atria](../../Examples/README.md#74-atria-lantern). At Z = 54 mm, change `waist` from 5.5 to 15 mm. Check that all five sections stay centered on a 41 mm pitch radius, retain their IDs, and have no interference. Export STEP and reopen the document.

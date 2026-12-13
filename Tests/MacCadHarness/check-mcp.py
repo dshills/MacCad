@@ -5385,6 +5385,15 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(hexagon["volumeMM3"], area * 30, abs_tol=1e-4)
     assert math.isclose(hexagon["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.append(dict(id="opposite", type="spline", start=[-6, 0], control1=[-6, 10], control2=[-6, 20], end=[-6, 30]))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (paired_hexagon,) = proof["bodies"]
+    area = 6 * math.tan(math.pi / 6) * (18 * math.cos(math.pi / 6) - 1)
+    assert math.isclose(paired_hexagon["volumeMM3"], area * 30, abs_tol=1e-4)
+    assert math.isclose(paired_hexagon["maximumMM"][1], 10.5 * math.cos(math.pi / 6), abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.pop()
     for section in steps[:2]:
         section["arguments"]["profiles"] = [
             dict(id="rim", shape="roundedRectangle", anchor="center", x=0, y=0, width=12, height=8, radius=2)]

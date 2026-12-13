@@ -702,6 +702,12 @@ Pick two regular polygons with the same side count and orientation on parallel p
 
 For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
 
+### Shape a polygon with two guides
+
+For a variable section, draw two cubic splines in one sketch. At each end, the line between the two endpoints must cross the polygon center. Keep that direction constant and match the two control heights at each station. Select this sketch as **Guide Rail**. The loft varies the size of the whole regular polygon and offsets each inside flat by the requested wall thickness. Squares follow the rectangle rules.
+
+Try the pentagons in [Atria](../Examples/README.md#74-atria-lantern). One spline meets a vertex, the other the midpoint of the opposite flat. The vertex is farther from the center. Change `waist` to set the center-to-flat distance at mid-height. At 15 mm, the inner flat sits 13.5 mm from the center.
+
 ### Bend a rectangular to round transition
 
 Loft between a sharp rectangle and a circle on parallel planes in either order. Pick one spline sketch under **Guide Rail**. The easiest connection runs from a side midpoint to the corresponding point on the circle. For example, match the right edge midpoint to the rightmost point of the circle. Each side maps to a 90° arc centered on its outward normal. For an off-center connection use the same fraction of the rectangle side and the arc’s straight chord, then project outward to the rim.

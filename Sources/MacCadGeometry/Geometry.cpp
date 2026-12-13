@@ -659,9 +659,23 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
             cubic |= surface->VDegree() == 3;
             if (replacements.IsEmpty()) { sectionRims = rims; }
             replacements.Bind(face, {surface, location, BRep_Tool::Tolerance(face)});
+        } else if (!cubic) {
+            // A straight-sided guide patch can have zero projected flux
+            // along an entire side. Relative Kronrod refinement may never
+            // converge there. Use the same 2D Gauss path as circular guides,
+            // retaining the original trims, including on STEP reimport.
+            const auto &support = BRep_Tool::Surface(face, location);
+            if (const auto bezier = occ::down_cast<Geom_BezierSurface>(support); !bezier.IsNull()) {
+                cubic = bezier->UDegree() == 1 && bezier->VDegree() == 3;
+            } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
+                cubic = spline->NbUPoles() == 2 && spline->VDegree() == 3 && spline->NbVPoles() == 4;
+            }
         }
     }
-    if (replacements.IsEmpty()) { return solid; }
+    if (replacements.IsEmpty()) {
+        if (hasGuide) { *hasGuide = cubic; }
+        return solid;
+    }
     // The compound below has no shells. Keep the closed-shell requirement of
     // OCCT's solid integrator before making the face-only integration copy.
     for (TopExp_Explorer shells(solid, TopAbs_SHELL); shells.More(); shells.Next()) {
@@ -766,7 +780,7 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
     bool guided = false;
     const auto integration = volumeIntegrationShape(local, plane, &toIntegration, &guided);
     GProp_GProps props;
-    const double error = guided ? BRepGProp::VolumeProperties(integration, props, 1e-10, false)
+    const double error = guided ? BRepGProp::VolumeProperties(integration, props, 1e-10, integration.IsSame(local))
                                 : BRepGProp::VolumePropertiesGK(integration, props, plane,
                                                         1e-10, integration.IsSame(local), true, true, true);
     if (std::isfinite(error) && error >= 0) {
@@ -807,7 +821,7 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
             // On symmetric cubic walls the projected flux can vanish and
             // relative-error refinement in the Kronrod integrator stalls.
             // Integrate the verified natural domain using 2D Gauss instead.
-            double error = guided ? BRepGProp::VolumeProperties(integration, volume, 1e-10, false)
+            double error = guided ? BRepGProp::VolumeProperties(integration, volume, 1e-10, !usesNaturalDomain)
                                   : BRepGProp::VolumePropertiesGK(integration, volume, integrationReference, 1e-12, !usesNaturalDomain, true);
             if (usesNaturalDomain && (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass()) || volume.Mass() <= 0)) {
                 error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
