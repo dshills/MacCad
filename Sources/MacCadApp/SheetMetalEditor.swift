@@ -258,6 +258,9 @@ struct SheetMetalEditor: View {
                     SheetBlankLayout(sheet: sheet, unit: unit) { includeBends in
                         showsLayout = false
                         save("Sheet Metal", extension: "svg") { sheet.flatSVG(includeBends: includeBends) }
+                    } exportPunches: {
+                        showsLayout = false
+                        save("Sheet Metal Punches", extension: "csv") { sheet.punchCSV() }
                     }
                 }
             }

@@ -7,6 +7,7 @@ struct SheetBlankLayout: View {
     let sheet: SheetMetalParameters
     let unit: LengthUnit
     let export: (Bool) -> Void
+    let exportPunches: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selection: Item = .blank
 
@@ -60,9 +61,12 @@ struct SheetBlankLayout: View {
                 Text(summary).monospacedDigit().font(.callout).textSelection(.enabled)
             }
             HStack {
-                Text("Select a hole, slot, window or bend line. X and Y start at the lower left.")
+                Text("Select a punch or bend. X and Y start at the lower left.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button("Punch CSV…", action: exportPunches)
+                    .disabled(sheet.cutouts.isEmpty)
+                    .help("Export the position, size and orientation of every punch in millimeters and degrees.")
                 Menu("Export SVG…") {
                     Button("Cuts Only…") { export(false) }
                     Button("Cuts and Bend Lines…") { export(true) }.disabled(sheet.bendDegrees.isEmpty)

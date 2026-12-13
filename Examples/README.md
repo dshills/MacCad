@@ -962,7 +962,7 @@ Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diamete
 
 ### 78 Dorado Rotor Screen
 
-[Editable assembly](78%20Dorado%20Rotor%20Screen.maccad) · [Rotating punch rings](../docs/solid-modeling.md#rotate-slots-and-windows-around-a-ring)
+[Editable assembly](78%20Dorado%20Rotor%20Screen.maccad) · [Rotating punch rings](../docs/solid-modeling.md#rotate-slots-and-windows-around-a-ring) · [Punch CSV](drawings/dorado-punches.csv)
 
 | 12 mm center distance | 30 mm center distance |
 | --- | --- |
@@ -972,7 +972,7 @@ Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm
 
 ### 79 Alcor Vent Panel
 
-[Editable assembly](79%20Alcor%20Vent%20Panel.maccad) · [Turn a slot or window](../docs/solid-modeling.md#turn-a-slot-or-window)
+[Editable assembly](79%20Alcor%20Vent%20Panel.maccad) · [Turn a slot or window](../docs/solid-modeling.md#turn-a-slot-or-window) · [Punch CSV](drawings/alcor-punches.csv)
 
 | 20° | 60° |
 | --- | --- |

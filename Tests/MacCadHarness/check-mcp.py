@@ -102,7 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
-            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
+            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
@@ -1882,7 +1882,23 @@ def check_punch_grids(client, scratch):
     for turn in (361, "span", -361):
         change(dict(ref, rotationDegrees=turn), "failed")
     change(dict(ref, rotationDegrees="travel / 6"))
-    assert all(math.isclose(row["rotationDegrees"], -30 - 90*i) for i, row in enumerate(table()[:3]))
+    arc = table()
+    assert all(math.isclose(row["rotationDegrees"], -30 - 90*i) for i, row in enumerate(arc[:3]))
+    target = scratch / "angled-openings.csv"
+    receipt = edit("export_punch_csv", featureID=feature, path=str(target))
+    rows = list(csv.DictReader(target.read_text().splitlines()))
+    assert receipt["punchCount"] == len(rows) == len(arc) == 4
+    for n, (row, punch) in enumerate(zip(rows, arc), 1):
+        assert int(row["Punch"]) == n and row["Shape"] == punch["kind"] and row["PunchID"] == punch["id"]
+        assert math.dist([float(row[k]) for k in ("FlatX_mm", "FlatY_mm")], punch["flatCenter"]) < 1e-8
+        if punch["kind"] == "round":
+            assert not row["Axis_deg"] and not row["Turn_deg"]
+        else:
+            assert math.isclose(float(row["Axis_deg"]), punch["rotationDegrees"])
+            assert float(row["Length_mm"]) == 8 and float(row["Width_mm"]) == 6
+    original = target.read_bytes()
+    edit("export_punch_csv", featureID=feature, path=str(target), error=True)
+    assert target.read_bytes() == original
     change(dict(ref, grid=dict(columns=2, rows=1, alongPitch=12)))
     assert all(math.isclose(row["rotationDegrees"], -30) for row in table()[:2])
     sweep(90)
@@ -5658,6 +5674,9 @@ def check_sheet_metal(client, scratch):
     assert table["revision"] == reopened["revision"] and table["flatLength"] == dxf["flatLength"]
     assert table["runs"] == [10, 40, 20] and [b["direction"] for b in table["bends"]] == ["Up", "Down"]
     assert [b["center"] for b in table["bends"]] == dxf["bendCenters"]
+    empty = scratch / "no-punches.csv"
+    client.call("export_punch_csv", **ref, revision=table["revision"], path=str(empty), error=True)
+    assert not empty.exists()
     dest = scratch / "bend-table.csv"
     client.call("export_bend_csv", **ref, path=str(dest), revision=table["revision"] + 1, error=True)
     assert not dest.exists()

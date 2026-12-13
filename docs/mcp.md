@@ -1156,6 +1156,8 @@ Apply the plan. The center vent grows from 8 to 12 mm and the folded cover volum
 
 Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `insideRadius`, `usesDefaultRadius`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.
 
+Pass the same revision, document and feature ID with an absolute `.csv` path to `maccad_export_punch_csv` for the [punch schedule](solid-modeling.md#export-punch-coordinates). The receipt includes `punchCount`. Match each `PunchID` to its `id` in `maccad_get_sheet_metal`. Use `overwrite: true` to replace an existing file. The tool requires at least one opening.
+
 Pass that revision, document, feature ID and an absolute `.csv` path to `maccad_export_bend_csv`. Specify `overwrite: true` only to replace an existing file. A straight strip returns an empty bend list and has no table to export. Compare [Phoenix’s table](../Examples/drawings/phoenix-bends.csv) with its [flat DXF](../Examples/drawings/phoenix-bends.dxf).
 
 ## Align a section to a face

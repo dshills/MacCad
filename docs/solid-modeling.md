@@ -502,6 +502,17 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
+### Export punch coordinates
+
+Open **Sheet Metal → Blank Layout… → Punch CSV…**. The file lists each physical opening in **Inspect** order, including all grid and ring copies. It describes the sheet feature before any downstream cuts. Coordinates and dimensions use millimeters, including in inch documents.
+
+- **FlatX** and **FlatY** start at the lower-left corner of the blank. **Along** starts at the incoming tangent of the numbered run. **Across** starts at the sheet edge.
+- **Length** and **Width** are overall dimensions before rotation. **Radius** is the end, corner or hole radius. **CenterDistance** applies only to slots.
+- **Turn** is the signed rotation from the chosen starting orientation. **Axis** measures the length direction from flat +X. A slot across the sheet starts at 90°. A 10° turn therefore gives a 100° axis. Both angle fields are empty for circles.
+- **PunchID** identifies the opening across parameter changes. Use it to compare exports after an edit.
+
+Compare the [Alcor schedule](../Examples/drawings/alcor-punches.csv) to the [Dorado schedule](../Examples/drawings/dorado-punches.csv) for examples of alternating grid angles and rotating rings.
+
 ### Turn a slot or window
 
 In **Sheet Metal → Punches…**, set **Turn (°)** to a signed angle between −360° and 360° or enter an angle parameter. The opening turns about its center, starting from the selected slot direction or the window's length along the run. Positive angles turn from Along toward Across on the blank. Round holes have no direction.

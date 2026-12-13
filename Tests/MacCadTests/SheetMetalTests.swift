@@ -340,6 +340,20 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(saved, flat)
     }
 
+    func testPunchScheduleUsesDevelopedCoordinatesAndSlotLengthAxis() throws {
+        let across = SheetMetalParameters.Punch(run: 2, along: 15, across: 16, diameter: 4, kind: .slotAcross,
+            centerDistance: 8, grid: .init(columns: 2, rows: 1, alongPitch: 18), rotationDegrees: -30)
+        let sheet = try SheetMetalParameters(width: 42, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                             runs: [12, 48], bendDegrees: [-90], punches: [across])
+        let rows = String(decoding: sheet.punchCSV(), as: UTF8.self).components(separatedBy: "\r\n")
+        XCTAssertEqual(rows.count, 4)
+        let columns = rows[2].components(separatedBy: ",")
+        XCTAssertEqual(columns.count, 15)
+        XCTAssertEqual(try XCTUnwrap(Double(columns[3])), 45 + 2 * .pi, accuracy: 1e-8)
+        XCTAssertEqual(columns[4...13].compactMap(Double.init), [16, 33, 16, 12, 4, 2, 60, -30, 8, 2])
+        XCTAssertEqual(columns.last, sheet.cutouts[1].id.description)
+    }
+
     func testPunchTurnsProjectCornersOntoSheetEdgesAndCombineWithPatternTurns() throws {
         typealias Punch = SheetMetalParameters.Punch
         func sheet(_ punches: [Punch]) throws -> SheetMetalParameters {

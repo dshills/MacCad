@@ -386,6 +386,27 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         return Data((([header] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
+    /// One row per physical opening, numbered as in Blank Layout. Axis
+    /// measures the length direction from flat +X, regardless of slot kind.
+    public func punchCSV() -> Data {
+        let locale = Locale(identifier: "en_US_POSIX")
+        func number(_ value: Double) -> String { String(format: "%.9f", locale: locale, value) }
+        var rows = ["Punch,Run,Shape,FlatX_mm,FlatY_mm,Along_mm,Across_mm,Length_mm,Width_mm,Radius_mm,Axis_deg,Turn_deg,CenterDistance_mm,Thickness_mm,PunchID"]
+        for (index, item) in zip(cutouts, flatPunchCenters).enumerated() {
+            let (cut, center) = item
+            let length = cut.windowLength ?? (cut.diameter + (cut.centerDistance ?? 0))
+            let dimensions = [center.x, center.y, cut.along, cut.across, length, cut.windowWidth ?? cut.diameter, cut.diameter / 2]
+            var fields = [String(index + 1), String(cut.run), cut.kind.rawValue] + dimensions.map(number)
+            let direction = cut.degrees + (cut.kind == .slotAcross ? 90 : 0)
+            fields.append(cut.kind == .round ? "" : number(direction))
+            fields.append(cut.kind == .round ? "" : number(cut.degrees))
+            fields.append(cut.centerDistance.map(number) ?? "")
+            fields += [number(thickness), cut.id.description]
+            rows.append(fields.joined(separator: ","))
+        }
+        return Data((rows.joined(separator: "\r\n") + "\r\n").utf8)
+    }
+
     /// Construct both skins of a tangent line/arc chain. Neutral-axis allowance
     /// affects the blank only; the formed radii are independent of K.
     func profile(id: CADID) -> (section: SketchDraft, frames: [SketchFrame]) {

@@ -145,6 +145,8 @@ struct MacCadMCP {
         editSheetMetalTool,
         tool("get_sheet_metal", "Inspect the saved sheet before downstream machining. Returns dimensions in mm, signed angles in degrees, effective K-factors and tangent start, center and end stations from the leading edge of the blank.",
              ["featureID": string], requiring: ["featureID"], readOnly: true),
+        tool("export_punch_csv", "Write one row per sheet opening including grid and ring copies to an absolute .csv path. Coordinates start at the lower left of the blank. Dimensions use mm and angles use degrees.",
+             ["featureID": string, "revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "featureID", "path"]),
         tool("export_bend_csv", "Write a sheet’s bend table in mm and degrees to an absolute .csv path, in order from the start of the blank.",
              ["featureID": string, "revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "featureID", "path"]),
         tool("export_flat_svg", "Write the developed sheet with millimeter dimensions. CUT includes the outline and punches. Optionally include BEND_UP and BEND_DOWN centerlines.",
@@ -397,11 +399,15 @@ struct MacCadMCP {
         case "maccad_get_sheet_metal":
             let sheet = try savedSheet(args, in: doc.part)
             return sheetTable(sheet, revision: doc.part.package.manifest.revision)
-        case "maccad_export_flat_dxf", "maccad_export_flat_svg", "maccad_export_bend_csv":
+        case "maccad_export_flat_dxf", "maccad_export_flat_svg", "maccad_export_bend_csv", "maccad_export_punch_csv":
             try requireRevision(args, in: doc)
             let sheet = try savedSheet(args, in: doc.part)
             let url: URL, data: Data
             switch name {
+            case "maccad_export_punch_csv":
+                guard !sheet.cutouts.isEmpty else { throw MCPFailure("Add at least one punch before exporting its coordinates.") }
+                url = try args.path(extensions: ["csv"])
+                data = sheet.punchCSV()
             case "maccad_export_bend_csv":
                 guard !sheet.bendDegrees.isEmpty else { throw MCPFailure("Add a bend before exporting a bend table.") }
                 url = try args.path(extensions: ["csv"])
@@ -421,7 +427,7 @@ struct MacCadMCP {
                 }
             }
             return ["path": url.path, "revision": revision, "flatLength": sheet.flatLength, "width": sheet.width,
-                    "bendCenters": sheet.bendCenters, "bendCount": sheet.bendDegrees.count]
+                    "bendCenters": sheet.bendCenters, "bendCount": sheet.bendDegrees.count, "punchCount": sheet.cutouts.count]
         case "maccad_capture_targets": return try previewSingleStep(.captureTargets, args, in: doc)
         case "maccad_extrude":
             if try args.optional("captureTargets") == true {
