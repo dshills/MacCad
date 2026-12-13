@@ -318,6 +318,45 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(AssemblyInterference.travelCoverage(away), .clear)
     }
 
+    func testPinInsideOffsetRaceProbesFarAlignmentAndCrossingOfThinWall() async throws {
+        let service = geometry
+        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let critical = 7.37 * Double.pi / 180
+        let unit = Point2(cos(critical), sin(critical))
+        func body(_ center: Point2, _ radius: Double, _ bore: Double = 0, _ shift: Double = 0) async throws -> EvaluatedBody {
+            var curves = [SketchEntity(.circle(center: center, radius: radius))]
+            if bore > 0 { curves.append(SketchEntity(.circle(center: center + Point2(shift, 0), radius: bore))) }
+            let stock = try await service.extrude(SketchDraft(entities: curves), frame: SketchFrame(.xy), distance: 2)
+            let scene = try await service.scene(for: XCTUnwrap(stock.first?.solid))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+        let pin = try await body(Point2(90, 0), 0.25)
+        let race = try await body(-4 * unit, 96, 94.35)
+        let wall = try await body(90 * unit, 2.05, 1.95)
+        let eccentric = try await body(-4 * unit, 96, 94.35, 0.01)
+        let fallback = try await service.pinOrbitStation(pin.scene.solid, past: eccentric.scene.solid, about: axis, radians: .pi)
+        XCTAssertNil(fallback)
+        func travel(_ start: Double, _ end: Double, _ fixed: EvaluatedBody, _ gap: Double) async throws -> [AssemblyInterference.Sample] {
+            try await AssemblyInterference.checkMotion(from: start, to: end, moving: [pin.id],
+                sampling: .angular, gapRule: .init(minimum: gap, bodyID: nil), using: service) { angle in
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: angle, axis: axis.direction), translation: .zero)
+                return ([try await pose.placed(pin, using: service), fixed],
+                        .init(axis: axis, placements: [pin.id: pose], translating: [], axialPosition: 0))
+            }
+        }
+        for (start, end) in [(0.0, 2 * Double.pi), (2 * Double.pi, 0.0)] {
+            let clear = try await travel(start, end, race, 0.099)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+            XCTAssertTrue(clear.contains { abs($0.value - critical) < 1e-10 })
+            let tight = try await travel(start, end, race, 0.101)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(tight), .belowMinimum)
+            let hit = try await travel(start, end, wall, 0)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(hit), .observedOverlap)
+            let crossing = 2 * asin(1.0 / 90)
+            XCTAssertTrue(hit.contains { abs(abs($0.value - critical) - crossing) < 1e-9 && !$0.report.overlaps.isEmpty })
+        }
+    }
+
     @MainActor func testHingeProvesAGapToAConcentricRaceButRejectsAnOffsetAxis() async throws {
         let service = geometry
         let (history, arm, _) = try await makeStockHistory(size: Point2(16, 12), origin: Point2(-8, -6),

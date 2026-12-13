@@ -472,8 +472,8 @@ public enum AssemblyInterference {
                     if a.body.motion == .rotate, b.body.motion == .fixed {
                         if try await invariant(index) { continue }
                         if try await invariant(other) { continue }
-                        // Both endpoint poses are already verified. If the pin pair
-                        // passes alignment, solve that pose before certifying either side.
+                        // Both endpoints are verified. Solve any interior pin
+                        // or race critical pose before certifying either side.
                         if let fraction = try await geometry.pinOrbitStation(a.body.solid, past: b.body.solid,
                                                                             about: axis, radians: delta) {
                             if fraction == 0 { continue }

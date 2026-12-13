@@ -11386,32 +11386,47 @@ MCGStatus mcg_split_body(const MCGShape *target, MCGPoint origin, MCGPoint norma
 
 namespace {
 // OCCT's common operation can warn on coincident lines of contact.
-// Only use this shortcut for a complete right cylinder with two disk caps.
+// Require either solid stock or one complete coaxial through bore, with
+// two flat caps. Steps, extra holes and eccentric bores use general checks.
 struct RoundStock {
     gp_Pnt start;
     gp_Dir axis;
     double length, radius;
+    double bore = 0;
 };
 
 std::optional<RoundStock> rightCylinderStock(const TopoDS_Shape &shape) {
     std::optional<RoundStock> stock;
     gp_Dir normals[2];
-    int caps = 0;
+    int caps = 0, loops = 0;
     for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
         const auto &face = TopoDS::Face(it.Current());
         const BRepAdaptor_Surface surface(face);
         if (surface.GetType() == GeomAbs_Plane && caps < 2) {
-            if (shapeCount(face, TopAbs_WIRE) != 1 || shapeCount(face, TopAbs_EDGE) != 1) { return std::nullopt; }
+            if (!caps) { loops = shapeCount(face, TopAbs_WIRE); }
+            if ((loops != 1 && loops != 2) || shapeCount(face, TopAbs_WIRE) != loops
+                || shapeCount(face, TopAbs_EDGE) != loops) { return std::nullopt; }
             normals[caps++] = surface.Plane().Axis().Direction();
-        } else if (surface.GetType() == GeomAbs_Cylinder && !stock) {
+        } else if (surface.GetType() == GeomAbs_Cylinder && (!stock || !stock->bore)) {
             if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - 2 * kPi) > 1e-12) { return std::nullopt; }
             const auto cylinder = surface.Cylinder();
             const auto axis = cylinder.Axis().Direction();
             const auto start = cylinder.Location().Translated(gp_Vec(axis) * surface.FirstVParameter());
-            stock = RoundStock{start, axis, surface.LastVParameter() - surface.FirstVParameter(), cylinder.Radius()};
+            const double length = surface.LastVParameter() - surface.FirstVParameter();
+            if (!stock) {
+                stock = RoundStock{start, axis, length, cylinder.Radius()};
+            } else {
+                if (!axis.IsParallel(stock->axis, 1e-14)) { return std::nullopt; }
+                const double scale = std::max({stock->length, length, start.XYZ().Modulus(), stock->start.XYZ().Modulus()});
+                const double noise = 32 * std::numeric_limits<double>::epsilon() * scale;
+                const auto base = axis.Dot(stock->axis) < 0 ? start.Translated(gp_Vec(axis) * length) : start;
+                if (base.Distance(stock->start) > noise || std::abs(length - stock->length) > noise) { return std::nullopt; }
+                stock->bore = std::min(stock->radius, cylinder.Radius());
+                stock->radius = std::max(stock->radius, cylinder.Radius());
+            }
         } else { return std::nullopt; }
     }
-    if (!stock || caps != 2 || !(stock->length > 0) || !normals[0].IsParallel(stock->axis, 1e-14)
+    if (!stock || caps != 2 || loops != (stock->bore ? 2 : 1) || !(stock->length > 0) || !normals[0].IsParallel(stock->axis, 1e-14)
         || !normals[1].IsParallel(stock->axis, 1e-14)) { return std::nullopt; }
     return stock;
 }
@@ -11429,12 +11444,21 @@ std::optional<MCGClearance> externalCylinderGap(const TopoDS_Shape &first, const
     // Any resolvable radial penetration still needs the solid intersection.
     const double roundoff = 16 * std::numeric_limits<double>::epsilon()
         * std::max({radii, a->start.XYZ().Modulus(), b->start.XYZ().Modulus()});
-    if (!(separation > 0 && separation >= radii - roundoff)) { return std::nullopt; }
-    const auto direction = radial / separation;
+    double firstRadius = a->radius, secondRadius = -b->radius;
+    if (a->bore > 0 && separation + b->radius <= a->bore + roundoff) {
+        firstRadius = a->bore;
+        secondRadius = b->radius;
+    } else if (b->bore > 0 && separation + a->radius <= b->bore + roundoff) {
+        firstRadius = -a->radius;
+        secondRadius = -b->bore;
+    } else if (separation < radii - roundoff) {
+        return std::nullopt;
+    }
+    const auto direction = separation > 0 ? radial / separation : gp_Vec(gp_Ax2(a->start, a->axis).XDirection());
     const double low = std::min(start, end), high = std::max(start, end);
     const double z = std::clamp(low, 0.0, a->length);
-    const auto p = a->start.Translated(axis * z + direction * a->radius);
-    const auto q = b->start.Translated(axis * (std::clamp(z, low, high) - start) - direction * b->radius);
+    const auto p = a->start.Translated(axis * z + direction * firstRadius);
+    const auto q = b->start.Translated(axis * (std::clamp(z, low, high) - start) + direction * secondRadius);
     const double gap = p.Distance(q);
     return MCGClearance{gap <= Precision::Confusion() ? 0 : gap, 0, toPoint(p), toPoint(q)};
 }
@@ -11498,9 +11522,9 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
-// Between two solid pins parallel to the hinge, the axial separation is
-// constant. The gap is monotone in the planar center distance. Its only
-// interior minima occur when the two radial directions coincide.
+// For pins and annular races parallel to the hinge the axial gap is
+// constant. The planar gap is the distance from the current center
+// separation to the interval where their radial sections intersect.
 MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint origin, MCGPoint direction,
                                 double radians, double *fraction) {
     if (!moving || !fixed || !fraction || !std::isfinite(radians) || radians == 0) {
@@ -11519,13 +11543,33 @@ MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, M
         const auto p = u.Crossed(gp_Vec(base, a->start));
         const auto q = u.Crossed(gp_Vec(base, b->start));
         if (p.Magnitude() <= Precision::Confusion() || q.Magnitude() <= Precision::Confusion()) { return status(); }
-        double turn = std::atan2(u.Dot(p.Crossed(q)), p.Dot(q));
-        // Treat numeric noise after solving the critical pose as alignment.
+        const double alignment = std::atan2(u.Dot(p.Crossed(q)), p.Dot(q));
         constexpr double angular = 1e-14;
-        *fraction = 0;
-        if (std::abs(turn) <= angular) { return status(); }
-        if ((turn > 0) != (radians > 0)) { turn += std::copysign(2 * kPi, radians); }
-        if (std::abs(turn) < std::abs(radians) - angular) { *fraction = turn / radians; }
+        const auto travel = [&](double turn) {
+            turn = std::remainder(turn, 2 * kPi);
+            if (std::abs(turn) <= angular) { return 0.0; }
+            if ((turn > 0) != (radians > 0)) { turn += std::copysign(2 * kPi, radians); }
+            return std::abs(turn);
+        };
+        double candidate = travel(alignment);
+        const double inner = std::max(a->bore - b->radius, b->bore - a->radius);
+        if (inner > 0) {
+            // A small part can traverse the entire wall between sampled
+            // poses. Probe the middle of the overlap band if reachable.
+            // Otherwise the gap is monotone on the occupied side: seek
+            // maximum separation in the bore, minimum outside the race.
+            const double middle = (inner + a->radius + b->radius) / 2;
+            const double r = p.Magnitude(), s = q.Magnitude();
+            const double near = std::abs(r - s);
+            if ((p - q).Magnitude() < middle) { candidate = travel(alignment + kPi); }
+            if (middle >= near && middle <= r + s) {
+                const double halfChord = (middle - near) * (middle + near) / (4 * r * s);
+                const double angle = 2 * std::asin(std::sqrt(std::clamp(halfChord, 0.0, 1.0)));
+                const double crossing = std::min(travel(alignment - angle), travel(alignment + angle));
+                if (crossing <= std::abs(radians)) { candidate = crossing; }
+            }
+        }
+        *fraction = candidate < std::abs(radians) - angular ? candidate / std::abs(radians) : 0;
         return status();
     });
 }

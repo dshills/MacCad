@@ -4077,3 +4077,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Formula-driven sheet punch angles
 
 - On a copy of [Alcor](../../Examples/README.md#79-alcor-vent-panel), set `vent_angle` to 60°. Check the alternating signed window angles and ten side slots at 30°. The part volume and all 39 punch IDs remain unchanged. Check DXF, SVG, interference and saved formulas after reopening.
+
+## Offset race clearance
+
+- On a copy of [Antlia](../../Examples/README.md#80-antlia-offset-race), check the full turn against Offset race at 0.24 mm and 0.26 mm. Verify the 0.25 mm minimum at 147.37°, reopen at that pose and check the return to zero.

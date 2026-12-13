@@ -980,4 +980,14 @@ Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm
 
 Change `vent_angle` from **20°** to **60°**. The 25 windows alternate between **+60°** and **−60°**. The ten side slots turn by half the parameter value. Inspect **Vent panel → Blank Layout** to check the directions on the developed sheet.
 
+### 80 Antlia Offset Race
+
+[Editable assembly](80%20Antlia%20Offset%20Race.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Starting position | Closest approach at 147.37° |
+| --- | --- |
+| [![Orbit pin at the starting position of the copper rotor](screenshots/80-antlia-zero.png)](screenshots/80-antlia-zero.png) | [![The steel pin at the tightest point inside the silver race](screenshots/80-antlia-aligned.png)](screenshots/80-antlia-aligned.png) |
+
+Set **Index wheel** to **360°**. Choose **Gap against → Offset race** and run **Adaptive** at **0.24 mm**, then **0.26 mm**. The first check clears. The second reports a shortfall without a collision. Inspect the **147.37°** pose for the **0.25 mm** minimum.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

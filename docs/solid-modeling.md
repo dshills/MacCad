@@ -336,9 +336,13 @@ Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set
 
 Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
 
-**Orbiting pins.** For two solid circular pins with flat ends and axes parallel to the hinge, the axial spacing stays constant. The pin centers come closest at an endpoint or when their radial directions line up. Adaptive checks those alignments between regular samples. Bored pins, tilted axes and other shapes still use general interval checks.
+**Orbiting pins.** For two solid circular pins with flat ends and axes parallel to the hinge, the axial spacing stays constant. The pin centers come closest at an endpoint or when their radial directions line up. Adaptive checks those alignments between regular samples. Tilted pin axes and irregular profiles still use general interval checks.
 
 In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.
+
+**Offset races.** If a rotating pin runs inside a ring, the smallest gap occurs when the pin center gets farthest from the ring center. For flat-ended cylinders and rings parallel to the hinge, Adaptive checks this position between regular samples. If a pin could pass through a thin ring wall, it also checks where the center separation passes through the middle of the overlap range. The bore and outer cylinder of the ring must be concentric with each other. The ring itself can sit off the hinge axis.
+
+In [Antlia](../Examples/README.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.
 
 For close approaches MacCad subdivides uncertain intervals within a limited work budget. Contact, complex shapes, unavailable poses or unexpected motion can leave ranges **unresolved**. Open **Sampled Positions** to find them and try a shorter range. An observed overlap proves interference, but its position can be later than the first contact.
 
