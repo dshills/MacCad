@@ -485,11 +485,22 @@ In [Bellatrix Indexing Loop](../Examples/README.md#153-bellatrix-indexing-loop) 
 
 ### Set a fixed pitch
 
-In **Path Pattern**, choose **Instances**, turn on **Fixed Pitch** and enter **Pitch** as a length or a parameter. The first position holds the original. Each subsequent position advances by that distance along the path, including any position you skip. Adding a position leaves earlier copies where they are.
+In **Path Pattern**, choose **Instances**, turn on **Set Pitch** (**Fixed Pitch** in 0.5.0) and enter **Pitch** as a length or a parameter. The first position holds the original. Each subsequent position advances by that distance along the path, including any position you skip. Adding a position leaves earlier copies where they are.
 
 For example, five positions at a pitch of 20 mm occupy 80 mm of the path. On an open path, **Unused Length** measures the distance left at the end. On a loop, **Seam Gap** measures the distance along the path from the last position back to the first. Leave at least 0.001 mm at the seam. This check measures positions, so use the clearance tools to check whether the actual parts fit.
 
-Turn off **Fixed Pitch** to distribute the same count evenly across the whole path. Try [Electra Contact Rotor](../Examples/README.md#154-electra-contact-rotor) or [set the pitch through MCP](mcp.md#set-a-fixed-pitch).
+Turn off **Set Pitch** to distribute the same count evenly across the whole path. Try [Electra Contact Rotor](../Examples/README.md#154-electra-contact-rotor) or [set the pitch through MCP](mcp.md#set-a-fixed-pitch).
+
+### Vary path pattern pitch
+
+Use **Vary Pitch** to spread carriers out as they travel along a guide. This option is in builds after 0.5.0.
+
+1. In **Path Pattern**, choose at least three **Instances**. Turn on **Set Pitch**, then **Vary Pitch**.
+2. Enter **Start Pitch** for the distance from position 1 to 2, and **End Pitch** for the last interval. MacCad increases or decreases each successive interval by the same amount. With five positions and pitches of 8 and 14 mm, the gaps are 8, 10, 12 and 14 mm. Position 5 is **44 mm** along the route.
+3. Check **Travel** and **Unused Length** before applying. On a closed path, check **Seam Gap** instead. Skipped positions consume their intervals. Keep at least 0.001 mm between positions and across the seam.
+4. To keep both ends in place, keep the count and the sum of the two pitches constant. In [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) the first pitch is `entry_pitch` and the last is `pitch_sum - entry_pitch`. Swap the values by changing just `entry_pitch`. **Reverse Direction** instead changes which way MacCad follows the guide.
+
+Turn off **Vary Pitch** to use the start pitch throughout. If that pitch no longer fits, reduce it or turn off **Set Pitch** to distribute the positions evenly. [Set variable spacing through MCP](mcp.md#vary-path-pattern-pitch).
 
 ## Move and rotate a body in the viewport
 

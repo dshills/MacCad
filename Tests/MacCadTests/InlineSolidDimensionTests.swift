@@ -6,6 +6,27 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testVariablePitchScrubPreservesLoopSeamAndLinkedEndPitchAcrossUnits() throws {
+        let rail = SketchEntity(.circle(center: .zero, radius: 10))
+        let sketch = SketchDraft(entities: [rail])
+        let values: [String: ParameterValue] = ["gap": .init(kind: .length, value: 12)]
+        var edit = ModelCommand(kind: .pathPattern, amount: "").usingParameters(values)
+        edit.pathPatternEntity = rail.id
+        edit.circularCount = "4"
+        edit.omittedPathInstances = [4]
+        edit.loadPathPitch(10, endPitch: 12, unit: .inch)
+        edit.pathEndPitch = "gap"
+        let metrics = try PathPatternMetrics(edit.pathPatternParameters(unit: .inch), in: sketch)
+        XCTAssertEqual(metrics.remaining, 20 * .pi - 33, accuracy: 1e-10)
+        let end = try XCTUnwrap(ModelNumericInput(.pathEndPitch, for: edit, sketchSpace: .datum, unit: .inch,
+                                                   pathPitchLimit: metrics.maximumPitch))
+        let limit = end.bounds(at: 12).upperBound
+        _ = try end.scrub(to: limit, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertNotNil(end.linkedExpression(in: edit, unit: .inch))
+        let adjusted = try PathPatternMetrics(edit.pathPatternParameters(unit: .inch), in: sketch)
+        XCTAssertEqual(adjusted.remaining, 0.001, accuracy: 1e-10)
+    }
+
     func testProfileShiftDrivesSmallPinionBoreAndStaysUnitlessWhenEditing() throws {
         let values: [String: ParameterValue] = ["pinion_shift": .init(kind: .number, value: 0.35)]
         var draft = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)

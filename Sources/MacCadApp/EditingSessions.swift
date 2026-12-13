@@ -44,7 +44,7 @@ private extension ModelInputError.Field {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
-             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance,
+             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .rackBase, .rackTravel,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilPitch, .coilEndPitch, .coilPhase: true
@@ -1194,6 +1194,7 @@ struct PathPatternMetrics {
     let length: Double
     let closed: Bool
     let spacing: Double
+    let travel: Double
     let remaining: Double
     let maximumPitch: Double
     var remainingLabel: String { closed ? "Seam Gap" : "Unused Length" }
@@ -1201,9 +1202,11 @@ struct PathPatternMetrics {
     init(_ path: BodyPathPatternParameters, in sketch: SketchDraft) throws {
         length = try path.pathLength(in: sketch)
         closed = try path.isClosed(in: sketch)
-        spacing = try path.spacing(in: sketch)
+        let step = try path.spacing(in: sketch)
+        spacing = step
         let intervals = Double(path.count - 1)
-        remaining = max(0, length - spacing * intervals)
+        travel = path.travel ?? step * intervals
+        remaining = max(0, length - travel)
         let available = length - (closed ? SketchParameters.pathDistanceRange.lowerBound : 0)
         let limit = available / intervals
         // A rounded-up quotient can put the last position just past the end.
@@ -1340,7 +1343,10 @@ struct ModelCommand: Equatable {
     }
     var reversePathPattern = false
     var fixedPathPitch = false
+    var variablePathPitch = false
+    var usesVariablePathPitch: Bool { kind == .pathPattern && fixedPathPitch && variablePathPitch }
     var pathPitch: String { get { fields[.pathDistance] } set { fields[.pathDistance] = newValue } }
+    var pathEndPitch: String { get { fields[.pathEndPitch] } set { fields[.pathEndPitch] = newValue } }
     var omittedPathInstances: Set<Int> = []
     var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
@@ -2545,9 +2551,11 @@ struct ModelCommand: Equatable {
         try fields.count(text, field: field, unit: unit)
     }
 
-    mutating func loadPathPitch(_ pitch: Double, unit: LengthUnit) {
+    mutating func loadPathPitch(_ pitch: Double, endPitch: Double? = nil, unit: LengthUnit) {
         fixedPathPitch = true
         fields.setLoaded(pitch, for: .pathDistance, unit: unit)
+        variablePathPitch = endPitch != nil
+        if let endPitch { fields.setLoaded(endPitch, for: .pathEndPitch, unit: unit) }
     }
 
     func pathPatternParameters(unit: LengthUnit) throws -> BodyPathPatternParameters {
@@ -2564,7 +2572,8 @@ struct ModelCommand: Equatable {
                          reverse: reversePathPattern, keepOrientation: keepPatternOrientation,
                          result: patternResult, omittedInstances: omittedPathInstances,
                          continuation: connectedPathPattern ? pathPatternContinuation : [],
-                         pitch: fixedPathPitch ? dimensionValue(.pathDistance, unit: unit) : nil)
+                         pitch: fixedPathPitch ? dimensionValue(.pathDistance, unit: unit) : nil,
+                         endPitch: usesVariablePathPitch ? dimensionValue(.pathEndPitch, unit: unit) : nil)
     }
 
     mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit, axialStep: Double? = nil) {
@@ -3347,11 +3356,21 @@ struct ModelNumericInput {
         case .axialStep:
             guard command.usesHelicalPattern else { return nil }
             self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)
-        case .instances: self.init(field, .count, 2...Double(CutPattern.maximumInstances))
-        case .pathDistance:
-            guard command.kind == .pathPattern, command.fixedPathPitch else { return nil }
+        case .instances:
+            let minimum = command.usesVariablePathPitch ? 3.0 : 2.0
+            self.init(field, .count, minimum...Double(CutPattern.maximumInstances))
+        case .pathDistance, .pathEndPitch:
+            guard command.kind == .pathPattern, command.fixedPathPitch,
+                  field == .pathDistance || command.usesVariablePathPitch else { return nil }
             let minimum = SketchParameters.pathDistanceRange.lowerBound
-            self.init(field, .length, minimum...max(minimum, pathPitchLimit ?? .greatestFiniteMagnitude))
+            var upper = pathPitchLimit ?? .greatestFiniteMagnitude
+            if command.usesVariablePathPitch, let pathPitchLimit {
+                // The average of the two pitches must fit across all intervals.
+                let opposite: ModelInputError.Field = field == .pathDistance ? .pathEndPitch : .pathDistance
+                let other = (try? command.dimensionValue(opposite, unit: unit)) ?? minimum
+                upper = 2 * pathPitchLimit - max(minimum, other)
+            }
+            self.init(field, .length, minimum...max(minimum, upper))
         case .patternCenterX, .patternCenterY: self.init(field, .length, -patternLimit...patternLimit)
         case .sweep: self.init(field, .angle, sweep, keepSign: true)
         case .rotation: self.init(field, .angle, unrestricted)
@@ -3378,7 +3397,7 @@ struct ModelNumericInput {
         case .coilTurns: return 0.25
         case .gearPressure: return .pi / 360
         case .coilWall, .gearProfileShift: return 0.01
-        case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .gearRim: return 0.1
+        case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .pathEndPitch, .gearRim: return 0.1
         default: break
         }
         if field == .nutClearance || field == .gearThinning { return 0.01 }

@@ -2039,10 +2039,14 @@ struct WorkspaceView: View {
                 .init("Orientation", .text(p.keepOrientation ? "Keep Orientation" : "Follow Tangent"))
             ]
             if !p.continuation.isEmpty { values.append(.init("Connected Curves", .count(p.continuation.count + 1))) }
-            if let pitch = p.pitch { values.append(.init("Pitch", .length(pitch), input: .pathDistance)) }
+            if let pitch = p.pitch {
+                values.append(.init(p.endPitch == nil ? "Pitch" : "Start Pitch", .length(pitch), input: .pathDistance))
+            }
+            if let end = p.endPitch { values.append(.init("End Pitch", .length(end), input: .pathEndPitch)) }
             if let sketch, let draft = document.authoringPart.sketches[sketch]?.solution.sketch,
                let metrics = try? PathPatternMetrics(p, in: draft) {
                 values.append(.init("Path Length", .length(metrics.length)))
+                if p.endPitch != nil { values.append(.init("Travel", .length(metrics.travel))) }
                 if p.pitch != nil { values.append(.init(metrics.remainingLabel, .length(metrics.remaining))) }
                 else { values.append(.init("Spacing on Path", .length(metrics.spacing))) }
             }
@@ -5037,12 +5041,9 @@ private struct ModelingInspectorView: View {
             }
             labeledDimension("Instances", label: "Path pattern instances", input: .instances, maxWidth: 100)
                 .help("Include the source as position 1. Skipped positions keep their spacing.")
-            Toggle("Fixed Pitch", isOn: Binding(get: { command.fixedPathPitch }, set: document.setFixedPathPitch))
-                .help("Keep a fixed distance between positions when the count or path length changes.")
-            if command.fixedPathPitch {
-                labeledDimension("Pitch (\(document.unit.rawValue))", label: "Path pattern pitch", input: .pathDistance, maxWidth: 130)
-                    .help("Distance along the path between successive positions. Enter at least 0.001 mm.")
-            }
+            Toggle("Set Pitch", isOn: Binding(get: { command.fixedPathPitch }, set: document.setFixedPathPitch))
+                .help("Set the spacing along the path. The pitch values stay fixed when the path length changes.")
+            if command.fixedPathPitch { pathPitchFields(count: count) }
             Toggle("Reverse Direction", isOn: field(\.reversePathPattern))
             pathPatternMetrics
             Picker("Orientation", selection: field(\.keepPatternOrientation)) {
@@ -5089,6 +5090,26 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private func pathPitchFields(count: Int?) -> some View {
+        let unit = document.unit.rawValue
+        Toggle("Vary Pitch", isOn: Binding(get: { command.variablePathPitch }, set: document.setVariablePathPitch))
+            .disabled(!command.variablePathPitch && (count ?? 0) < 3)
+            .help("Use at least three positions to vary spacing linearly from the first interval to the last.")
+        if command.variablePathPitch {
+            labeledDimension("Start Pitch (\(unit))", label: "Path pattern start pitch", input: .pathDistance, maxWidth: 130)
+            labeledDimension("End Pitch (\(unit))", label: "Path pattern end pitch", input: .pathEndPitch, maxWidth: 130)
+            Text("Spacing changes by the same amount at each step, including skipped positions.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            if let count, count < 3 {
+                Text("Use at least 3 instances to vary pitch.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            labeledDimension("Pitch (\(unit))", label: "Path pattern pitch", input: .pathDistance, maxWidth: 130)
+                .help("Distance along the path between successive positions. Enter at least 0.001 mm.")
+        }
+    }
+
     @ViewBuilder private var pathPatternMetrics: some View {
         if let profile = command.profile, let sketch = document.authoringPart.sketches[profile]?.solution.sketch,
            command.pathPatternEntity != nil, command.pathPatternIssue == nil {
@@ -5097,6 +5118,10 @@ private struct ModelingInspectorView: View {
                 Group {
                     LabeledContent("Path Length", value: document.unit.formatEditableLength(metrics.length))
                     if command.fixedPathPitch {
+                        if command.variablePathPitch {
+                            LabeledContent("Travel", value: document.unit.formatEditableLength(metrics.travel))
+                                .help("Distance from the source to the last position along the path.")
+                        }
                         LabeledContent(metrics.remainingLabel, value: document.unit.formatEditableLength(metrics.remaining))
                             .help("Distance remaining after the last position, including skipped positions in the count.")
                     } else {
@@ -5115,7 +5140,8 @@ private struct ModelingInspectorView: View {
                    fit.maximumPitch >= SketchParameters.pathDistanceRange.lowerBound {
                     Group {
                         LabeledContent("Path Length", value: document.unit.formatEditableLength(fit.length))
-                        LabeledContent("Maximum Pitch", value: document.unit.formatEditableLength(fit.maximumPitch))
+                        LabeledContent(command.usesVariablePathPitch ? "Maximum Mean Pitch" : "Maximum Pitch",
+                                       value: document.unit.formatEditableLength(fit.maximumPitch))
                     }.font(.caption).monospacedDigit()
                 }
                 if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
@@ -6364,7 +6390,8 @@ extension SceneDocument {
         let sketchSpace = command.kind.usesProfile
             ? (command.profile.flatMap { authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum) : .datum
         let section = command.kind == .sweep && command.sweep.hollow && field == .amount ? sweepWallSection(for: command.profile) : nil
-        let pitchLimit = field == .pathDistance && command.fixedPathPitch ? fittedPathMetrics(for: command)?.maximumPitch : nil
+        let pitchLimit = (field == .pathDistance || field == .pathEndPitch) && command.fixedPathPitch
+            ? fittedPathMetrics(for: command)?.maximumPitch : nil
         return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit,
                                  sweepSection: section, pathPitchLimit: pitchLimit)
     }

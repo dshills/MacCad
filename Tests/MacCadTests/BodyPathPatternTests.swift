@@ -21,6 +21,8 @@ final class BodyPathPatternTests: XCTestCase {
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertNil(fields["continuation"])
         XCTAssertNil(fields["pitch"])
+        XCTAssertNil(fields["endPitch"])
+        XCTAssertNil(parameters.travel)
         for bad in [[2, 2], NSNull()] as [Any] {
             fields["omittedInstances"] = bad
             let bytes = try JSONSerialization.data(withJSONObject: fields)
@@ -232,6 +234,7 @@ extension BodyPathPatternTests {
         XCTAssertEqual(try pattern(0.1).stationPoints(in: draft).last, Point2.zero)
         let partial = try pattern(0.0999)
         XCTAssertEqual(try partial.spacing(in: draft), 0.0999)
+        XCTAssertEqual(try XCTUnwrap(partial.travel), 0.2997, accuracy: 1e-14)
         let last = try XCTUnwrap(partial.stationPoints(in: draft).last)
         XCTAssertEqual(last.x, 0.0003, accuracy: 1e-12)
         let overrun = try pattern(0.10001)
@@ -242,6 +245,7 @@ extension BodyPathPatternTests {
         let encoded = try JSONEncoder().encode(partial)
         XCTAssertEqual(try JSONDecoder().decode(BodyPathPatternParameters.self, from: encoded), partial)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(fields["endPitch"])
         fields["pitch"] = NSNull()
         let malformed = try JSONSerialization.data(withJSONObject: fields)
         XCTAssertThrowsError(try JSONDecoder().decode(BodyPathPatternParameters.self, from: malformed))
@@ -290,5 +294,88 @@ extension BodyPathPatternTests {
         XCTAssertEqual(copies[0].version, corner.version)
         assertSolid(copies[0].scene.properties, volume: 8, min: SIMD3(6, 0, 0), max: SIMD3(8, 4, 1))
         assertSolid(copies[1].scene.properties, volume: 8, min: SIMD3(6, 4, 0), max: SIMD3(8, 8, 1))
+    }
+}
+
+extension BodyPathPatternTests {
+    func testVariablePitchValidatesIntervalsFormulasAndSkippedTravel() throws {
+        let edge = SketchEntity(.line(.zero, Point2(20, 0)))
+        let draft = SketchDraft(entities: [edge])
+        func layout(_ end: Double, first: Double? = 2, count: Int = 5) throws -> BodyPathPatternParameters {
+            try .init(entity: edge.id, count: count, omittedInstances: [5], pitch: first, endPitch: end)
+        }
+        XCTAssertThrowsError(try layout(8, first: nil))
+        XCTAssertThrowsError(try layout(8, count: 2))
+        XCTAssertThrowsError(try layout(.greatestFiniteMagnitude))
+        for pitch in [Double.nan, .infinity, -.infinity, -1, 0, 0.001.nextDown] {
+            XCTAssertThrowsError(try layout(pitch)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.pathEndPitch])
+            }
+        }
+        let layoutAtLimit = try layout(8)
+        XCTAssertEqual(layoutAtLimit.travel, 20)
+        XCTAssertEqual(try layoutAtLimit.spacing(in: draft), 2)
+        XCTAssertEqual(try layoutAtLimit.stationPoints(in: draft).map(\.x), [0, 2, 6, 12, 20])
+        XCTAssertThrowsError(try layout(8.001).stationPoints(in: draft)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.pathDistance, .pathEndPitch, .instances])
+        }
+        let formula = FeatureExpression(field: .pathEndPitch, formula: try .init("last_pitch", unit: .inch))
+        let variable = Feature.Parameters.pathPattern(layoutAtLimit)
+        XCTAssertThrowsError(try variable.resolving([formula], parameters: ["last_pitch": .init(kind: .number, value: 8)]))
+        let fixed = Feature.Parameters.pathPattern(try .init(entity: edge.id, count: 5, pitch: 2))
+        XCTAssertThrowsError(try fixed.resolving([formula], parameters: ["last_pitch": .init(kind: .length, value: 8)]))
+        let data = try JSONEncoder().encode(layoutAtLimit)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        fields["pitch"] = nil
+        let missingStart = try JSONSerialization.data(withJSONObject: fields)
+        XCTAssertThrowsError(try JSONDecoder().decode(BodyPathPatternParameters.self, from: missingStart))
+        fields["pitch"] = 2
+        fields["endPitch"] = NSNull()
+        let nullEnd = try JSONSerialization.data(withJSONObject: fields)
+        XCTAssertThrowsError(try JSONDecoder().decode(BodyPathPatternParameters.self, from: nullEnd))
+    }
+
+    func testVariablePitchCircleMeasuresArcLengthAndLeavesTheRemainingSeamGap() throws {
+        let circle = SketchEntity(.circle(center: .zero, radius: 10))
+        func layout(_ end: Double) throws -> BodyPathPatternParameters {
+            try .init(entity: circle.id, count: 4, reverse: true, pitch: 2 * .pi, endPitch: end)
+        }
+        let points = try layout(8 * .pi).stationPoints(on: circle)
+        for (point, angle) in zip(points, [0.0, -0.2, -0.7, -1.5]) {
+            let expected = 10 * Point2(cos(angle * .pi), sin(angle * .pi))
+            XCTAssertLessThan(simd_distance(point, expected), 1e-9)
+        }
+        let limit = (20 * Double.pi - 0.001) * 2 / 3 - 2 * Double.pi
+        XCTAssertNoThrow(try layout(limit).stationPoints(on: circle))
+        XCTAssertThrowsError(try layout(limit + 0.0001).stationPoints(on: circle))
+    }
+
+    @MainActor func testVariablePitchReversesConnectedPathAndPreservesCopyIDsAfterFormulaEdits() async throws {
+        let a = SketchEntity(.line(.zero, Point2(8, 0)))
+        let b = SketchEntity(.line(Point2(8, 12), Point2(8, 0)))
+        let sketch = Feature.sketch(SketchDraft(entities: [a, b]))
+        let layout = try BodyPathPatternParameters(entity: a.id, count: 5, reverse: true, keepOrientation: true,
+                                                    omittedInstances: [2, 5], continuation: [b.id], pitch: 2, endPitch: 8)
+        let (history, seed, _) = try await makeStockHistory(size: Point2(1, 1), origin: Point2(8, 12), thickness: 1)
+        func pitches(_ first: Int, _ last: Int) throws -> [DocumentParameter] {
+            [try .init(name: "first_pitch", kind: .length, formula: .init(String(first), unit: .mm)),
+             try .init(name: "last_pitch", kind: .length, formula: .init(String(last), unit: .mm))]
+        }
+        try await setParameters(pitches(2, 8), in: history)
+        let expressions = [FeatureExpression(field: .pathDistance, formula: try .init("first_pitch", unit: .mm)),
+                           FeatureExpression(field: .pathEndPitch, formula: try .init("last_pitch", unit: .mm))]
+        let pattern = Feature(.pathPattern(layout), inputs: [.target(seed.version), .profile(sketch.id)], expressions: expressions)
+        try await append([sketch, pattern], to: history)
+        let before = history.current.bodies.filter { $0.version.featureId == pattern.id }
+        guard before.count == 2 else { return XCTFail("Expected positions 3 and 4.") }
+        assertSolid(before[0].scene.properties, volume: 1, min: SIMD3(8, 6, 0), max: SIMD3(9, 7, 1))
+        assertSolid(before[1].scene.properties, volume: 1, min: SIMD3(8, 0, 0), max: SIMD3(9, 1, 1))
+        try await setParameters(pitches(8, 2), in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Variable pitch elbow.maccad")
+        let after = reopened.bodies.filter { $0.version.featureId == pattern.id }
+        XCTAssertEqual(after.map(\.version), before.map(\.version))
+        guard after.count == 2 else { return }
+        assertSolid(after[0].scene.properties, volume: 1, min: SIMD3(6, 0, 0), max: SIMD3(7, 1, 1))
+        assertSolid(after[1].scene.properties, volume: 1, min: SIMD3(2, 0, 0), max: SIMD3(3, 1, 1))
     }
 }

@@ -1820,6 +1820,8 @@ struct MacCadMCP {
                     receipt["segments"] = ([p.entity] + p.continuation).map(\.description)
                     receipt["fit"] = p.pitch == nil
                     receipt["pitchMM"] = p.pitch
+                    receipt["endPitchMM"] = p.endPitch
+                    receipt["travelMM"] = p.travel
                     if let draft = part.sketches[sketch]?.solution.sketch {
                         receipt["pathLengthMM"] = try? p.pathLength(in: draft)
                         receipt["closed"] = try? p.isClosed(in: draft)

@@ -269,6 +269,7 @@ def check(client, scratch):
     check_path_pattern(client, scratch)
     check_connected_path_pattern(client, scratch)
     check_fixed_pitch_path_pattern(client, scratch)
+    check_variable_pitch_path_pattern(client, scratch)
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -7878,8 +7879,83 @@ def check_fixed_pitch_path_pattern(client, scratch):
     partial = edit(**circle, pitch=5 * math.pi)
     assert partial["closed"] and math.isclose(partial["spacingMM"], 5 * math.pi)
     assert_body_bounds(last_copy(partial), [-20, 0, 0], [-18, 1, 1])
+    edit("failed", endPitch=15 * math.pi - 0.0005)
+    varying = edit(endPitch=10 * math.pi)
+    assert math.isclose(varying["travelMM"], 15 * math.pi)
+    assert_body_bounds(last_copy(varying), [-10, -10, 0], [-8, -9, 1])
     around = edit(fit=True)
     assert math.isclose(around["spacingMM"], 20 * math.pi / 3)
+    call("save_document")
+    call("close_document")
+
+
+def check_variable_pitch_path_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def exit_pitch(value):
+        return dict(name="exit_pitch", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[exit_pitch(8)])},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", width=1, height=1)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=1)},
+        {"command": "maccad_create_sketch_geometry", "as": "track", "arguments": dict(plane="XY", entities=[
+            dict(id="run", type="line", start=[0, 0], end=[20, 0])])},
+        {"command": "maccad_path_pattern", "arguments": dict(target="$seed.bodyID", sketch="$track",
+            count=5, pitch=2, endPitch=4, formulas=dict(pitch="2 mm", endPitch="exit_pitch"), omittedInstances=[3])}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    pattern = plan["results"][-1]
+    assert pattern["pitchMM"] == pattern["spacingMM"] == 2 and pattern["endPitchMM"] == 8
+    assert pattern["travelMM"] == 20 and not pattern["fit"]
+
+    def check_positions(record, positions):
+        bodies = {body["id"]: body for body in record["bodies"]}
+        ids = pattern["copyBodyIDs"]
+        assert len(ids) == len(positions)
+        for body_id, x in zip(ids, positions):
+            assert_body_bounds(bodies[body_id], [x, 0, 0], [x + 1, 1, 1])
+
+    check_positions(pattern, [2, 12, 20])  # Skip the third position at 6 mm.
+    call("apply_plan", planId=plan["planId"])
+    path = str(scratch / "Variable pitch path pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    changed = call("set_parameters", revision=saved["revision"], parameters=[exit_pitch(5)])
+    check_positions(changed, [2, 9, 14])
+
+    def edit(expected="ready", **changes):
+        rev = call("get_model")["document"]["revision"]
+        preview = call("path_pattern", revision=rev, replace=pattern["featureID"], **changes)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    edit("failed", count=2)
+    edit("failed", endPitch=9, omittedInstances=[5])
+    edit("failed", fit=True, endPitch=4)
+    edit("failed", endPitch=None, formulas=dict(endPitch="exit_pitch"))
+    reversed_path = edit(reverse=True)
+    assert len(call("get_model")["manifest"]["features"][-1]["expressions"]) == 2
+    check_positions(reversed_path, [-2, -9, -14])
+    decreasing = edit(reverse=False, pitch=5, formulas=dict(endPitch="exit_pitch - 3 mm"))
+    assert decreasing["endPitchMM"] == 2 and decreasing["travelMM"] == 14
+    check_positions(decreasing, [5, 12, 14])
+    fixed = edit(endPitch=None)
+    assert fixed["pitchMM"] == 5 and "endPitchMM" not in fixed and fixed["travelMM"] == 20
+    assert not call("get_model")["manifest"]["features"][-1].get("expressions")
+    check_positions(fixed, [5, 15, 20])
+    edit(endPitch=4, formulas=dict(pitch="2 mm", endPitch="exit_pitch"))
+    fitted = edit(fit=True)
+    assert fitted["fit"] and "endPitchMM" not in fitted and "travelMM" not in fitted
+    assert not call("get_model")["manifest"]["features"][-1].get("expressions")
+    edit("failed", endPitch=4)
     call("save_document")
     call("close_document")
 

@@ -1565,6 +1565,56 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
+    @MainActor func testVariablePathPitchPreviewsAndReopensBothDrivers() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(5, 2), thickness: 3)
+        let rail = SketchEntity(.line(.zero, Point2(96, 0)))
+        let guide = Feature.sketch(.init(entities: [rail]), name: "Drive path")
+        try await append(guide, to: history)
+        try await setParameters([.init(name: "first_gap", kind: .length, formula: try .init("20 mm", unit: .mm)),
+                                 .init(name: "last_gap", kind: .length, formula: try .init("14 mm", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectBody(stock.id)
+        doc.beginCommand(.pathPattern) {
+            $0.profile = guide.id
+            $0.pathPatternEntity = rail.id
+            $0.circularCount = "5"
+            $0.omittedPathInstances = [3]
+        }
+        doc.setFixedPathPitch(true)
+        await doc.waitUntilIdle()
+        doc.setVariablePathPitch(true)
+        await doc.waitUntilIdle()
+        XCTAssertTrue(doc.canApplyPreview, doc.error ?? "")
+        let initial = try XCTUnwrap(doc.viewportPathPatternGuide)
+        XCTAssertEqual(try initial.points().map(\.x), [0, 24, 46, 66, 84])
+        XCTAssertEqual(try PathPatternMetrics(initial.parameters, in: initial.sketch).remaining, 12)
+        await doc.changeAndApply {
+            $0.pathPitch = "first_gap"
+            $0.pathEndPitch = "last_gap"
+        }
+        let feature = try XCTUnwrap(doc.selectedRecord)
+        let copies = doc.part.bodies.filter { $0.version.featureId == feature.id }
+        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), [20, 54, 68])
+        let inline = InlineSolidDimension.fields(of: feature.parameters)
+        XCTAssertEqual(inline.map(\.0), [.instances, .pathDistance, .pathEndPitch])
+        doc.editFeature(feature.id)
+        var edit = try XCTUnwrap(doc.command)
+        XCTAssertTrue(edit.usesVariablePathPitch)
+        XCTAssertEqual(edit.pathPitch, "first_gap")
+        XCTAssertEqual(edit.pathEndPitch, "last_gap")
+        XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).points().map(\.x), [0, 20, 38, 54, 68])
+        XCTAssertEqual(doc.numericInput(.instances, for: edit)?.bounds(at: 5).lowerBound, 3)
+        XCTAssertEqual(doc.numericInput(.pathDistance, for: edit)?.bounds(at: 20).upperBound, 34)
+        XCTAssertEqual(doc.numericInput(.pathEndPitch, for: edit)?.bounds(at: 14).upperBound, 28)
+        edit.variablePathPitch = false
+        XCTAssertNil(doc.numericInput(.pathEndPitch, for: edit))
+        XCTAssertEqual(try edit.feature(unit: .mm).expressions.map(\.field), [.pathDistance])
+        edit.variablePathPitch = true
+        edit.fixedPathPitch = false
+        XCTAssertTrue(try edit.feature(unit: .mm).expressions.isEmpty)
+    }
+
     @MainActor func testPathPatternCommandAndNativeInsertionKeepTheSelectedCurveAndPlacement() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(5, 2), thickness: 3)
         let rail = SketchEntity(.line(Point2(0, 0), Point2(48, 0)))

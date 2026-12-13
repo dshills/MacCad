@@ -218,15 +218,16 @@ extension MacCadMCP {
         fields["connected"] = boolean
         fields["count"] = position
         fields["pitch"] = ["type": "number", "minimum": SketchParameters.pathDistanceRange.lowerBound] as Object
+        fields["endPitch"] = ["type": ["number", "null"], "minimum": SketchParameters.pathDistanceRange.lowerBound] as Object
         fields["fit"] = boolean
         fields["keepOrientation"] = boolean
         fields["reverse"] = boolean
         fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
         fields["omittedInstances"] = ["type": "array", "items": position, "uniqueItems": true,
                                       "maxItems": CutPattern.maximumInstances - 1] as Object
-        fields["formulas"] = modelingObject(["count": string, "pitch": string], requiring: [])
+        fields["formulas"] = modelingObject(["count": string, "pitch": string, "endPitch": string], requiring: [])
         fields["replace"] = string
-        return tool("path_pattern", "Preview copies along a sketch line, arc, cubic spline or circle. Supply target, sketch, count (2–100 including the stationary source) and entity if multiple curves qualify. Set connected true to trace 2–16 unbranched segments. Default fit distributes positions along the path. Supply pitch in mm for fixed spacing, leaving at least 0.001 mm before a closed seam. Use formulas.count or formulas.pitch to bind dimensions. Set keepOrientation for translation only or reverse for backward travel. Skip one-based positions with omittedInstances. Default newBody, or joinSource for overlapping copies. To edit, supply replace with the pattern feature ID. Omitted fields retain values. Use fit true to remove fixed pitch, connected true to retrace or false for one curve. Numeric values replace their own formulas unless resupplied.",
+        return tool("path_pattern", "Preview copies along a sketch line, arc, cubic spline or circle. Supply target, sketch, count (2–100 including the stationary source) and entity if multiple curves qualify. Set connected true to trace 2–16 unbranched segments. Default fit distributes positions along the path. Supply pitch in mm for fixed spacing. Add endPitch for linearly varying intervals from pitch to endPitch (count ≥ 3). Leave at least 0.001 mm before a closed seam. Bind count, pitch or endPitch in formulas. Set keepOrientation for translation only or reverse for backward travel. Skipped one-based positions in omittedInstances still consume distance. Default newBody, or joinSource for overlapping copies. To edit, supply replace with the pattern feature ID. Omitted fields retain values. Use endPitch null for fixed spacing, fit true to clear both pitches, connected true to retrace or false for one curve. Numeric values replace their own formulas unless resupplied.",
                     fields, requiring: ["revision"])
     }
 
@@ -419,9 +420,13 @@ extension MacCadMCP {
         }
         let fit: Bool? = try args.optional("fit")
         let requestedPitch: Double? = try args.optional("pitch")
-        guard fit != true || requestedPitch == nil else { throw MCPFailure("Choose fit or a fixed pitch.") }
+        let requestedEndPitch: Double? = try args.nullable("endPitch")
+        guard fit != true || (requestedPitch == nil && requestedEndPitch == nil) else {
+            throw MCPFailure("Choose fit or explicit pitch values.")
+        }
         let pitch = fit == true ? nil : requestedPitch ?? prior?.pitch
-        guard fit != false || pitch != nil else { throw MCPFailure("Supply pitch to enable fixed spacing.") }
+        let endPitch = fit == true ? nil : (args.values["endPitch"] == nil ? prior?.endPitch : requestedEndPitch)
+        guard fit != false || pitch != nil else { throw MCPFailure("Supply pitch to set the spacing.") }
         let positions: [Int]? = try args.optional("omittedInstances")
         let omitted = positions.map(Set.init) ?? prior?.omittedInstances ?? []
         if let positions, positions.count != omitted.count { throw MCPFailure("Omit each path position at most once.") }
@@ -429,7 +434,7 @@ extension MacCadMCP {
             reverse: args.optional("reverse") ?? prior?.reverse ?? false,
             keepOrientation: args.optional("keepOrientation") ?? prior?.keepOrientation ?? false,
             result: args.optional("result") ?? prior?.result ?? .newBody, omittedInstances: omitted,
-            continuation: continuation, pitch: pitch)
+            continuation: continuation, pitch: pitch, endPitch: endPitch)
         let parameters = Feature.Parameters.pathPattern(layout)
         let inputs: [FeatureInput] = [.target(target), .profile(sketch)]
         var feature = saved?.feature ?? Feature(parameters, inputs: inputs,
@@ -437,11 +442,13 @@ extension MacCadMCP {
         feature.parameters = parameters
         feature.inputs = inputs
         if layout.result == .newBody { feature.outputs.removeAll { $0.disposition == .update } }
-        let bindings = try dimensionExpressions(args, parameters: parameters, fields: ["count": .instances, "pitch": .pathDistance])
+        let bindings = try dimensionExpressions(args, parameters: parameters,
+            fields: ["count": .instances, "pitch": .pathDistance, "endPitch": .pathEndPitch])
         let clear = args.values["formulas"] != nil && bindings.isEmpty
         var replaced = Set(bindings.map(\.field))
         if args.values["count"] != nil { replaced.insert(.instances) }
         if requestedPitch != nil || pitch == nil { replaced.insert(.pathDistance) }
+        if requestedEndPitch != nil || endPitch == nil { replaced.insert(.pathEndPitch) }
         feature.expressions.removeAll { clear || replaced.contains($0.field) }
         feature.expressions += bindings
         if let name: String = try args.optional("name") { feature.name = name }

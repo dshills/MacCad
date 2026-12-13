@@ -607,6 +607,7 @@ extension Feature.Parameters {
         case .pathPattern(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.instances, .number)]
             if p.pitch != nil { fields.append((.pathDistance, .length)) }
+            if p.endPitch != nil { fields.append((.pathEndPitch, .length)) }
             return fields
         case .bodyPattern(let p):
             var fields = patternFields(p.pattern)
@@ -864,7 +865,8 @@ extension Feature.Parameters {
                                                               reverse: p.reverse, keepOrientation: p.keepOrientation,
                                                               result: p.result, omittedInstances: p.omittedInstances,
                                                               continuation: p.continuation,
-                                                              pitch: p.pitch.map { value(.pathDistance, $0) }))
+                                                              pitch: p.pitch.map { value(.pathDistance, $0) },
+                                                              endPitch: p.endPitch.map { value(.pathEndPitch, $0) }))
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
             let step = p.axialStep.map { value(.axialStep, $0) }

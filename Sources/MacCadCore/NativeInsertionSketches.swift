@@ -65,7 +65,7 @@ struct NativeInsertionSketches {
                                                               reverse: p.reverse, keepOrientation: p.keepOrientation,
                                                               result: p.result, omittedInstances: p.omittedInstances,
                                                               continuation: p.continuation.map { try entity($0, in: path) },
-                                                              pitch: p.pitch))
+                                                              pitch: p.pitch, endPitch: p.endPitch))
         case .sweep(let sweep):
             let route = try sourceFeature.validatedSweepInputs(for: sweep.mode).path
             return .sweep(try SweepParameters(pathEntityIds: sweep.pathEntityIds.map { try entity($0, in: route) },

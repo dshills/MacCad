@@ -1112,7 +1112,7 @@ The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `a
 
 ### Copy a body along a sketch curve
 
-Use `maccad_path_pattern` to place copies at equal distances along a line, arc, cubic spline, circle or [connected route](#follow-connected-sketch-curves). Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
+Use `maccad_path_pattern` to place copies along a line, arc, cubic spline, circle or [connected route](#follow-connected-sketch-curves). Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
 
 In a new document, preview these steps to arrange tabs around a semicircle. The first tab is centered at (10, 0) mm. Position 3 would be at (0, 10) mm. Skipping it leaves an opening there and keeps the last tab at (−10, 0) mm.
 
@@ -1133,7 +1133,7 @@ In a new document, preview these steps to arrange tabs around a semicircle. The 
 ]
 ```
 
-The source stays in place. Copies rotate by the change in tangent and carry the source's offset from the starting point. Set `keepOrientation: true` to translate each copy without rotation. By default, the pattern fits the entire path and includes both endpoints on open curves. Use [fixed pitch](#set-a-fixed-pitch) to control the distance between positions. With `reverse: true` the reference point moves to the other end, so an offset source can produce a different layout. Circles start at local +X, proceed counterclockwise by default or clockwise when reversed, and skip the duplicate endpoint.
+The source stays in place. Copies rotate by the change in tangent and carry the source's offset from the starting point. Set `keepOrientation: true` to translate each copy without rotation. By default, the pattern fits the entire path and includes both endpoints on open curves. Choose [fixed pitch](#set-a-fixed-pitch) for a specific interval or [variable pitch](#vary-path-pattern-pitch) to spread copies out or bring them closer together. With `reverse: true` the reference point moves to the other end, so an offset source can produce a different layout. Circles start at local +X, proceed counterclockwise by default or clockwise when reversed, and skip the duplicate endpoint.
 
 The default `newBody` result returns `copyBodyIDs` in travel order, excluding the source and omitted positions. Use `joinSource` for overlapping copies that form a connected solid. Omissions use unique one-based indices from 2 through 100. Keep at least one copy active. A skipped position beyond the current count stays reserved if the count grows.
 
@@ -1179,6 +1179,22 @@ The five positions lie 0, 6, 12, 18 and 24 mm along the 28.566 mm route. The pre
 To drive the pitch from a length parameter named `spacing`, include `"formulas":{"pitch":"spacing"}` on a `replace` call. Supply a numeric `pitch` as well when first enabling fixed spacing. Editing only `count` preserves the pitch and its formula. Editing only `pitch` preserves the count and its formula. A numeric value replaces its own binding unless you resend that formula. An empty `formulas` object clears both bindings.
 
 Send `fit: true` without a pitch or pitch formula to return to fitted spacing. This clears the saved pitch and its binding. The preview always reports the effective `spacingMM`. In fit mode it equals `pathLengthMM / (count − 1)` on an open route or `pathLengthMM / count` on a loop.
+
+#### Vary Path Pattern pitch
+
+To spread the tabs farther apart around the bend, replace the final step of the [connected route](#follow-connected-sketch-curves) example with this step.
+
+```json
+{"command":"maccad_path_pattern","as":"tabs","arguments":{
+  "target":"$seed.bodyID","sketch":"$track","entity":"$track.entityIDs.lead",
+  "connected":true,"count":5,"pitch":5,"endPitch":8,"omittedInstances":[3]}}
+```
+
+The four intervals increase linearly from 5 to 8 mm in steps of 1 mm. The positions fall at 0, 5, 11, 18 and 26 mm along the route. Omitting position 3 leaves the 11 mm spot empty. The preview reports `spacingMM` and `pitchMM` of 5, `endPitchMM` of 8 and `travelMM` of 26. Swap the two pitches to tighten the spacing toward the end.
+
+Use at least three positions and set both pitches to at least 0.001 mm. Total travel equals `(count − 1) × (pitch + endPitch) / 2`, even when you skip the last position. On a closed route the remaining length forms the gap back to the source. Leave at least 0.001 mm for that gap.
+
+To drive the final interval from a length parameter, add `"formulas":{"endPitch":"exit_pitch"}` after defining `exit_pitch`. On a `replace` call, omit `endPitch` to keep its value and formula, send `endPitch: null` to return to the starting pitch throughout, or send `fit: true` to clear both pitches and their bindings. Try the editable [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track).
 
 ### Sweep a section along a route
 

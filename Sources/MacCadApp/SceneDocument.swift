@@ -9617,7 +9617,7 @@ final class SceneDocument: ObservableObject {
             draft.pathPatternEntity = p.entity
             draft.connectedPathPattern = !p.continuation.isEmpty
             draft.pathPatternContinuation = p.continuation
-            if let pitch = p.pitch { draft.loadPathPitch(pitch, unit: unit) }
+            if let pitch = p.pitch { draft.loadPathPitch(pitch, endPitch: p.endPitch, unit: unit) }
             draft.circularCount = String(p.count)
             draft.reversePathPattern = p.reverse
             draft.keepPatternOrientation = p.keepOrientation
@@ -9921,6 +9921,20 @@ final class SceneDocument: ObservableObject {
                 // Keep a previous pitch or formula available when comparing layouts.
                 draft.fixedPathPitch = enabled
             }
+        }
+    }
+
+    func setVariablePathPitch(_ enabled: Bool) {
+        guard let command, command.kind == .pathPattern, command.fixedPathPitch, command.variablePathPitch != enabled else { return }
+        changeCommand(livePreview: command.target != nil && command.pathPatternEntity != nil) { draft in
+            draft.variablePathPitch = enabled
+            guard enabled, draft.pathEndPitch.isEmpty, let input = numericInput(.pathEndPitch, for: draft) else { return }
+            let minimum = SketchParameters.pathDistanceRange.lowerBound
+            let start = max(minimum, (try? draft.dimensionValue(.pathDistance, unit: unit)) ?? 1)
+            let limit = input.bounds(at: start).upperBound
+            // Preserve the first pitch and any formula. Tighten the spacing on a path that is already full.
+            let end = limit >= start * 1.5 ? start * 1.5 : min(limit, start * 0.75)
+            input.setExact(max(minimum, end), unit: unit, in: &draft)
         }
     }
 

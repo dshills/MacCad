@@ -12,12 +12,17 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     public let omittedInstances: Set<Int>
     /// Ordered, persistent identities of the curves following the selected edge.
     public let continuation: [CADID]
-    /// Distance along the path in millimeters. When omitted, distribute over the whole path.
+    /// First interval along the path in millimeters. When omitted, distribute over the whole path.
     public let pitch: Double?
+    /// Last interval in millimeters. Intervening intervals change linearly from the first.
+    public let endPitch: Double?
+
+    /// Travel to the last position, including skipped positions, when the pitch is explicit.
+    public var travel: Double? { pitch.map { distance(to: count - 1, firstPitch: $0) } }
 
     public init(entity: CADID, count: Int, reverse: Bool = false, keepOrientation: Bool = false,
                 result: BodyCopyResult = .newBody, omittedInstances: Set<Int> = [], continuation: [CADID] = [],
-                pitch: Double? = nil) throws {
+                pitch: Double? = nil, endPitch: Double? = nil) throws {
         guard continuation.count < SweepParameters.pathCountRange.upperBound,
               Set(continuation).count == continuation.count, !continuation.contains(entity) else {
             throw ModelInputError("Use up to 16 distinct path curves.", fields: .path)
@@ -28,6 +33,17 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         }
         if let pitch, !pitch.isFinite || pitch < SketchParameters.pathDistanceRange.lowerBound {
             throw ModelInputError("Enter a path pitch of at least 0.001 mm.", fields: .pathDistance)
+        }
+        if let endPitch {
+            guard pitch != nil else {
+                throw ModelInputError("Enter a starting pitch before setting an end pitch.", fields: .pathDistance, .pathEndPitch)
+            }
+            guard count >= 3 else {
+                throw ModelInputError("A variable pitch needs at least three positions.", fields: .instances, .pathEndPitch)
+            }
+            guard endPitch.isFinite, endPitch >= SketchParameters.pathDistanceRange.lowerBound else {
+                throw ModelInputError("Enter an end pitch of at least 0.001 mm.", fields: .pathEndPitch)
+            }
         }
         guard omittedInstances.allSatisfy(copyPositions.contains) else {
             throw ModelInputError("Omit only copy positions. The source must stay active.", fields: .instances)
@@ -43,18 +59,22 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         self.omittedInstances = omittedInstances
         self.continuation = continuation
         self.pitch = pitch
+        self.endPitch = endPitch
+        if let travel, !travel.isFinite {
+            throw ModelInputError("Reduce the pitch or count to keep the total distance finite.", fields: travelFields)
+        }
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["entity", "count", "reverse", "keepOrientation", "result",
-                                                          "omittedInstances", "continuation", "pitch"])
+                                                          "omittedInstances", "continuation", "pitch", "endPitch"])
         let omissions: [Int] = try object.getPresent("omittedInstances") ?? []
         let positions = Set(omissions)
         guard positions.count == omissions.count else { throw SketchError.invalid("Duplicate path pattern omission.") }
         try self.init(entity: object.get("entity"), count: object.get("count"), reverse: object.getPresent("reverse") ?? false,
                       keepOrientation: object.getPresent("keepOrientation") ?? false, result: object.getPresent("result") ?? .newBody,
                       omittedInstances: positions, continuation: object.getPresent("continuation") ?? [],
-                      pitch: object.getPresent("pitch"))
+                      pitch: object.getPresent("pitch"), endPitch: object.getPresent("endPitch"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -67,6 +87,7 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         if !omittedInstances.isEmpty { try object.encode(omittedInstances.sorted(), forKey: "omittedInstances") }
         if !continuation.isEmpty { try object.encode(continuation, forKey: "continuation") }
         try object.encodeIfPresent(pitch, forKey: "pitch")
+        try object.encodeIfPresent(endPitch, forKey: "endPitch")
     }
 
     public static func supports(_ entity: SketchEntity) -> Bool { entity.contributesToProfile }
@@ -147,16 +168,28 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     public func pathLength(in draft: SketchDraft) throws -> Double { try resolve(in: draft).lengths().reduce(0, +) }
     public func isClosed(in draft: SketchDraft) throws -> Bool { try resolve(in: draft).closed }
 
+    /// First interval after validating the full pattern against the available path.
     public func spacing(in draft: SketchDraft) throws -> Double {
         let route = try resolve(in: draft)
         return try spacing(for: route, length: route.lengths().reduce(0, +))
     }
 
+    private var travelFields: [ModelInputError.Field] {
+        endPitch == nil ? [.pathDistance, .instances] : [.pathDistance, .pathEndPitch, .instances]
+    }
+
+    private func distance(to position: Int, firstPitch: Double) -> Double {
+        guard let endPitch, position > 1 else { return firstPitch * Double(position) }
+        // Sum the first i intervals directly. Their mean is the pitch halfway
+        // between interval 0 and interval i-1, with the last interval at count-2.
+        let fraction = Double(position - 1) / Double(2 * (count - 2))
+        return Double(position) * (firstPitch + (endPitch - firstPitch) * fraction)
+    }
+
     private func spacing(for route: Route, length: Double) throws -> Double {
         let minimum = SketchParameters.pathDistanceRange.lowerBound
-        if let pitch {
+        if let pitch, let travel {
             // Skipped positions retain their traveled distance, even at the end of the pattern.
-            let travel = pitch * Double(count - 1)
             let limit = route.closed ? length - minimum : length
             let hasSpline = route.spans.contains { $0.edge.curve.kind == .spline }
             let roundoff = 16 * length.ulp + (hasSpline ? max(1e-9, length * 1e-13) : 0)
@@ -164,7 +197,7 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
                 let message = route.closed
                     ? "Reduce the pitch or count to leave at least 0.001 mm before the path repeats."
                     : "Reduce the pitch or count to keep the last position on the path."
-                throw ModelInputError(message, fields: .pathDistance, .instances)
+                throw ModelInputError(message, fields: travelFields)
             }
             return pitch
         }
@@ -200,7 +233,7 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
                 // A closed route starts on +X in both directions and never repeats the seam.
                 let sign = reverse ? -1.0 : 1.0
                 return try (0..<count).map { position in
-                    let turns = pitch == nil ? Double(position) / Double(count) : step * Double(position) / total
+                    let turns = pitch == nil ? Double(position) / Double(count) : distance(to: position, firstPitch: step) / total
                     let angle = sign * turns * (2 * .pi)
                     let station = try SketchFrame.perpendicularToPath(curve, at: .customAngle, in: frame, circleAngle: angle)
                     return (station.origin, sign * station.normal)
@@ -211,7 +244,7 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
             let roundoff = max(1e-9, 16 * total.ulp)
             var prefix = 0.0
             return try (0..<count).map { position in
-                let distance = step * Double(position)
+                let distance = self.distance(to: position, firstPitch: step)
                 while index + 1 < lengths.count, distance + roundoff >= prefix + lengths[index] {
                     prefix += lengths[index]
                     index += 1

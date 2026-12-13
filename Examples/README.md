@@ -28,6 +28,7 @@
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
+| Spread parts through a bend | [Vary the gaps on Tarazed](#166-tarazed-spacing-track) | [Vary Pitch](../docs/solid-modeling.md#vary-path-pattern-pitch) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
 | Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
 | Space copies along a sketch curve | [Add slats around an S bend](#152-alhena-s-curve-conveyor) | [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) |
@@ -2058,3 +2059,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. On a copy, inspect **Left pinion**. Its 12 teeth have a **24 mm** pitch diameter and a **29.2 mm** tip diameter.
 2. In **Model → Parameters…**, change `pinion_shift` from **0.30** to **0.45**. The pinion tips grow to **29.8 mm** and the 36-tooth wheel gets smaller. Each shaft stays **48 mm** from the center.
 3. Set `drive_angle` to **45°**. Both pinions turn 45° and the wheel turns 15° the other way. Use **Measure → Interference** between **Center wheel** and each pinion. Expect about **0.047 mm** of clearance at both the starting and final positions.
+
+### 166 Tarazed Spacing Track
+
+[Editable transfer track](166%20Tarazed%20Spacing%20Track.maccad) · [Variable spacing](../docs/solid-modeling.md#vary-path-pattern-pitch) · [MCP](../docs/mcp.md#vary-path-pattern-pitch)
+
+| 11 mm at entry, 24 mm at exit | 24 mm at entry, 11 mm at exit |
+| --- | --- |
+| [![Orange rollers spread apart from the lower run to the upper run](screenshots/166-tarazed.png)](screenshots/166-tarazed.png) | [![Rollers close up as they pass around the bend](screenshots/166-tarazed-reversed.png)](screenshots/166-tarazed-reversed.png) |
+
+1. Open a copy and follow the track from the lower left, around the bend, and back along the upper run. The 17 silver shoes and their rollers share the same pitch parameters.
+2. In **Model → Parameters…**, change `entry_pitch` from **11 mm** to **24 mm**. The exit pitch drops to **11 mm**. Watch the middle shoe cross the bend while the first and last stay in place.
+3. Edit **Shoe spacing**. The pitches still average **17.5 mm**, so **Travel** stays **280 mm** across 16 intervals. The path has **2.947 mm** left after the last position.
