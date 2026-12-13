@@ -197,6 +197,8 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 
 | Shape | Location and dimensions |
 | --- | --- |
+| `rectangle` | Use `width` and `height`. The default `anchor` is `lowerLeft`. Use `center` for a fixed center with a construction diagonal. |
+| `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
 | `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
@@ -216,6 +218,18 @@ For a small plate using the same tools as [Corvus](../Examples/README.md#46-corv
 ```
 
 Inspect `profiles.<id>` in the preview for `edgeIDs`, `constructionIDs` and driving `constraintIDs`. The `anchor` constraint controls X and Y. For slots, the driving radius is half the width. For polygons, it is the circumradius. Use `maccad_get_sketch` with `expectedDegreesOfFreedom: 0` to verify the solution, then extrude by 5 mm. In Corvus, changing `slot_width` updates all six cap radii.
+
+To make the center window and two bores from [Norma](../Examples/README.md#77-norma-gauge-plate), define a length named `gauge_size` at 18 mm. Include these profiles inside the plate's outer contour.
+
+```json
+[
+  {"id":"window","shape":"rectangle","anchor":"center","x":0,"y":0,"width":"gauge_size + 6 mm","height":24},
+  {"id":"left","shape":"circle","x":-53,"y":0,"diameter":"gauge_size"},
+  {"id":"right","shape":"circle","x":53,"y":0,"diameter":"gauge_size"}
+]
+```
+
+Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints returned by `maccad_get_sketch` using the IDs from the original receipt. The window width becomes 42 mm, and each bore radius becomes 18 mm. In the complete example, the bushings and frame follow the same parameter.
 
 ### Edit a saved sketch
 

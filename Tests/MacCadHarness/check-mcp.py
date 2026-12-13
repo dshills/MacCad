@@ -1548,24 +1548,35 @@ def check_precision_profiles(client, scratch):
     slot = dict(id="track", shape="slot", x="-plate_width / 4", y=-5, width="slot_width", centerDistance=18,
                 angleDegrees="bearing")
     hexagon = dict(id="socket", shape="regularPolygon", x="plate_width / 4", y=0, sides=6, inscribedDiameter="hex_size")
-    for profiles in ([dict(plate, width=10)], [dict(slot, axis="vertical")], [dict(hexagon, sides=2)],
+    window = dict(id="window", shape="rectangle", x=0, y=-16, anchor="center", width="plate_width / 8", height=6)
+    bore = dict(id="bore", shape="circle", x="plate_width / 4", y=16, diameter="slot_width")
+    pilot = dict(id="pilot", shape="circle", x="-plate_width / 3", y=16, radius=2)
+    for profiles in ([dict(shape="circle", id="bad", x=0, y=0)], [dict(pilot, diameter=4)],
+                     [dict(window, width=10, radius=1)],
+                     [dict(plate, width=10)], [dict(slot, axis="vertical")], [dict(hexagon, sides=2)],
                      [dict(hexagon, diameter=10)], [plate, plate], [dict(plate, height="unknown")]):
         preview("create_sketch_geometry", "failed", plane="XY", profiles=profiles, entities=[])
     steps = [
         {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(96, 6, 30, 12))},
         {"command": "maccad_create_sketch_geometry", "as": "blank",
-         "arguments": dict(plane="XY", entities=[], profiles=[plate, slot])},
+         "arguments": dict(plane="XY", entities=[], profiles=[plate, slot, window, bore, pilot])},
         {"command": "maccad_get_sketch", "arguments": dict(sketch="$blank", expectedDegreesOfFreedom=0)},
         {"command": "maccad_extrude", "arguments": dict(sketch="$blank", distance=5)}]
     ready = preview("preview_plan", steps=steps)
     profiles = ready["results"][1]["profiles"]
     assert len(profiles["plate"]["edgeIDs"]) == 8 and len(profiles["track"]["edgeIDs"]) == 4
     assert set(profiles["track"]["constraintIDs"]) == {"angle", "anchor", "centerDistance", "radius"}
+    assert len(profiles["window"]["edgeIDs"]) == 4 and len(profiles["window"]["constructionIDs"]) == 1
+    assert set(profiles["window"]["constraintIDs"]) == {"anchor", "width", "height"}
+    for name in ("bore", "pilot"):
+        assert len(profiles[name]["edgeIDs"]) == 1 and not profiles[name]["constructionIDs"]
+        assert set(profiles[name]["constraintIDs"]) == {"anchor", "radius"}
     sketch = ready["results"][1]["featureID"]
     blank = call("apply_plan", planId=ready["planId"])
 
     def check(model, span, width, flats):
         area = span * 50 - (4 - math.pi) * 36 - (18 * width + math.pi * (width / 2)**2) - math.sqrt(3) * flats**2 / 2
+        area -= span / 8 * 6 + math.pi * ((width / 2)**2 + 4)
         assert len(model["bodies"]) == 1 and math.isclose(model["bodies"][0]["volumeMM3"], area * 5, abs_tol=1e-5)
         assert model["bodies"][0]["id"] == blank["bodies"][0]["id"]
 
@@ -1592,6 +1603,9 @@ def check_precision_profiles(client, scratch):
     dims = {c["id"]: c for c in ledger["items"]}
     assert math.isclose(dims[profiles["track"]["constraintIDs"]["angle"]]["value"], 60)
     assert math.isclose(dims[socket["constraintIDs"]["radius"]]["value"], 16 / math.sqrt(3))
+    assert math.isclose(dims[profiles["window"]["constraintIDs"]["width"]]["value"], 13.5)
+    assert math.isclose(dims[profiles["bore"]["constraintIDs"]["radius"]]["value"], 4)
+    assert math.isclose(dims[profiles["pilot"]["constraintIDs"]["radius"]]["value"], 2)
     call("close_document")
 
 

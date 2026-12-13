@@ -6,7 +6,7 @@ extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
         return modelingObject([
-            "id": string, "shape": choice(["slot", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "slot", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
@@ -65,17 +65,42 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
             bind("radius", dimensions.radius, radius)
-        case "roundedRectangle":
-            try checkFields(["anchor", "width", "height", "radius"])
-            let width = try dimension("width"), height = try dimension("height"), radius = try dimension("radius")
+        case "circle":
+            try checkFields(["radius", "diameter"])
+            let diameter = args.values["diameter"] != nil
+            guard diameter != (args.values["radius"] != nil) else { throw MCPFailure("Supply exactly one circle radius or diameter.") }
+            let radius = try diameter ? dimension("diameter").asRadius() : dimension("radius")
+            let start = draft.constraints.count
+            try draft.positionedCircle(center: origin, radius: radius.value)
+            let circleConstraints = draft.constraints.dropFirst(start)
+            guard let position = circleConstraints.first(where: { $0.kind == .fixPoint }),
+                  let size = circleConstraints.first(where: { $0.kind == .radius }) else {
+                throw MCPFailure("The circle is missing its position or radius constraint.")
+            }
+            anchor = position.id
+            bind("radius", size.id, radius)
+        case "rectangle", "roundedRectangle":
+            let rounded = shape == "roundedRectangle"
+            try checkFields(rounded ? ["anchor", "width", "height", "radius"] : ["anchor", "width", "height"])
+            let width = try dimension("width"), height = try dimension("height")
             let placement: String = try args.optional("anchor") ?? "lowerLeft"
             guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
-            let dimensions = try draft.positionedRoundedRectangle(anchor: origin, placement: placement == "center" ? .center : .lowerLeft,
-                                                                   width: width.value, height: height.value, radius: radius.value)
-            anchor = dimensions.anchor
-            bind("width", dimensions.width, width)
-            bind("height", dimensions.height, height)
-            bind("radius", dimensions.radius, radius)
+            let location: SketchDraft.RectanglePlacement = placement == "center" ? .center : .lowerLeft
+            if rounded {
+                let radius = try dimension("radius")
+                let dimensions = try draft.positionedRoundedRectangle(anchor: origin, placement: location,
+                                                                       width: width.value, height: height.value, radius: radius.value)
+                anchor = dimensions.anchor
+                bind("width", dimensions.width, width)
+                bind("height", dimensions.height, height)
+                bind("radius", dimensions.radius, radius)
+            } else {
+                let dimensions = try draft.positionedRectangle(anchor: origin, placement: location,
+                                                                width: width.value, height: height.value)
+                anchor = dimensions.anchor
+                bind("width", dimensions.width, width)
+                bind("height", dimensions.height, height)
+            }
         case "regularPolygon":
             try checkFields(["sides", "orientation", "diameter", "inscribedDiameter"])
             let sides: Int = try args.required("sides")
@@ -91,7 +116,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose slot, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, slot, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

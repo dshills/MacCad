@@ -950,4 +950,14 @@ Change `mid_width` from **32 mm** to **64 mm**. Both mirrored intakes widen whil
 
 Change `mid_width` from **44 mm** to **100 mm**. Inspect **Section** at **Z = 54 mm**. The section widens by **28 mm** on each side. The grille and circular mounting flange stay fixed.
 
+### 77 Norma Gauge Plate
+
+[Editable assembly](77%20Norma%20Gauge%20Plate.maccad) · [Dimensioned profiles through MCP](../docs/mcp.md#build-dimensioned-profiles)
+
+| 18 mm gauge | 36 mm gauge |
+| --- | --- |
+| [![Blue gauge plate with a square window and small round bushings](screenshots/77-norma-narrow.png)](screenshots/77-norma-narrow.png) | [![Blue plate with wider bushings and a longer rectangular window](screenshots/77-norma-wide.png)](screenshots/77-norma-wide.png) |
+
+Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diameter and the center window grows from **24 × 24 mm** to **42 × 24 mm**. The rim and bushings follow the cuts. The mounting slots stay fixed.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
