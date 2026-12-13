@@ -1363,3 +1363,13 @@ Change `corner_dia` from 0 to 8 mm. Edit **Switch matrix** and open **Blank Layo
 | [![A folded honeycomb guard over a ten-blade impeller](screenshots/113-scorpius-vent.png)](screenshots/113-scorpius-vent.png) | [![Smaller hexagonal vents in eight staggered rows](screenshots/113-scorpius-fine.png)](screenshots/113-scorpius-fine.png) |
 
 Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens from 2 to 8 mm. In **Honeycomb shield → Blank Layout…**, check that the four mounting holes and four flange slots stayed in place.
+
+### 114 Aludra Precision Slide
+
+[Editable slide](114%20Aludra%20Precision%20Slide.maccad) · [Check a transverse slide](../docs/solid-modeling.md#check-a-transverse-slide) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| 25 mm starting position | 125 mm end position |
+| --- | --- |
+| [![Orange hexagonal shoe and brass dial at the home stop](screenshots/114-aludra-home.png)](screenshots/114-aludra-home.png) | [![Shoe and dial at the far end of the steel guides](screenshots/114-aludra-far.png)](screenshots/114-aludra-far.png) |
+
+In **Assembly Motion**, change **Traverse** from 25 to 125 mm. In **Check Travel**, select **Adaptive**, set **Gap against** to **Datum rail** and enter **0.125 mm** for **Minimum gap**. All four intervals clear. Increase the minimum to **0.13 mm** to see a shortfall at the first position. Apply the move, save a copy and try the return trip.

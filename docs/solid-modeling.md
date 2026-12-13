@@ -372,6 +372,10 @@ Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set
 
 #### Check a transverse slide
 
+A solid convex polygon with 3 to 16 straight sides can slide in any direction parallel to its end face. Adaptive joins the two end positions of the outline to form the full swept solid, then checks it against each stationary part. This works for oblique rails, even when the parts’ bounding boxes overlap. Concave outlines, holes and skew motion use the general checks for this direction.
+
+On [Aludra](../Examples/README.md#114-aludra-precision-slide), the orange hexagon rides between two steel rails. Set **Traverse** to **125 mm** and check **Datum rail** at **0.125 mm**. All four intervals clear. At **0.13 mm** the shoe is already too close at the starting position.
+
 When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. Skew travel and more general profiles use the broader interval checks.
 
 On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.

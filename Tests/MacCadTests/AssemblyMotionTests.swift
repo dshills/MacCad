@@ -551,6 +551,43 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertTrue(samples.suffix(2).first?.toNext == .clear)
     }
 
+    @MainActor func testDiagonalSliderChecksTheWholeStrokeAgainstAnObliqueRail() async throws {
+        let service = geometry
+        let (history, shoe, _) = try await makeStockHistory(size: Point2(4, 4), origin: Point2(-2, -2),
+                                                            thickness: 3, geometry: service)
+        let swept = try await service.sliderEnvelope(of: shoe.scene.solid, travel: SIMD3(60, 60, 0))
+        let properties = try await service.properties(of: XCTUnwrap(swept))
+        XCTAssertEqual(properties.volume, (16 + 480) * 3, accuracy: 1e-6)
+        let skew = try await service.sliderEnvelope(of: shoe.scene.solid, travel: SIMD3(60, 60, 1))
+        XCTAssertNil(skew)
+
+        let offset = 2 * sqrt(2.0) + 0.1
+        let (_, railFeature) = try await makeStock(in: history, size: Point2(120, 6),
+                                                  origin: Point2(-8, offset), thickness: 3)
+        let rail = try bodyFor(railFeature.id, in: history)
+        let turn = AssemblyRigidPose(rotation: simd_quatd(angle: .pi / 4, axis: SIMD3(0, 0, 1)), translation: .zero)
+        let guide = try await turn.placed(rail, using: service)
+        for (start, end) in [(0.0, 100.0), (100.0, 0.0)] {
+            let samples = try await AssemblyInterference.checkMotion(from: start, to: end, moving: [shoe.id],
+                sampling: .linear, gapRule: .init(minimum: 0.1, bodyID: nil), using: service) { position in
+                let axis = AssemblyAxis(origin: .zero, direction: simd_normalize(SIMD3(1, 1, 0)))
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis.direction),
+                                             translation: position * axis.direction)
+                return ([try await pose.placed(shoe, using: service), guide],
+                        .init(axis: axis, placements: [shoe.id: pose], translating: [], axialPosition: position))
+            }
+            XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .clear)
+            XCTAssertEqual(samples.count, AssemblyInterference.travelSampleCount)
+        }
+        let notch = SketchDraft.polygon([Point2(0, 0), Point2(6, 0), Point2(6, 2),
+                                         Point2(3, 2), Point2(3, 4), Point2(0, 4)])
+        let sketch = try await add(Feature.sketch(notch), to: history)
+        let block = try await add(Feature.extrude(sketch.id, distance: 3), to: history)
+        let elbow = try bodyFor(block.id, in: history)
+        let concave = try await service.sliderEnvelope(of: elbow.scene.solid, travel: SIMD3(60, 60, 0))
+        XCTAssertNil(concave)
+    }
+
     @MainActor func testLongSleeveSlideProvesTheRunningGapInBothDirections() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)

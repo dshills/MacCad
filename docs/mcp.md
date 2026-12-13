@@ -1159,6 +1159,8 @@ In [Sextans](../Examples/README.md#83-sextans-limit-gauge), use **Ground stop** 
 
 In the [drilled Sextans](../Examples/README.md#84-sextans-drilled-bezel), use **Plinth** for `clearanceBodyID` in `maccad_check_travel`. At a full turn, `minimumClearanceMM` of 0.24 clears the perforated ring and 0.26 reports a shortfall. Switch the target to **Ground stop** and check 0.12 mm. The closest stop pose is at 112.37° on this version.
 
+For a polygon slide, open [Aludra](../Examples/README.md#114-aludra-precision-slide). Call `maccad_check_travel` for **Traverse** with `target: 125`, the **Datum rail** ID as `clearanceBodyID` and `minimumClearanceMM: 0.125`. Expect `clear` across four intervals. At `0.13` expect `belowMinimum` at 25 mm and no sampled overlap. Use `maccad_measure` with `kind: "clearance"` between **Hex shoe** and **Datum rail** to check the gap at either end.
+
 For a sideways pass, open [Centauri](../Examples/README.md#100-centauri-comparator). Call `maccad_check_travel` for **Scan** with `target: 132`, `minimumClearanceMM: 0.21` and the **Gauge shoe** body ID as `clearanceBodyID`. Quick (`adaptive: false`) returns `sampledOnly`. Adaptive returns `belowMinimum` and includes a sample at 62.37 mm. Setting the minimum to 0.19 mm returns `clear`.
 
 In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), use **Radius stop** as the `clearanceBodyID` and turn **Index wheel** through 2π radians with `maccad_check_travel`. The 0.12 mm check includes an extra sample at 1.716880385 radians (98.37°). Apply that pose via `maccad_set_motion` and measure the gap from **Orbit pin** to **Radius stop**. The first shortfall with a 0.13 mm minimum occurs just before the closest approach.

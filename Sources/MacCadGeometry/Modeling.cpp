@@ -12479,10 +12479,81 @@ MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direc
     });
 }
 
-// Translate a straight extrusion along its own axis. The occupied volume
-// is the trailing cap (including its holes) extended by depth + travel.
-// Reject stepped stock, tapers and cross holes rather than extrapolating
-// a profile that might omit material between samples.
+namespace {
+// A convex profile translated along a segment fills the convex hull of
+// its two end positions. Use the direction of travel as local X so each
+// Y slice grows by exactly the stroke, including at oblique rail angles.
+TopoDS_Face sweptPolygonCap(const TopoDS_Face &cap, const gp_Ax3 &basis, double stroke, int sides) {
+    const auto edges = mapShapes(cap, TopAbs_EDGE);
+    if (edges.Extent() != sides || mapShapes(cap, TopAbs_WIRE).Extent() != 1) { return {}; }
+    const gp_Pln plane(basis);
+    const auto project = [&](const gp_Pnt &p) {
+        const gp_Vec v(basis.Location(), p);
+        return gp_Pnt2d(v.Dot(gp_Vec(basis.XDirection())), v.Dot(gp_Vec(basis.YDirection())));
+    };
+    std::vector<MCGCurve> lines;
+    for (int i = 1; i <= sides; ++i) {
+        const auto ends = straightEdgeEndpoints(TopoDS::Edge(edges(i)), &plane);
+        if (!ends) { return {}; }
+        lines.push_back(lineCurve(project((*ends)[0]), project((*ends)[1])));
+    }
+    const auto profile = convexOutline(lines.data(), lines.size());
+    if (!profile || !shellCapAreaMatches(cap, profile->area)) { return {}; }
+    std::vector<gp_Pnt2d> points;
+    for (const auto &vertex : profile->vertices) {
+        points.push_back(vertex.point);
+        points.push_back(vertex.point.Translated(gp_Vec2d(stroke, 0)));
+    }
+    std::sort(points.begin(), points.end(), [](const auto &a, const auto &b) {
+        return a.X() == b.X() ? a.Y() < b.Y() : a.X() < b.X();
+    });
+    PolygonLoftRing rim;
+    const auto chain = [&](auto first, auto last) {
+        std::vector<gp_Pnt2d> half;
+        for (; first != last; ++first) {
+            while (half.size() >= 2) {
+                const auto &a = half[half.size() - 2], &b = half.back();
+                if (gp_Vec2d(a, b).Crossed(gp_Vec2d(b, *first)) > 0) { break; }
+                half.pop_back();
+            }
+            half.push_back(*first);
+        }
+        half.pop_back(); // shared with the other half
+        for (const auto &point : half) { rim.corners.push_back(shellPoint(basis, point)); }
+    };
+    chain(points.begin(), points.end());
+    chain(points.rbegin(), points.rend());
+    const auto face = loftLoopCap<PolygonLoftRing>(plane, rim, nullptr);
+    const auto range = std::minmax_element(points.begin(), points.end(),
+        [](const auto &a, const auto &b) { return a.Y() < b.Y(); });
+    const double area = profile->area + stroke * (range.second->Y() - range.first->Y());
+    return !face.IsNull() && shellCapAreaMatches(face, area) ? face : TopoDS_Face{};
+}
+
+struct SliderSweep { TopoDS_Face cap; gp_Vec length; };
+std::optional<SliderSweep> sliderSweep(const TopoDS_Shape &shape, const gp_Vec &delta) {
+    const gp_Dir axis(delta);
+    constexpr double angular = 1e-12;
+    // Axial motion preserves the entire trailing profile, including holes.
+    if (const auto prism = axialPrism(shape, axis, angular)) {
+        return SliderSweep{prism->trailing, delta + gp_Vec(axis) * prism->depth};
+    }
+    const auto faces = mapShapes(shape, TopAbs_FACE);
+    if (faces.Extent() < 5 || faces.Extent() > 18) { return std::nullopt; }
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(faces(i)));
+        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
+        const auto normal = surface.Plane().Axis().Direction();
+        if (std::abs(normal.Dot(axis)) > angular) { continue; }
+        const auto prism = axialPrism(shape, normal, angular);
+        if (!prism) { continue; }
+        const gp_Ax3 basis(BRepAdaptor_Surface(prism->trailing).Plane().Location(), normal, axis);
+        auto cap = sweptPolygonCap(prism->trailing, basis, delta.Magnitude(), faces.Extent() - 2);
+        if (!cap.IsNull()) { return SliderSweep{cap, gp_Vec(normal) * prism->depth}; }
+    }
+    return std::nullopt;
+}
+}
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "Missing slider envelope output."); }
     *out = nullptr;
@@ -12490,12 +12561,10 @@ MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape 
         return status(MCG_INVALID_INPUT, "Choose a body and a nonzero translation.");
     }
     return guarded([&] {
-        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No straight extrusion along this travel axis.");
-        const auto delta = toVec(travel);
-        const gp_Dir axis(delta);
-        const auto prism = axialPrism(moving->solid, axis, 1e-12);
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No supported extrusion for this travel direction.");
+        const auto prism = sliderSweep(moving->solid, toVec(travel));
         if (!prism) { return unsupported; }
-        BRepPrimAPI_MakePrism sweep(prism->trailing, delta + gp_Vec(axis) * prism->depth, true);
+        BRepPrimAPI_MakePrism sweep(prism->cap, prism->length, true);
         if (!sweep.IsDone() || sweep.Shape().ShapeType() != TopAbs_SOLID) { return unsupported; }
         auto result = std::make_unique<MCGShape>();
         result->solid = sweep.Shape();

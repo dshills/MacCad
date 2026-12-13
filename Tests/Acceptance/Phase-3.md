@@ -4152,6 +4152,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 ### Transverse slide clearance
 
+- On [Aludra](../../Examples/README.md#114-aludra-precision-slide), check Traverse from 25 to 125 mm against Datum rail and back after reopening. Confirm four clear intervals at 0.125 mm, a shortfall at 0.13 mm and no overlap in either direction.
 - On [Centauri](../../Examples/README.md#100-centauri-comparator), compare Quick and Adaptive from 8 to 132 mm against Gauge shoe with a 0.21 mm minimum. Only Adaptive finds a shortfall. Verify a 0.2 mm gap at 62.37 mm, reopen there and clear the return at 0.19 mm.
 
 ### Joint orientation edges
