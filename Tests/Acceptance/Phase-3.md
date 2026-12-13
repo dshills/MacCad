@@ -3835,3 +3835,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_face_section` through stdio on a translated component rotated 30°. Select the end cap, cut at 2 mm and compare the world normal and midpoint. Flip the cut with a persistent face from assembled topology. Check that an ambiguous section, stale face or conflicting camera request preserves the earlier plane.
 - Export the viewport, switch to a world axis and close Section. Verify model state and history are unchanged.
 - Use [Altair](../../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness) to compare straight-on and split viewport PNGs at mid-thickness.
+
+## Local MCP section areas
+
+- Run `check_section_areas` through stdio. Measure a plate and pin in a private plan. Check a world-axis cut, the pin’s end face and a subset of bodies. Confirm explicit planes leave the current viewport cut alone. Reject stale revision, missing plane, duplicate and unavailable bodies. Verify one Undo clears the model.
+- On [Altair](../../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), verify the plate’s area is 4,768 − 336π mm² at depths of 1, 2.5 and 4 mm.

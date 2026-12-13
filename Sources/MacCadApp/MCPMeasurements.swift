@@ -4,6 +4,67 @@ import MacCadSketch
 import simd
 
 extension MacCadMCP {
+    static var sectionSelector: Object {
+        modelingObject(["axis": choice(["x", "y", "z"]), "face": faceSelector, "offset": number, "keepPositive": boolean],
+                       requiring: ["offset"])
+    }
+
+    static var measureSectionTool: Tool {
+        tool("measure_section", "Measure exact section areas in mm² without moving the viewport. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
+             ["revision": integer, "section": sectionSelector,
+              "bodyIDs": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true] as Object],
+             requiring: ["revision"], readOnly: true)
+    }
+
+    func resolvedSection(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> ViewportSection {
+        let plane = Arguments(values: try args.object("section"))
+        let axis: String? = try plane.optional("axis")
+        let offset: Double = try plane.required("offset")
+        let positive = try plane.optional("keepPositive") ?? true
+        guard (axis == nil) != (plane.values["face"] == nil), abs(offset) <= SketchCoordinateSpace.worldLimit else {
+            throw MCPFailure("Choose one section axis or planar face and an offset within ±100,000 mm.")
+        }
+        if let axis, let index = ["x", "y", "z"].firstIndex(of: axis), let direction = ViewportSection.Axis(rawValue: index) {
+            return ViewportSection(axis: direction, offset: offset, keepPositive: positive)
+        }
+        let selector = try planarFace(Arguments(values: plane.object("face")), in: part, authored: false)
+        let body = selector.body
+        let face = try await geometry.plane(ofFace: selector.key, on: body.scene.solid)
+        try Task.checkCancellation()
+        return .aligned(to: face, on: body.scene.properties, offset: offset, keepPositive: positive)
+    }
+
+    func sectionSummary(_ section: ViewportSection) -> Object {
+        var cut: Object = ["originMM": vector(section.origin), "normal": vector(section.normal),
+                           "offset": section.offset, "keepPositive": section.keepPositive]
+        cut["axis"] = section.axis.map { ["x", "y", "z"][$0.rawValue] }
+        return cut
+    }
+
+    func measureSection(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService,
+                        current: ViewportSection? = nil, visible: [CADID]? = nil) async throws -> Object {
+        let plane: ViewportSection
+        if let current { plane = current }
+        else if args.values["section"] != nil { plane = try await resolvedSection(args, in: part, geometry: geometry) }
+        else { throw MCPFailure("Specify a section plane or open Section before measuring the current view.") }
+        let ids: [CADID]? = try args.optional("bodyIDs")
+        let bodies: [EvaluatedBody]
+        if let selected = ids ?? visible {
+            guard Set(selected).count == selected.count else { throw MCPFailure("Choose distinct body IDs.") }
+            bodies = try selected.map { try activeBody($0, in: part, authored: false) }
+        } else { bodies = part.assembledBodies }
+        var items: [Object] = [], sum = 0.0
+        for body in bodies where plane.intersects(body.scene.properties) {
+            try Task.checkCancellation()
+            guard let surface = try await geometry.section(of: body.scene.solid, origin: plane.sampleOrigin(in: body.scene.properties),
+                                                           normal: plane.normal) else { continue }
+            items.append(["bodyID": body.id.description, "featureID": body.version.featureId.description, "areaMM2": surface.area])
+            sum += surface.area
+        }
+        return ["revision": part.package.manifest.revision, "section": sectionSummary(plane),
+                "bodyCount": bodies.count, "items": items, "sumAreaMM2": sum]
+    }
+
     static var measureGeometryTool: Tool {
         let selector = modelingObject(["body": string, "featureID": string, "reference": string],
                                       requiring: ["body", "featureID", "reference"])

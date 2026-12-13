@@ -329,6 +329,8 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 Start with the original [Altair](33%20Altair%20Tilt%20Table.maccad). Select the broad upper face of **Index table**. Open [Views → Section](../docs/inspection-and-exchange.md#blueprint-and-section) and choose **Align to Selected Face**. Enter **2.5 mm** for **Depth from face**, then choose **Look at Section**. The cut runs halfway through the 5 mm plate. All 21 bores appear round. Turn on Blueprint and switch to Isometric for [a side-by-side comparison](screenshots/33-altair-section-split.png). [Try it through MCP](../docs/mcp.md#align-a-section-to-a-face).
 
+Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** for this plate. The other rows include the supports the plane also cuts. Check the result by subtracting four 4 × 4 mm corner triangles and 21 holes of radius 4 mm from a 96 × 50 mm rectangle. [Measure at several depths through MCP](../docs/mcp.md#measure-section-areas).
+
 ### 34 Helios Impeller
 
 [Editable model](34%20Helios%20Impeller.maccad) · [Repeat a machining feature](../docs/solid-modeling.md#repeat-an-existing-machining-feature) · [Automate a repeat](../docs/mcp.md#repeat-a-machining-feature)

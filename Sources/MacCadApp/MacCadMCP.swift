@@ -78,7 +78,7 @@ struct MacCadMCP {
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
@@ -208,8 +208,7 @@ struct MacCadMCP {
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "lookAtSection": boolean,
-              "section": ["type": ["object", "null"], "properties": ["axis": choice(["x", "y", "z"]), "face": faceSelector,
-                          "offset": number, "keepPositive": boolean], "required": ["offset"], "additionalProperties": false]]),
+              "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
         studioTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
@@ -470,6 +469,17 @@ struct MacCadMCP {
         case "maccad_export_model": return try await export(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
+        case "maccad_measure_section":
+            try requireRevision(args, in: doc)
+            let part = doc.part, current = args.values["section"] == nil
+            let plane = current ? doc.viewportSection : nil
+            let visible = current && args.values["bodyIDs"] == nil ? doc.visibleGeometry.map(\.id) : nil
+            let reading = try await measureSection(args, in: part, geometry: doc.geometry, current: plane, visible: visible)
+            guard doc.part.evaluationID == part.evaluationID, !current || plane == doc.viewportSection,
+                  visible == nil || visible == doc.visibleGeometry.map(\.id) else {
+                throw MCPFailure("The model or section changed. Measure the current cut again.")
+            }
+            return reading
         case "maccad_measure_geometry":
             try requireRevision(args, in: doc)
             let part = doc.part
@@ -483,10 +493,7 @@ struct MacCadMCP {
             try await setView(args, in: doc)
             var result = summary(window)
             if let section = doc.viewportSection {
-                var cut: Object = ["originMM": vector(section.origin), "normal": vector(section.normal),
-                                   "offset": section.offset, "keepPositive": section.keepPositive]
-                cut["axis"] = section.axis.map { ["x", "y", "z"][$0.rawValue] }
-                result["section"] = cut
+                result["section"] = sectionSummary(section)
             } else { result["section"] = NSNull() }
             return result
         case "maccad_studio": return try studio(args, in: doc)
@@ -1213,6 +1220,7 @@ struct MacCadMCP {
                     edit = NativeEdit(movingBodyIDs: move.movingBodyIDs) { history in
                         try await history.prepareAssemblyConfiguration(move.configuration)
                     }
+                case .measureSection: result = try await measureSection(args, in: part, geometry: geometry)
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
                 case .compareFeature:
                     guard try args.optional("includeImages") != true else { throw MCPFailure("Request comparison images outside the plan.") }
@@ -1604,24 +1612,9 @@ struct MacCadMCP {
         guard !lookAtSection || orientation == nil else { throw MCPFailure("Use either lookAtSection or orientation.") }
         var section = args.values["section"] == nil ? doc.viewportSection : nil
         if args.values["section"] != nil, !(args.values["section"] is NSNull) {
-            let plane = Arguments(values: try args.object("section"))
-            let axis: String? = try plane.optional("axis")
-            let offset: Double = try plane.required("offset")
-            let positive = try plane.optional("keepPositive") ?? true
-            guard (axis == nil) != (plane.values["face"] == nil), abs(offset) <= SketchCoordinateSpace.worldLimit else {
-                throw MCPFailure("Choose one section axis or planar face and an offset within ±100,000 mm.")
-            }
-            if let axis, let index = ["x", "y", "z"].firstIndex(of: axis), let direction = ViewportSection.Axis(rawValue: index) {
-                section = ViewportSection(axis: direction, offset: offset, keepPositive: positive)
-            } else {
-                let part = doc.part
-                let selector = try planarFace(Arguments(values: plane.object("face")), in: part, authored: false)
-                let body = selector.body
-                let face = try await doc.geometry.plane(ofFace: selector.key, on: body.scene.solid)
-                try Task.checkCancellation()
-                guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Refresh the face selection.") }
-                section = .aligned(to: face, on: body.scene.properties, offset: offset, keepPositive: positive)
-            }
+            let part = doc.part
+            section = try await resolvedSection(args, in: part, geometry: doc.geometry)
+            guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Refresh the section.") }
         }
         guard !lookAtSection || section != nil else { throw MCPFailure("Choose a section before looking at its cut.") }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }

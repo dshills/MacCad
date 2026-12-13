@@ -831,6 +831,18 @@ For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), s
 
 Read the resulting `section.originMM`, `normal`, `offset` and `keepPositive`. Set `keepPositive: false` inside the section to flip the kept side. Use either `lookAtSection` or a named orientation. For a split comparison, keep the existing cut and send `orientation: "Isometric"`, `blueprintSplit: 0.5` and `fit: "all"`. Pass `section: null` to clear it. Oblique sections can be exported as viewport PNGs. Shop drawing sections require a world axis.
 
+## Measure section areas
+
+Call `maccad_measure_section` with the current document and revision. With Section open, omit `section` to read the visible cut. Supply a `section` to measure a different plane without moving the camera or changing the displayed cut. Explicit planes include all active assembled bodies by default, even hidden ones. Pass a distinct list of `bodyIDs` to scope either measurement.
+
+For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), use the **Index table** body ID twice. Change `offset` to **1**, **2.5** or **4** mm. The area stays **3,712.425 mm²** at each depth.
+
+```json
+{"document":"<document>","revision":4,"bodyIDs":["<Index table>"],"section":{"face":{"body":"<Index table>","cap":"end"},"offset":2.5}}
+```
+
+Read `bodyCount` for the number considered. Each entry in `items` identifies a cut body, its feature version and `areaMM2`. A plane that misses all material returns an empty list and zero. The `sumAreaMM2` total adds each body’s area separately, including any overlaps. In a modeling plan, always pass an explicit plane. Use a prior step’s body ID to measure a proposed solid before Apply.
+
 ## Move bodies together
 
 Use `maccad_move_bodies` to preview one rigid motion for two or more solids. Read the current `document.bodies` from `maccad_get_model`. For each target, pass its `id` as `body` and its current `featureID`. Check `groupMoveRestrictedIDs` first. For bodies involved in a joint, drive or following fit, edit the placement relationship.
