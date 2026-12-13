@@ -141,6 +141,7 @@
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
 		DE17A1610200000000000004 /* SpurGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000003 /* SpurGearTests.swift */; };
 		DE17A1610300000000000004 /* GearRackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000003 /* GearRackTests.swift */; };
+		DE17A1610400000000000004 /* SweepWallPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610400000000000003 /* SweepWallPlacementTests.swift */; };
 		04A211130104801C42738277 /* SheetMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087506C1070FF30A7364FF72 /* SheetMetalTests.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
@@ -496,6 +497,7 @@
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000003 /* SpurGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGearTests.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000003 /* GearRackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRackTests.swift; sourceTree = "<group>"; };
+		DE17A1610400000000000003 /* SweepWallPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepWallPlacementTests.swift; sourceTree = "<group>"; };
 		087506C1070FF30A7364FF72 /* SheetMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetalTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
@@ -653,6 +655,7 @@
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
 				DE17A1610200000000000003 /* SpurGearTests.swift */,
 				DE17A1610300000000000003 /* GearRackTests.swift */,
+				DE17A1610400000000000003 /* SweepWallPlacementTests.swift */,
 				087506C1070FF30A7364FF72 /* SheetMetalTests.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
@@ -1402,6 +1405,7 @@
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
 				DE17A1610200000000000004 /* SpurGearTests.swift in Sources */,
 				DE17A1610300000000000004 /* GearRackTests.swift in Sources */,
+				DE17A1610400000000000004 /* SweepWallPlacementTests.swift in Sources */,
 				04A211130104801C42738277 /* SheetMetalTests.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,

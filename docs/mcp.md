@@ -764,7 +764,17 @@ These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm 
 
 - For an open line, arc or spline use `start`, `end`, `distanceFromStart` or `distanceFromEnd`. For a circle use `start`, `quarterTurn`, `halfTurn`, `threeQuarterTurn` or `customAngle` with `angleDegrees`. Add `formula` to drive a distance or custom angle.
 - Center a circle, rectangle, rounded rectangle or convex polygon (3–16 sides) at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
-- Omit `wallThickness` for solid stock. To drive a hollow section, supply both `wallThickness` and `wallFormula`. The default `newBody` creates an independent solid. Use `mode` of `join` or `cut` with one `target` and an optional input `featureID`. To redefine a sweep, send its ID as `replace` and a complete definition with the original mode, target and component.
+- Omit `wallThickness` for solid stock. For a hollow sweep, supply the total `wallThickness` in millimeters and optionally bind it with `wallFormula`. The default `newBody` creates an independent solid. Use `mode` of `join` or `cut` with one `target` and an optional input `featureID`. To redefine a sweep, send its ID as `replace` and a complete definition with the original mode, target and component.
+
+Set `wallPlacement` on a hollow sweep to choose which dimension stays fixed as the wall changes. All four section shapes support these placements. The last two columns show the elbow above with its 3 mm sketch radius and 1 mm wall.
+
+| `wallPlacement` | What the sketch defines | Inner radius | Outer radius |
+| --- | --- | --- | --- |
+| `inward` (default) | Exterior | 2 mm | 3 mm |
+| `centered` | Middle of the wall | 2.5 mm | 3.5 mm |
+| `outward` | Opening | 3 mm | 4 mm |
+
+For a duct with a fixed 12 × 8 mm opening, sketch that rectangle and add `"wallPlacement":"outward","wallThickness":2` to the Sweep arguments. The exterior measures 16 × 12 mm. Increasing the wall to 3 mm gives an 18 × 14 mm exterior. Check the resolved `wallPlacement`, `wallThickness`, `inwardThickness` and `outwardThickness` in the step result. Include the placement and any wall formula again when replacing the sweep.
 
 For a hexagonal opening like [Corona](../Examples/README.md#108-corona-tube-bank), use this `profiles` array in the path-normal section sketch and set `entities` to `[]`. Set `wallThickness` to 1.25 for 11.5 mm across the inside flats.
 

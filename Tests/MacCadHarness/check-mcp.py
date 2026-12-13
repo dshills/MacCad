@@ -198,6 +198,7 @@ def check(client, scratch):
     check_geometry_measurements(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
+    check_sweep_wall_placement(client, scratch)
     check_thin_extrude(client, scratch)
     check_thin_revolve(client, scratch)
     check_symmetric_revolve(client, scratch)
@@ -385,6 +386,63 @@ def check_sweep(client, scratch):
     call("close_document")
     reopened = client.call("open_document", path=dest)
     assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_sweep_wall_placement(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def wall(value):
+        return dict(name="duct_wall", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    def check_body(body, outer, inner):
+        width, height = outer
+        assert_body_bounds(body, [-width/2, -height/2, 0], [width/2, height/2, 20])
+        assert math.isclose(body["volumeMM3"], 20 * (width * height - inner[0] * inner[1])), body
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [wall(2)]}},
+        {"command": "maccad_create_sketch_geometry", "as": "route", "arguments": {
+            "plane": "XZ", "entities": [dict(id="run", type="line", start=[0, 0], end=[0, 20])]}},
+        {"command": "maccad_create_sketch", "as": "rim", "arguments": {
+            "plane": "XY", "shape": "rectangle", "origin": [-6, -4], "width": 12, "height": 8}},
+        {"command": "maccad_sweep", "arguments": {
+            "section": "$rim", "path": "$route", "segments": ["$route.entityIDs.run"], "wallThickness": 2}},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, path, profile, sweep = plan["results"]
+    assert sweep["wallPlacement"] == "inward" and sweep["inwardThickness"] == 2 and sweep["outwardThickness"] == 0
+    applied = call("apply_plan", planId=plan["planId"])
+    check_body(applied["bodies"][0], (12, 8), (8, 4))
+
+    def replace(side, status="ready", **kwargs):
+        preview = call("sweep", revision=applied["revision"], replace=sweep["featureID"], section=profile["id"],
+                       path=path["id"], segments=sweep["segments"], wallPlacement=side, **kwargs)
+        return wait_for_plan(client, doc, preview, status)
+
+    replace("outward", "failed")
+    replace("centered", "failed", wallThickness=8)
+    centered = replace("centered", wallThickness=1, wallFormula="duct_wall")
+    record = centered["results"][0]
+    assert record["wallThickness"] == 2 and record["inwardThickness"] == record["outwardThickness"] == 1
+    check_body(centered["bodies"][0], (14, 10), (10, 6))
+    call("cancel_plan", planId=centered["planId"])
+    outward = replace("outward", wallThickness=1, wallFormula="duct_wall")
+    changed = call("apply_plan", planId=outward["planId"])
+    check_body(changed["bodies"][0], (16, 12), (12, 8))
+    (larger,) = call("set_parameters", revision=changed["revision"], parameters=[wall(3)])["bodies"]
+    assert larger["id"] == sweep["bodyID"] and larger["featureID"] == sweep["featureID"]
+    check_body(larger, (18, 14), (12, 8))
+    dest = str(scratch / "Outward sweep.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == [larger]
+    saved = client.call("get_model", document=reopened["id"])["manifest"]["features"][-1]
+    assert saved["parameters"]["wallPlacement"] == "outward"
     client.call("close_document", document=reopened["id"])
 
 

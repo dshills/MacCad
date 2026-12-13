@@ -961,12 +961,79 @@ struct SweepCommandDraft: Equatable {
     enum Route: String, CaseIterable { case single = "Single Segment", connected = "Connected Path" }
     enum Picking: String, CaseIterable { case section = "Section", path = "Path" }
     var pathSketch: CADID?, pathEntities: [CADID] = [], closesAtStation = false
-    var route = Route.single, picking = Picking.section, hollow = false, routeIssue: ModelInputError?
+    var route = Route.single, picking = Picking.section, routeIssue: ModelInputError?
+    var wallPlacement = SweepParameters.WallPlacement.inward
+    var hollow = false {
+        didSet { if !hollow { wallPlacement = .inward } }
+    }
 
     func replacementOptions(from segments: [SketchEntity]) -> [SketchEntity] {
         guard route == .connected else { return [] }
         let selected = Set(pathEntities)
         return segments.filter { $0.curve.kind != .circle && !selected.contains($0.id) }
+    }
+}
+
+/// Section-only dimensions for the wall controls. Preview also checks clearance along the route.
+struct SweepWallSection {
+    let profile: SweepParameters.SectionProfile
+    private let polygonEdges: [(length: Double, trim: Double)]
+
+    init?(sketch: SketchDraft) {
+        guard let profile = SweepParameters.sectionProfile(in: sketch) else { return nil }
+        self.profile = profile
+        guard case .polygon = profile else { polygonEdges = []; return }
+        // Sweep accepts unordered, independently oriented sides. Walk them in the same
+        // order as the section classifier to measure the opening at each corner.
+        var edges = sketch.entities.filter(\.contributesToProfile).compactMap { entity -> (Point2, Point2)? in
+            guard case .line(let a, let b) = entity.curve else { return nil }
+            return (a, b)
+        }
+        guard let first = edges.popLast() else { return nil }
+        var vertices = [first.0], current = first.1
+        func near(_ p: Point2) -> Bool { simd_distance(p, current) <= SketchSolver.linearTolerance }
+        while !edges.isEmpty {
+            guard let index = edges.firstIndex(where: { near($0.0) || near($0.1) }) else { return nil }
+            vertices.append(current)
+            let edge = edges.remove(at: index)
+            current = near(edge.0) ? edge.1 : edge.0
+        }
+        let count = vertices.count
+        let vectors = vertices.indices.map { vertices[($0 + 1) % count] - vertices[$0] }
+        // Each corner shortens both adjacent edges by inset × tan(turn / 2).
+        let trims = vertices.indices.map { i in
+            let a = vectors[(i + count - 1) % count], b = vectors[i]
+            return tan(atan2(abs(a.x * b.y - a.y * b.x), simd_dot(a, b)) / 2)
+        }
+        polygonEdges = vertices.indices.map { (simd_length(vectors[$0]), trims[$0] + trims[($0 + 1) % count]) }
+    }
+
+    func shortestEdge(atOffset offset: Double) -> Double? {
+        polygonEdges.map { $0.length + offset * $0.trim }.min()
+    }
+
+    func wallLimit(for placement: SweepParameters.WallPlacement) -> Double? {
+        let inward = placement.inwardThickness(for: 1), outward = placement.outwardThickness(for: 1)
+        let minimum = SweepParameters.wallThicknessRange.lowerBound
+        let inset: Double, outset: Double
+        switch profile {
+        case .circle(_, let radius):
+            inset = radius - minimum
+            outset = Curve.supportedRadiusRange.upperBound - radius
+        case .rectangle(_, let width, let height):
+            inset = (min(width, height) - minimum) / 2
+            outset = SketchCoordinateSpace.worldLimit - max(width, height) / 2
+        case .roundedRectangle(_, let width, let height, let radius):
+            inset = min(radius - minimum, (min(width, height) - minimum) / 2)
+            outset = SketchCoordinateSpace.worldLimit - max(width, height) / 2
+        case .polygon:
+            guard let limit = polygonEdges.map({ ($0.length - minimum) / $0.trim }).min() else { return nil }
+            inset = limit
+            // The path and its world-space orientation determine the outside corner limit.
+            outset = .infinity
+        }
+        let limit = min(inward > 0 ? inset / inward : .infinity, outward > 0 ? outset / outward : .infinity)
+        return limit.isFinite ? max(0, limit) : nil
     }
 }
 
@@ -2212,7 +2279,7 @@ struct ModelCommand: Equatable {
             inputs.append(.profile(path))
             if let targetInput { inputs.append(targetInput) }
             return .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode,
-                                    closesAtStation: sweep.closesAtStation))
+                                    closesAtStation: sweep.closesAtStation, wallPlacement: sweep.hollow ? sweep.wallPlacement : .inward))
         }
     }
 
@@ -2547,6 +2614,16 @@ struct ModelCommand: Equatable {
         return offset
     }
 
+    mutating func setSweepHollow(_ enabled: Bool, unit: LengthUnit) {
+        guard kind == .sweep, sweep.hollow != enabled else { return }
+        sweep.hollow = enabled
+        if !enabled {
+            fields.formulas[.amount] = nil
+            fields.reset([.amount])
+            fields.setLoaded(1, for: .amount, unit: unit)
+        }
+    }
+
     mutating func setSweepExtent(_ extent: ExtrudeParameters.Extent, unit: LengthUnit) {
         self.extent = extent
         if let displacedSweepDirection, displacedSweepDirection.supports(extent) {
@@ -2779,7 +2856,8 @@ struct ModelNumericInput {
         self.field = field; self.kind = kind; self.range = range; self.keepSign = keepSign
     }
 
-    init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm) {
+    init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm,
+          sweepSection: SweepWallSection? = nil) {
         let length = 0.001...100_000.0, diameter = 0.002...100_000.0, sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
         let patternLimit = switch command.kind {
@@ -2808,6 +2886,13 @@ struct ModelNumericInput {
         }
         switch field {
         case .amount:
+            if command.kind == .sweep {
+                guard command.sweep.hollow else { return nil }
+                let range = SweepParameters.wallThicknessRange
+                let limit = sweepSection?.wallLimit(for: command.sweep.wallPlacement) ?? range.upperBound
+                self.init(field, .length, range.lowerBound...max(range.lowerBound, min(range.upperBound, limit)))
+                return
+            }
             if command.kind == .bodyScale {
                 self.init(field, .number, Double.leastNonzeroMagnitude...Double.greatestFiniteMagnitude)
                 return
@@ -2817,7 +2902,7 @@ struct ModelNumericInput {
             case .revolve: sweep; case .draft: DraftParameters.angleMagnitude
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
-            case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
+            case .fittedPart: FittedPartParameters.thicknessRange
             case .sheetMetal: 0.01...1000
             case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
             case .spurGear: SpurGearParameters.faceWidthRange

@@ -29,6 +29,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
         case .extrude(let p) where p.extent == .distance:
             if let reverse = p.reverseDistance { return [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", reverse)] }
             return [(.amount, "Depth", p.distance)]
+        case .sweep(let p):
+            guard let thickness = p.wallThickness else { return [] }
+            return [(.amount, "Wall Thickness", thickness)]
         case .revolve(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, ModelCommand.RevolveDirection(p).angleLabel, p.angle)]
             if let reverse = p.reverseAngle { fields.append((.reverseAngle, "Reverse Angle", reverse)) }

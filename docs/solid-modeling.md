@@ -1273,13 +1273,27 @@ Use **Inspect Section** on the highlighted station to frame its source sketch fa
 3. Choose **New Body** for a separate solid, **Join** to add material along the route, or **Cut** to mill a groove or channel. For Join and Cut, choose the **Target** body by name or pick it in the viewport. The preview reports the added or removed volume. Apply keeps the target's identity, and the result follows edits to both sketches.
 4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. A rounded duct also needs room for its inside corner radius. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
 
+### Choose which side of the sweep section grows
+
+Turn on **Hollow tube** or **Hollow duct**, enter the total thickness, and choose **Wall Side**.
+
+| Wall Side | What the sketch defines | Result for a Ø20 mm circle with a 2 mm wall |
+| --- | --- | --- |
+| Inward | Outside surface | Ø20 mm outside, Ø16 mm bore |
+| Centered | Middle of the wall | Ø22 mm outside, Ø18 mm bore |
+| Outward | Inside surface | Ø24 mm outside, Ø20 mm bore |
+
+Inward is the default for existing sweeps. The same choices apply to rectangular, rounded and convex polygonal ducts. Check the live inside and outside dimensions or shortest polygon edges. Preview the entire route, since a wider tube may run out of room around a bend.
+
+[Aries Return Bend](../Examples/README.md#146-aries-return-bend) uses all three placements along concentric return paths. Change one wall thickness to see the two gaps narrow together. The [MCP guide](mcp.md#sweep-a-section-along-a-route) covers the same wall settings.
+
 ### Sweep a polygonal tube
 
-Draw one convex loop of 3 to 16 straight sides. Every corner must turn outward. Place the average of the corner coordinates on the path endpoint. For a trapezoid, put the midpoint between its two parallel edge centers on the path. A hollow sweep offsets each side inward by the wall thickness. Leave at least 0.001 mm on every inside edge.
+Draw one convex loop of 3 to 16 straight sides. Every corner must turn outward. Place the average of the corner coordinates on the path endpoint. For a trapezoid, put the midpoint between its two parallel edge centers on the path. An inward wall offsets each side toward the center by the wall thickness. Leave at least 0.001 mm on every inside edge.
 
 In [Izar](../Examples/README.md#115-izar-radial-diffuser) the trapezoid has parallel sides 21 and 11 mm tall, spaced 10 mm apart. Its inclined roof follows a 75° arc. Increasing `duct_wall` from 1.25 to 2.75 mm narrows the passage between the upright walls from 7.5 to 4.5 mm.
 
-For equal sides, use **Regular Polygon**. The orientation of the flats comes from the sketch. For a hollow duct, MacCad measures the wall at right angles to each flat. An even-sided polygon loses twice the wall thickness across opposing flats. Keep the thickness below the center-to-flat distance and allow enough room for the widest corner on a bend.
+For equal sides, use **Regular Polygon**. The orientation of the flats comes from the sketch. For a hollow duct, MacCad measures the wall at right angles to each flat. With an inward wall, an even-sided polygon loses twice the wall thickness across opposing flats. Keep the inward offset below the center-to-flat distance and allow enough room for the widest outside corner on a bend.
 
 Try [Corona](../Examples/README.md#108-corona-tube-bank). Change `tube_wall` to 3 mm and use **Front** to compare the hexagonal and octagonal openings. The outside still measures 14 mm across the flats. The opening measures 8 mm.
 

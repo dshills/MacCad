@@ -1004,7 +1004,7 @@ public final class GeometryService: Sendable {
             try pathCurves.withUnsafeBufferPointer { route in
                 try self.makeSolid {
                     mcg_sweep(sectionCurve, frame.native, pathFrame.native, route.baseAddress,
-                              route.count, parameters.wallThickness ?? 0, seed, $0)
+                              route.count, parameters.wallThickness ?? 0, parameters.outwardThickness, seed, $0)
                 }
             }
         }
@@ -1028,13 +1028,13 @@ public final class GeometryService: Sendable {
                     return try self.makeSolid {
                         if section.count != 4 && section.allSatisfy({ $0.kind == MCG_LINE }) {
                             return mcg_sweep_polygon(section.baseAddress, section.count, frame.native, pathFrame.native,
-                                                     route.baseAddress, route.count, wall, seed, $0)
+                                                     route.baseAddress, route.count, wall, parameters.outwardThickness, seed, $0)
                         }
                         return section.count == 8
                             ? mcg_sweep_rounded_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,
-                                                          route.baseAddress, route.count, wall, seed, $0)
+                                                          route.baseAddress, route.count, wall, parameters.outwardThickness, seed, $0)
                             : mcg_sweep_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,
-                                                  route.baseAddress, route.count, wall, seed, $0)
+                                                  route.baseAddress, route.count, wall, parameters.outwardThickness, seed, $0)
                     }
                 }
             }

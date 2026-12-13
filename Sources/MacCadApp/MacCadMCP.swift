@@ -1851,6 +1851,10 @@ struct MacCadMCP {
         if command == .sweep, let editedFeature, case .sweep(let route) = editedFeature.parameters {
             receipt["segments"] = route.pathEntityIds.map(\.description)
             receipt["closesAtStation"] = route.closesAtStation
+            receipt["wallPlacement"] = route.wallPlacement.rawValue
+            receipt["wallThickness"] = route.wallThickness
+            receipt["inwardThickness"] = route.inwardThickness
+            receipt["outwardThickness"] = route.outwardThickness
         }
         if command == .fittedPart, let editedFeature, case .fittedPart(let fit) = editedFeature.parameters {
             receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,

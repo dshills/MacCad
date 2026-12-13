@@ -944,7 +944,7 @@ extension Feature.Parameters {
         case .sweep(let p):
             return .sweep(try SweepParameters(pathEntityIds: p.pathEntityIds,
                                               wallThickness: p.wallThickness.map { value(.amount, $0) }, mode: p.mode,
-                                              closesAtStation: p.closesAtStation))
+                                              closesAtStation: p.closesAtStation, wallPlacement: p.wallPlacement))
         case .revolve(var p):
             p.angle = value(.amount, p.angle)
             p.thinWallThickness = try resolveOptional(p.thinWallThickness, .thinWallThickness, validate: ExtrudeParameters.validateThinWallThickness)

@@ -1222,13 +1222,31 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         }
     }
 
+    public enum WallPlacement: String, CaseIterable, Codable, Sendable {
+        case inward, centered, outward
+
+        public func outwardThickness(for wall: Double) -> Double {
+            switch self {
+            case .inward: 0
+            case .centered: wall / 2
+            case .outward: wall
+            }
+        }
+
+        public func inwardThickness(for wall: Double) -> Double { wall - outwardThickness(for: wall) }
+    }
+
     public let pathEntityIds: [CADID]
     public let wallThickness: Double?
     public let mode: ExtrudeParameters.Mode
     public let closesAtStation: Bool
+    public let wallPlacement: WallPlacement
+
+    public var outwardThickness: Double { wallPlacement.outwardThickness(for: wallThickness ?? 0) }
+    public var inwardThickness: Double { wallPlacement.inwardThickness(for: wallThickness ?? 0) }
 
     public init(pathEntityIds: [CADID], wallThickness: Double? = nil, mode: ExtrudeParameters.Mode = .newBody,
-                closesAtStation: Bool = false) throws {
+                closesAtStation: Bool = false, wallPlacement: WallPlacement = .inward) throws {
         guard Self.pathCountRange.contains(pathEntityIds.count) else {
             throw ModelInputError("Select between 1 and 16 path segments.", fields: .path)
         }
@@ -1239,6 +1257,10 @@ public struct SweepParameters: Codable, Equatable, Sendable {
             throw ModelInputError("Choose a connected loop of at least two segments to close Sweep at a distance station.",
                                   fields: .path)
         }
+        guard wallThickness != nil || wallPlacement == .inward else {
+            throw ModelInputError("Enter a wall thickness before choosing a wall side.", fields: .amount)
+        }
+        self.wallPlacement = wallPlacement
         if let wallThickness {
             try requireInRange(wallThickness, Self.wallThicknessRange, "Enter a wall thickness from 0.001 to 100,000 mm.", fields: .amount)
         }
@@ -1246,10 +1268,11 @@ public struct SweepParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["pathEntityIds", "wallThickness", "mode", "closesAtStation"])
+        let object = try decoder.wireContainer(requiring: ["pathEntityIds", "wallThickness", "mode", "closesAtStation", "wallPlacement"])
         try self.init(pathEntityIds: object.get("pathEntityIds"), wallThickness: object.getIfPresent("wallThickness"),
                       mode: object.getPresent("mode") ?? .newBody,
-                      closesAtStation: object.getIfPresent("closesAtStation") ?? false)
+                      closesAtStation: object.getIfPresent("closesAtStation") ?? false,
+                      wallPlacement: object.getPresent("wallPlacement") ?? .inward)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1257,6 +1280,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         try object.encode(pathEntityIds, forKey: "pathEntityIds")
         try object.encodeIfPresent(wallThickness, forKey: "wallThickness")
         if mode != .newBody { try object.encode(mode, forKey: "mode") }
+        if wallPlacement != .inward { try object.encode(wallPlacement, forKey: "wallPlacement") }
         if closesAtStation { try object.encode(true, forKey: "closesAtStation") }
     }
 

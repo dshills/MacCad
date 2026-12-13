@@ -39,6 +39,21 @@ private extension SweepParameters.SectionProfile {
     }
 }
 
+private extension SweepWallSection {
+    func size(atOffset offset: Double, unit: LengthUnit) -> String {
+        func dimensions(_ width: Double, _ height: Double) -> String {
+            "\(Dimensions.format(width + 2 * offset, unit: unit)) × \(unit.formatEditableLength(height + 2 * offset))"
+        }
+        switch profile {
+        case .circle(_, let radius): return "Ø\(unit.formatEditableLength(2 * (radius + offset)))"
+        case .rectangle(_, let width, let height): return dimensions(width, height)
+        case .roundedRectangle(_, let width, let height, let radius):
+            return "\(dimensions(width, height)) · R\(unit.formatEditableLength(radius + offset))"
+        case .polygon: return shortestEdge(atOffset: offset).map(unit.formatEditableLength) ?? "—"
+        }
+    }
+}
+
 func enumPicker<V: Hashable & CaseIterable & RawRepresentable>(_ title: String, selection: Binding<V>) -> some View
     where V.AllCases: RandomAccessCollection, V.RawValue == String {
     Picker(title, selection: selection) { ForEach(V.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
@@ -2137,7 +2152,12 @@ struct WorkspaceView: View {
                     values.append(.init("Path", .text("Closed loop · Needs repair")))
                 }
             }
-            if let t = p.wallThickness { values.append(.init("Wall thickness", .length(t), input: .amount)) }
+            if let t = p.wallThickness {
+                values.append(.init("Wall Side", .text(p.wallPlacement.rawValue.capitalized)))
+                values.append(.init("Wall Thickness", .length(t), input: .amount))
+                values.append(.init("Inward Offset", .length(p.inwardThickness)))
+                values.append(.init("Outward Offset", .length(p.outwardThickness)))
+            }
             return values
         case .boolean(let op, let keep): return [.init("Operation", .text(op.title)), .init("Keep Tools", .text(keep ? "On" : "Off"))]
         case .importSTEP: return []
@@ -4247,9 +4267,9 @@ private struct ModelingInspectorView: View {
             Button("Look at Section", systemImage: "scope") { document.lookAtSweepSection(animated: !reduceMotion) }
                 .disabled(!document.canLookAtSweepSection).help("Face the section at the start of the path")
             sweepPathFields(closed: closed)
-            Toggle(hollowLabel, isOn: field(\.sweep.hollow))
+            Toggle(hollowLabel, isOn: Binding(get: { command.sweep.hollow }, set: document.setSweepHollow))
             if command.sweep.hollow {
-                modelAmount
+                sweepWallFields
                 if closed { Text("Use Section to inspect the enclosed passage.").font(.caption).foregroundStyle(.secondary) }
             }
             Divider()
@@ -4260,6 +4280,48 @@ private struct ModelingInspectorView: View {
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing
                               || document.sweepPathReplacementIndex != nil)
+            }
+        }
+    }
+
+    private var sweepWallFields: some View {
+        let wallSide = command.sweep.wallPlacement
+        let unit = document.unit
+        let guide = switch wallSide {
+        case .inward: "Keep the sketch as the outside of the wall."
+        case .centered: "Add half the thickness on each side of the sketch."
+        case .outward: "Keep the sketch as the inside of the wall."
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            Picker("Wall Side", selection: Binding(get: { wallSide }, set: document.setSweepWallPlacement)) {
+                ForEach(SweepParameters.WallPlacement.allCases, id: \.self) { side in
+                    Text(side.rawValue.capitalized).tag(side)
+                }
+            }.accessibilityIdentifier("sweep-wall-side")
+            Text(guide).font(.caption).foregroundStyle(.secondary)
+            modelAmount
+            if let section = document.sweepWallSection(for: command.profile) {
+                let limit = section.wallLimit(for: wallSide)
+                let wall = try? command.dimensionValue(.amount, unit: unit)
+                Group {
+                    if let limit, limit < SweepParameters.wallThicknessRange.lowerBound {
+                        Text("This section has no room for a wall on that side. Change the wall side or edit the sketch.")
+                            .foregroundStyle(style.invalid)
+                    } else {
+                        if let limit, limit < SweepParameters.wallThicknessRange.upperBound,
+                           wallSide != .outward || (wall ?? 0) > limit {
+                            LabeledContent("Section Wall Limit", value: unit.formatEditableLength(limit))
+                                .foregroundStyle((wall ?? 0) > limit ? style.invalid : style.secondary)
+                        }
+                        if let wall, SweepParameters.wallThicknessRange.contains(wall), wall <= (limit ?? .infinity) {
+                            let outer = wallSide.outwardThickness(for: wall)
+                            let inner = wallSide.inwardThickness(for: wall)
+                            let polygon = section.shortestEdge(atOffset: 0) != nil
+                            LabeledContent(polygon ? "Shortest Outer Edge" : "Outside", value: section.size(atOffset: outer, unit: unit))
+                            LabeledContent(polygon ? "Shortest Inner Edge" : "Inside", value: section.size(atOffset: -inner, unit: unit))
+                        }
+                    }
+                }.font(.caption).monospacedDigit()
             }
         }
     }
@@ -5897,10 +5959,16 @@ private struct ModelingInspectorView: View {
 }
 
 extension SceneDocument {
+    func sweepWallSection(for id: CADID?) -> SweepWallSection? {
+        guard let id, let sketch = authoringPart.sketches[id]?.solution.sketch else { return nil }
+        return SweepWallSection(sketch: sketch)
+    }
+
     func numericInput(_ field: ModelInputError.Field, for command: ModelCommand) -> ModelNumericInput? {
         let sketchSpace = command.kind.usesProfile
             ? (command.profile.flatMap { authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum) : .datum
-        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit)
+        let section = command.kind == .sweep && command.sweep.hollow && field == .amount ? sweepWallSection(for: command.profile) : nil
+        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit, sweepSection: section)
     }
 }
 

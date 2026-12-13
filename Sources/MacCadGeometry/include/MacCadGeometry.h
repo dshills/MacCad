@@ -172,14 +172,19 @@ MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLo
                           double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
+// Both thicknesses are in mm. Use zeros for a solid sweep. For a hollow sweep,
+// outwardThickness is the portion of wallThickness outside the sketched section.
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
-                    size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+                    size_t pathCount, double wallThickness, double outwardThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
-                            const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+                            const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                            const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
-                              const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+                              const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                              const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_rounded_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
-                                      const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+                                      const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                                      const char *seed, MCGShape **out);
 // Apply a swept tool to stock while preserving its uniquely determined subshape references.
 MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out);
 MCGStatus mcg_revolve(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPoint2 a, MCGPoint2 b,

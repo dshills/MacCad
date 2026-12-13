@@ -63,7 +63,7 @@ struct NativeInsertionSketches {
             let route = try sourceFeature.validatedSweepInputs(for: sweep.mode).path
             return .sweep(try SweepParameters(pathEntityIds: sweep.pathEntityIds.map { try entity($0, in: route) },
                                               wallThickness: sweep.wallThickness, mode: sweep.mode,
-                                              closesAtStation: sweep.closesAtStation))
+                                              closesAtStation: sweep.closesAtStation, wallPlacement: sweep.wallPlacement))
         case .hole(let hole):
             guard let centers = hole.sketchCenters else { return sourceFeature.parameters }
             guard let owner = try sourceFeature.validatedHoleInputs(hole).sketch else { throw missingSketch(for: sourceFeature) }

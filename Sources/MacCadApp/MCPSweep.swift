@@ -5,10 +5,11 @@ import simd
 
 extension MacCadMCP {
     static var sweepTool: Tool {
-        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or convex polygon (3 to 16 sides, vertex average at the path start). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. For Join or Cut pass one target. Optional wallThickness in mm. Use replace for the complete definition of a saved sweep on its original stock.",
+        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or convex polygon (3 to 16 sides, vertex average at the path start). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. For Join or Cut pass one target. Set wallThickness to the total thickness in mm. Choose wallPlacement inward (default) to hold the exterior, centered to split the wall, or outward to hold the opening. Use replace for the complete definition of a saved sweep on its original stock.",
              ["revision": integer, "section": string, "path": string, "segments": strings, "startSegment": string,
               "mode": choice(ExtrudeParameters.Mode.allCases.map(\.rawValue)), "target": string, "featureID": string,
-              "wallThickness": number, "wallFormula": string, "replace": string, "name": string],
+              "wallThickness": number, "wallPlacement": choice(SweepParameters.WallPlacement.allCases.map(\.rawValue)),
+              "wallFormula": string, "replace": string, "name": string],
              requiring: ["revision", "section", "path"])
     }
 
@@ -47,7 +48,9 @@ extension MacCadMCP {
             segments = try args.required("segments")
         }
         let wall: Double? = try args.optional("wallThickness")
-        let parameters = try SweepParameters(pathEntityIds: segments, wallThickness: wall, mode: mode, closesAtStation: closesAtStation)
+        let placement: SweepParameters.WallPlacement = try args.optional("wallPlacement") ?? .inward
+        let parameters = try SweepParameters(pathEntityIds: segments, wallThickness: wall, mode: mode,
+                                             closesAtStation: closesAtStation, wallPlacement: placement)
         var expressions: [FeatureExpression] = []
         if let formula: String = try args.optional("wallFormula") {
             guard wall != nil else { throw MCPFailure("Supply wallThickness to enable a hollow section.") }

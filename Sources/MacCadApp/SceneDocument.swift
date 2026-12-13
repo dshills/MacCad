@@ -9644,6 +9644,7 @@ final class SceneDocument: ObservableObject {
             draft.sweep.pathEntities = p.pathEntityIds; draft.sweep.closesAtStation = p.closesAtStation
             draft.sweep.route = p.pathEntityIds.count > 1 ? .connected : .single
             draft.sweep.hollow = wall != nil
+            draft.sweep.wallPlacement = p.wallPlacement
             if profile.flatMap({ part.sketches[$0] }) != nil { draft.sweep.picking = .path }
             return ready(draft)
         case .sketch, .importSTEP: return nil
@@ -10168,6 +10169,16 @@ final class SceneDocument: ObservableObject {
         guard let command, command.kind == .sweep,
               first.map({ id in sweepPathSegments(in: command.sweep.pathSketch).contains { $0.id == id } }) ?? true else { return }
         changeCommand { $0.sweep.picking = .path; updateSweepRoute(&$0, startingAt: first) }
+    }
+
+    func setSweepHollow(_ enabled: Bool) {
+        guard let command, command.kind == .sweep, command.sweep.hollow != enabled else { return }
+        changeCommand { $0.setSweepHollow(enabled, unit: unit) }
+    }
+
+    func setSweepWallPlacement(_ placement: SweepParameters.WallPlacement) {
+        guard let command, command.kind == .sweep, command.sweep.hollow, command.sweep.wallPlacement != placement else { return }
+        changeCommand { $0.sweep.wallPlacement = placement }
     }
 
     func setSweepRoute(_ route: SweepCommandDraft.Route) {

@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Place a wall on a sweep | [Resize three nested return pipes](#146-aries-return-bend) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-sweep-section-grows) |
 | Control both ends of a revolve | [Close a motor housing from one side](#145-dubhe-cutaway-motor) | [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) |
 | Drive two racks | [Slide two racks past a pinion](#144-mintaka-opposed-racks) | [Gear Rack](../docs/solid-modeling.md#build-a-gear-rack) |
 | Adjust gear clearance | [Turn three satellites together](#143-procyon-satellite-gears) | [Tooth Thinning and Phase](../docs/solid-modeling.md#set-tooth-clearance-and-phase) |
@@ -1793,3 +1794,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. Edit **Guard sleeve** and choose **Show Inputs**. The forward angle is 130° and the reverse angle is 50°. Cancel the edit.
 2. In **Model → Parameters…**, change `return_arc` from **50° to 170°**. The sleeve, liner, rim, trim and five fins extend together around the copper coils.
 3. Look down from **Top**. One edge stays at 130° and the other moves 120°, leaving a **60° opening**.
+
+### 146 Aries Return Bend
+
+[Editable return bend](146%20Aries%20Return%20Bend.maccad) · [Sweep wall placement](../docs/solid-modeling.md#choose-which-side-of-the-sweep-section-grows) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)
+
+| 1.5 mm walls | 3.5 mm walls |
+| --- | --- |
+| [![Copper, silver and blue pipes nested inside a return bend](screenshots/146-aries.png)](screenshots/146-aries.png) | [![Thicker walls reduce the gaps between the three nested pipes](screenshots/146-aries-thick.png)](screenshots/146-aries-thick.png) |
+
+1. Open a copy. Inspect **Copper feed**, **Silver return** and **Blue jacket**. They use **Outward**, **Centered** and **Inward** respectively.
+2. In **Model → Parameters…**, change `wall` from **1.5 to 3.5 mm**. The copper bore stays at **Ø10 mm**, the silver wall stays centered on **Ø22 mm**, and the blue exterior stays at **Ø34 mm**.
+3. Inspect a cross section just inside a clamp. The radial gap on each side of the silver pipe drops from **3.75 to 0.75 mm**.

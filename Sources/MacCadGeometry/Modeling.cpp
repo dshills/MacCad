@@ -4338,12 +4338,19 @@ std::optional<std::vector<TopoDS_Face>> sweepRoundedWalls(const SweepPathSegment
         [&](size_t s) { return rim.edge(s); });
 }
 
-MCGStatus validateSweepHeader(MCGShape **out, const char *seed, const MCGCurve *path, size_t pathCount) {
+MCGStatus validateSweepHeader(MCGShape **out, const char *seed, const MCGCurve *path, size_t pathCount,
+                              double wallThickness, double outwardThickness) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A valid sweep feature identifier is required."); }
     if (!path || !pathCount || pathCount > maximumSweepSegments) {
         return status(MCG_MISSING_INPUT, "Choose one to sixteen path segments.", MCG_INPUT_PATH);
+    }
+    if (wallThickness != 0 && !dimension(wallThickness)) {
+        return status(MCG_INVALID_INPUT, "Use a wall thickness between 0.001 and 100,000 mm.", MCG_INPUT_AMOUNT);
+    }
+    if (!(outwardThickness >= 0 && outwardThickness <= wallThickness)) {
+        return status(MCG_INVALID_INPUT, "Keep the outside portion between zero and the total wall thickness.", MCG_INPUT_AMOUNT);
     }
     return status();
 }
@@ -4418,22 +4425,26 @@ MCGStatus finishPolygonalSweep(const SweepRouteGeometry &route, const char *seed
 }
 
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
-                    size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
-    if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
-    const double outerRadius = section.radius;
-    const double innerRadius = wallThickness == 0 ? 0 : outerRadius - wallThickness;
+                    size_t pathCount, double wallThickness, double outwardThickness, const char *seed, MCGShape **out) {
+    const auto header = validateSweepHeader(out, seed, path, pathCount, wallThickness, outwardThickness);
+    if (header.code != MCG_OK) { return header; }
+    const double inwardThickness = wallThickness - outwardThickness;
+    const double outerRadius = section.radius + outwardThickness;
+    const double innerRadius = wallThickness == 0 ? 0 : section.radius - inwardThickness;
     return guarded([&] {
         const std::string circleID = profileKey(section);
         SketchPlaneGeometry circlePlane, pathPlane;
-        if (section.kind != MCG_CIRCLE || circleID.empty() || !dimension(outerRadius)
+        if (section.kind != MCG_CIRCLE || circleID.empty() || !dimension(section.radius)
             || !localProfilePoint(section.center) || !readSketchPlane(circlePlane, sectionFrame)) {
             return status(MCG_INVALID_INPUT, "Choose a sketch with one complete circle.", MCG_INPUT_PROFILE);
         }
         if (!readSketchPlane(pathPlane, pathFrame)) {
             return status(MCG_INVALID_INPUT, "Choose a valid path sketch plane.", MCG_INPUT_PATH);
         }
-        if (wallThickness != 0 && (!dimension(wallThickness)
-            || innerRadius + 2 * endpointSpacing(outerRadius, wallThickness) < 0.001)) {
+        if (!dimension(outerRadius)) {
+            return status(MCG_INVALID_INPUT, "Keep the outside radius at or below 100,000 mm.", MCG_INPUT_AMOUNT);
+        }
+        if (wallThickness != 0 && innerRadius + 2 * endpointSpacing(section.radius, inwardThickness) < 0.001) {
             return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm of bore radius inside the wall.", MCG_INPUT_AMOUNT);
         }
         SweepRouteGeometry route;
@@ -4469,8 +4480,10 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
 }
 
 MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sectionFrame, MCGFrame pathFrame,
-                            const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
-    if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
+                            const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                            const char *seed, MCGShape **out) {
+    const auto header = validateSweepHeader(out, seed, path, pathCount, wallThickness, outwardThickness);
+    if (header.code != MCG_OK) { return header; }
     return guarded([&] {
         const auto invalid = status(MCG_INVALID_INPUT, "Draw one convex polygon with 3 to 16 straight sides.", MCG_INPUT_PROFILE);
         SketchPlaneGeometry plane, pathPlane;
@@ -4490,7 +4503,8 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
         const auto profile = convexOutline(section, sides);
         if (!profile) { return invalid; }
         const bool hollow = wallThickness != 0;
-        if (hollow && (!dimension(wallThickness) || wallThickness > profile->maxInset + 1e-9)) {
+        const double inwardThickness = wallThickness - outwardThickness;
+        if (inwardThickness > 0 && inwardThickness > profile->maxInset + 1e-9) {
             return status(MCG_INVALID_INPUT, "Reduce the wall to keep every inside edge at least 0.001 mm long.", MCG_INPUT_AMOUNT);
         }
 
@@ -4504,10 +4518,15 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
         };
         for (size_t i = 0; i < sides; ++i) {
             vertices.push_back(profile->vertices[i].point);
-            offsets.push_back(coordinates(vertices.back()));
-            if (hollow) { inset.push_back(coordinates(profile->vertex(i, wallThickness))); }
+            const auto outer = profile->vertex(i, -outwardThickness);
+            // Acute corners can extend much farther than the offset distance.
+            if (outwardThickness > 0 && !inEnvelope(toPoint(plane.pointAt({outer.X(), outer.Y()})), kEnvelopeLimit + tolerance)) {
+                return status(MCG_INVALID_INPUT, "Keep the outside corners within the modeling envelope.", MCG_INPUT_AMOUNT);
+            }
+            offsets.push_back(coordinates(outer));
+            if (hollow) { inset.push_back(coordinates(profile->vertex(i, inwardThickness))); }
             halfWidth = std::max(halfWidth, std::abs(offsets.back().Y()));
-            radius = std::max(radius, origin.Distance(vertices.back()));
+            radius = std::max(radius, origin.Distance(outer));
         }
         if (gp_Vec2d(vertices[0], vertices[1]).Crossed(gp_Vec2d(vertices[1], vertices[2])) < 0) {
             std::reverse(vertices.begin(), vertices.end());
@@ -4551,7 +4570,9 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
             }
             return sum / 6;
         };
-        const double area = profile->area - (hollow ? profile->areaAt(wallThickness) : 0);
+        // Factor the difference of the two offset areas for thin walls.
+        const double area = hollow ? wallThickness * (profile->perimeter + profile->cornerSum * (outwardThickness - inwardThickness))
+                                   : profile->area;
         return finishPolygonalSweep(route, seed, ids, keys, hollow, forward, area, false,
             [&](const gp_Pnt &point, const gp_Vec &tangent) {
                 const auto opening = hollow ? rim(point, tangent, true) : PolygonLoftRing{};
@@ -4568,8 +4589,10 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
 }
 
 MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
-                              const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
-    if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
+                              const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                              const char *seed, MCGShape **out) {
+    const auto header = validateSweepHeader(out, seed, path, pathCount, wallThickness, outwardThickness);
+    if (header.code != MCG_OK) { return header; }
     return guarded([&] {
         const auto invalidSection = status(MCG_INVALID_INPUT, "Choose a sketch with one complete rectangle.", MCG_INPUT_PROFILE);
         LoftSection rectanglePlane{{}, seed, section, sectionCount};
@@ -4579,21 +4602,27 @@ MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGF
         const auto basis = loftLineBasis(rectanglePlane, true);
         const auto rectangle = basis ? loftRectangle(rectanglePlane, *basis) : std::nullopt;
         if (!rectangle) {
-            return mcg_sweep_polygon(section, sectionCount, sectionFrame, pathFrame, path, pathCount, wallThickness, seed, out);
+            return mcg_sweep_polygon(section, sectionCount, sectionFrame, pathFrame, path, pathCount,
+                                     wallThickness, outwardThickness, seed, out);
         }
         const Strings edgeIDs(rectangle->edges.begin(), rectangle->edges.end());
         if (edgeIDs.size() != 4 || edgeIDs.count("")) { return invalidSection; }
         const bool hollow = wallThickness != 0;
-        if (hollow && (!dimension(wallThickness) || !loftOpeningFits(rectangle->width - 2 * wallThickness)
-                      || !loftOpeningFits(rectangle->depth - 2 * wallThickness))) {
+        const double inwardThickness = wallThickness - outwardThickness;
+        const double outerWidth = rectangle->width + 2 * outwardThickness, outerDepth = rectangle->depth + 2 * outwardThickness;
+        if (outwardThickness > 0 && std::max(outerWidth, outerDepth) > 2 * kEnvelopeLimit) {
+            return status(MCG_INVALID_INPUT, "Keep the outside width and depth at or below 200,000 mm.", MCG_INPUT_AMOUNT);
+        }
+        if (hollow && !loftOpeningFits(std::min(rectangle->width, rectangle->depth) - 2 * inwardThickness)) {
             return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm clear inside the wall along both sides.", MCG_INPUT_AMOUNT);
         }
         const auto &corners = rectangle->corners;
+        const auto outerCorners = outwardThickness == 0 ? corners : insetLoftCorners(corners, -outwardThickness);
         const auto center = corners[0].Translated(gp_Vec(corners[0], corners[2]) / 2);
         gp_Vec transverse, up;
         if (const auto axes = sweepSectionAxes(rectanglePlane.normal, pathPlane.normal, transverse, up); axes.code != MCG_OK) { return axes; }
         double halfWidth = 0, rimExtent = 0;
-        for (const auto &corner : corners) {
+        for (const auto &corner : outerCorners) {
             const gp_Vec offset(center, corner);
             halfWidth = std::max(halfWidth, std::abs(offset.Dot(transverse)));
             rimExtent = std::max(rimExtent, offset.Magnitude());
@@ -4612,9 +4641,9 @@ MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGF
             });
             return coords;
         };
-        const auto outer = sectionCoordinates(corners);
-        const auto inner = hollow ? sectionCoordinates(insetLoftCorners(corners, wallThickness)) : SweepRectangleSection{};
-        const double area = hollow ? 2 * wallThickness * (rectangle->width + rectangle->depth - 2 * wallThickness)
+        const auto outer = sectionCoordinates(outerCorners);
+        const auto inner = hollow ? sectionCoordinates(insetLoftCorners(corners, inwardThickness)) : SweepRectangleSection{};
+        const double area = hollow ? 2 * wallThickness * (outerWidth + outerDepth - 2 * wallThickness)
                                    : rectangle->width * rectangle->depth;
         return finishPolygonalSweep(route, seed, edgeIDs, rectangle->edges, hollow, forward, area, false,
             [&](const gp_Pnt &point, const gp_Vec &tangent) {
@@ -4632,8 +4661,10 @@ MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGF
 }
 
 MCGStatus mcg_sweep_rounded_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
-                                      const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
-    if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
+                                      const MCGCurve *path, size_t pathCount, double wallThickness, double outwardThickness,
+                                      const char *seed, MCGShape **out) {
+    const auto header = validateSweepHeader(out, seed, path, pathCount, wallThickness, outwardThickness);
+    if (header.code != MCG_OK) { return header; }
     return guarded([&] {
         const auto invalidSection = status(MCG_INVALID_INPUT,
             "Use one rounded rectangle with four straight sides and four equal tangent quarter-circle corners.", MCG_INPUT_PROFILE);
@@ -4649,13 +4680,18 @@ MCGStatus mcg_sweep_rounded_rectangle(const MCGCurve *section, size_t sectionCou
             const auto id = profileKey(section[slot]);
             if (id.empty() || !sectionIDs.insert(id).second) { return invalidSection; }
         }
-        const auto &outer = profile->outer;
+        const auto &sketched = profile->outer;
+        const auto outer = sketched.inset(-outwardThickness);
         const bool hollow = wallThickness != 0;
-        if (hollow && (!dimension(wallThickness) || !loftOpeningFits(outer.radius - wallThickness)
-                      || !loftOpeningFits(std::min(outer.width, outer.depth) - 2 * wallThickness))) {
+        const double inwardThickness = wallThickness - outwardThickness;
+        if (outwardThickness > 0 && (!dimension(outer.radius) || std::max(outer.width, outer.depth) > 2 * kEnvelopeLimit)) {
+            return status(MCG_INVALID_INPUT, "Keep the outside width and depth at or below 200,000 mm.", MCG_INPUT_AMOUNT);
+        }
+        if (hollow && (!loftOpeningFits(sketched.radius - inwardThickness)
+                      || !loftOpeningFits(std::min(sketched.width, sketched.depth) - 2 * inwardThickness))) {
             return status(MCG_INVALID_INPUT, "Leave at least 0.001 mm of inside corner radius and clearance between the walls.", MCG_INPUT_AMOUNT);
         }
-        const auto center = outer.plane.pointAt({outer.width / 2, outer.depth / 2});
+        const auto center = sketched.plane.pointAt({sketched.width / 2, sketched.depth / 2});
         gp_Vec transverse, up;
         if (const auto axes = sweepSectionAxes(sectionPlane.normal, pathPlane.normal, transverse, up); axes.code != MCG_OK) { return axes; }
         const double halfWidth = outer.width / 2 - outer.radius, halfDepth = outer.depth / 2 - outer.radius;
