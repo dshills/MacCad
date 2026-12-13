@@ -332,6 +332,16 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 4. Set **Minimum gap** and choose **Check Travel** to test the motion from the saved position to the draft, including hidden bodies. Leave zero for volume overlap alone. A positive gap flags contact and any separation below that value. Use **Gap against** to limit the minimum to a particular body, including a hidden one. Choose a stationary part to check moving parts against it, or a moving part to check its separation from the rest of the assembly. Both choices keep overlap checks active for every pair involving a moving part. **Quick** checks both ends and three evenly spaced points. **Adaptive** also checks the intervals between poses. It targets likely encounters and narrows the interval before the first observed overlap or gap violation.
 5. Review the first violation, the body pair and the measured gap or shared volume. **Preview This Position** replaces the draft position with that sample. The preview highlights bodies that actually overlap. Choose **Apply** to save the current draft or **Cancel** to discard it.
 
+### Orient a joint with two edges
+
+Use **Fixed Edge** and **Moving Edge** in Assembly Motion to choose the orientation at zero. MacCad aligns their directions while keeping the two face centers together and their normals opposed. The directions beside the edge numbers use each part's original coordinates. A hinge then applies its angle and a slider applies its travel.
+
+Choose **Automatic** to let MacCad pick a new direction. Only supported edges on the outer boundary are eligible. For a circular edge the direction points from its center to its start. Use **Preview** to check the whole moving branch before **Apply**. If a later edit removes the chosen edge, select a replacement on the same face.
+
+Try a quarter-turn with the [Hydrus camera](../Examples/README.md#101-hydrus-vision-head). Leave the fixed side on +X and choose a moving edge pointing along +Y. The lens turns from +X toward −Y.
+
+### Interpret a travel check
+
 **Reading the result.** Quick can miss a close approach between positions. Adaptive reports how many intervals it verified. With zero gap, a clear path rules out positive shared volume within the geometric kernel’s precision and faces can still touch. With a positive gap, a clear result means every interval met that threshold. MacCad checks the threshold without computing the exact smallest gap along the path.
 
 Try [Ara](../Examples/README.md#61-ara-clearance-tower). Change **Lift** from 6 to 106 mm and require a 1 mm gap. Quick misses the brass feeler. Adaptive shows a violation near 40.084 mm even though the solids never overlap. Repeat with 0.3 mm to verify the path.

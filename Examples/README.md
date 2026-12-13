@@ -1212,4 +1212,14 @@ On a fresh copy, edit **Open the taper**. Replace the conical opening with the c
 
 Set **Scan** to **132 mm**, **Gap against** to **Gauge shoe** and **Minimum gap** to **0.21 mm**. Compare **Quick** and **Adaptive** in **Check Travel**. Only Adaptive finds the shortfall. Inspect **62.37 mm** to see the probe pass the gold corner with **0.2 mm** to spare. Lower the minimum to **0.19 mm** and check again to clear the whole slide.
 
+### 101 Hydrus Vision Head
+
+[Editable camera](101%20Hydrus%20Vision%20Head.maccad) · [Orient a joint with two edges](../docs/solid-modeling.md#orient-a-joint-with-two-edges) · [MCP](../docs/mcp.md#define-and-edit-assembly-joints)
+
+| Moving edge +X | Moving edge +Y |
+| --- | --- |
+| [![Hydrus on its cooling pedestal facing along positive X](screenshots/101-hydrus-east.png)](screenshots/101-hydrus-east.png) | [![The same optics turned ninety degrees toward negative Y](screenshots/101-hydrus-south.png)](screenshots/101-hydrus-south.png) |
+
+Open **Model → Assembly Motion** and choose **Aim camera**. Change **Moving Edge** from **Edge 15 · +X** to **Edge 21 · +Y** and choose **Preview**. The camera, lens stack and rear connector rotate together by 90°. The pedestal stays put and the panel reports **No overlaps**. Choose **Automatic** on the moving side to restore the original direction.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

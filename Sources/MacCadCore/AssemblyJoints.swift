@@ -49,8 +49,36 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             return try Anchor(bodyID: bodyID, faceKey: faceKey, clockingEdgeKey: edge)
         }
 
+        public struct ClockingChoice: Sendable, Identifiable {
+            public let id: String
+            public let ordinal: UInt32
+            public let direction: SIMD3<Double>
+        }
+
+        /// Eligible outer edges in automatic selection order, in authored coordinates.
+        public func clockingChoices(for body: EvaluatedBody, using geometry: GeometryService) async throws -> [ClockingChoice] {
+            let options = try await frames(on: body, using: geometry, mode: .choices)
+            let ordinals = Dictionary(body.scene.mesh.edgeReferences.map { ($0.value, $0.key) }, uniquingKeysWith: min)
+            return options.compactMap { frame, key in
+                guard let ordinal = ordinals[key] else { return nil }
+                return ClockingChoice(id: key, ordinal: ordinal, direction: frame.xDirection)
+            }
+        }
+
+        private enum Resolution { case saved, capture, choices }
+        private typealias Orientation = (frame: SketchFrame, clockingEdge: String)
+
         fileprivate func frame(on body: EvaluatedBody, using geometry: GeometryService, capturing: Bool = false)
             async throws -> (frame: SketchFrame, clockingEdge: String) {
+            let result = try await frames(on: body, using: geometry, mode: capturing ? .capture : .saved)
+            guard let first = result.first else {
+                throw SketchError.invalid("The anchor face needs a persistent straight, circular, or supported spline boundary edge to define its clocking.")
+            }
+            return first
+        }
+
+        private func frames(on body: EvaluatedBody, using geometry: GeometryService, mode: Resolution)
+            async throws -> [Orientation] {
             guard body.id == bodyID else { throw SketchError.invalid("The assembly anchor's body is unavailable.") }
             let solid = body.scene.solid, mesh = body.scene.mesh
             let (centroid, outward) = try await geometry.planarFaceCentroid(of: faceKey, on: solid)
@@ -79,12 +107,12 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                 return SketchFrame(origin: centroid, xDirection: x, yDirection: simd_cross(normal, x))
             }
 
-            if let clockingEdgeKey {
+            if mode != .choices, let clockingEdgeKey {
                 guard edges.contains(mesh.preferredEdgeReference(clockingEdgeKey)),
                       let resolved = try await frame(with: clockingEdgeKey) else {
                     throw SketchError.invalid("The saved clocking edge is no longer on the anchor face. Choose a replacement face.")
                 }
-                return (resolved, clockingEdgeKey)
+                return [(resolved, clockingEdgeKey)]
             }
 
             let straight = Set(try await geometry.hingeEdgeOrdinals(on: faceKey, of: solid)
@@ -97,24 +125,26 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                 let axis = frame.xDirection * 1e10
                 return (axis.x.rounded(), axis.y.rounded(), axis.z.rounded())
             }
+            var options: [Orientation] = []
             for group in [straight, edges.subtracting(straight)] where !group.isEmpty {
-                var best: (frame: SketchFrame, edge: String)?
-                let candidates = capturing ? boundary.compactMap { mesh.edgeReferences[$0] }.filter(group.contains) : group.sorted()
-                for edge in candidates {
+                var found: [Orientation] = []
+                let candidates = mode == .saved ? group.sorted() : boundary.compactMap { mesh.edgeReferences[$0] }.filter(group.contains)
+                var seen: Set<String> = []
+                for edge in candidates where seen.insert(edge).inserted {
                     try Task.checkCancellation()
                     do {
                         guard let resolved = try await frame(with: edge) else { continue }
-                        if !capturing { return (resolved, edge) }
-                        if let best, rank(best.frame) >= rank(resolved) { continue }
-                        best = (resolved, edge)
+                        if mode == .saved { return [(resolved, edge)] }
+                        found.append((resolved, edge))
                     } catch let failure as GeometryFailure where failure.kind == .reference || failure.kind == .unsupportedTopology
                         || failure.kind == .invalidInput {
                         continue
                     }
                 }
-                if let best { return (best.frame, best.edge) }
+                options += found.sorted { rank($0.frame) > rank($1.frame) }
+                if mode == .capture, !options.isEmpty { break }
             }
-            throw SketchError.invalid("The anchor face needs a persistent straight, circular, or supported spline boundary edge to define its clocking.")
+            return options
         }
     }
 

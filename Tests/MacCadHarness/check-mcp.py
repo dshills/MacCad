@@ -81,7 +81,7 @@ def check(client, scratch):
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
-            "maccad_list_joints", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
+            "maccad_list_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
             "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package",
@@ -3330,7 +3330,10 @@ def check_joint_definitions(client, scratch):
                     filter={"extrusionCap": end})["items"][0]["selector"]
 
     top, bottom = cap(base, "end"), cap(arm, "start")
-    joint = dict(name="Swivel", kind="hinge", parent=top, child=bottom)
+    edges = call("get_joint_edges", face=bottom)["items"]
+    assert len(edges) == 4 and edges[0]["direction"] == [1, 0, 0]
+    cross = next(e for e in edges if e["direction"] == [0, 1, 0])["reference"]
+    joint = dict(name="Swivel", kind="hinge", parent=top, child=bottom, childEdge=cross)
     before = call("get_model")["manifest"]
     preview("create_joint", "failed", **{**joint, "child": {**bottom, "featureID": top["featureID"]}})
     preview("create_joint", "failed", **{**joint, "child": top})
@@ -3343,6 +3346,12 @@ def check_joint_definitions(client, scratch):
     apply(ready)
     saved, = call("list_joints")["joints"]
     assert saved["id"] == jid and saved["unit"] == "rad" and saved["parent"] == top and saved["child"] == bottom
+    assert saved["childEdge"] == cross and saved["parentEdge"] == call("get_joint_edges", face=top)["items"][0]["reference"]
+    preview("edit_joint", "failed", jointID=jid, childEdge=saved["parentEdge"])
+    aligned = preview("edit_joint", jointID=jid, childEdge="auto")
+    assert aligned["results"][0]["childEdge"] == edges[0]["reference"]
+    assert_body_bounds(aligned["results"][0]["bodies"][0], [4, 3, 5], [16, 7, 8])
+    call("cancel_plan", planId=aligned["planId"])
     replacement = cap(arm, "end")
     changed = preview("edit_joint", jointID=jid, child=replacement)
     assert changed["results"][0]["child"] == replacement
@@ -3355,7 +3364,7 @@ def check_joint_definitions(client, scratch):
     lift, = call("list_motions")["motions"]
     assert lift["motionID"] == jid and lift["unit"] == "mm" and lift["maximum"] == 10
     moved = next(b for b in applied["bodies"] if b["id"] == arm)
-    assert math.isclose(moved["minimumMM"][2], 11, abs_tol=1e-7)
+    assert_body_bounds(moved, [8, -1, 11], [12, 11, 14])
     request = dict(motionID=jid, target=2, revision=applied["revision"])
     call("check_travel", **request, minimumClearanceMM=-1, error=True)
     call("check_travel", **request, clearanceBodyID=arm, error=True)
@@ -3376,6 +3385,7 @@ def check_joint_definitions(client, scratch):
     call("close_document")
     document = client.call("open_document", path=path)["id"]
     assert call("list_motions")["motions"] == [lift]
+    assert call("list_joints")["joints"][0]["childEdge"] == cross
     restore = preview("remove_joint", jointID=jid, keepPose=False)
     assert_body_bounds(restore["results"][0]["bodies"][0], [60, 0, 0], [72, 4, 3])
     call("cancel_plan", planId=restore["planId"])

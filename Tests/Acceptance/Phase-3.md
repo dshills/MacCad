@@ -4153,3 +4153,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ### Transverse slide clearance
 
 - On [Centauri](../../Examples/README.md#100-centauri-comparator), compare Quick and Adaptive from 8 to 132 mm against Gauge shoe with a 0.21 mm minimum. Only Adaptive finds a shortfall. Verify a 0.2 mm gap at 62.37 mm, reopen there and clear the return at 0.19 mm.
+
+### Joint orientation edges
+
+- On [Hydrus](../../Examples/README.md#101-hydrus-vision-head), select Aim camera and change Moving Edge from 15 (+X) to 21 (+Y). Preview the quarter-turn and verify no overlaps. Apply, reopen and check the aperture reaches Y = −81.1 mm. Reset to Automatic and confirm the lens points along +X again.

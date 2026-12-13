@@ -421,6 +421,20 @@ struct AssemblyMotionEditor: View {
                 Text("Click the \(side.faceTitle.lowercased()) in the viewport.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if let bodyID = anchor.bodyID, let version = document.part.active[bodyID],
+               let body = document.part.versions[version], let faceKey, choices.contains(where: { $0.key == faceKey }) {
+                JointEdgePicker(title: side.rawValue + " Edge", stock: body, faceKey: faceKey,
+                                geometry: document.geometry, selected: anchor.original?.clockingEdgeKey) { edge in
+                    do {
+                        var next = anchor
+                        next.original = try AssemblyJoint.Anchor(bodyID: bodyID, faceKey: faceKey, clockingEdgeKey: edge)
+                        next.faceKey = faceKey
+                        update(draft.id) { $0.setAnchor(next, for: side) }
+                    } catch { document.report(error) }
+                }
+                .id("\(version.featureId)-\(bodyID)-\(faceKey)-\(document.part.package.manifest.revision)")
+                .disabled(isPickingFace || document.isWorking)
+            }
             if document.assemblyMotionDiagnostics[draft.id] != nil,
                let faceKey, choices.contains(where: { $0.key == faceKey }), anchor.original?.clockingEdgeKey != nil {
                 Button("Reattach \(side.faceTitle)", systemImage: "link") {
@@ -955,5 +969,52 @@ struct AssemblyMotionEditor: View {
     private func invalidatePreview() {
         travelRequest = nil
         document.assemblyMotionDraftChanged()
+    }
+}
+
+private struct JointEdgePicker: View {
+    let title: String
+    let stock: EvaluatedBody
+    let faceKey: String
+    let geometry: GeometryService
+    let selected: String?
+    let select: (String?) -> Void
+    @State private var choices: [AssemblyJoint.Anchor.ClockingChoice] = []
+    @State private var message: String?
+
+    var body: some View {
+        let current = selected.map { stock.scene.mesh.preferredEdgeReference($0) }
+        return VStack(alignment: .leading, spacing: 4) {
+            Picker(title, selection: Binding(get: { current }, set: { select($0) })) {
+                Text("Automatic").tag(nil as String?)
+                if let current, !choices.contains(where: { $0.id == current }) {
+                    Text(message == nil && choices.isEmpty ? "Saved edge" : "Unavailable edge")
+                        .tag(Optional(current)).disabled(true)
+                }
+                ForEach(choices) { edge in
+                    Text("Edge \(edge.ordinal) · \(directionLabel(edge.direction))").tag(Optional(edge.id))
+                }
+            }
+            .help("Align this outer edge with the other face’s edge at zero. Directions use the original part coordinates.")
+            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+        }
+        .task {
+            do {
+                let anchor = try AssemblyJoint.Anchor(bodyID: stock.id, faceKey: faceKey)
+                let result = try await anchor.clockingChoices(for: stock, using: geometry)
+                try Task.checkCancellation()
+                choices = result
+                message = result.isEmpty ? "No usable outer edge. Choose another face." : nil
+            } catch {
+                if !Task.isCancelled { message = error.localizedDescription }
+            }
+        }
+    }
+
+    private func directionLabel(_ direction: SIMD3<Double>) -> String {
+        for (index, axis) in ["X", "Y", "Z"].enumerated() where abs(direction[index]) > 1 - 1e-10 {
+            return (direction[index] > 0 ? "+" : "−") + axis
+        }
+        return String(format: "(%.2f, %.2f, %.2f)", direction.x, direction.y, direction.z)
     }
 }

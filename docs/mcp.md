@@ -975,6 +975,16 @@ Use `maccad_list_joints` to read the revision and all saved fixed, hinge and sli
 
 **Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. Use this same ID as `motionID` for [travel checks](#check-assembly-travel).
 
+**Choose the zero orientation.** Call `maccad_get_joint_edges` with `document` and an authored planar `face` selector. The first item is the automatic choice. Each item supplies a persistent `reference`, the displayed `ordinal` and an authored unit `direction`. Pass the references as `parentEdge` and `childEdge` to `maccad_create_joint` or `maccad_edit_joint`. A reference must belong to the outer boundary of its own face. An omitted edge stays attached to an unchanged face. Use `"auto"` to choose again.
+
+On [Hydrus](../Examples/README.md#101-hydrus-vision-head), find **Aim camera** in `maccad_list_joints`. Read its `child` face with `maccad_get_joint_edges`. Use the reference for edge 21, pointing along +Y, in this plan step.
+
+```json
+{"command":"maccad_edit_joint","arguments":{"jointID":"<Aim camera>","childEdge":"<edge 21 reference>"}}
+```
+
+The aperture now reaches **Y = −81.1 mm**. Inspect the affected bodies before applying. After saving and reopening, `maccad_list_joints` returns the selected `childEdge` and unchanged `parentEdge`.
+
 **Try a linked move.** Open a copy of [Lyra Transfer Arm](../Examples/README.md#23-lyra-transfer-arm). In the original package, **Elbow sweep** is the third joint and **Pickup stroke** is the ninth. Confirm their names with `maccad_list_joints` first. Run these steps in one `maccad_preview_plan` using the current revision.
 
 ```json

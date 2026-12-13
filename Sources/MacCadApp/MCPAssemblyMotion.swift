@@ -65,20 +65,37 @@ extension MacCadMCP {
 }
 
 extension MacCadMCP {
+    private static var jointFace: Object {
+        modelingObject(["body": string, "featureID": string, "reference": string], requiring: ["body", "featureID", "reference"])
+    }
+
+    static var jointEdgesTool: Tool {
+        tool("get_joint_edges", "List usable orientation edges of an authored planar face. Directions are unit vectors in authored coordinates. The first option is automatic. Use reference for parentEdge or childEdge.",
+             ["face": jointFace], requiring: ["face"], readOnly: true)
+    }
+
+    func jointEdges(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
+        let face = try planarFace(Arguments(values: args.object("face")), in: part)
+        let anchor = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key)
+        let choices = try await anchor.clockingChoices(for: face.body, using: geometry)
+        let items: [Object] = choices.map {
+            ["reference": $0.id, "ordinal": Int($0.ordinal), "direction": [$0.direction.x, $0.direction.y, $0.direction.z]]
+        }
+        return ["revision": part.package.manifest.revision, "items": items]
+    }
+
     private static var jointArguments: Object {
-        let face = modelingObject(["body": string, "featureID": string, "reference": string],
-                                  requiring: ["body", "featureID", "reference"])
         return ["revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
-                "parent": face, "child": face, "position": number, "minimum": number, "maximum": number]
+                "parent": jointFace, "child": jointFace, "parentEdge": string, "childEdge": string, "position": number, "minimum": number, "maximum": number]
     }
 
     static var createJointTool: Tool {
-        tool("create_joint", "Preview a fixed joint, hinge or slider. Choose parent and child planar face selectors from maccad_get_topology in authored space. Position and limits use radians for hinges and mm for sliders. Apply or cancel the plan.",
+        tool("create_joint", "Preview a fixed joint, hinge or slider. Choose parent and child planar face selectors from maccad_get_topology in authored space. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinges and mm for sliders. Apply or cancel the plan.",
              jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
     }
 
     static var editJointTool: Tool {
-        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. A new kind resets position and limits to its defaults unless explicitly supplied. Apply or cancel the plan.",
+        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Apply or cancel the plan.",
              jointArguments.merging(["jointID": string]) { _, value in value }, requiring: ["revision", "jointID"])
     }
 
@@ -90,6 +107,8 @@ extension MacCadMCP {
         }
         var item: Object = ["id": joint.id.description, "name": joint.name, "kind": joint.kind.rawValue,
                             "parent": anchor(joint.parent), "child": anchor(joint.child)]
+        item["parentEdge"] = joint.parent.clockingEdgeKey
+        item["childEdge"] = joint.child.clockingEdgeKey
         if joint.kind != .fixed {
             item["unit"] = joint.kind == .hinge ? "rad" : "mm"
             item["position"] = joint.position
@@ -108,10 +127,17 @@ extension MacCadMCP {
     private func jointDefinition(_ args: Arguments, replacing prior: AssemblyJoint?,
                                  in part: PartEvaluation, geometry: GeometryService) async throws -> AssemblyJoint {
         func anchor(_ role: String, prior: AssemblyJoint.Anchor?) async throws -> AssemblyJoint.Anchor {
-            if let prior, args.values[role] == nil { return prior }
-            let face = try planarFace(Arguments(values: args.object(role)), in: part)
-            if let prior, prior.bodyID == face.body.id, prior.faceKey == face.key { return prior }
-            let value = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key)
+            let edge: String? = try args.optional(role + "Edge")
+            let face: ResolvedFace
+            if let prior, args.values[role] == nil {
+                guard edge != nil else { return prior }
+                face = ResolvedFace(body: try activeBody(prior.bodyID, in: part, authored: true), key: prior.faceKey)
+            } else {
+                face = try planarFace(Arguments(values: args.object(role)), in: part)
+                if edge == nil, let prior, prior.bodyID == face.body.id, prior.faceKey == face.key { return prior }
+            }
+            let value = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key,
+                                                 clockingEdgeKey: edge == "auto" ? nil : edge)
             return try await value.capturingClocking(for: face.body, using: geometry)
         }
         guard let kind: AssemblyJoint.Kind = try args.optional("kind") ?? prior?.kind,
