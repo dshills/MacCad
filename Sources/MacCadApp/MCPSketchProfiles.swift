@@ -150,7 +150,7 @@ extension MacCadMCP {
             bind("radius", size.id, radius)
         case "rectangle", "roundedRectangle":
             let rounded = shape == "roundedRectangle"
-            try checkFields(rounded ? ["anchor", "width", "height", "radius"] : ["anchor", "width", "height"])
+            try checkFields(rounded ? ["anchor", "width", "height", "radius"] : ["anchor", "width", "height", "angleDegrees"])
             let width = try dimension("width"), height = try dimension("height")
             let placement: String = try args.optional("anchor") ?? "lowerLeft"
             guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
@@ -164,11 +164,13 @@ extension MacCadMCP {
                 bind("height", dimensions.height, height)
                 bind("radius", dimensions.radius, radius)
             } else {
+                let bearing = args.values["angleDegrees"] == nil ? nil : try dimension("angleDegrees", .angle)
                 let dimensions = try draft.positionedRectangle(anchor: origin, placement: location,
-                                                                width: width.value, height: height.value)
+                                                                width: width.value, height: height.value, angle: bearing?.value)
                 anchor = dimensions.anchor
                 bind("width", dimensions.width, width)
                 bind("height", dimensions.height, height)
+                if let bearing, let id = dimensions.angle { bind("angle", id, bearing) }
             }
         case "regularPolygon":
             try checkFields(["sides", "orientation", "diameter", "inscribedDiameter"])

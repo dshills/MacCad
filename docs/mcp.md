@@ -212,7 +212,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 
 | Shape | Location and dimensions |
 | --- | --- |
-| `rectangle` | Use `width` and `height`. The default `anchor` is `lowerLeft`. Use `center` for a fixed center with a construction diagonal. |
+| [`rectangle`](#rotate-a-rectangle-about-its-anchor) | Use `width` and `height`. The default `anchor` is `lowerLeft`. Choose `center` for a fixed center. Optional `angleDegrees` sets the width direction. |
 | `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
@@ -250,6 +250,29 @@ To make the center window and two bores from [Norma](../Examples/README.md#77-no
 ```
 
 Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints returned by `maccad_get_sketch` using the IDs from the original receipt. The window width becomes 42 mm, and each bore radius becomes 18 mm. In the complete example, the bushings and frame follow the same parameter.
+
+#### Rotate a rectangle about its anchor
+
+Pass these steps to `maccad_preview_plan` to make a plate with a rectangular opening. The plate rotates around its center at [3, −4] mm. The opening starts at the same point and extends 10 mm along a bearing of 300°, then 4 mm perpendicular to the left.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"bearing","kind":"angle","formula":{"text":"30 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"outline","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"plate","shape":"rectangle","x":3,"y":-4,"anchor":"center",
+       "width":40,"height":32,"angleDegrees":"bearing"},
+      {"id":"window","shape":"rectangle","x":3,"y":-4,"width":10,"height":4,"angleDegrees":300}
+    ]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$outline","distance":5}}
+]
+```
+
+Measure `angleDegrees` counterclockwise from sketch +X, strictly between 0° and 360°. Use 300° for −60°. Omit the field to keep the rectangle axis-aligned. With the default `lowerLeft` anchor, the original corner stays fixed even when rotation makes it the rightmost point. A `center` anchor keeps the center fixed.
+
+After applying, change `bearing` to 225° with `maccad_set_parameters`. The plate turns while the opening stays in place. To turn the opening separately, use `setDimension` with its `profiles.window.constraintIDs.angle` ID, `"field":"scalar"` and `"value":120`. To add another angled rectangle to a saved sketch, pass its profile to `addProfile`.
 
 #### Drive a guide arc with dimensions
 

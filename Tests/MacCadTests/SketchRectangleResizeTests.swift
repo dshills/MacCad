@@ -1,11 +1,119 @@
 import AppKit
 import SwiftUI
+import simd
 import XCTest
 import MacCadSketch
 @testable import MacCad
 @testable import MacCadCore
 
 final class SketchRectangleResizeTests: XCTestCase {
+    func testAngledRectangleEditsKeepLocalSidesAnchorAndIDsAcrossQuadrants() throws {
+        for placement in SketchDraft.RectanglePlacement.allCases {
+            var draft = SketchDraft()
+            let ids = try draft.positionedRectangle(anchor: Point2(5, 6), placement: placement,
+                                                    width: 12, height: 4, angle: .pi / 7)
+            let bearing = try XCTUnwrap(ids.angle)
+            let original = try SketchSolver().solve(draft)
+            XCTAssertEqual(original.status, .fullyConstrained)
+            let encoder = JSONEncoder(), decoder = JSONDecoder()
+            draft = SketchDraft(
+                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(original.sketch.entities)),
+                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(original.sketch.constraints))
+            )
+            draft.entities.reverse()
+            draft.constraints.reverse()
+            let ledger = draft.constraints.map(\.id)
+            let edits: [(Double, Double, Double)] = [
+                (270, 6, 28), (90, 17, 3), (180, 15, 15), (359.75, 2, 40), (0.25, 41, 1), (132, 31, 28)
+            ]
+            for (degrees, width, height) in edits {
+                let angle = degrees * .pi / 180
+                let anchor = Point2(width - 20, 8 - height)
+                let changes: [CADID: SketchConstraint.Value] = [
+                    ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), bearing: .scalar(angle)
+                ]
+                for i in draft.constraints.indices {
+                    if let value = changes[draft.constraints[i].id] { draft.constraints[i].value = value }
+                }
+                let solved = try SketchSolver().solve(draft)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft = solved.sketch
+                XCTAssertEqual(draft.angledRectangles(), [ids])
+                XCTAssertEqual(draft.constraints.map(\.id), ledger)
+                let along = width * Point2(cos(angle), sin(angle)), across = height * Point2(-sin(angle), cos(angle))
+                let first = placement == .center ? anchor - (along + across) / 2 : anchor
+                let expected = [first, first + along, first + along + across, first + across]
+                for i in ids.edgeIDs.indices {
+                    let edge = ids.edgeIDs[i]
+                    let a = try XCTUnwrap(draft.point(SketchRef(edge, .start)))
+                    let b = try XCTUnwrap(draft.point(SketchRef(edge, .end)))
+                    XCTAssertLessThan(simd_distance(a, expected[i]), 1e-7)
+                    XCTAssertLessThan(simd_distance(b, expected[(i + 1) % 4]), 1e-7)
+                }
+                let regions = try SketchRegions.find(in: draft)
+                XCTAssertEqual(regions.count, 1)
+                XCTAssertEqual(try XCTUnwrap(regions.first).area, width * height, accuracy: 1e-6)
+                XCTAssertThrowsError(try SketchRectangleResize.find(in: draft, selection: []))
+            }
+        }
+    }
+
+    func testAngledRectangleMirroredGuidePreservesHandednessAfterIndependentEdit() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedRectangle(anchor: Point2(20, 0), placement: .lowerLeft,
+                                                width: 10, height: 6, angle: .pi / 6)
+        let axis = SketchEntity(.line(.zero, Point2(0, 10)), construction: true)
+        draft.entities.append(axis)
+        let mirror = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = mirror.draft
+        let source = try XCTUnwrap(ids.angle), copy = try XCTUnwrap(mirror.constraintIDs[source])
+        let i = try XCTUnwrap(edited.constraints.firstIndex { $0.id == copy })
+        edited.constraints[i].value = .scalar(.pi / 2)
+        let solved = try SketchSolver().solve(edited)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.sketch.angledRectangles().count, 2)
+        let end = try XCTUnwrap(mirror.entityIDs[ids.edgeIDs[1]])
+        let corner = try XCTUnwrap(solved.sketch.point(SketchRef(end, .end)))
+        XCTAssertLessThan(simd_distance(corner, Point2(-26, -10)), 1e-7)
+        XCTAssertEqual(solved.sketch.constraints.first { $0.id == source }?.value, .scalar(.pi / 6))
+        XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
+    }
+
+    func testAngledRectangleInvalidValuesAndIncompleteGuidesDoNotRelabelOrdinaryBoxes() throws {
+        var draft = SketchDraft()
+        for angle in [0.0, -.pi, 2 * .pi, .nan, .infinity] {
+            XCTAssertThrowsError(try draft.positionedRectangle(anchor: .zero, placement: .center,
+                                                              width: 12, height: 6, angle: angle))
+        }
+        XCTAssertThrowsError(try draft.positionedRectangle(anchor: Point2(0, 99_999), placement: .lowerLeft,
+                                                          width: 12, height: 6, angle: .pi / 2))
+        XCTAssertEqual(draft, SketchDraft())
+        let plain = try draft.positionedRectangle(anchor: .zero, placement: .center, width: 10, height: 8)
+        XCTAssertNil(plain.angle)
+        XCTAssertTrue(draft.angledRectangles().isEmpty)
+        let rectangle = try SketchRectangleResize.find(in: draft, selection: [])
+        let resized = try rectangle.resized(draft, to: Point2(18, 12), parameterBound: [], unavailable: [])
+        XCTAssertEqual(try SketchSolver().solve(resized).status, .fullyConstrained)
+        let ids = try draft.positionedRectangle(anchor: Point2(24, 4), placement: .lowerLeft,
+                                                width: 5, height: 16, angle: .pi / 3)
+        XCTAssertEqual(draft.angledRectangles(), [ids])
+        let before = draft
+        XCTAssertThrowsError(try draft.positionedRectangle(anchor: Point2(24, 4), placement: .lowerLeft,
+                                                          width: 5, height: 16, angle: .pi / 3))
+        XCTAssertEqual(draft, before)
+        let bearing = try XCTUnwrap(ids.angle)
+        for (id, value) in [(bearing, 0.0), (bearing, 2 * .pi), (ids.width, 0.0009), (ids.height, 220_000)] {
+            var edited = draft
+            let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == id })
+            edited.constraints[index].value = .scalar(value)
+            XCTAssertThrowsError(try SketchSolver().solve(edited))
+        }
+        draft.constraints.removeAll { $0.kind == .equalLength }
+        XCTAssertTrue(draft.angledRectangles().isEmpty)
+        XCTAssertEqual(try SketchSolver().solve(draft).degreesOfFreedom, 1)
+    }
+
     @MainActor func testNativeRectangleResizePreviewsAndReopensTheExtrusion() async throws {
         let fixture = try await plate()
         let document = try await openDocument(copyOf: fixture.history.current.package)

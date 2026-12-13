@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Turn a pattern of vanes | [Adjust two rows in opposite directions](#161-mirfak-vane-cascade) | [Angled Rectangle](../docs/sketching.md#rotate-a-rectangle-about-its-anchor) |
 | Fit a splined shaft and sleeve | [Resize twelve teeth together](#160-sargas-spline-coupling) | [Dimensioned Splined Shaft](../docs/sketching.md#sketch-a-splined-shaft-or-bore) |
 | Match a gear and rack | [Adjust two sets of teeth with one angle](#159-hadar-index-drive) | [Pressure Angle](../docs/solid-modeling.md#match-pressure-angles) |
 | Fit a key to a shaft and hub | [Widen the key and both slots together](#158-regor-keyed-hub) | [Dimensioned Keyway](../docs/sketching.md#sketch-a-keyed-shaft-or-bore) |
@@ -1988,3 +1989,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Zoom in on the twelve teeth where the shaft passes through the copper sleeve.
 2. In **Model → Parameters…**, change `tooth_width` from **4 mm to 8 mm**. Each recess widens from **4.24 mm to 8.24 mm**. The shaft keeps its **46 mm** outside diameter.
 3. Compare **Drive spline** with **Broached sleeve** in **Measure → Interference**. The minimum gap stays at **0.12 mm**.
+
+### 161 Mirfak Vane Cascade
+
+[Editable vane cascade](161%20Mirfak%20Vane%20Cascade.maccad) · [Angled Rectangle](../docs/sketching.md#rotate-a-rectangle-about-its-anchor) · [MCP](../docs/mcp.md#rotate-a-rectangle-about-its-anchor)
+
+| 18° inner row | 66° inner row |
+| --- | --- |
+| [![Two rows of vanes close to radial on the dark blue bed](screenshots/161-mirfak.png)](screenshots/161-mirfak.png) | [![Gold inner vanes and blue outer vanes tilted in opposite directions](screenshots/161-mirfak-turned.png)](screenshots/161-mirfak-turned.png) |
+
+1. Open a copy in **Top** view. Find the gold inner vane and blue outer vane on the right, along +X.
+2. In **Model → Parameters…**, change `vane_angle` from **18° to 66°**. The 16 inner vanes turn counterclockwise. The 24 outer vanes turn clockwise as their source angle changes from **162° to 114°**.
+3. Open the **Inner vane profile** sketch. The center stays **33 mm** from the axis. The vane remains **18 × 2 mm**. Its horizontal span drops from **17.74 mm** to **9.15 mm**.

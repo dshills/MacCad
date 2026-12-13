@@ -152,6 +152,17 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 1. In Sketch, open **Precision tools** or search Command-K for **Dimensioned Rectangle**. Set **Anchor** to **Lower left** or **Center**, then enter its X and Y coordinates, width, and height. The dimensions accept named length expressions.
 2. Choose **Add Dimensioned Rectangle**. Editing width or height keeps the selected anchor fixed.
 
+### Rotate a rectangle about its anchor
+
+Search Command-K for **Angled Rectangle** or choose **At Angle** in **Dimensioned Rectangle**. **Width angle (°)** sets the direction of the width, measured counterclockwise from sketch +X. The height runs perpendicular to it, to the left as you look along the width.
+
+- **Center** keeps the rectangle centered at X and Y as it turns.
+- **Lower left** keeps the starting corner at X and Y. At 180° that corner appears at the upper right.
+
+Enter an angle greater than 0° and less than 360°. For a clockwise 30° turn, use **330°**. Choose **Axis Aligned** for a conventional horizontal rectangle. To change an angled rectangle later, edit its sketch dimensions or its named parameters. The separate **Resize Rectangle** tool is for axis-aligned rectangles.
+
+In [Mirfak Vane Cascade](../Examples/README.md#161-mirfak-vane-cascade), two circular body patterns follow two centered rectangles. The outer rectangle uses `180 deg - vane_angle`, so it turns in the opposite direction. See [Angled rectangles through MCP](mcp.md#rotate-a-rectangle-about-its-anchor).
+
 ## Resize a rectangle
 
 Select an edge or corner of one closed, axis-aligned rectangle. If the sketch has only one eligible rectangle, you can leave the selection empty. Choose **Resize Rectangle** under **Precision tools** or in Command Search. Enter the new width and height in the displayed units or type explicit units such as `6 cm` and `40 mm`.

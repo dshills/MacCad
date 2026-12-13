@@ -111,7 +111,7 @@ public struct SketchSolver: Sendable {
 
     private func solveComponent(_ draft: SketchDraft, drag: Drag?, expired: () -> Bool) throws -> SketchSolution {
         if expired() { return solution(.nonconvergent, draft, Residual()) }
-        var system = Equations(try draft.seedingArcProfiles())
+        var system = Equations(try draft.seedingAnalyticProfiles())
         let initial = try system.seededVariables()
         let exactDrag = drag.map { Drag($0.reference, to: $0.position) }
         let exact = try solveBranches(system, from: initial, drag: exactDrag, expired: expired)
@@ -596,26 +596,35 @@ extension SketchDraft {
     public func dimensionedArcs() -> [ArcDimensions] {
         guard entities.count >= 4, constraints.contains(where: { $0.kind == .angle }),
               Set(entities.map(\.id)).count == entities.count else { return [] }
-        return ArcProfileRelations(self).guidedArcs(in: self).map(\.dimensions)
+        return AnalyticProfileRelations(self).guidedArcs(in: self).map(\.dimensions)
     }
 
     public func dimensionedKeyways() -> [KeywayDimensions] {
         guard entities.count >= 5, constraints.contains(where: { $0.kind == .midpoint }),
               Set(entities.map(\.id)).count == entities.count else { return [] }
-        return ArcProfileRelations(self).keyways(in: self).map(\.dimensions)
+        return AnalyticProfileRelations(self).keyways(in: self).map(\.dimensions)
     }
 
     public func dimensionedSplinedShafts() -> [SplinedShaftDimensions] {
         guard entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound,
               Set(entities.map(\.id)).count == entities.count else { return [] }
-        return ArcProfileRelations(self).splinedShafts(in: self).map(\.dimensions)
+        return AnalyticProfileRelations(self).splinedShafts(in: self).map(\.dimensions)
+    }
+
+    public func angledRectangles() -> [RectangleDimensions] {
+        guard entities.count >= 7, constraints.contains(where: { $0.kind == .angle }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return AnalyticProfileRelations(self).angledRectangles(in: self).map(\.dimensions)
     }
 }
 
 private extension SketchDraft {
-    func seedingArcProfiles() throws -> Self {
-        guard entities.count >= 3, entities.contains(where: { $0.curve.kind == .arc }),
-              constraints.contains(where: { $0.kind == .radius }) else { return self }
+    func seedingAnalyticProfiles() throws -> Self {
+        guard entities.count >= 3 else { return self }
+        let hasRadius = entities.contains(where: { $0.curve.kind == .arc }) && constraints.contains(where: { $0.kind == .radius })
+        let hasRectangles = entities.count >= 7 && entities.contains(where: { $0.construction && $0.curve.kind == .point })
+            && constraints.contains(where: { $0.kind == .angle })
+        guard hasRadius || hasRectangles else { return self }
         let hasMidpoint = constraints.contains(where: { $0.kind == .midpoint })
         let hasLength = constraints.contains(where: { $0.kind == .length })
         let hasGuides = entities.count >= 4 && hasMidpoint && constraints.contains(where: { $0.kind == .angle })
@@ -624,8 +633,17 @@ private extension SketchDraft {
         let hasSplines = hasLength && entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound
             && constraints.contains(where: { $0.kind == .perpendicular })
         guard hasGuides || hasFlats || hasKeyways || hasSplines else { return self }
-        let index = ArcProfileRelations(self)
+        let index = AnalyticProfileRelations(self)
         var result = self
+        if hasRectangles {
+            for box in index.angledRectangles(in: self) {
+                let curves = try angledRectangleCurves(anchor: box.anchor, placement: box.placement, width: box.width,
+                                                      height: box.height, angle: box.angle, baseline: box.baseline,
+                                                      guideAlongWidth: box.guideAlongWidth, clockwise: box.clockwise)
+                for (i, curve) in zip(box.indices, curves) { result.entities[i].curve = curve }
+            }
+        }
+        guard hasRadius else { return result }
         if hasGuides {
             // A directed angle is periodic. Keep the authored winding when an edit
             // changes a short arc to a major arc or crosses the zero-angle seam.
@@ -660,7 +678,7 @@ private extension SketchDraft {
     }
 }
 
-private struct ArcProfileRelations {
+private struct AnalyticProfileRelations {
     let positions: [CADID: Int]
     let byFirst: [SketchRef?: [SketchConstraint]]
 
@@ -682,6 +700,60 @@ private struct ArcProfileRelations {
         if relation(.horizontal, [base]) != nil { return q.x > p.x ? 0 : .pi }
         if relation(.vertical, [base]) != nil { return q.y > p.y ? .pi / 2 : -.pi / 2 }
         return nil
+    }
+
+    struct AngledRectangle {
+        let dimensions: SketchDraft.RectangleDimensions
+        let indices: [Int]
+        let anchor: Point2
+        let placement: SketchDraft.RectanglePlacement
+        let width, height, angle, baseline: Double
+        let guideAlongWidth, clockwise: Bool
+    }
+
+    // Require all four directed joins, the diagonal and the shared guide
+    // midpoint. A generic length or angle on a hand-drawn box is insufficient.
+    func angledRectangles(in draft: SketchDraft) -> [AngledRectangle] {
+        func next(_ id: CADID) -> CADID? { mate(.coincident, SketchRef(id, .end), .start) }
+        var boxes: [AngledRectangle] = []
+        for bearing in draft.constraints where bearing.kind == .angle && bearing.refs.count == 2 {
+            let guide = bearing.refs[0], first = bearing.refs[1]
+            guard let base = guide.entityId, let a = first.entityId, let b = next(a), let c = next(b), let d = next(c), next(d) == a,
+                  let baseline = baseline(guide, in: draft.entities), case .scalar(let angle) = bearing.value else { continue }
+            let corner = SketchRef(a, .start), second = SketchRef(b, .entity)
+            guard let diagonal = mate(.coincident, corner, .start),
+                  relation(.coincident, [SketchRef(c, .start), SketchRef(diagonal, .end)]) != nil,
+                  let point = draft.constraints.first(where: {
+                      $0.kind == .midpoint && $0.refs.count == 2 && $0.refs[1] == guide
+                  })?.refs.first, let center = point.entityId, point.role == .point,
+                  relation(.midpoint, [point, SketchRef(diagonal, .entity)]) != nil,
+                  relation(.parallel, [first, SketchRef(c, .entity)]) != nil,
+                  relation(.parallel, [second, SketchRef(d, .entity)]) != nil,
+                  relation(.perpendicular, [first, second]) != nil,
+                  let span = relation(.length, [first]), case .scalar(let width) = span.value,
+                  let rise = relation(.length, [second]), case .scalar(let height) = rise.value,
+                  let fixed = relation(.fixPoint, [corner]) ?? relation(.fixPoint, [point]),
+                  case .point(let anchor) = fixed.value else { continue }
+            let alongWidth = relation(.equalLength, [guide, first]) != nil
+            let ids = [a, b, c, d], indices = (ids + [base, diagonal, center]).compactMap { positions[$0] }
+            guard alongWidth || relation(.equalLength, [guide, second]) != nil, Set(indices).count == 7,
+                  indices.prefix(4).allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.suffix(3).allSatisfy({ draft.entities[$0].construction }),
+                  indices.prefix(6).allSatisfy({ draft.entities[$0].curve.kind == .line }),
+                  draft.entities[indices[6]].curve.kind == .point,
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
+                  case .line(let p, let q) = draft.entities[indices[0]].curve,
+                  case .line(let r, let s) = draft.entities[indices[1]].curve else { continue }
+            let u = q - p, v = s - r, cross = u.x * v.y - u.y * v.x
+            guard cross != 0 else { continue }
+            let dimensions = SketchDraft.RectangleDimensions(anchor: fixed.id, width: span.id, height: rise.id,
+                                                             edgeIDs: ids, angle: bearing.id)
+            boxes.append(AngledRectangle(dimensions: dimensions, indices: indices, anchor: anchor,
+                                         placement: fixed.refs[0] == corner ? .lowerLeft : .center,
+                                         width: width, height: height, angle: angle, baseline: baseline,
+                                         guideAlongWidth: alongWidth, clockwise: cross < 0))
+        }
+        return boxes
     }
 
     struct GuidedArc {

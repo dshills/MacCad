@@ -692,8 +692,10 @@ final class SketchTools: ObservableObject {
     }
 
     enum PrecisionInput: Hashable {
-        case dimensionedRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
+        case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle
+
+        var panel: Self { self == .angledRectangle ? .dimensionedRectangle : self }
     }
 
     struct PrecisionInputRequest: Equatable {
@@ -3227,6 +3229,20 @@ struct Paper {
 }
 
 extension SceneDocument {
+    func addDimensionedRectangle(anchorX: SketchDimensionInput, anchorY: SketchDimensionInput,
+                                 placement: SketchDraft.RectanglePlacement, width: SketchDimensionInput,
+                                 height: SketchDimensionInput, angle: SketchDimensionInput? = nil) {
+        editSketchWithFormulas(selectAddedProfile: angle != nil) { draft, formulas in
+            let dims = try draft.positionedRectangle(anchor: Point2(anchorX.value, anchorY.value), placement: placement,
+                                                     width: width.value, height: height.value, angle: angle?.value)
+            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
+            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas[.scalar(dims.width)] = width.formula
+            formulas[.scalar(dims.height)] = height.formula
+            if let id = dims.angle { formulas[.scalar(id)] = angle?.formula }
+        }
+    }
+
     func addDimensionedSplinedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                     rootRadius: SketchDimensionInput, tipRadius: SketchDimensionInput,
                                     width: SketchDimensionInput, teeth: Int) {
@@ -3303,7 +3319,7 @@ extension SceneDocument {
 
 struct SketchInspector: View {
     private enum Input: Hashable {
-        case rectangleX, rectangleY, width, height
+        case rectangleX, rectangleY, width, height, rectangleAngle
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
         case arcX, arcY, arcRadius, arcStart, arcSweep
@@ -3335,6 +3351,7 @@ struct SketchInspector: View {
     private struct PrecisionInputs {
         var rectanglePlacement: SketchDraft.RectanglePlacement
         var rectangleX = "0", rectangleY = "0", width = "60", height = "40"
+        var rectangleAngled = false, rectangleAngle = "30"
         var diameter = "10", circleX = "10", circleY = "10", positionedDiameter = "6"
         var slotDirection = SlotDirection.horizontal
         var slotAngle = "45"
@@ -3445,7 +3462,9 @@ struct SketchInspector: View {
                     guard let request else { return }
                     let field: Input
                     switch request.input {
-                    case .dimensionedRectangle: field = .rectangleX
+                    case .dimensionedRectangle, .angledRectangle:
+                        inputs.rectangleAngled = request.input == .angledRectangle
+                        field = inputs.rectangleAngled ? .rectangleAngle : .rectangleX
                     case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
                     case .dimensionedArc: arcInputsExpanded = true; field = .arcX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
@@ -3458,7 +3477,7 @@ struct SketchInspector: View {
                     Task { @MainActor in
                         await Task.yield()
                         guard tools.precisionInputRequest == request, document.showsSketchCanvas else { return }
-                        scroll.scrollTo(request.input, anchor: .top)
+                        scroll.scrollTo(request.input.panel, anchor: .top)
                         precisionFocus = field
                     }
                 }
@@ -3641,12 +3660,19 @@ struct SketchInspector: View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Precision tools").font(.subheadline.weight(.semibold))
             VStack(alignment: .leading, spacing: 7) {
+                rectangleDirectionPicker("Rectangle", angled: $inputs.rectangleAngled)
                 rectangleAnchorPicker("Rectangle", selection: $inputs.rectanglePlacement)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     rectangleAnchorRows("Rectangle", placement: inputs.rectanglePlacement,
                                         x: $inputs.rectangleX, y: $inputs.rectangleY, xInput: .rectangleX, yInput: .rectangleY)
                     precisionRow("Width", label: "Rectangle width", value: $inputs.width, input: .width)
                     precisionRow("Height", label: "Rectangle height", value: $inputs.height, input: .height)
+                    if inputs.rectangleAngled {
+                        rectangleAngleRow("Rectangle", angle: $inputs.rectangleAngle, field: .rectangleAngle)
+                    }
+                }
+                if inputs.rectangleAngled {
+                    rectangleAnglePreview(placement: inputs.rectanglePlacement, dimensions: Result { try rectangleGeometry() })
                 }
                 Button("Add Dimensioned Rectangle", action: positionedRectangle).disabled(document.isSolvingSketchDraft)
             }.id(SketchTools.PrecisionInput.dimensionedRectangle).onSubmit(positionedRectangle)
@@ -4102,6 +4128,82 @@ struct SketchInspector: View {
         }
     }
 
+    private func rectangleDirectionPicker(_ name: String, angled: Binding<Bool>) -> some View {
+        Picker("\(name) orientation", selection: angled) {
+            Text("Axis Aligned").tag(false)
+            Text("At Angle").tag(true)
+        }.pickerStyle(.segmented).labelsHidden()
+            .onChange(of: angled.wrappedValue) { _, _ in inputIssue = nil }
+    }
+
+    private func rectangleAngleRow(_ name: String, angle: Binding<String>, field: Input) -> some View {
+        precisionRow("Width angle (°)", label: "\(name) width angle", value: angle, input: field)
+            .help("Turn the width counterclockwise from +X. Use Axis Aligned for 0° or enter 330° for −30°.")
+    }
+
+    @ViewBuilder private func rectangleAnglePreview(placement: SketchDraft.RectanglePlacement,
+                                                    dimensions: Result<RectangleGeometry, Error>) -> some View {
+        switch dimensions {
+        case .success(let size):
+            if let angle = size.angle?.value {
+                let width = size.width.value, height = size.height.value
+                let c = abs(cos(angle)), s = abs(sin(angle))
+                let xSpan = width * c + height * s, ySpan = height * c + width * s
+                HStack(spacing: 10) {
+                    rectangleDiagram(width: width, height: height, angle: angle, placement: placement,
+                                     span: max(xSpan, ySpan))
+                        .frame(width: 88, height: 88).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle))°")
+                        LabeledContent("X span", value: document.unit.formatEditableLength(xSpan))
+                        LabeledContent("Y span", value: document.unit.formatEditableLength(ySpan))
+                    }.font(.caption).monospacedDigit()
+                }
+                Text(placement == .center
+                     ? "Width turns counterclockwise from +X about the center."
+                     : "Width turns counterclockwise from +X about the original lower-left corner.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case .failure(let error):
+            if inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func rectangleDiagram(width: Double, height: Double, angle: Double,
+                                  placement: SketchDraft.RectanglePlacement, span: Double) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        return Canvas { context, size in
+            let scale = (Double(min(size.width, size.height)) - 12) / span
+            guard scale > 0 else { return }
+            let w = width * scale, h = height * scale
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: 1, y: -1)
+            let rotation = CGAffineTransform(rotationAngle: angle)
+            let profile = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+            context.stroke(Path(profile.applying(rotation)), with: .color(guide),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            context.rotate(by: .radians(angle))
+            context.fill(Path(profile), with: .color(ink.opacity(0.2)))
+            context.stroke(Path(profile), with: .color(ink), lineWidth: 1.25)
+            let anchor = placement == .center ? CGPoint.zero : profile.origin
+            let end = CGPoint(x: w / 2, y: anchor.y)
+            var arrow = Path()
+            arrow.move(to: anchor)
+            arrow.addLine(to: end)
+            let length = min(5, (end.x - anchor.x) / 2)
+            for sign in [CGFloat(-1), 1] {
+                arrow.move(to: end)
+                arrow.addLine(to: CGPoint(x: end.x - length, y: end.y + sign * length * 0.75))
+            }
+            context.stroke(arrow, with: .color(highlight), lineWidth: 2)
+            context.fill(Path(ellipseIn: CGRect(x: anchor.x - 3, y: anchor.y - 3, width: 6, height: 6)),
+                         with: .color(highlight))
+        }
+    }
+
     private func rectangleAnchorPicker(_ name: String, selection: Binding<SketchDraft.RectanglePlacement>) -> some View {
         enumPicker("Anchor", selection: selection)
             .pickerStyle(.segmented).accessibilityLabel("\(name) anchor")
@@ -4133,6 +4235,13 @@ struct SketchInspector: View {
 
     private var precisionDimensionLabels: [CADID: String] {
         var labels: [CADID: String] = [:]
+        for (index, rectangle) in session.draft.angledRectangles().enumerated() {
+            let name = "Rectangle \(index + 1)"
+            labels[rectangle.anchor] = "\(name) anchor"
+            labels[rectangle.width] = "\(name) width"
+            labels[rectangle.height] = "\(name) height"
+            if let angle = rectangle.angle { labels[angle] = "\(name) width angle" }
+        }
         for (index, spline) in session.draft.dimensionedSplinedShafts().enumerated() {
             let name = "Spline \(index + 1)"
             labels[spline.anchor] = "\(name) center (\(spline.teeth) teeth)"
@@ -4541,6 +4650,18 @@ struct SketchInspector: View {
         return constraint.kind == .fixPoint ? "Anchor" : constraint.kind.title
     }
 
+    private struct RectangleGeometry {
+        let width, height: SketchDimensionInput
+        let angle: SketchDimensionInput?
+    }
+
+    private func rectangleGeometry() throws -> RectangleGeometry {
+        let width = try length(inputs.width, field: .width, label: "width", range: SketchConstraint.linearDimensionRange)
+        let height = try length(inputs.height, field: .height, label: "height", range: SketchConstraint.linearDimensionRange)
+        let angle = inputs.rectangleAngled ? try precisionAngle(inputs.rectangleAngle, field: .rectangleAngle) : nil
+        return RectangleGeometry(width: width, height: height, angle: angle)
+    }
+
     private func positionedRectangle() {
         guard !document.isSolvingSketchDraft else { return }
         attempt {
@@ -4548,13 +4669,9 @@ struct SketchInspector: View {
             let limit = session.draft.coordinateSpace.coordinateLimit
             let x = try length(inputs.rectangleX, field: .rectangleX, label: "\(prefix) X", range: -limit...limit)
             let y = try length(inputs.rectangleY, field: .rectangleY, label: "\(prefix) Y", range: -limit...limit)
-            let w = try length(inputs.width, field: .width, label: "width", range: SketchConstraint.linearDimensionRange)
-            let h = try length(inputs.height, field: .height, label: "height", range: SketchConstraint.linearDimensionRange)
-            document.editSketchWithFormulas { draft, formulas in
-                let dims = try draft.positionedRectangle(anchor: Point2(x.value, y.value), placement: placement, width: w.value, height: h.value)
-                formulas[.coordinate(dims.anchor, 0)] = x.formula; formulas[.coordinate(dims.anchor, 1)] = y.formula
-                formulas[.scalar(dims.width)] = w.formula; formulas[.scalar(dims.height)] = h.formula
-            }
+            let size = try rectangleGeometry()
+            document.addDimensionedRectangle(anchorX: x, anchorY: y, placement: placement, width: size.width,
+                                             height: size.height, angle: size.angle)
         }
     }
 

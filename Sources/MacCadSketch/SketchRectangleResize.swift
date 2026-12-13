@@ -33,6 +33,11 @@ public struct SketchRectangleResize: Sendable {
         guard candidates.count == 1, let rectangle = candidates.first else {
             throw SketchError.invalid("Select one closed, axis-aligned rectangle made from four whole lines. Nested or shared boundaries are ambiguous.")
         }
+        // A 90° or 270° bearing swaps local width and height. Do not add
+        // world-axis constraints to a box driven by an editable bearing.
+        if sketch.angledRectangles().contains(where: { Set($0.edgeIDs) == rectangle.edgeIDs }) {
+            throw SketchError.invalid("Edit the rectangle's driving width and height to preserve its angle.")
+        }
         return rectangle
     }
 

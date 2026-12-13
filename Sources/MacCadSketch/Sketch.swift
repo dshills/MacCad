@@ -821,14 +821,18 @@ public struct SketchDraft: Equatable, Sendable {
         }
     }
 
-    public struct RectangleDimensions: Sendable {
+    public struct RectangleDimensions: Equatable, Sendable {
         public let anchor: CADID, width: CADID, height: CADID, edgeIDs: [CADID]
+        public let angle: CADID?
     }
 
     /// Adds a dimensioned box whose specified placement point remains fixed during resizing.
     @discardableResult
     public mutating func positionedRectangle(anchor: Point2, placement: RectanglePlacement,
-                                              width: Double, height: Double) throws -> RectangleDimensions {
+                                              width: Double, height: Double, angle: Double? = nil) throws -> RectangleDimensions {
+        if let angle {
+            return try angledRectangle(anchor: anchor, placement: placement, width: width, height: height, angle: angle)
+        }
         let range = SketchConstraint.linearDimensionRange
         guard range.contains(width), range.contains(height) else {
             throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm.")
@@ -841,7 +845,70 @@ public struct SketchDraft: Equatable, Sendable {
         let drivingWidth = SketchConstraint(.length, [SketchRef(edges[0], .entity)], .scalar(width))
         let drivingHeight = SketchConstraint(.length, [SketchRef(edges[1], .entity)], .scalar(height))
         constraints += [drivingWidth, drivingHeight]
-        return RectangleDimensions(anchor: position, width: drivingWidth.id, height: drivingHeight.id, edgeIDs: edges)
+        return RectangleDimensions(anchor: position, width: drivingWidth.id, height: drivingHeight.id, edgeIDs: edges, angle: nil)
+    }
+
+    func angledRectangleCurves(anchor: Point2, placement: RectanglePlacement, width: Double, height: Double, angle: Double,
+                               baseline: Double, guideAlongWidth: Bool, clockwise: Bool) throws -> [Curve] {
+        guard angle > 0, angle < 2 * .pi else {
+            throw SketchError.invalid("Enter an angle greater than 0° and less than 360°.")
+        }
+        let range = SketchConstraint.linearDimensionRange
+        guard range.contains(width), range.contains(height) else {
+            throw SketchError.invalid("Enter an overall width and height from 0.001 to 200,000 mm.")
+        }
+        let rotation = SketchRotation(angle: baseline + angle, pivot: .zero)
+        let along = width * rotation.x, across = (clockwise ? -height : height) * rotation.y
+        let half = (along + across) / 2
+        let first = placement == .lowerLeft ? anchor : anchor - half
+        let center = placement == .center ? anchor : anchor + half
+        let opposite = center + half
+        let corners = [first, first + along, opposite, first + across]
+        let profile: [Curve] = corners.indices.map { .line(corners[$0], corners[($0 + 1) % 4]) }
+        let reference = SketchRotation(angle: baseline, pivot: .zero)
+        let leg = ((guideAlongWidth ? width : height) / 2) * reference.x
+        let curves = profile + [.line(center - leg, center + leg), .line(first, opposite), .point(center)]
+        guard curves.allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("Place the entire rectangle and its angle guide within the sketch coordinate range.")
+        }
+        return curves
+    }
+
+    private mutating func angledRectangle(anchor: Point2, placement: RectanglePlacement, width: Double,
+                                          height: Double, angle: Double) throws -> RectangleDimensions {
+        let curves = try angledRectangleCurves(anchor: anchor, placement: placement, width: width, height: height, angle: angle,
+                                              baseline: 0, guideAlongWidth: width <= height, clockwise: false)
+        let edges = curves.prefix(4).map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && edges.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else { throw SketchError.invalid("A rectangle edge would coincide with an existing profile curve.") }
+        // A shared center keeps the horizontal reference inside the rectangle's
+        // bounds. Its length follows an edge, avoiding a second width control.
+        let guide = SketchEntity(curves[4], construction: true)
+        let diagonal = SketchEntity(curves[5], construction: true)
+        let point = SketchEntity(curves[6], construction: true)
+        let first = SketchRef(edges[0].id, .start), center = point.wholeReference
+        let fixed = SketchConstraint(.fixPoint, [placement == .center ? center : first], .point(anchor))
+        let sides = edges.map(\.wholeReference)
+        let span = SketchConstraint(.length, [sides[0]], .scalar(width))
+        let rise = SketchConstraint(.length, [sides[1]], .scalar(height))
+        let bearing = SketchConstraint(.angle, [guide.wholeReference, sides[0]], .scalar(angle))
+        let ids = edges.map(\.id)
+        entities += edges + [guide, diagonal, point]
+        constraints += Self.closedLoopCoincidences(ids)
+        constraints += [
+            fixed, span, rise, bearing,
+            SketchConstraint(.parallel, [sides[0], sides[2]]),
+            SketchConstraint(.parallel, [sides[1], sides[3]]),
+            SketchConstraint(.perpendicular, [sides[0], sides[1]]),
+            SketchConstraint(.horizontal, [guide.wholeReference]),
+            SketchConstraint(.equalLength, [guide.wholeReference, sides[width <= height ? 0 : 1]]),
+            SketchConstraint(.coincident, [first, SketchRef(diagonal.id, .start)]),
+            SketchConstraint(.coincident, [SketchRef(ids[2], .start), SketchRef(diagonal.id, .end)]),
+            SketchConstraint(.midpoint, [center, diagonal.wholeReference]),
+            SketchConstraint(.midpoint, [center, guide.wholeReference])
+        ]
+        return RectangleDimensions(anchor: fixed.id, width: span.id, height: rise.id, edgeIDs: ids, angle: bearing.id)
     }
 
     private mutating func appendRectangleAnchor(at anchor: Point2, placement: RectanglePlacement,

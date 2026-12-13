@@ -9566,6 +9566,42 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testAngledRectangleCommandRotatesTheCutAroundTheSameCenterAfterReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func angle(_ degrees: Int) throws -> [DocumentParameter] {
+            try [.init(name: "blade_angle", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+        try await setParameters(angle(30), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("angled rectangle", in: doc).first, .angledRectangle)
+        doc.addDimensionedRectangle(anchorX: .init(value: 20), anchorY: .init(value: 20), placement: .center,
+                                    width: .init(value: 22), height: .init(value: 6),
+                                    angle: try .init(value: .pi / 6, formula: .init("blade_angle", unit: .mm)))
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let draft = try XCTUnwrap(doc.sketch)
+        XCTAssertEqual(draft.status, .fullyConstrained)
+        XCTAssertEqual(draft.dimensionFormulas.count, 1)
+        let edges = draft.draft.entities.filter(\.contributesToProfile).map(\.id)
+        XCTAssertEqual(edges.count, 4)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        _ = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(angle(270), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Louver.maccad")
+        XCTAssertEqual(try firstBody(in: saved).scene.properties.volume, (1600 - 22 * 6) * 8.0, accuracy: 1e-5)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        let sides = solved.sketch.entities.filter(\.contributesToProfile)
+        XCTAssertEqual(sides.map(\.id), edges)
+        guard case .line(let a, let b) = try XCTUnwrap(sides.first).curve else { return XCTFail("Expected a width edge.") }
+        XCTAssertLessThan(simd_distance(a, Point2(17, 31)), 1e-6)
+        XCTAssertLessThan(simd_distance(b, Point2(17, 9)), 1e-6)
+    }
+
     @MainActor func testSplinedBoreResizesEveryToothThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func dimensions(_ root: Int, _ tip: Int, _ width: Int) throws -> [DocumentParameter] {

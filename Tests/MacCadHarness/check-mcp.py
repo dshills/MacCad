@@ -222,6 +222,7 @@ def check(client, scratch):
     check_project_edge(client, scratch)
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
+    check_angled_rectangle(client, scratch)
     check_arc_slot(client, scratch)
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
@@ -1903,6 +1904,73 @@ def check_precision_profiles(client, scratch):
     assert math.isclose(dims[profiles["window"]["constraintIDs"]["width"]]["value"], 13.5)
     assert math.isclose(dims[profiles["bore"]["constraintIDs"]["radius"]]["value"], 4)
     assert math.isclose(dims[profiles["pilot"]["constraintIDs"]["radius"]]["value"], 2)
+    call("close_document")
+
+
+def check_angled_rectangle(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def bearing(degrees):
+        return dict(name="bearing", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))
+
+    plate = dict(id="plate", shape="rectangle", x=3, y=-4, anchor="center", width=40, height=32, angleDegrees="bearing")
+    for bad in [dict(angleDegrees=0), dict(angleDegrees=360), dict(angleDegrees="30 mm"),
+                dict(shape="roundedRectangle", radius=2, angleDegrees=30)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(plate, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[bearing(30)])},
+        {"command": "maccad_create_sketch_geometry", "as": "outline", "arguments": dict(
+            plane="XY", entities=[], profiles=[plate])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=5)}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = ready["results"][1]["featureID"]
+    outer = ready["results"][1]["profiles"]["plate"]
+    assert set(outer["constraintIDs"]) == {"anchor", "width", "height", "angle"}
+    blank = call("apply_plan", planId=ready["planId"])
+    window = dict(id="window", shape="rectangle", x=3, y=-4, width=10, height=4, angleDegrees=300)
+    trial = call("edit_sketch_geometry", revision=blank["revision"], sketch=sketch,
+                 edits=[dict(type="addProfile", profile=window)])
+    proposal = wait_for_plan(client, doc, trial, "ready")
+    inner = proposal["results"][0]["profiles"]["window"]
+    drilled = call("apply_plan", planId=proposal["planId"])
+
+    def check(model, angle, opening):
+        (body,) = model["bodies"]
+        assert body["id"] == blank["bodies"][0]["id"]
+        assert math.isclose(body["volumeMM3"], (40 * 32 - 10 * 4) * 5, abs_tol=1e-5)
+        c, s = abs(math.cos(math.radians(angle))), abs(math.sin(math.radians(angle)))
+        dx, dy = 20 * c + 16 * s, 20 * s + 16 * c
+        assert_body_bounds(body, [3 - dx, -4 - dy, 0], [3 + dx, -4 + dy, 5], tolerance=1e-5)
+        solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+        edges = {e["id"]: e["localMM"] for e in solved["items"] if not e["construction"]}
+        assert set(edges) == set(outer["edgeIDs"] + inner["edgeIDs"])
+        ledger = call("get_sketch", sketch=sketch, list="constraints", limit=100)
+        values = {row["id"]: row.get("value") for row in ledger["items"]}
+        for profile, expected in [(outer, angle), (inner, opening)]:
+            assert math.isclose(values[profile["constraintIDs"]["angle"]], expected)
+        # The opening's lowerLeft anchor remains the local corner even when it is the rightmost point.
+        c, s = math.cos(math.radians(opening)), math.sin(math.radians(opening))
+        points = [edges[i]["start"] for i in inner["edgeIDs"]]
+        for u, v in [(0, 0), (10, 0), (10, 4), (0, 4)]:
+            expected = [3 + u * c - v * s, -4 + u * s + v * c]
+            assert any(math.dist(p, expected) < 1e-6 for p in points), points
+
+    check(drilled, 30, 300)
+    path = str(scratch / "Angled rectangles.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    rotated = call("set_parameters", revision=saved["revision"], parameters=[bearing(225)])
+    edit = dict(type="setDimension", constraint=inner["constraintIDs"]["angle"], field="scalar", value=120)
+    change = call("edit_sketch_geometry", revision=rotated["revision"], sketch=sketch, edits=[edit])
+    ready = wait_for_plan(client, doc, change, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 225, 120)
+    call("save_document")
     call("close_document")
 
 

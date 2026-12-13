@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
@@ -177,7 +177,8 @@ struct CommandSearch: View {
             case .sketchOutline: Spec("Offset Outline", "sketch profile contour inset outset inward outward wall rim", { $0.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch" }) { $0.beginSketchOutline() }
             case .sketchFillet: Spec("Sketch Fillet", "round radius corner tangent sketch profile", { $0.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchFillet() }
             case .sketchChamfer: Spec("Sketch Chamfer", "bevel straight corner setbacks equal two distances sketch profile", { $0.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchChamfer() }
-            case .dimensionedRectangle: Spec("Dimensioned Rectangle", "centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
+            case .dimensionedRectangle: Spec("Dimensioned Rectangle", "axis aligned centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
+            case .angledRectangle: Spec("Angled Rectangle", "dimensioned rotated inclined bearing oriented angle center centre anchor box width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledRectangle) }
             case .resizeRectangle: Spec("Resize Rectangle", "refine change existing rectangle width height dimensions box sketch",
                                         { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) { $0.beginSketchRectangleResize() }
             case .sketchLocalRequest(.resize(let width, let height)):
@@ -327,7 +328,7 @@ struct CommandSearch: View {
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
-                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
                  .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
@@ -361,7 +362,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                    .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
                     .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
