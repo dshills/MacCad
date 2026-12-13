@@ -1108,4 +1108,14 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 Change **Parameters → die_allowance** from **5.5 mm** to **6.5 mm**. Open **Edit Feature → Bend Table** on **Control pod**. Bends 2 and 3 share the new length. The blank grows from **238.938 mm** to **240.938 mm** while the assembled pod stays the same size.
 
+### 93 Eridanus Bobbin Rack
+
+[Editable assembly](93%20Eridanus%20Bobbin%20Rack.maccad) · [Open a cylindrical wall](../docs/solid-modeling.md#open-a-cylindrical-wall) · [MCP](../docs/mcp.md#open-a-cylinder-with-shell)
+
+| 2 mm wall | 6 mm wall |
+| --- | --- |
+| [![Six slender copper spools on a blue carrier](screenshots/93-eridanus-narrow.png)](screenshots/93-eridanus-narrow.png) | [![Thicker spool hubs and flanges on the same pins](screenshots/93-eridanus-wide.png)](screenshots/93-eridanus-wide.png) |
+
+Change **Parameters → reel_wall** to **6 mm**. All six hubs grow from Ø20 to Ø28 mm between the flanges. Check **Bobbin** against **Pin** in Measure. The bore stays Ø16 mm and the gap stays **0.2 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

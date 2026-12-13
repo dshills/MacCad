@@ -2149,6 +2149,35 @@ def check_multi_shell(client, scratch):
         call("close_document")
 
 
+    doc = client.call("new_document")["id"]
+    profiles = [dict(shape="circle", id=name, x=0, y=0, diameter=d) for name, d in [("outer", 40), ("inner", 20)]]
+    plan = preview("preview_plan", steps=[
+        {"command": "maccad_create_sketch_geometry", "as": "ring", "arguments": dict(plane="XY", entities=[], profiles=profiles)},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$ring", distance=12)}])
+    blank = call("apply_plan", planId=plan["planId"])["bodies"][0]
+    walls = call("get_topology", body=blank["id"], kind="face", filter=dict(surface="cylinder"), expectedCount=2)
+    for item in walls["items"]:
+        selector = item["selector"]
+        pick = dict(kind="face", selector=selector)
+        diameter = edit("measure_geometry", mode="diameter", selections=[pick])["diameterMM"]
+        edit("shell", method="enclosure", opening=selector, thickness=2, error=True)
+        for method in ("offset", "outward"):
+            previewed = edit("shell", method=method, opening=selector, thickness=2, preview=True)
+            outer = math.isclose(diameter, 40)
+            if method == "offset":
+                factor = 1552 if outer else 1808
+            else:
+                factor = 16 * (400 - 64 if outer else 484 - 100) - 12 * 300
+            assert math.isclose(previewed["bodies"][0]["volumeMM3"], factor * math.pi, abs_tol=1e-5), previewed
+            edit("shell", method=method, opening=selector, thickness=2)
+            area = (44 if outer else 76) if method == "offset" else (36 if outer else 84)
+            mid = edit("measure_section", section=dict(axis="z", offset=6))
+            assert math.isclose(mid["sumAreaMM2"], area * math.pi, abs_tol=1e-6)
+            edit("history", action="undo")
+    call("save_document", path=str(scratch / "Ring.maccad"))
+    call("close_document")
+
+
 def check_body_mirror(client, scratch):
     doc = client.call("new_document")["id"]
 

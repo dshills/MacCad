@@ -6872,6 +6872,36 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
     }
 
+    @MainActor func testGeneralOffsetShellOpensEitherCylinderOfAnnularStock() async throws {
+        let history = makeHistory()
+        let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
+                                                          SketchEntity(.circle(center: .zero, radius: 10))]))
+        try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let walls = mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }
+        XCTAssertEqual(walls.count, 2)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.shellOpening = try XCTUnwrap(walls.first)
+        let shell = try command.feature(unit: .mm)
+        try await append([shell], to: history)
+        let reopened = try await roundTrip(history, named: "Spool.maccad")
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        let first = try doc.firstBody().scene.properties.volume
+        doc.editFeature(shell.id)
+        let choices = doc.shellOpeningChoices(for: stock.version).filter { $0.label.hasPrefix("Cylinder") }
+        XCTAssertEqual(Set(choices.map(\.key)), Set(walls))
+        doc.setShellOpening(walls[1])
+        await doc.applyCommand { _ in }
+        let second = try doc.firstBody()
+        XCTAssertEqual(second.id, stock.id)
+        // Two 2 mm flanges and a central 8 mm sleeve at either the bore or the outside.
+        XCTAssertEqual(min(first, second.scene.properties.volume), 1552 * .pi, accuracy: 1e-5)
+        XCTAssertEqual(max(first, second.scene.properties.volume), 1808 * .pi, accuracy: 1e-5)
+    }
+
     @MainActor func testGeneralOffsetShellThroughTwoCapsKeepsBothReferencesAndReopens() async throws {
         let history = makeHistory()
         var polygon = SketchDraft()

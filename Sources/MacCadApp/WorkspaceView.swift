@@ -5027,7 +5027,7 @@ private struct ModelingInspectorView: View {
                     document.changeCommand { $0.sealedShell = enabled }
                 }))
                 Text(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
-                                         : "Add openings by menu or Shift-click during face picking.")
+                                         : "Choose planar or cylindrical openings. Shift-click to add faces while picking.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !command.sealedShell { shellOpeningFields }

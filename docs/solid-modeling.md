@@ -451,9 +451,17 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 ### Shell a solid with General Offset
 
-Choose **Model → Shell → Method → General Offset** for other solids with a planar opening. Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes all persistent planar faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
+Choose **Model → Shell → Method → General Offset** for solids with a planar or cylindrical opening. Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes persistent planes and cylinders. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
+
+### Open a cylindrical wall
+
+Start with a ring. Pick the outside cylinder and choose **Shell → General Offset**. With **Inward**, the two ends become flanges connected by a sleeve around the bore. Pick the inside cylinder instead to leave an outer sleeve with inward-facing flanges. **Outward** preserves the space occupied by the original ring. The new ends extend beyond it.
+
+A single open cylinder needs a connection between the ends. Start with a through bore or choose a different opening if Preview reports disconnected ends. Leave enough room for both flanges.
+
+Try [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack). The first bobbin starts as a 44 mm long ring, Ø48 mm outside and Ø16 mm inside. **Open outside** removes the cylindrical face at Ø48 mm. A 2 mm wall leaves a Ø20 mm hub between the flanges. Change `reel_wall` to 6 mm. The hub grows to Ø28 mm and the space between the flanges falls from 40 to 32 mm.
 
 ### Make a sealed cavity
 
@@ -469,10 +477,10 @@ For example, a 20 × 14 × 8 mm block with both ends open and 2 mm walls becomes
 
 ### Open several faces with one Shell
 
-Use **General Offset** to turn a solid prism into a tube. Choose one end in **Opening**, then use **Add Opening…** for the other end. During face picking, Shift-click a planar face to add or remove an extra opening. Use the minus button beside an additional opening to restore that face. MacCad stores the faces together in one editable Shell.
+Use **General Offset** to turn a solid prism into a tube. Choose one end in **Opening**, then use **Add Opening…** for the other end. During face picking, Shift-click a plane or cylinder to add or remove an extra opening. Use the minus button beside an additional opening to restore that face. MacCad stores the faces together in one editable Shell.
 
 - To form a U-channel from a block, remove the top and both ends. The two side walls and the bottom share the wall thickness.
-- Select up to 16 distinct planar faces on one solid. Leave enough material to make one connected shell. If Preview fails, reduce thickness or remove an opening. Changing the target clears the extra faces.
+- Select up to 16 distinct planar or cylindrical faces on one solid. Leave enough material to make one connected shell. If Preview fails, reduce thickness or remove an opening. Changing the target clears the extra faces.
 - In [Hydra](../Examples/README.md#56-hydra-flow-straightener), nine two-ended shells drive 61 tubes. Each seed starts as a solid hexagon. The shared `foil` parameter changes the inside dimensions.
 
 ## Fold and unfold sheet metal

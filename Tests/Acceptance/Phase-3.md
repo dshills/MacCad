@@ -4129,3 +4129,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Measured bend allowances
 
 - In [Alhena](../../Examples/README.md#92-alhena-control-pod), change die_allowance from 5.5 to 6.5 mm. Confirm both shoulder rows in the bend CSV, 2 mm of additional stock and a 2 mm shift in the last mounting holes in DXF. Reopen the document, check the blank and folded extents, and inspect the SVG.
+
+## Cylindrical shell openings
+
+- In [Eridanus](../../Examples/README.md#93-eridanus-bobbin-rack), edit reel_wall from 2 to 6 mm. Confirm six annular sections at Z = 24 mm with areas of 113.097 then 414.690 mm². Reopen and verify the 0.2 mm pin clearance, stable body IDs and STEP export.

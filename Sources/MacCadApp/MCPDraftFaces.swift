@@ -21,7 +21,7 @@ extension MacCadMCP {
     }
 
     private func draftSupport(_ args: Arguments, before anchor: CADID?, in part: PartEvaluation,
-                              geometry: GeometryService) async throws -> (PlanarFace, [DraftWall]) {
+                              geometry: GeometryService) async throws -> (ResolvedFace, [DraftWall]) {
         let stock: PartEvaluation
         if let anchor {
             guard let prefix = part.historyPrefix(before: anchor) else {

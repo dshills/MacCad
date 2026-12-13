@@ -1104,7 +1104,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
             planarFacesOnly: assemblyFace || sketchPlane || midplane || angled != nil || repair
-                || (modelPlane && circularEdges == nil) || finishFace || projectFace || (kind == .face && command?.hole != nil),
+                || (modelPlane && circularEdges == nil && command?.offsetShell != true) || finishFace || projectFace || (kind == .face && command?.hole != nil),
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge,
             circularEdgesOnly: circularEdges != nil || threadRims != nil,

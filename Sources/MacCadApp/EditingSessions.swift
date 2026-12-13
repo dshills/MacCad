@@ -1941,7 +1941,7 @@ struct ModelCommand: Equatable {
                 return .shell(try .init(thickness: dimensionValue(.amount, unit: unit),
                                         method: outwardShell ? .sealedOutward : .sealedInward))
             }
-            guard let support = modelFaceSupport else { throw ModelInputError("Choose a planar opening face.", fields: .support) }
+            guard let support = modelFaceSupport else { throw ModelInputError("Choose an opening face.", fields: .support) }
             inputs.append(support)
             if offsetShell, let target {
                 guard extraShellOpenings.count < ShellParameters.maxOpenings, Set(extraShellOpenings).count == extraShellOpenings.count,

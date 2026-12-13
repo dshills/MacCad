@@ -8472,7 +8472,16 @@ final class SceneDocument: ObservableObject {
                     ? modelPlaneFaceKey(face.key, on: body) : shellOpeningKey(face.key, on: face.version)
             }
             draft.shellOpening = selectedOpening ?? defaultShellOpening(for: target)
-            if requiresSealedShell(target) { draft.offsetShell = true; draft.sealedShell = true }
+            if let target, let mesh = authoringPart.versions[target]?.scene.mesh,
+               let picked = picks.first(where: { $0.version == target && $0.kind == .face }),
+               let ordinal = mesh.faceOrdinal(for: picked.key), mesh.cylindricalFaceKeys.contains(ordinal),
+               let reference = mesh.faceReferences[ordinal] {
+                draft.offsetShell = true
+                draft.shellOpening = reference
+            } else if requiresSealedShell(target) {
+                draft.offsetShell = true
+                draft.sealedShell = true
+            }
         }
         if kind == .bodyPattern {
             draft.patternKind = .rectangular
@@ -8563,12 +8572,15 @@ final class SceneDocument: ObservableObject {
         if command?.offsetShell == true, let mesh = authoringPart.versions[version]?.scene.mesh {
             if let cached = offsetShellChoices, cached.mesh == mesh.id { return cached.choices }
             var normals: [UInt32: SIMD3<Double>] = [:]
-            for (triangle, ordinal) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(ordinal) && normals[ordinal] == nil {
+            let eligible = mesh.planarFaceKeys.union(mesh.cylindricalFaceKeys)
+            for (triangle, ordinal) in mesh.faceKeys.enumerated() where eligible.contains(ordinal) && normals[ordinal] == nil {
                 normals[ordinal] = SIMD3<Double>(mesh.vertices[Int(mesh.indices[3 * triangle])].normal)
             }
-            let choices = mesh.persistentPlanarFaceOrdinals.sorted().compactMap { ordinal -> ShellOpeningChoice? in
+            let ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted()
+            let choices = ordinals.compactMap { ordinal -> ShellOpeningChoice? in
                 guard let key = mesh.faceReferences[ordinal], let normal = normals[ordinal] else { return nil }
-                return ShellOpeningChoice(key: key, label: "Face \(ordinal)", area: nil, normal: normal, depth: 0)
+                let label = mesh.cylindricalFaceKeys.contains(ordinal) ? "Cylinder \(ordinal)" : "Face \(ordinal)"
+                return ShellOpeningChoice(key: key, label: label, area: nil, normal: normal, depth: 0)
             }
             offsetShellChoices = (mesh.id, choices)
             return choices
@@ -8635,7 +8647,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func shellOpeningLabel(_ reference: String, on version: BodyVersion) -> String {
-        guard let body = authoringPart.versions[version], let key = modelPlaneFaceKey(reference, on: body) else { return "Unavailable opening" }
+        guard let body = authoringPart.versions[version], let key = shellOpeningKey(reference, on: version) else { return "Unavailable opening" }
         if let label = shellOpeningChoices(for: version).first(where: { $0.key == key })?.label { return label }
         return body.scene.mesh.faceOrdinal(for: key).map { "Face \($0)" } ?? "Unavailable opening"
     }
@@ -11089,7 +11101,7 @@ final class SceneDocument: ObservableObject {
                 }
             case .face(let version, let key) where command.kind == .shell:
                 guard version == command.target, shellOpeningKey(key, on: version) != nil else {
-                    throw ModelInputError("Choose an eligible planar opening on the target body.", fields: .support)
+                    throw ModelInputError("Choose an eligible opening on the target body.", fields: .support)
                 }
             case .face(let version, let key) where command.kind == .draft:
                 if key == command.draftNeutral {

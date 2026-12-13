@@ -679,7 +679,7 @@ Both tools accept lengths in millimeters. A direct call with `preview: true` ret
 
 ### Shell through several openings
 
-For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
+For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar or cylindrical face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
 
 ```json
 {
@@ -692,6 +692,12 @@ For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15
 ```
 
 Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), set `jacket` to 3 mm and use `maccad_measure` with `kind: "clearance"` on **Sleeve 1** and **Gauge 1**. The outward walls preserve the 0.25 mm gap.
+
+### Open a cylinder with Shell
+
+Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cylinder"}`. To distinguish concentric surfaces, measure each with `maccad_measure_geometry`, `mode: "diameter"` and a single face selection. For [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack), choose the Ø48 mm selector. Pass it as `opening` to `maccad_shell` with `method: "offset"`, `thickness: 2` and `formulas: {"thickness":"reel_wall"}`. The default `enclosure` method requires a planar opening.
+
+At Z = 24 mm the wall section measures 113.097 mm². Set `reel_wall` to 6 mm and repeat the measurement. Each of the six sections grows to 414.690 mm².
 
 ### Shell a closed solid
 
