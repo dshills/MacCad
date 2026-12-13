@@ -8358,7 +8358,7 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
     if ((!openingKeys && count) || count > 16) {
-        return status(MCG_INVALID_INPUT, "Pick up to sixteen planar or cylindrical opening faces.", MCG_INPUT_SUPPORT);
+        return status(MCG_INVALID_INPUT, "Pick up to sixteen planar, cylindrical or conical opening faces.", MCG_INPUT_SUPPORT);
     }
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
     return guarded([&] {
@@ -8378,8 +8378,9 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
             const auto *opening = key && *key ? resolve(&stock, TopAbs_FACE, key) : nullptr;
             gp_Pln plane;
             if (!opening || (!supportPlane(TopoDS::Face(*opening), plane)
-                             && BRepAdaptor_Surface(TopoDS::Face(*opening)).GetType() != GeomAbs_Cylinder)) {
-                return status(MCG_REFERENCE_ERROR, "Choose a persistent planar or cylindrical opening face.", MCG_INPUT_SUPPORT);
+                             && BRepAdaptor_Surface(TopoDS::Face(*opening)).GetType() != GeomAbs_Cylinder
+                             && BRepAdaptor_Surface(TopoDS::Face(*opening)).GetType() != GeomAbs_Cone)) {
+                return status(MCG_REFERENCE_ERROR, "Choose a persistent planar, cylindrical or conical opening face.", MCG_INPUT_SUPPORT);
             }
             for (const auto &prior : remove) {
                 if (opening->IsSame(prior)) {
@@ -11550,55 +11551,107 @@ std::optional<RoundStock> rightCylinderStock(const TopoDS_Shape &shape) {
     return stock;
 }
 
-// Offset joins at a full cylindrical opening can leave coincident
-// seams that break subsequent sections and booleans. Build the eight
-// analytic faces of a straight spool with one common seam direction.
+// Offset joins at a round opening can leave coincident seams. For two
+// complete coaxial walls, build all eight analytic faces on a common seam.
+struct SpoolWall {
+    gp_Pnt base;
+    gp_Dir axis, x;
+    double length, radius, slope;
+
+    double at(double z) const { return radius + z * slope; }
+};
+
+std::optional<SpoolWall> spoolWall(const TopoDS_Face &face) {
+    const BRepAdaptor_Surface surface(face);
+    const bool cone = surface.GetType() == GeomAbs_Cone;
+    if ((!cone && surface.GetType() != GeomAbs_Cylinder)
+        || std::abs(surface.LastUParameter() - surface.FirstUParameter() - kTwoPi) > 1e-12) { return std::nullopt; }
+    const auto position = cone ? surface.Cone().Position() : surface.Cylinder().Position();
+    const double initial = cone ? surface.Cone().RefRadius() : surface.Cylinder().Radius();
+    const double angle = cone ? surface.Cone().SemiAngle() : 0;
+    const double start = surface.FirstVParameter(), end = surface.LastVParameter();
+    const double first = initial + start * std::sin(angle), last = initial + end * std::sin(angle);
+    const double length = (end - start) * std::cos(angle);
+    if (first * last <= 0 || length <= tolerance) { return std::nullopt; }
+    const gp_Dir axis = position.Direction();
+    const auto base = position.Location().Translated(gp_Vec(axis) * (start * std::cos(angle)));
+    return SpoolWall{base, axis, position.XDirection(), length, std::abs(first), (std::abs(last) - std::abs(first)) / length};
+}
+
 std::optional<MCGStatus> annularShell(const MCGShape &stock, const TopoDS_Face &opening,
                                       double distance, const char *seed, MCGShape **out) {
-    const BRepAdaptor_Surface surface(opening);
-    if (surface.GetType() != GeomAbs_Cylinder) { return std::nullopt; }
-    const auto ring = rightCylinderStock(stock.solid);
-    if (!ring) { return std::nullopt; }
-    if (!ring->bore) {
-        return status(MCG_INVALID_INPUT, "Opening the entire cylinder would disconnect its ends. Choose a cap or add a bore.", MCG_INPUT_SUPPORT);
+    const auto open = spoolWall(opening);
+    if (!open) { return std::nullopt; }
+    const int count = shapeCount(stock.solid, TopAbs_FACE);
+    if (count != 3 && count != 4) { return std::nullopt; }
+    const double length = open->length, span = length + 2 * distance;
+    const auto end = open->base.Translated(gp_Vec(open->axis) * length);
+    const double noise = 64 * std::numeric_limits<double>::epsilon() *
+        std::max({length, open->base.XYZ().Modulus(), end.XYZ().Modulus(), 1.0});
+    std::string capKeys[2], wallKey;
+    std::optional<SpoolWall> retained;
+    for (const auto &tag : preferredTags(stock)) {
+        if (tag.shape.ShapeType() != TopAbs_FACE || opening.IsSame(tag.shape)) { continue; }
+        const auto &face = TopoDS::Face(tag.shape);
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Plane) {
+            const auto plane = surface.Plane();
+            if (shapeCount(face, TopAbs_WIRE) != count - 2 || shapeCount(face, TopAbs_EDGE) != count - 2
+                || !plane.Axis().Direction().IsParallel(open->axis, 1e-12)) { return std::nullopt; }
+            if (plane.Distance(open->base) <= noise) { capKeys[0] = tag.key; }
+            else if (plane.Distance(end) <= noise) { capKeys[1] = tag.key; }
+            else { return std::nullopt; }
+        } else {
+            retained = spoolWall(face);
+            if (!retained || !retained->axis.IsParallel(open->axis, 1e-12)) { return std::nullopt; }
+            if (retained->axis.Dot(open->axis) < 0) {
+                retained->base.Translate(gp_Vec(retained->axis) * retained->length);
+                retained->radius = retained->at(retained->length);
+                retained->slope *= -1;
+            }
+            if (retained->base.Distance(open->base) > noise || std::abs(retained->length - length) > noise) { return std::nullopt; }
+            wallKey = tag.key;
+        }
     }
-    const auto cylinder = surface.Cylinder();
-    const bool outside = cylinder.Radius() == ring->radius;
-    const double open = cylinder.Radius(), fixed = outside ? ring->bore : ring->radius;
-    const double offset = fixed + (outside ? -distance : distance);
-    const double length = ring->length, span = length + 2 * distance;
-    if (span <= tolerance || offset <= tolerance || (outside ? open - offset : offset - open) <= tolerance) {
+    if (capKeys[0].empty() || capKeys[1].empty()) { return std::nullopt; }
+    if (count == 3) {
+        return status(MCG_INVALID_INPUT, "Opening the entire round wall would disconnect its ends. Choose a cap or add a bore.", MCG_INPUT_SUPPORT);
+    }
+    if (!retained || wallKey.empty()) { return std::nullopt; }
+    const bool outside = open->radius > retained->radius;
+    // A parallel line in the axial section moves radially by t / cos(angle).
+    const double radial = (outside ? -distance : distance) * std::hypot(1.0, retained->slope);
+    const auto offset = [&](double z) { return retained->at(z) + radial; };
+    const auto clear = [&](double z) {
+        const double a = open->at(z), b = offset(z);
+        return std::min(a, b) > tolerance && (outside ? a - b : b - a) > tolerance;
+    };
+    if (span <= tolerance || !clear(-distance) || !clear(length + distance)) {
         return status(MCG_INVALID_INPUT, "Reduce thickness to leave a passage between the flanges and an open bore.", MCG_INPUT_AMOUNT);
     }
     const auto frame = [&](double z) {
-        return gp_Ax2(ring->start.Translated(gp_Vec(ring->axis) * z), ring->axis, cylinder.Position().XDirection());
+        return gp_Ax2(open->base.Translated(gp_Vec(open->axis) * z), open->axis, open->x);
     };
-    std::string capKeys[2], wallKey;
-    for (const auto &tag : preferredTags(stock)) {
-        if (tag.shape.ShapeType() != TopAbs_FACE || opening.IsSame(tag.shape)) { continue; }
-        const BRepAdaptor_Surface face(TopoDS::Face(tag.shape));
-        if (face.GetType() == GeomAbs_Cylinder) { wallKey = tag.key; }
-        else if (face.GetType() == GeomAbs_Plane) {
-            const double h = gp_Vec(ring->start, face.Plane().Location()).Dot(gp_Vec(ring->axis));
-            capKeys[h > length / 2] = tag.key;
-        }
-    }
-    if (capKeys[0].empty() || capKeys[1].empty() || wallKey.empty()) { return std::nullopt; }
     const auto shifted = [&](const std::string &source) { return subshapeKey("history", "shell-offset", {seed, source}); };
     std::vector<AnalyticBoundaryFace> faces;
-    faces.push_back({loftRoundWall(frame(0), fixed, fixed, length), wallKey});
-    faces.push_back({loftRoundWall(frame(-distance), offset, offset, span), shifted(wallKey)});
+    faces.push_back({loftRoundWall(frame(0), retained->radius, retained->at(length), length), wallKey});
+    faces.push_back({loftRoundWall(frame(-distance), offset(-distance), offset(length + distance), span), shifted(wallKey)});
+    const auto cap = [&](double z, double r) {
+        return roundSectionCap(frame(z), std::max(r, open->at(z)), std::min(r, open->at(z)));
+    };
     for (int i = 0; i < 2; ++i) {
         const double z = i ? length : 0, other = z + (i ? distance : -distance);
-        faces.push_back({roundSectionCap(frame(z), std::max(fixed, open), std::min(fixed, open)), capKeys[i]});
-        faces.push_back({roundSectionCap(frame(other), std::max(offset, open), std::min(offset, open)), shifted(capKeys[i])});
-        faces.push_back({loftRoundWall(frame(std::min(z, other)), open, open, std::abs(distance)),
+        faces.push_back({cap(z, retained->at(z)), capKeys[i]});
+        faces.push_back({cap(other, offset(other)), shifted(capKeys[i])});
+        const auto lo = std::min(z, other), hi = std::max(z, other);
+        faces.push_back({loftRoundWall(frame(lo), open->at(lo), open->at(hi), std::abs(distance)),
                          subshapeKey("history", "shell-flange", {seed, capKeys[i]})});
     }
-    // Two full flanges plus the material between them at the retained wall.
-    const double rim = distance > 0 ? offset : fixed;
-    const double expected = kPi * std::abs(distance) *
-        (2 * std::abs(open - rim) * (open + rim) + std::min(span, length) * (fixed + offset));
+    const auto annulus = [&](double a, double b, double r0, double r1) {
+        return circularFrustumVolume(open->at(a), open->at(b), b - a) - circularFrustumVolume(r0, r1, b - a);
+    };
+    const double expected = std::abs(annulus(0, length, retained->radius, retained->at(length))
+                                   - annulus(-distance, length + distance, offset(-distance), offset(length + distance)));
     auto check = finishAnalyticBody(faces, expected, "shell", seed, out);
     if (check.code == MCG_OK) { (*out)->bodyKey = stock.bodyKey; }
     return check;

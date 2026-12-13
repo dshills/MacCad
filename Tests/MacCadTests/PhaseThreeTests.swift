@@ -6872,6 +6872,44 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
     }
 
+    @MainActor func testShellOpensTaperedFlangesAndOffsetsRetainedConeNormally() async throws {
+        let history = makeHistory()
+        let sketch = Feature.sketch(.circleDraft(Point2(7, 4), radius: 24))
+        let extrusion = Feature(.extrude(.init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
+        try await append([sketch, extrusion], to: history)
+        let blank = try firstBody(in: history)
+        let hole = Feature.sketch(.circleDraft(Point2(7, 4), radius: 10))
+        let cut = Feature(.extrude(.init(distance: 20, mode: .cut)), inputs: [.profile(hole.id), .target(blank.version)])
+        try await append([hole, cut], to: history)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let cone = try XCTUnwrap(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let bore = try XCTUnwrap(mesh.cylindricalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.select(.init(kind: .face, version: stock.version, key: cone), additive: false, generation: doc.viewportGeneration)
+        doc.beginCommand(.shell)
+        XCTAssertTrue(doc.command?.offsetShell == true)
+        XCTAssertEqual(doc.command?.shellOpening, cone)
+        XCTAssertTrue(doc.shellOpeningLabel(cone, on: stock.version).hasPrefix("Cone"))
+        await doc.applyCommand { $0.amount = "2" }
+        let flanges = try doc.firstBody()
+        func ring(_ bottom: Double, _ top: Double, _ inner: Double, _ height: Double) -> Double {
+            let area = (bottom * bottom + bottom * top + top * top) / 3 - inner * inner
+            return .pi * height * area
+        }
+        let original = ring(24, 19, 10, 20)
+        XCTAssertEqual(flanges.scene.properties.volume, original - ring(23.5, 19.5, 12, 16), accuracy: 1e-5)
+        doc.editFeature(flanges.version.featureId)
+        doc.setShellOpening(bore)
+        await doc.applyCommand { _ in }
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        let radial = 2 * hypot(1.0, 0.25)
+        let expected = original - ring(23.5 - radial, 19.5 - radial, 10, 16)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, expected, accuracy: 1e-5)
+    }
+
     @MainActor func testGeneralOffsetShellOpensEitherCylinderOfAnnularStock() async throws {
         let history = makeHistory()
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),

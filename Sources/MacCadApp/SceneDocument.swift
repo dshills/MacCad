@@ -8477,7 +8477,8 @@ final class SceneDocument: ObservableObject {
             draft.shellOpening = selectedOpening ?? defaultShellOpening(for: target)
             if let target, let mesh = authoringPart.versions[target]?.scene.mesh,
                let picked = picks.first(where: { $0.version == target && $0.kind == .face }),
-               let ordinal = mesh.faceOrdinal(for: picked.key), mesh.cylindricalFaceKeys.contains(ordinal),
+               let ordinal = mesh.faceOrdinal(for: picked.key),
+               mesh.cylindricalFaceKeys.contains(ordinal) || mesh.conicalFaceKeys.contains(ordinal),
                let reference = mesh.faceReferences[ordinal] {
                 draft.offsetShell = true
                 draft.shellOpening = reference
@@ -8575,14 +8576,15 @@ final class SceneDocument: ObservableObject {
         if command?.offsetShell == true, let mesh = authoringPart.versions[version]?.scene.mesh {
             if let cached = offsetShellChoices, cached.mesh == mesh.id { return cached.choices }
             var normals: [UInt32: SIMD3<Double>] = [:]
-            let eligible = mesh.planarFaceKeys.union(mesh.cylindricalFaceKeys)
+            let eligible = mesh.planarFaceKeys.union(mesh.cylindricalFaceKeys).union(mesh.conicalFaceKeys)
             for (triangle, ordinal) in mesh.faceKeys.enumerated() where eligible.contains(ordinal) && normals[ordinal] == nil {
                 normals[ordinal] = SIMD3<Double>(mesh.vertices[Int(mesh.indices[3 * triangle])].normal)
             }
-            let ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted()
+            let ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted() + mesh.conicalFaceKeys.sorted()
             let choices = ordinals.compactMap { ordinal -> ShellOpeningChoice? in
                 guard let key = mesh.faceReferences[ordinal], let normal = normals[ordinal] else { return nil }
-                let label = mesh.cylindricalFaceKeys.contains(ordinal) ? "Cylinder \(ordinal)" : "Face \(ordinal)"
+                let shape = mesh.cylindricalFaceKeys.contains(ordinal) ? "Cylinder" : mesh.conicalFaceKeys.contains(ordinal) ? "Cone" : "Face"
+                let label = "\(shape) \(ordinal)"
                 return ShellOpeningChoice(key: key, label: label, area: nil, normal: normal, depth: 0)
             }
             offsetShellChoices = (mesh.id, choices)

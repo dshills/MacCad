@@ -133,7 +133,7 @@ struct MacCadMCP {
              ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "wallThickness": number, "mode": choice(["newBody", "join", "cut"]),
               "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
-        tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar or cylindrical opening for offset and outward. Choose enclosure for a planar opening in analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. Choose enclosure for a planar opening in analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
@@ -636,14 +636,14 @@ struct MacCadMCP {
     }
 
     func planarFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true) throws -> ResolvedFace {
-        try supportFace(args, in: part, authored: authored, allowCylinder: false)
+        try supportFace(args, in: part, authored: authored, allowRoundWall: false)
     }
 
-    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, allowCylinder: Bool) throws -> ResolvedFace {
+    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, allowRoundWall: Bool) throws -> ResolvedFace {
         let body = try activeBody(args, in: part, authored: authored)
         let featureID: CADID? = try args.optional("featureID")
         guard featureID == nil || featureID == body.version.featureId else {
-            throw MCPFailure("The body has a newer feature version. Read its current planar face.")
+            throw MCPFailure("The body has a newer feature version. Read its current face.")
         }
         let reference: String? = try args.optional("reference"), cap: String? = try args.optional("cap")
         let key: String?
@@ -655,14 +655,14 @@ struct MacCadMCP {
         default: throw MCPFailure("Choose one persistent face reference or one extrusion cap.")
         }
         let mesh = body.scene.mesh
-        if allowCylinder, let key {
+        if allowRoundWall, let key {
             let canonical = mesh.preferredFaceReference(key)
-            if mesh.cylindricalFaceKeys.contains(where: { mesh.faceReferences[$0] == canonical }) {
+            if mesh.cylindricalFaceKeys.union(mesh.conicalFaceKeys).contains(where: { mesh.faceReferences[$0] == canonical }) {
                 return ResolvedFace(body: body, key: canonical)
             }
         }
         guard let key, let canonical = persistentPlanarReference(key, on: mesh) else {
-            if allowCylinder { throw MCPFailure("Choose a current planar or cylindrical face.") }
+            if allowRoundWall { throw MCPFailure("Choose a current planar, cylindrical or conical face.") }
             throw MCPFailure("The face is unavailable on the current body or is not planar.")
         }
         return ResolvedFace(body: body, key: canonical)
@@ -1034,7 +1034,7 @@ struct MacCadMCP {
             inputs = [.target(version)]
         } else {
             guard args.values["body"] == nil else { throw MCPFailure("Select the body in opening for an open shell.") }
-            let opening = try supportFace(Arguments(values: args.object("opening")), in: part, allowCylinder: direction != nil)
+            let opening = try supportFace(Arguments(values: args.object("opening")), in: part, allowRoundWall: direction != nil)
             version = opening.body.version
             inputs = [.target(version), opening.input]
             if args.values["additionalOpenings"] != nil {
@@ -1044,8 +1044,8 @@ struct MacCadMCP {
                 }
                 var seen: Set<String> = [opening.key]
                 for raw in extra {
-                    guard let object = raw as? Object else { throw MCPFailure("Supply a planar or cylindrical face selector for each opening.") }
-                    let face = try supportFace(Arguments(values: object), in: part, allowCylinder: true)
+                    guard let object = raw as? Object else { throw MCPFailure("Supply a planar, cylindrical or conical face selector for each opening.") }
+                    let face = try supportFace(Arguments(values: object), in: part, allowRoundWall: true)
                     guard face.body.version == version, seen.insert(face.key).inserted else {
                         throw MCPFailure("Choose distinct opening faces on the same body.")
                     }

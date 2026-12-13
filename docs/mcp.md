@@ -679,7 +679,7 @@ Both tools accept lengths in millimeters. A direct call with `preview: true` ret
 
 ### Shell through several openings
 
-For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar or cylindrical face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
+For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar, cylindrical or conical face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
 
 ```json
 {
@@ -698,6 +698,12 @@ Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method,
 Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cylinder"}`. To distinguish concentric surfaces, measure each with `maccad_measure_geometry`, `mode: "diameter"` and a single face selection. For [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack), choose the Ø48 mm selector. Pass it as `opening` to `maccad_shell` with `method: "offset"`, `thickness: 2` and `formulas: {"thickness":"reel_wall"}`. The default `enclosure` method requires a planar opening.
 
 At Z = 24 mm the wall section measures 113.097 mm². Set `reel_wall` to 6 mm and repeat the measurement. Each of the six sections grows to 414.690 mm².
+
+### Open a cone with Shell
+
+On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"cone"}`. Conical faces now appear as `cone` in place of `other`. Pass the desired item's `selector` as `opening` to `maccad_shell` with `method: "offset"` or `"outward"`. For a single tapered ring with a straight bore, expect one conical face before the operation and two shorter conical faces afterward.
+
+On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
 ### Shell a closed solid
 

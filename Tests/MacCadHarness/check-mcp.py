@@ -2236,6 +2236,24 @@ def check_multi_shell(client, scratch):
             mid = edit("measure_section", section=dict(axis="z", offset=6))
             assert math.isclose(mid["sumAreaMM2"], area * math.pi, abs_tol=1e-6)
             edit("history", action="undo")
+    # Draft only the outside. Removing that cone retains a straight hub.
+    def wall_diameter(item):
+        return edit("measure_geometry", mode="diameter", selections=[dict(kind="face", selector=item["selector"])])["diameterMM"]
+
+    outside = max(walls["items"], key=wall_diameter)
+    draft = preview("draft_faces", neutral=dict(body=blank["id"], cap="start"),
+                    walls=[outside["reference"]], angleDegrees=math.degrees(math.atan(0.25)))
+    call("apply_plan", planId=draft["planId"])
+    cone = call("get_topology", body=blank["id"], kind="face", filter=dict(surface="cone"), expectedCount=1)["items"][0]
+    edit("shell", method="enclosure", opening=cone["selector"], thickness=2, error=True)
+    edit("shell", method="offset", opening=cone["selector"], thickness=6, error=True)
+    for method, expected in [("offset", 44), ("outward", 36)]:
+        shell = edit("shell", method=method, opening=cone["selector"], thickness=2)
+        assert shell["bodies"][0]["id"] == blank["id"]
+        call("get_topology", body=blank["id"], kind="face", filter=dict(surface="cone"), expectedCount=2)
+        section = edit("measure_section", section=dict(axis="z", offset=6))
+        assert math.isclose(section["sumAreaMM2"], expected * math.pi, abs_tol=1e-6)
+        edit("history", action="undo")
     call("save_document", path=str(scratch / "Ring.maccad"))
     call("close_document")
 

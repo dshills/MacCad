@@ -47,7 +47,7 @@ extension MacCadMCP {
     static var topologyTool: Tool {
         let filter = modelingObject([
             "curve": choice(["line", "circle", "spline", "other"]),
-            "surface": choice(["plane", "cylinder", "other"]), "extrusionCap": choice(["start", "end"]),
+            "surface": choice(["plane", "cylinder", "cone", "other"]), "extrusionCap": choice(["start", "end"]),
             "nearPointMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3], "withinMM": number
         ], requiring: [])
         return tool("get_topology", "Read persistent B-rep face, edge, or vertex references from an active body. Use beforeFeatureID for historical stock in authored space. Filter by geometry type, extrusion cap, or proximity to the exact edge or face centroid or vertex position in the selected coordinate space. Use expectedCount to require the full filtered count before pagination.",
@@ -142,6 +142,7 @@ extension MacCadMCP {
     private func topologySurface(_ ordinal: UInt32, on mesh: DisplayMesh) -> String {
         if mesh.planarFaceKeys.contains(ordinal) { return "plane" }
         if mesh.cylindricalFaceKeys.contains(ordinal) { return "cylinder" }
+        if mesh.conicalFaceKeys.contains(ordinal) { return "cone" }
         return "other"
     }
 }

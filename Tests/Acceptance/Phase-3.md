@@ -4141,3 +4141,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Custom body finishes
 
 - Try [Pictor](../../Examples/README.md#95-pictor-sample-dial). Check that an incomplete hex value disables Apply, a valid value previews in the viewport, and Cancel restores cyan. Repeat and apply. Check single-step Undo and Redo, then save and reopen to confirm the three settings and the Studio image.
+
+## Conical shell openings
+
+- Edit **Open the taper** in [Indus](../../Examples/README.md#96-indus-tension-rollers). Confirm a Cone opening. Increase the web to 7 mm and verify the clearances, then save and reopen. Export STEP and inspect the tapered rims and cylindrical bores.

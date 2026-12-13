@@ -1146,4 +1146,14 @@ Select **Selector**, the wide cyan ring at the center. Choose **Custom Finish…
 
 On a fresh copy, type **Sample** in the navigator and scroll to **Bodies**. Open the palette, check **12** matching bodies and choose **From Document → Selector · Custom #24DDD4**. Recall **Spectrum**. All twelve knobs match the selector, leaving the silver screws alone. Undo once to bring back the full spectrum.
 
+### 96 Indus Tension Rollers
+
+[Editable assembly](96%20Indus%20Tension%20Rollers.maccad) · [Open a tapered wall](../docs/solid-modeling.md#open-a-tapered-wall) · [MCP](../docs/mcp.md#open-a-cone-with-shell)
+
+| 2 mm wall | 7 mm wall |
+| --- | --- |
+| [![Three slim orange rollers with tapered flanges](screenshots/96-indus-narrow.png)](screenshots/96-indus-narrow.png) | [![The same rollers with thicker hubs and broader flanges](screenshots/96-indus-wide.png)](screenshots/96-indus-wide.png) |
+
+Set **Parameters → web** to **7 mm**. All three hubs grow from Ø24 to Ø34 mm and the space between the tapered flanges shrinks from 44 to 34 mm. Measure **Roller** against **Pin**. The radial gap stays **0.2 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
