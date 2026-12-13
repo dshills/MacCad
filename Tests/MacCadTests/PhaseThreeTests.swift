@@ -10434,6 +10434,54 @@ final class PhaseThreeTests: XCTestCase {
         return height * (endAreas / 3 + crossTerm / 6)
     }
 
+    func testMixedGuideRailBendsAnOpenTransitionWithExactQuarterRims() async throws {
+        let service = geometry, frame = SketchFrame(.xy)
+        let rectangle = try SketchDraft.rectangle(Point2(-12, -8), Point2(12, 8))
+        let circle = SketchDraft.circleDraft(.zero, radius: 6)
+        let sections = [(CADID(), rectangle, frame), (CADID(), circle, frame.offsetAlongNormal(by: 30))]
+        let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 30), control1: Point2(20, 25),
+                                                               control2: Point2(22, 5), end: Point2(12, 0)))])
+        let id = CADID()
+        let forward = try await service.loft(sections, id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+        let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+        let original = try await service.mesh(for: forward)
+        let keys = Set(original.faceReferences.values)
+        XCTAssertEqual(keys.count, 10)
+        // For z'(t) = 15 + 90t(1-t), the two squared weights integrate to 9.5 and the mixed weight to 5.5.
+        let ends = 24.0 * 16 - 22 * 14 + 11 * Double.pi
+        let cross = sqrt(2.0) * (Double.pi / 4 + 0.5) * (6 * 40 - 5 * 36)
+        for solid in [forward, reverse] {
+            assertSolid(try await service.properties(of: solid), volume: 9.5 * ends + 5.5 * cross, volumeAccuracy: 1e-4)
+            let mesh = try await service.mesh(for: solid)
+            XCTAssertEqual(Set(mesh.faceReferences.values), keys)
+            XCTAssertEqual(mesh.circularEdges.count, 8)
+            let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(slice)
+            XCTAssertEqual(cut.area, (ends + cross) / 4, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+        }
+    }
+
+    func testMixedGuideRailMatchesQuarterChordFractionAndRejectsWrongSide() async throws {
+        let service = geometry, frame = SketchFrame(.xy)
+        let rectangle = try SketchDraft.rectangle(Point2(-12, -8), Point2(12, 8))
+        let circle = SketchDraft.circleDraft(.zero, radius: 8 * sqrt(2))
+        let sections = [(CADID(), circle, frame), (CADID(), rectangle, frame.offsetAlongNormal(by: 30))]
+        let plane = SketchFrame(.xz).offsetAlongNormal(by: -4)
+        func path(_ sign: Double) -> SketchDraft {
+            SketchDraft(entities: [SketchEntity(.spline(start: Point2(sign * sqrt(112), 0), control1: Point2(22, 10),
+                                                        control2: Point2(22, 20), end: Point2(12, 30)))])
+        }
+        let body = try await service.loft(sections, id: CADID(), rail: (path(1), plane))
+        let expected = mixedLoftSpanVolume(width: 24, depth: 16, radius: 8 * sqrt(2), height: 30)
+        assertSolid(try await service.properties(of: body), volume: expected, volumeAccuracy: 1e-4)
+        let wrong = path(-1)
+        try await expectGeometryFailure("Accepted a rail landing on the wrong quarter.") {
+            _ = try await service.loft(sections, id: CADID(), rail: (wrong, plane))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
     func testMixedLoftKeepsExactRoundStationsAndStableWallsWhenReversed() async throws {
         let service = geometry, up = SIMD3<Double>(0, 0, 1), frame = SketchFrame(.xy)
         let rectangle = alignedLoftRectangle(center: .zero, width: 60, depth: 40, angle: .pi / 7, edgeIDs: (0..<4).map { _ in CADID() })

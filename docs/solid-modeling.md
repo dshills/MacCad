@@ -598,6 +598,12 @@ Pick two regular polygons with the same side count and orientation on parallel p
 
 For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
 
+### Bend a rectangular to round transition
+
+Loft between a sharp rectangle and a circle on parallel planes in either order. Pick one spline sketch under **Guide Rail**. The easiest connection runs from a side midpoint to the corresponding point on the circle. For example, match the right edge midpoint to the rightmost point of the circle. Each side maps to a 90° arc centered on its outward normal. For an off-center connection use the same fraction of the rectangle side and the arc’s straight chord, then project outward to the rim.
+
+Recreate a [Fornax](../Examples/README.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
+
 ### Straight transitions and hollow sections
 
 For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.

@@ -698,4 +698,14 @@ Try [appearance inheritance](../docs/solid-modeling.md#solid-appearance) on anot
 
 On a copy, open **Slotted cradle → Edit Feature → Blank Layout…**. Select punch 7 for a 5 × 26 mm side vent and punch 25 for an 8 × 48 mm floor slot. Close the layout and cancel the edit. In **Model → Parameters…** change `floor_span` from 40 to 66 mm. The ten floor slots lengthen to 74 mm overall. The eighteen side vents and six mounting holes stay put. To inspect the blank on its own, isolate the tray before switching to **Flat**.
 
+### 53 Fornax Intake Bank
+
+[Editable intake](53%20Fornax%20Intake%20Bank.maccad) · [Rectangular to round transitions](../docs/solid-modeling.md#bend-a-rectangular-to-round-transition) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Outlets at X = 36 mm | Outlets at X = −18 mm |
+| --- | --- |
+| [![Four copper intake runners leading to steel collars](screenshots/53-fornax-forward.png)](screenshots/53-fornax-forward.png) | [![Runners curve back across the mounting flange](screenshots/53-fornax-return.png)](screenshots/53-fornax-return.png) |
+
+On a copy, change `outlet_shift` from **36 mm** to **−18 mm** under **Model → Parameters…**. The four circular mouths and their collars move left by 54 mm. The rectangular ports stay bolted in place. Inspect an XY section at Z = 45 mm. The four centers move from X = 18 to −9 mm and the combined cut area stays 742.140 mm².
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

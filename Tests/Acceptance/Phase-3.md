@@ -3944,3 +3944,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_sketch_copy` and the hosted paste tests. Copy a constrained circle across planes, then duplicate it within a profile. Reject stale IDs, repeated selections and coincident placement. Verify the live body stays unchanged until Apply, then check Undo, Redo, coordinate and radius formulas and saved geometry.
 - On [First Plate](../../Examples/README.md#copy-a-parameter-driven-bore-on-example-01), duplicate the first hole and then the pair. Change thickness to 12 mm. All four radii should be 6 mm after reopening.
+
+## Guided mixed transitions
+
+- Verify the volume of a curved rectangular-to-round duct with unevenly spaced controls, the area and centroid at the middle station, the eight inner and outer quarter arcs and stable face references after reversal. Accept a matching off-center guide and reject the opposite quarter. Exercise a model plan in `check_guided_loft_and_shell`.
+- On a copy of [Fornax](../../Examples/README.md#53-fornax-intake-bank), set `outlet_shift` to −18 mm. Check all four runner volumes stay at 16,701.645 mm³, lip centers move by −54 mm and the mid-height cut centers move by −27 mm. Verify no overlap with any of the six socket heads and washers in either position or on reopening. Reimport the original STEP export and check the 35 solid volumes.
