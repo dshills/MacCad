@@ -362,10 +362,21 @@ Use **Tooth Right** for zero. A custom angle must be greater than 0° and less t
 ## Repeat curves in a sketch
 
 1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar. Choose **Rectangular** or **Circular**, or open either layout directly through Command-K. You can repeat profile and construction curves together.
-2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
+2. For **Rectangular**, set the columns, rows, signed spacing and [Grid Angle](#rotate-a-rectangular-sketch-pattern). For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
 3. Review the automatic preview, then choose **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
 A circular pattern rejects a coincident copy, including a half-turn of a line centered on the pivot. The inspector identifies the instance and keeps the last valid preview visible while you correct the sweep or center.
+
+### Rotate a rectangular sketch pattern
+
+The [Rukbat Vent Panel](../Examples/README.md#196-rukbat-vent-panel) has two banks of horizontal slots. Change `slant` from **15°** to **−15°** to reverse the slope of each bank. Every slot stays horizontal.
+
+1. Sketch a horizontal **Slot** with **4 mm** width and **15 mm** between centers. Select its two straight edges and both semicircles.
+2. Choose **Pattern → Rectangular**. Enter **4** columns and **4** rows, with **22 mm** column spacing and **8 mm** row spacing.
+3. Enter **15°** for **Grid Angle**. The first slot stays put. The next column steps about **21.25 mm** right and **5.69 mm** up. The next row steps **2.07 mm** left and **7.73 mm** up.
+4. Choose **Apply Pattern**, then **Finish Sketch**. To change the angle, edit the sketch and choose the grid under **Sketch Patterns**.
+
+Positive angles turn both grid directions counterclockwise from their original axes. Make one spacing negative to reverse just that direction. To keep a bank centered as it tilts, drive the original slot’s coordinates with formulas as in **Left bank** and **Right bank**. [Inspect and edit grid angles through MCP](mcp.md#rotate-a-rectangular-sketch-pattern).
 
 ## Rotate curves in a sketch
 

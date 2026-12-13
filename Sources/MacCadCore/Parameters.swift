@@ -341,17 +341,17 @@ public struct FeatureExpression: Codable, Equatable, Sendable {
 }
 
 public enum SketchPatternDimension: String, Codable, Hashable, Sendable, CaseIterable {
-    case columns, rows, columnSpacing, rowSpacing
+    case columns, rows, columnSpacing, rowSpacing, gridAngle
     case instances, centerX, centerY, sweep
 
-    public static let rectangularFields: [Self] = [.columns, .rows, .columnSpacing, .rowSpacing]
+    public static let rectangularFields: [Self] = [.columns, .rows, .columnSpacing, .rowSpacing, .gridAngle]
     public static let circularFields: [Self] = [.instances, .centerX, .centerY, .sweep]
 
     public var parameterKind: ParameterKind {
         switch self {
         case .columns, .rows, .instances: .number
         case .columnSpacing, .rowSpacing, .centerX, .centerY: .length
-        case .sweep: .angle
+        case .sweep, .gridAngle: .angle
         }
     }
 }
@@ -833,7 +833,8 @@ extension Feature.Parameters {
                 try SketchRectangularPattern(id: pattern.id, sourceIDs: pattern.sourceIDs,
                     columns: count(field(.columns), pattern.columns), rows: count(field(.rows), pattern.rows),
                     columnSpacing: value(field(.columnSpacing), pattern.columnSpacing),
-                    rowSpacing: value(field(.rowSpacing), pattern.rowSpacing))
+                    rowSpacing: value(field(.rowSpacing), pattern.rowSpacing),
+                    angle: value(field(.gridAngle), pattern.angle))
             }
             p.circularPatterns = try resolveSketchPatterns(p.circularPatterns, id: \.id,
                                                            dimensions: SketchPatternDimension.circularFields) { pattern, field in

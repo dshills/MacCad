@@ -195,7 +195,8 @@ struct NativeInsertionSketches {
             }
             sketch.rectangularPatterns = try original.rectangularPatterns.map { pattern in
                 let replacement = try SketchRectangularPattern(id: patterns[pattern.id]!, sourceIDs: pattern.sourceIDs.map(authoredID),
-                    columns: pattern.columns, rows: pattern.rows, columnSpacing: pattern.columnSpacing, rowSpacing: pattern.rowSpacing)
+                    columns: pattern.columns, rows: pattern.rows, columnSpacing: pattern.columnSpacing, rowSpacing: pattern.rowSpacing,
+                    angle: pattern.angle)
                 // The public constructor enumerates both lists by the same row, column and source order.
                 try registerCopies(pattern.activeOutputIDs, replacement.activeOutputIDs)
                 return replacement

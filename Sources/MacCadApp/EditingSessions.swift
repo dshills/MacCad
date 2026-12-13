@@ -442,17 +442,18 @@ struct SketchPatternDraft {
 extension SketchPatternDimension {
     var label: String {
         switch self {
-        case .columns: "Columns"; case .rows: "Rows"; case .columnSpacing: "X spacing"; case .rowSpacing: "Y spacing"
+        case .columns: "Columns"; case .rows: "Rows"
+        case .columnSpacing: "Column spacing"; case .rowSpacing: "Row spacing"; case .gridAngle: "Grid Angle"
         case .instances: "Instances"; case .centerX: "Center X"; case .centerY: "Center Y"; case .sweep: "Sweep"
         }
     }
 
     func storedValue(in draft: SketchDraft, patternID: CADID) -> Double? {
         switch self {
-        case .columns, .rows, .columnSpacing, .rowSpacing:
+        case .columns, .rows, .columnSpacing, .rowSpacing, .gridAngle:
             guard let link = draft.rectangularPatterns.first(where: { $0.id == patternID }) else { return nil }
             return ([.columns: Double(link.columns), .rows: Double(link.rows),
-                     .columnSpacing: link.columnSpacing, .rowSpacing: link.rowSpacing] as [Self: Double])[self]
+                     .columnSpacing: link.columnSpacing, .rowSpacing: link.rowSpacing, .gridAngle: link.angle] as [Self: Double])[self]
         case .instances, .centerX, .centerY, .sweep:
             guard let link = draft.circularPatterns.first(where: { $0.id == patternID }) else { return nil }
             return ([.instances: Double(link.count), .centerX: link.center.x,

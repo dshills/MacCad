@@ -305,7 +305,8 @@ Find the circle with `linkedOutput` set to false. Its center appears in both `lo
 
 - The default `entities` list reports construction status, projected sources when present, control points for splines, and `lengthMM` for lines, arcs and circles. Angles are in degrees.
 - The `constraints` list reports the ordered references, values and driving formulas. Filter by `entity` to read only its relations, or omit that field for the full list.
-- Both lists use a zero-based `offset`, `limit` of 1–100 (default 25) and the filtered `total`. Page through **Index windows** with offsets 0, 100 and 200 at limit 100 after increasing `divisions` to 60.
+- The `patterns` list reports linked rectangular and circular patterns, their source and copy IDs, and the `layout` for editing each pattern. Filter by `entity` with a source or copy ID. A rectangular pattern also reports the [solved grid angle](#rotate-a-rectangular-sketch-pattern).
+- All three lists use a zero-based `offset`, `limit` of 1–100 (default 25) and the filtered `total`. Page through **Index windows** with offsets 0, 100 and 200 at limit 100 after increasing `divisions` to 60.
 
 ### Author a constrained sketch
 
@@ -771,7 +772,29 @@ These edits reproduce [Carina](../Examples/README.md#42-carina-index-dial) on tw
 ]
 ```
 
-Inspect `patterns` in the result. Each pattern includes `patternID`, `type`, `sourceIDs` and ordered `copyIDs`. To change a layout, use its `patternID` in place of `entities` and supply the complete layout of the same type. Resend any formulas you want to keep. Use `detachPattern` with `patternID` to keep the curves as independent geometry, or `removePattern` to keep only the sources. Review the rebuilt solids before Apply.
+Inspect `patterns` in the result. Each pattern includes `patternID`, `type`, `layout`, `sourceIDs` and ordered `copyIDs`. To change a layout, use its `patternID` in place of `entities`. Copy the returned `layout` and change the desired fields to keep formulas on the others. The [rectangular grid angle](#rotate-a-rectangular-sketch-pattern) is optional. Use `detachPattern` with `patternID` to keep the curves as independent geometry, or `removePattern` to keep only the sources. Review the rebuilt solids before Apply.
+
+### Rotate a rectangular sketch pattern
+
+Open a copy of [Rukbat Vent Panel](../Examples/README.md#196-rukbat-vent-panel). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `slant` from 15° to −15°. The [grid](sketching.md#rotate-a-rectangular-sketch-pattern) tilts the other way. The original stays put and every vent keeps its orientation.
+
+In an empty document, pass these steps to `maccad_preview_plan`. A positive `layout.angleDegrees` turns both spacing directions counterclockwise from the sketch axes. The negative row spacing places the second row below the first in the rotated grid.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"slant","kind":"angle","formula":{"text":"15 deg","lengthUnit":"mm"}}]}},
+  {"command":"maccad_create_sketch_geometry","as":"vents","arguments":{"plane":"XY","entities":[
+    {"id":"bar","type":"line","start":[2,3],"end":[5,3]}]}},
+  {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$vents","edits":[
+    {"type":"rectangularPattern","entities":["$vents.entityIDs.bar"],
+     "layout":{"columns":2,"rows":2,"columnSpacing":10,"rowSpacing":-8,"angleDegrees":"slant"}}]}}
+]
+```
+
+Apply the plan and call `maccad_get_sketch` with the sketch ID and `list: "patterns"`. The first item's `angleDegrees` is **15** and `layout.angleDegrees` is **"slant"**. Use its first `copyIDs` entry as `entity` with `list: "entities"`. The copy starts near [11.659, 5.588] mm and stays horizontal. Change `slant` to 0° and then −15°. Its start moves through [12, 3] to [11.659, 0.412] mm.
+
+Use a number from −360 to 360 degrees or an angle formula. Omitting `angleDegrees` on creation gives an unrotated grid. On a `patternID` edit, supplying just `columns`, `rows`, `columnSpacing` and `rowSpacing` preserves the current angle and its formula. Pass a numeric `angleDegrees: 0` to remove the binding and straighten the grid.
 
 ### Mirror sketch curves
 

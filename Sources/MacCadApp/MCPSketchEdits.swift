@@ -58,9 +58,13 @@ extension MacCadMCP {
         case scalar, x, y
     }
 
+    nonisolated static func sketchLayoutKey(_ field: SketchPatternDimension) -> String {
+        field == .gridAngle ? "angleDegrees" : field.rawValue
+    }
+
     static var sketchEditsTool: Tool {
         let dimension: Object = ["type": ["number", "string"]]
-        let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { ($0.rawValue, dimension) })
+        let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { (sketchLayoutKey($0), dimension) })
         let pair: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let edit = modelingObject([
             "sourceSketch": string, "translationMM": pair, "pivotMM": pair, "angleDegrees": number, "factor": number,
@@ -78,7 +82,7 @@ extension MacCadMCP {
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addProfile with one profile as in create_sketch_geometry. Use copyGeometry alone with entities and translationMM [dx,dy] in local coordinates. Optional sourceSketch selects another solved sketch in this document. Inspect copy for new IDs, retained formulas and detached links. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use resizeRectangle alone with widthMM and heightMM and an optional edge entity to disambiguate the rectangle. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addProfile with one profile as in create_sketch_geometry. Use copyGeometry alone with entities and translationMM [dx,dy] in local coordinates. Optional sourceSketch selects another solved sketch in this document. Inspect copy for new IDs, retained formulas and detached links. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing} with optional angleDegrees (−360 to 360). Positive angles turn the signed spacing directions counterclockwise from sketch +X while each copy retains the source orientation. Omit angleDegrees for zero on creation or to retain the current angle and binding on edits. Set 0 to clear the angle formula. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use resizeRectangle alone with widthMM and heightMM and an optional edge entity to disambiguate the rectangle. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
@@ -448,15 +452,7 @@ extension MacCadMCP {
         result["projectedEntityIDs"] = feature.inputs.projectedEntityIDs.map(\.description)
         if case .sketch(let parameters) = feature.parameters {
             let draft = parameters.draft
-            let grids: [Object] = draft.rectangularPatterns.map { pattern in
-                ["patternID": pattern.id.description, "type": "rectangularPattern",
-                 "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
-            }
-            let orbits: [Object] = draft.circularPatterns.map { pattern in
-                ["patternID": pattern.id.description, "type": "circularPattern",
-                 "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
-            }
-            result["patterns"] = grids + orbits
+            result["patterns"] = sketchPatternEntries(draft, expressions: feature.expressions)
             result["mirrors"] = draft.mirrorLinks.map { link -> Object in
                 ["mirrorID": link.id.description, "axis": link.axisID.description,
                  "sourceIDs": link.sourceIDs.map(\.description), "copyIDs": link.activeOutputIDs.map(\.description)]
@@ -510,20 +506,31 @@ extension MacCadMCP {
         }
         let fields = rectangular ? SketchPatternDimension.rectangularFields : SketchPatternDimension.circularFields
         let layout = Arguments(values: try args.object("layout"))
-        guard Set(layout.values.keys) == Set(fields.map(\.rawValue)) else {
-            throw MCPFailure("Supply the complete layout with \(fields.map(\.rawValue).joined(separator: ", ")).")
+        let required = fields.filter { $0 != .gridAngle }.map(Self.sketchLayoutKey)
+        let supplied = Set(layout.values.keys)
+        guard supplied.isSuperset(of: required), supplied.isSubset(of: fields.map(Self.sketchLayoutKey)) else {
+            throw MCPFailure("Supply the layout with \(required.joined(separator: ", ")).")
         }
         let parameters = try manifest.parameterResolution().values
         func value(_ field: SketchPatternDimension) throws -> Double {
             let key = SketchDimensionField.pattern(id, field)
-            if let source = layout.values[field.rawValue] as? String {
-                let formula = try sketchFormula(source)
+            let name = Self.sketchLayoutKey(field)
+            if field == .gridAngle, layout.values[name] == nil {
+                // Legacy four-field layout edits retain both the solved angle and its binding.
+                return grid?.angle ?? 0
+            }
+            if let source = layout.values[name] as? String {
+                // A layout read from get_sketch can contain text authored in another
+                // unit system or bound to a parameter that has since been renamed.
+                let formula: ParameterFormula
+                if let saved = formulas[key], saved.text == source { formula = saved }
+                else { formula = try sketchFormula(source) }
                 formulas[key] = formula
                 return try formula.evaluate(as: field.parameterKind, parameters: parameters, namesByID: manifest.parameterNamesByID)
             }
             formulas[key] = nil
-            let number: Double = try layout.required(field.rawValue)
-            return field == .sweep ? number * (.pi / 180) : number
+            let number: Double = try layout.required(name)
+            return field.parameterKind == .angle ? number * (.pi / 180) : number
         }
         func count(_ field: SketchPatternDimension) throws -> Int {
             guard let count = Int(exactly: try value(field)) else { throw MCPFailure("Use whole numbers for sketch pattern counts.") }
@@ -531,7 +538,7 @@ extension MacCadMCP {
         }
         if rectangular {
             return try draft.settingRectangularPattern(.init(id: id, sourceIDs: sources, columns: count(.columns), rows: count(.rows),
-                columnSpacing: value(.columnSpacing), rowSpacing: value(.rowSpacing)))
+                columnSpacing: value(.columnSpacing), rowSpacing: value(.rowSpacing), angle: value(.gridAngle)))
         }
         return try draft.settingCircularPattern(.init(id: id, sourceIDs: sources, count: count(.instances),
             center: Point2(value(.centerX), value(.centerY)), sweep: value(.sweep)))

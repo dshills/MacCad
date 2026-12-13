@@ -360,14 +360,17 @@ struct SketchPatternInspector: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 11) {
                     if !pattern.editing {
-                        enumPicker("Layout", selection: Binding(get: { pattern.kind }, set: document.setSketchPatternKind))
+                        enumPicker("Layout", selection: Binding(get: { pattern.kind }, set: { document.setSketchPatternKind($0) }))
                             .pickerStyle(.segmented).disabled(!document.canChangeAutomaticSketchPreviewInputs || pattern.pickingCenter)
                     }
                     LabeledContent("Source curves", value: pattern.sources.count.formatted())
-                    Text(pattern.kind == .rectangular ? "Counts include the original. Use signed spacing along the sketch axes."
+                    Text(pattern.kind == .rectangular ? "Counts include the original. Negative spacing reverses a direction. Positive angles turn the grid counterclockwise from +X. Copies stay parallel to the source."
                          : "Instances include the original. A partial sweep places the last copy at the entered angle.")
                         .font(.caption).foregroundStyle(style.secondary)
                     ForEach(pattern.kind.dimensions, id: \.self) { patternField($0) }
+                    if pattern.kind == .rectangular {
+                        Text("Enter −360° to 360° or an angle parameter.").font(.caption).foregroundStyle(style.secondary)
+                    }
                     if pattern.kind == .circular {
                         PickToggleButton(active: pattern.pickingCenter, title: "Pick Center",
                                          activeTitle: "Cancel Center Pick", icon: "scope", activeIcon: "scope") {
@@ -379,7 +382,7 @@ struct SketchPatternInspector: View {
                         }
                     }
                     if document.sketchSolidPreviewIsCurrent {
-                        if let count = previewCount { LabeledContent("Positions", value: count.formatted()).monospacedDigit() }
+                        placementSummary
                         SketchDownstreamWarning(problems: pattern.downstreamProblems, style: style)
                     }
                 }
@@ -392,12 +395,26 @@ struct SketchPatternInspector: View {
         }.padding(14)
     }
 
-    private var previewCount: Int? {
-        guard let draft = pattern.preview?.session.draft else { return nil }
-        return switch pattern.kind {
-        case .rectangular: draft.rectangularPatterns.first { $0.id == pattern.linkID }.map { $0.columns * $0.rows }
-        case .circular: draft.circularPatterns.first { $0.id == pattern.linkID }?.count
+    @ViewBuilder private var placementSummary: some View {
+        if let draft = pattern.preview?.session.draft {
+            if let grid = draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }) {
+                LabeledContent("Positions", value: (grid.columns * grid.rows).formatted()).monospacedDigit()
+                if grid.angle != 0 || pattern.preview?.session.dimensionFormulas[.pattern(grid.id, .gridAngle)] != nil {
+                    VStack(alignment: .leading, spacing: 5) {
+                        LabeledContent("Grid rotation", value: LengthUnit.formatAngle(grid.angle))
+                        if grid.columns > 1 { step("Column step", grid.offset(row: 0, column: 1)) }
+                        if grid.rows > 1 { step("Row step", grid.offset(row: 1, column: 0)) }
+                    }.font(.caption).monospacedDigit()
+                }
+            } else if let circle = draft.circularPatterns.first(where: { $0.id == pattern.linkID }) {
+                LabeledContent("Positions", value: circle.count.formatted()).monospacedDigit()
+            }
         }
+    }
+
+    private func step(_ label: String, _ delta: Point2) -> some View {
+        let unit = document.unit
+        return LabeledContent(label, value: "X \(Dimensions.format(delta.x, unit: unit)) · Y \(unit.formatEditableLength(delta.y))")
     }
 
     private func patternField(_ field: SketchPatternDimension) -> some View {
@@ -2169,7 +2186,7 @@ struct SketchCanvas: View {
                 actionToolButton("Mirror", icon: "arrow.left.and.right", showsLabels: showsLabels, enabled: document.canBeginSketchMirror,
                                  help: "Mirror selected sketch curves across a line", accessibility: "Mirror Sketch", action: document.beginSketchMirror)
                 actionToolButton("Pattern", icon: "square.grid.2x2", showsLabels: showsLabels, enabled: document.canBeginSketchPattern,
-                                 help: "Repeat selected curves in rows and columns", accessibility: "Rectangular Sketch Pattern", action: document.beginSketchPattern)
+                                 help: "Repeat selected curves in rows and columns at a grid angle", accessibility: "Rectangular Sketch Pattern", action: document.beginSketchPattern)
                 actionToolButton("Offset", icon: "square.inset.filled", showsLabels: showsLabels, enabled: document.canBeginSketchOutline,
                                  help: "Offset a closed sketch boundary", accessibility: "Offset Outline", action: document.beginSketchOutline)
                 actionToolButton("Fillet", icon: "point.topleft.down.to.point.bottomright.curvepath", showsLabels: showsLabels, enabled: document.canBeginSketchFillet,
@@ -2228,6 +2245,10 @@ struct SketchCanvas: View {
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let circular, let draft = patternPreview?.session.draft { drawCircularPatternGuide(circular, in: draft, plane: plane, context: context) }
+            if let pattern = document.sketchPattern, pattern.kind == .rectangular, let draft = patternPreview?.session.draft,
+               let grid = draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }), grid.angle != 0 {
+                drawGridSteps(grid, in: draft, plane: plane, context: context)
+            }
             if let pivot, move?.pickingPivot == false { drawPatternCenter(plane.screen(pivot), color: style.count, in: context) }
             if let center = interaction.patternCenterPointer { drawPatternCenter(plane.screen(center), color: style.count, in: context) }
             if let marquee, let marqueeInk {
@@ -2462,6 +2483,25 @@ struct SketchCanvas: View {
             marker = Path(CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
         }
         context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+    }
+
+    private func drawGridSteps(_ grid: SketchRectangularPattern, in draft: SketchDraft, plane: Paper, context: GraphicsContext) {
+        guard let bounds = Paper.Bounds(draft: draft, selection: grid.sourceIDs.map { SketchRef($0, .entity) }) else { return }
+        let origin = (bounds.minimum + bounds.maximum) / 2
+        let color = style.count.opacity(document.sketchPattern?.previewIsCurrent == true ? 0.85 : 0.4)
+        func arrow(_ delta: Point2) {
+            let length = simd_length(delta)
+            guard length * plane.scale > 18 else { return }
+            let axis = delta / length, normal = Point2(-axis.y, axis.x)
+            let tip = origin + delta / 2, base = tip - axis * (6 / plane.scale)
+            let wing = normal * (4 / plane.scale)
+            let shaft = Path { $0.addLines([plane.screen(origin), plane.screen(origin + delta)]) }
+            let head = Path { $0.addLines([plane.screen(base + wing), plane.screen(tip), plane.screen(base - wing)]) }
+            context.stroke(shaft, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            context.stroke(head, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        }
+        if grid.columns > 1 { arrow(grid.offset(row: 0, column: 1)) }
+        if grid.rows > 1 { arrow(grid.offset(row: 1, column: 0)) }
     }
 
     private func drawCircularPatternGuide(_ pattern: SketchCircularPattern, in draft: SketchDraft, plane: Paper, context: GraphicsContext) {
@@ -5011,9 +5051,11 @@ struct SketchInspector: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Sketch Patterns").font(.subheadline.weight(.semibold))
                 ForEach(Array(rectangular.enumerated()), id: \.element.id) { index, link in
-                    linkedOperationRow("\(link.columns) × \(link.rows) Rectangular", icon: SketchPatternDraft.Kind.rectangular.symbol,
+                    let angle = link.angle == 0 && session.dimensionFormulas[.pattern(link.id, .gridAngle)] == nil
+                        ? "" : " · \(LengthUnit.formatAngle(link.angle))"
+                    linkedOperationRow("\(link.columns) × \(link.rows) Rectangular\(angle)", icon: SketchPatternDraft.Kind.rectangular.symbol,
                                        editHelp: "Edit the sketch pattern",
-                                       editAccessibility: "Edit Pattern \(index + 1), \(link.columns) columns, \(link.rows) rows",
+                                       editAccessibility: "Edit Pattern \(index + 1), \(link.columns) columns, \(link.rows) rows\(angle)",
                                        editDisabled: !document.canEditSketchPattern,
                                        menuAccessibility: "Pattern actions \(index + 1)", menuDisabled: !document.canEditSketchPattern,
                                        detachDisabled: !link.outputIDs.isSubset(of: active),

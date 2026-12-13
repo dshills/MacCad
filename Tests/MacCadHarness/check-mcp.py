@@ -219,6 +219,7 @@ def check(client, scratch):
     check_formula_functions(client, scratch)
     check_move_bodies(client, scratch)
     check_sketch_patterns(client, scratch)
+    check_sketch_grid_angle(client, scratch)
     check_sketch_mirror(client, scratch)
     check_sketch_outline(client, scratch)
     check_sketch_transforms(client, scratch)
@@ -1149,6 +1150,7 @@ def check_sketch_patterns(client, scratch):
     sketch = plan["results"][1]["featureID"]
     a, b = plan["results"][2]["patterns"]
     assert len(a["copyIDs"]) == len(b["copyIDs"]) == 5
+    assert a["angleDegrees"] == 0 and "angleDegrees" not in b
     volume(call("apply_plan", planId=plan["planId"]), 6, 6)
     volume(edit("set_parameters", parameters=params(9)), 9, 6)
     baseline = call("get_model")
@@ -1182,6 +1184,68 @@ def check_sketch_patterns(client, scratch):
     reopened = client.call("open_document", path=path)
     volume(reopened, 9, 1)
     client.call("close_document", document=reopened["id"])
+
+
+def check_sketch_grid_angle(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def slant(angle):
+        return [dict(name="slant", kind="angle", formula=dict(text=f"{angle} deg", lengthUnit="mm"))]
+
+    layout = dict(columns=2, rows=2, columnSpacing=10, rowSpacing=-8)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=slant(15))},
+        {"command": "maccad_create_sketch_geometry", "as": "vents", "arguments": dict(plane="XY",
+            entities=[dict(id="bar", type="line", start=[2, 3], end=[5, 3])])},
+        {"command": "maccad_edit_sketch_geometry", "arguments": dict(sketch="$vents", edits=[
+            dict(type="rectangularPattern", entities=["$vents.entityIDs.bar"], layout=dict(layout, angleDegrees="slant"))])}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = ready["results"][1]["featureID"]
+    grid, = ready["results"][2]["patterns"]
+    assert math.isclose(grid["angleDegrees"], 15) and grid["layout"]["angleDegrees"] == "slant"
+    call("apply_plan", planId=ready["planId"])
+
+    def check(degrees, spacing, binding="slant"):
+        record, = call("get_sketch", sketch=sketch, list="patterns", entity=grid["copyIDs"][1])["items"]
+        assert record["patternID"] == grid["patternID"] and record["copyIDs"] == grid["copyIDs"]
+        assert math.isclose(record["angleDegrees"], degrees) and record["layout"]["angleDegrees"] == binding
+        edges = {item["id"]: item["localMM"] for item in call("get_sketch", sketch=sketch)["items"]}
+        c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        for edge, (dx, dy) in zip(grid["sourceIDs"] + grid["copyIDs"], [(0, 0), (spacing, 0), (0, -8), (spacing, -8)]):
+            x, y = 2 + c*dx - s*dy, 3 + s*dx + c*dy
+            assert math.dist(edges[edge]["start"], [x, y]) < 1e-6
+            assert math.dist(edges[edge]["end"], [x + 3, y]) < 1e-6
+
+    def edit(status="ready", **updates):
+        revision = call("get_model")["document"]["revision"]
+        replace = dict(type="rectangularPattern", patternID=grid["patternID"], layout=dict(layout, **updates))
+        trial = call("edit_sketch_geometry", revision=revision, sketch=sketch, edits=[replace])
+        plan = wait_for_plan(client, doc, trial, status)
+        if status == "ready":
+            return call("apply_plan", planId=plan["planId"])
+
+    check(15, 10)
+    edit("failed", angleDegrees="3 mm")
+    edit("failed", angleDegrees=-361)
+    changed = edit(columnSpacing=12)  # A four-field layout keeps both the angle and its formula.
+    check(15, 12)
+    call("set_parameters", revision=changed["revision"], parameters=slant(0))
+    check(0, 12)
+    path = str(scratch / "Grid angle.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    call("set_parameters", revision=opened["revision"], parameters=slant(-15))
+    check(-15, 12)
+    fixed = edit(angleDegrees=90)
+    call("set_parameters", revision=fixed["revision"], parameters=slant(45))
+    check(90, 10, binding=90)
+    call("save_document")
+    call("close_document")
 
 
 def check_sketch_mirror(client, scratch):

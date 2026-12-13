@@ -174,7 +174,7 @@ struct CommandSearch: View {
             case .sketchMove: Spec("Move Sketch Curves", "translate reposition shift offset selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchMove() }
             case .sketchRotate: Spec("Rotate Sketch Curves", "turn spin angle pivot selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchRotation() }
             case .sketchScale: Spec("Scale Sketch Curves", "resize shrink enlarge uniform factor pivot selected profile geometry", { $0.canBeginSketchMove ? nil : "Select whole curves in Sketch Select" }) { $0.beginSketchScale() }
-            case .sketchPattern: Spec("Rectangular Sketch Pattern", "array repeat grid rows columns selected profile curves", needPattern) { $0.beginSketchPattern() }
+            case .sketchPattern: Spec("Rectangular Sketch Pattern", "array repeat grid angle angled rotated rows columns signed spacing parallel selected profile curves", needPattern) { $0.beginSketchPattern() }
             case .sketchCircularPattern: Spec("Circular Sketch Pattern", "array repeat polar radial bolt sweep selected profile curves", needPattern) { $0.beginSketchCircularPattern() }
             case .sketchOutline: Spec("Offset Outline", "sketch profile contour inset outset inward outward wall rim", { $0.canBeginSketchOutline ? nil : "Draw a closed boundary in the sketch" }) { $0.beginSketchOutline() }
             case .sketchFillet: Spec("Sketch Fillet", "round radius corner tangent sketch profile", { $0.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchFillet() }

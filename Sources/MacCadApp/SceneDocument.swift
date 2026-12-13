@@ -7222,7 +7222,7 @@ final class SceneDocument: ObservableObject {
         let selection = selectedSketchCurveIDs, sources = sketch.draft.entities.map(\.id).filter(selection.contains)
         let step = Dimensions.format(15, unit: unit)
         showSketchPattern(.init(linkID: CADID(), sources: sources, editing: false, kind: kind,
-                                fields: [.columns: "2", .rows: "2", .columnSpacing: step, .rowSpacing: step,
+                                fields: [.columns: "2", .rows: "2", .columnSpacing: step, .rowSpacing: step, .gridAngle: "0",
                                          .instances: "6", .centerX: "0", .centerY: "0", .sweep: "360"]))
     }
 
@@ -7292,9 +7292,12 @@ final class SceneDocument: ObservableObject {
             var proposed = source, values: [SketchPatternDimension: Double] = [:]
             for field in pattern.kind.dimensions {
                 let key = SketchDimensionField.pattern(pattern.linkID, field), text = pattern.fields[field, default: ""]
+                // Editing the angle after switching units must preserve both original
+                // distances and the units and bindings of untouched spacing formulas.
+                let formula = source.dimensionFormulas[key]
                 let input: SketchDimensionInput = if let value = field.storedValue(in: source.draft, patternID: pattern.linkID),
-                                                     source.dimensionFormulas[key] == nil, text == field.text(value, unit: unit) {
-                    .init(value: value)
+                                                     text == (formula?.localized() ?? field.text(value, unit: unit)) {
+                    .init(value: value, formula: formula)
                 } else { try SketchDimensionInput(text, kind: field.parameterKind, unit: unit, parameters: parameters) }
                 values[field] = input.value; proposed.dimensionFormulas[key] = input.formula
             }
@@ -7307,7 +7310,8 @@ final class SceneDocument: ObservableObject {
                         throw SketchError.invalid("Enter whole numbers for columns and rows.")
                     }
                     let link = try SketchRectangularPattern(id: id, sourceIDs: sources, columns: columns, rows: rows,
-                        columnSpacing: resolved[.columnSpacing, default: .nan], rowSpacing: resolved[.rowSpacing, default: .nan])
+                        columnSpacing: resolved[.columnSpacing, default: .nan], rowSpacing: resolved[.rowSpacing, default: .nan],
+                        angle: resolved[.gridAngle, default: .nan])
                     return (try draft.settingRectangularPattern(link), link.outputIDs)
                 case .circular:
                     guard let count = Int(exactly: resolved[.instances, default: .nan]) else {

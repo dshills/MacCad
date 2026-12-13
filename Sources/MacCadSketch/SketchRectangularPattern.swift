@@ -11,6 +11,7 @@ private func validatePatternSources(_ sourceIDs: [CADID], copiesPerSource: Int) 
 /// Repeats the selected curves over a signed grid. The origin cell is the source.
 public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendable, SketchCopyLink {
     public static let positionRange = 2...100
+    public static let angleRange = (-2 * Double.pi)...(2 * Double.pi)
     public static let maximumCurveCount = 2_048
 
     struct Copy: Equatable, Sendable { let id: CADID, sourceID: CADID; let row: Int, column: Int }
@@ -19,13 +20,15 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
     public let sourceIDs: [CADID]
     public let columns: Int, rows: Int
     public let columnSpacing: Double, rowSpacing: Double
+    /// Signed grid rotation from sketch +X in radians. Copies remain parallel to the seed.
+    public let angle: Double
     let copies: [Copy]
     var copyCount: Int { copies.count }
     public let outputIDs: Set<CADID>
     public var activeOutputIDs: [CADID] { copies.map(\.id) }
 
     public init(id: CADID = CADID(), sourceIDs: [CADID], columns: Int, rows: Int,
-                columnSpacing: Double, rowSpacing: Double) throws {
+                columnSpacing: Double, rowSpacing: Double, angle: Double = 0) throws {
         let limit = Self.positionRange.upperBound
         guard (1...limit).contains(columns), (1...limit).contains(rows), Self.positionRange.contains(columns * rows) else {
             throw SketchError.invalid("Use 2 to \(limit) total sketch pattern positions, including the source.")
@@ -39,8 +42,12 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
                 throw SketchError.invalid("Enter a signed spacing of 0.001 to 200,000 mm for each repeated direction.")
             }
         }
+        guard Self.angleRange.contains(angle) else {
+            throw SketchError.invalid("Enter a grid angle from −360° to 360°.")
+        }
         self.id = id; self.sourceIDs = sourceIDs; self.columns = columns; self.rows = rows
         self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing
+        self.angle = angle
         var copies: [Copy] = []
         copies.reserveCapacity(copyCount * sourceIDs.count)
         for row in 0..<rows {
@@ -59,7 +66,13 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
         copies.first { $0.sourceID == sourceID && $0.row == row && $0.column == column }?.id
     }
 
-    private enum CodingKeys: String, CodingKey, CaseIterable { case id, sourceIDs, columns, rows, columnSpacing, rowSpacing }
+    /// Translation relative to the source at row zero, column zero.
+    public func offset(row: Int, column: Int) -> Point2 {
+        let step = Point2(Double(column) * columnSpacing, Double(row) * rowSpacing)
+        return angle == 0 ? step : SketchRotation(angle: angle, pivot: .zero).point(step)
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case id, sourceIDs, columns, rows, columnSpacing, rowSpacing, angle }
     private static let allowedKeys = Set(CodingKeys.allCases.map(\.rawValue))
 
     public init(from decoder: Decoder) throws {
@@ -67,7 +80,19 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
         try object.requireKeys(Self.allowedKeys)
         try self.init(id: object.field("id"), sourceIDs: object.field("sourceIDs"),
                       columns: object.field("columns"), rows: object.field("rows"),
-                      columnSpacing: object.field("columnSpacing"), rowSpacing: object.field("rowSpacing"))
+                      columnSpacing: object.field("columnSpacing"), rowSpacing: object.field("rowSpacing"),
+                      angle: object.contains("angle") ? object.field("angle") : 0)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: CodingKeys.self)
+        try object.encode(id, forKey: .id)
+        try object.encode(sourceIDs, forKey: .sourceIDs)
+        try object.encode(columns, forKey: .columns)
+        try object.encode(rows, forKey: .rows)
+        try object.encode(columnSpacing, forKey: .columnSpacing)
+        try object.encode(rowSpacing, forKey: .rowSpacing)
+        if angle != 0 { try object.encode(angle, forKey: .angle) }
     }
 }
 
@@ -336,7 +361,7 @@ extension SketchDraft {
         }
         for pattern in rectangularPatterns {
             for copy in pattern.copies {
-                let offset = Point2(Double(copy.column) * pattern.columnSpacing, Double(copy.row) * pattern.rowSpacing)
+                let offset = pattern.offset(row: copy.row, column: copy.column)
                 try appendCopy(copy.id, of: copy.sourceID, named: "The pattern copy at column \(copy.column + 1), row \(copy.row + 1)") {
                     $0.translated(by: offset)
                 }

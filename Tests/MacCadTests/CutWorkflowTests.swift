@@ -1466,6 +1466,61 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(pick(allowedFaces: [entry.key]), "The raised step must still obscure the seat in an oblique view.")
     }
 
+    @MainActor func testSketchGridAngleKeepsSignedSpacingAndParallelCopiesThroughZero() async throws {
+        let history = makeHistory()
+        try await setParameters([.init(name: "pitch", kind: .length, formula: .init("12 mm", unit: .mm)),
+                                 .init(name: "grid_turn", kind: .angle, formula: .init("90 deg", unit: .mm))], in: history)
+        var source = SketchDraft()
+        let edges = try source.rectangle(Point2(20, 20), Point2(24, 22), dimensioned: true)
+        let profile = try await add(Feature.sketch(source), to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(profile.id)
+        doc.selectAllSketchCurves()
+        let command = try XCTUnwrap(CommandSearch.Command.search("grid angle", in: doc).defaultCommand)
+        XCTAssertEqual(command, .sketchPattern)
+        command.run(in: doc)
+        let id = try XCTUnwrap(doc.sketchPattern?.linkID)
+        doc.setSketchPatternField(.columnSpacing, text: "2 - pitch")
+        doc.setSketchPatternField(.rowSpacing, text: "6")
+        func checkPreview(_ angle: String, delta: Point2) async throws -> CADID {
+            doc.setSketchPatternField(.gridAngle, text: angle)
+            doc.previewSketchPattern()
+            await doc.waitUntilIdle()
+            XCTAssertTrue(doc.canApplySketchPattern, doc.error ?? "")
+            let draft = try XCTUnwrap(doc.sketchPattern?.preview?.session.draft)
+            let grid = try XCTUnwrap(draft.rectangularPatterns.first)
+            XCTAssertEqual(grid.id, id)
+            let edge = try XCTUnwrap(grid.outputID(sourceID: edges[0], row: 1, column: 1))
+            assertDistance(try XCTUnwrap(draft.point(SketchRef(edge, .start))), Point2(20, 20) + delta)
+            assertDistance(try XCTUnwrap(draft.point(SketchRef(edge, .end))), Point2(24, 20) + delta)
+            return edge
+        }
+        let copy = try await checkPreview("grid_turn", delta: Point2(-6, -10))
+        doc.applySketchPattern()
+        await doc.finishSketchAndWait()
+        doc.setUnits(.inch)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(doc.unit, .inch)
+        doc.editFeature(profile.id)
+        doc.editSketchPattern(id)
+        XCTAssertEqual(doc.sketchPattern?.fields[.gridAngle], "grid_turn")
+        let zero = try await checkPreview("grid_turn - 90 deg", delta: Point2(-10, 6))
+        XCTAssertEqual(zero, copy)
+        doc.applySketchPattern()
+        XCTAssertNotNil(doc.sketch?.dimensionFormulas[.pattern(id, .gridAngle)])
+        XCTAssertEqual(doc.sketch?.dimensionFormulas[.pattern(id, .columnSpacing)]?.lengthUnit, .mm)
+        doc.editSketchPattern(id)
+        let reverse = try await checkPreview("-grid_turn", delta: Point2(6, 10))
+        XCTAssertEqual(reverse, copy)
+        doc.applySketchPattern()
+        await doc.finishSketchAndWait()
+        let grid = try XCTUnwrap(doc.part.sketches[profile.id]?.solution.sketch.rectangularPatterns.first)
+        XCTAssertEqual(grid.angle, -.pi / 2, accuracy: 1e-12)
+        XCTAssertEqual(grid.columnSpacing, -10)
+        XCTAssertEqual(grid.rowSpacing, 6)
+    }
+
     @MainActor func testSketchPatternLayoutPicksTheSolvedCenterAndCommitsTheShownPattern() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)

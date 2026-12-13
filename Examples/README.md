@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Keep slots horizontal along a slope | [Tilt Rukbat’s vents](#196-rukbat-vent-panel) | [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) |
 | Mesh helical planets inside a ring | [Reverse Dabih’s chevrons](#195-dabih-planetary-drive) | [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) |
 | Cut square-ended mortises close together | [Change Saiph’s cutter](#194-saiph-mortise-plate) | [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) |
 | Vary the width between a hexagon and a circle | [Open Sabik’s throat](#193-sabik-venturi) | [Paired loft guides](../docs/solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides) |
@@ -2456,3 +2457,15 @@ Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutt
 | [![The brass sun and blue ring turn opposite ways at the middle](screenshots/195-dabih-25.png)](screenshots/195-dabih-25.png) | [![The same teeth reverse their lean while the end faces stay aligned](screenshots/195-dabih-reverse.png)](screenshots/195-dabih-reverse.png) |
 
 Open a copy and recall **Teeth**. In **Model → Parameters…**, change `helix` from **25°** to **−25°**, then **Preview** and **Apply**. Follow one blue tooth halfway down the inside wall. Its bend reverses, while its ends stay put. Check **Ring** against **Planet** for about **0.116 mm** clearance in either pose. Recall **Drive** for the full assembly.
+
+### 196 Rukbat Vent Panel
+
+[Editable vent panel](196%20Rukbat%20Vent%20Panel.maccad) · [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) · [MCP](../docs/mcp.md#rotate-a-rectangular-sketch-pattern)
+
+[![Rukbat console with a cobalt vent panel and three rotary controls](screenshots/196-rukbat.png)](screenshots/196-rukbat.png)
+
+| +15° on the left | −15° on the left |
+| --- | --- |
+| [![Two rows of vents rise toward the center](screenshots/196-rukbat-15.png)](screenshots/196-rukbat-15.png) | [![The vent banks slope down toward the center](screenshots/196-rukbat-reverse.png)](screenshots/196-rukbat-reverse.png) |
+
+Open a copy and recall **Vents**. In **Model → Parameters…**, set `slant` to **0°** and choose **Preview**. The two banks line up. Enter **−15°**, then **Preview** and **Apply**. The rows now slope down toward the center, while all 32 slots stay horizontal. Recall **Console** for the angled view.

@@ -5,8 +5,8 @@ import simd
 
 extension MacCadMCP {
     static var inspectSketchTool: Tool {
-        tool("get_sketch", "Inspect a solved sketch in the document or a staged plan. Returns degrees of freedom, world frame and a page of entities (default) or constraints. Use entity to isolate one curve or its constraints. Coordinates in mm, angles in degrees. Set expectedDegreesOfFreedom to stop a plan on an unexpected solve.",
-             ["sketch": string, "list": choice(["entities", "constraints"]), "entity": string,
+        tool("get_sketch", "Inspect a solved sketch in the document or a staged plan. Returns degrees of freedom, world frame and a page of entities (default), constraints or linked patterns. Use entity to isolate one curve, its constraints or its patterns. Patterns return reusable layout values including formula strings and the solved angleDegrees for rectangular grids. Coordinates in mm, angles in degrees. Set expectedDegreesOfFreedom to stop a plan on an unexpected solve.",
+             ["sketch": string, "list": choice(["entities", "constraints", "patterns"]), "entity": string,
               "offset": integer, "limit": integer, "expectedDegreesOfFreedom": integer],
              requiring: ["sketch"], readOnly: true)
     }
@@ -47,6 +47,10 @@ extension MacCadMCP {
                 item["linkedOutput"] = generated.contains(entity.id)
                 return item
             }
+        } else if list == "patterns" {
+            let patterns = sketchPatternEntries(draft, expressions: feature.expressions, entity: entity)
+            total = patterns.count
+            items = Array(patterns.dropFirst(min(offset, total)).prefix(limit))
         } else {
             let constraints = draft.constraints.filter { constraint in
                 entity == nil || constraint.refs.contains { $0.entityId == entity }
@@ -66,6 +70,37 @@ extension MacCadMCP {
                 "status": solved.solution.status.rawValue, "degreesOfFreedom": freedom,
                 "entityCount": draft.entities.count, "constraintCount": draft.constraints.count,
                 "list": list, "offset": offset, "total": total, "items": items]
+    }
+
+    func sketchPatternEntries(_ draft: SketchDraft, expressions: [FeatureExpression], entity: CADID? = nil) -> [Object] {
+        var bindings: [CADID: [String: String]] = [:]
+        for expression in expressions {
+            if case .sketchDimension(.pattern(let id, let field)) = expression.field {
+                bindings[id, default: [:]][Self.sketchLayoutKey(field)] = expression.formula.text
+            }
+        }
+        func entry(_ id: CADID, _ type: String, sources: [CADID], copies: [CADID], layout: Object) -> Object? {
+            if let entity, !sources.contains(entity), !copies.contains(entity) { return nil }
+            var values = layout
+            if let formulas = bindings[id] {
+                for (key, text) in formulas { values[key] = text }
+            }
+            var result: Object = ["patternID": id.description, "type": type, "layout": values,
+                                  "sourceIDs": sources.map(\.description), "copyIDs": copies.map(\.description)]
+            result["angleDegrees"] = layout["angleDegrees"]
+            return result
+        }
+        let grids = draft.rectangularPatterns.compactMap { grid in
+            entry(grid.id, "rectangularPattern", sources: grid.sourceIDs, copies: grid.activeOutputIDs,
+                  layout: ["columns": grid.columns, "rows": grid.rows, "columnSpacing": grid.columnSpacing,
+                           "rowSpacing": grid.rowSpacing, "angleDegrees": grid.angle * 180 / .pi])
+        }
+        let orbits = draft.circularPatterns.compactMap { orbit in
+            entry(orbit.id, "circularPattern", sources: orbit.sourceIDs, copies: orbit.activeOutputIDs,
+                  layout: ["instances": orbit.count, "centerX": orbit.center.x, "centerY": orbit.center.y,
+                           "sweep": orbit.sweep * 180 / .pi])
+        }
+        return grids + orbits
     }
 
     private func solvedCurve(_ entity: SketchEntity, frame: SketchFrame) -> Object {

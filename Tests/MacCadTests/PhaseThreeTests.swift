@@ -17636,6 +17636,104 @@ final class PhaseThreeTests: XCTestCase {
         document.cancelSketchEditing()
     }
 
+    func testRectangularSketchPatternGridAnglePreservesSignedSpacingAndOrientation() throws {
+        let edge = SketchEntity(.line(Point2(7, 7), Point2(11, 7)))
+        let arc = SketchEntity(.arc(center: Point2(11, 8), radius: 1, startAngle: -.pi / 2, sweep: .pi))
+        let anchor = SketchEntity(.point(Point2(7, 8)), construction: true)
+        let draft = SketchDraft(entities: [edge, arc, anchor]), id = CADID()
+        func pattern(_ angle: Double) throws -> SketchRectangularPattern {
+            try SketchRectangularPattern(id: id, sourceIDs: draft.entities.map(\.id), columns: 3, rows: 2,
+                                         columnSpacing: -10, rowSpacing: 5, angle: angle)
+        }
+        let base = try pattern(0), rotated = try pattern(atan2(4.0, 3.0))
+        let first = try draft.settingRectangularPattern(base)
+        let result = try first.settingRectangularPattern(rotated)
+        XCTAssertEqual(base.activeOutputIDs, rotated.activeOutputIDs)
+        XCTAssertEqual(result.entities.prefix(3).map(\.curve), draft.entities.map(\.curve))
+        // The columns advance by (−6, −8), rows by (−4, 3).
+        let delta = Point2(-16, -13)
+        assertDistance(rotated.offset(row: 1, column: 2), delta, accuracy: 1e-10)
+        let copyID = try XCTUnwrap(rotated.outputID(sourceID: arc.id, row: 1, column: 2))
+        let copy = try XCTUnwrap(result.entities.first { $0.id == copyID })
+        guard case .arc(let center, let radius, let start, let sweep) = copy.curve else { return XCTFail("Missing arc.") }
+        assertDistance(center, Point2(11, 8) + delta, accuracy: 1e-10)
+        XCTAssertEqual(radius, 1)
+        XCTAssertEqual(start, -.pi / 2)
+        XCTAssertEqual(sweep, .pi)
+        let quarter = try pattern(-.pi / 2)
+        let turned = try result.settingRectangularPattern(quarter)
+        for source in draft.entities {
+            let output = try XCTUnwrap(base.outputID(sourceID: source.id, row: 1, column: 1))
+            let moved = try XCTUnwrap(turned.entities.first { $0.id == output })
+            XCTAssertEqual(moved.curve, source.curve.translated(by: Point2(5, 10)))
+            XCTAssertEqual(moved.construction, source.construction)
+        }
+        for angle in [-2 * Double.pi, 2 * Double.pi] {
+            XCTAssertEqual(try first.settingRectangularPattern(pattern(angle)).entities, first.entities)
+        }
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = try encoder.encode(base)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("angle"))
+        XCTAssertEqual(try decoder.decode(SketchRectangularPattern.self, from: legacy), base)
+        XCTAssertEqual(try decoder.decode(SketchRectangularPattern.self, from: encoder.encode(rotated)), rotated)
+        for angle in [-7.0, 7, .infinity, .nan] { XCTAssertThrowsError(try pattern(angle)) }
+        var conflict = first
+        conflict.entities.append(SketchEntity(edge.curve.translated(by: Point2(0, 10))))
+        XCTAssertThrowsError(try conflict.settingRectangularPattern(quarter)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("column 2, row 1"))
+        }
+        XCTAssertEqual(conflict.rectangularPatterns, [base])
+    }
+
+    @MainActor func testRectangularSketchPatternGridAngleSurvivesZeroAndNativeInsertion() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(60, 60), thickness: 5)
+        func parameter(_ angle: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "grid_turn", kind: .angle, formula: .init("\(angle) deg", unit: .mm))
+        }
+        try await setParameters([parameter(90)], in: history)
+        var draft = SketchDraft()
+        let seed = try draft.positionedCircle(center: Point2(15, 15), radius: 2)
+        let fixed = try draft.positionedCircle(center: Point2(45, 45), radius: 2)
+        let driven = try SketchRectangularPattern(sourceIDs: [seed], columns: 2, rows: 1, columnSpacing: 10, rowSpacing: 0)
+        let literal = try SketchRectangularPattern(sourceIDs: [fixed], columns: 2, rows: 1, columnSpacing: 10,
+                                                   rowSpacing: 0, angle: -.pi / 2)
+        let field = ModelInputError.Field.sketchDimension(.pattern(driven.id, .gridAngle))
+        let sketch = try Feature.sketch(draft.settingRectangularPatterns([driven, literal]),
+                                        expressions: [.init(field: field, formula: .init("grid_turn", unit: .mm))])
+        let cut = Feature.extrude(sketch.id, distance: 5, mode: .cut, extent: .throughAll, extraInputs: [.target(stock.version)])
+        try await append([sketch, cut], to: history)
+        func check(_ part: PartEvaluation, layout: CADID, copies: [CADID], first: Point2) throws {
+            let solved = try XCTUnwrap(part.sketches[layout]).solution
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.sketch.rectangularPatterns.flatMap(\.activeOutputIDs), copies)
+            for (id, expected) in zip(copies, [first, Point2(45, 35)]) {
+                guard case .circle(let center, _)? = solved.sketch.entities.first(where: { $0.id == id })?.curve else {
+                    return XCTFail("Missing a linked circle.")
+                }
+                assertDistance(center, expected, accuracy: 1e-8)
+            }
+            let body = try firstBody(in: part)
+            XCTAssertEqual(body.scene.properties.volume, 18_000 - 80 * .pi, accuracy: 1e-6)
+        }
+        let ids = driven.activeOutputIDs + literal.activeOutputIDs
+        try check(history.current, layout: sketch.id, copies: ids, first: Point2(15, 25))
+        try await setParameters([parameter(0)], in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Turned grid.maccad")
+        try check(saved, layout: sketch.id, copies: ids, first: Point2(25, 15))
+        let destination = makeHistory()
+        try destination.commit(await destination.prepareNativeInsertion(saved, selection: .all))
+        let inserted = try XCTUnwrap(destination.current.package.manifest.features.first { !$0.expressions.isEmpty })
+        guard case .sketch(let layout) = inserted.parameters else { return XCTFail("Lost grid formula.") }
+        let grid = try XCTUnwrap(layout.rectangularPatterns.first)
+        XCTAssertEqual(inserted.expressions.first?.field, .sketchDimension(.pattern(grid.id, .gridAngle)))
+        XCTAssertNotEqual(grid.id, driven.id)
+        let copiedIDs = layout.rectangularPatterns.flatMap(\.activeOutputIDs)
+        XCTAssertEqual(copiedIDs.count, 2)
+        XCTAssertTrue(Set(ids).isDisjoint(with: copiedIDs))
+        try await setParameters([parameter(-90)], in: destination, checkDownstream: true)
+        try check(destination.current, layout: inserted.id, copies: copiedIDs, first: Point2(15, 5))
+    }
+
     @MainActor func testRectangularSketchPatternReplaysNamedCountsAndSpacingIntoOneThroughCut() async throws {
         let history = makeHistory(), outline = try Feature.rectSketch(.zero, Point2(60, 40), name: "Stock outline")
         let stock = Feature.extrude(outline.id, distance: 10, name: "Stock")
@@ -17824,6 +17922,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         document.setSketchPatternField(.columnSpacing, text: "20 mm")
         document.setSketchPatternField(.columns, text: "3")
+        document.setSketchPatternField(.gridAngle, text: "-90 deg")
         let revisedPreview = try await waitForObservation("automatic sketch grid uses the final counts and spacing", timeout: .seconds(5)) {
             document.canApplySketchPattern ? document.sketchPattern?.preview : nil
         }
@@ -17832,6 +17931,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(revised.entities.count, 6)
         XCTAssertEqual(revisedLink.id, link.id)
         XCTAssertEqual(revisedLink.columnSpacing, 20)
+        XCTAssertEqual(revisedLink.angle, -.pi / 2, accuracy: 1e-10)
         XCTAssertTrue(link.outputIDs.isSubset(of: revisedLink.outputIDs))
         document.applySketchPattern()
         XCTAssertNil(document.sketchPattern)
@@ -17849,7 +17949,13 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a 3 × 1 grid.")
         let reedited = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
         XCTAssertEqual(reedited.rectangularPatterns.first?.id, revisedLink.id)
+        XCTAssertEqual(reedited.rectangularPatterns.first?.angle, revisedLink.angle)
         XCTAssertEqual(reedited.entities.count, 3)
+        document.setSketchPatternField(.gridAngle, text: "-361 deg")
+        document.previewSketchPattern()
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplySketchPattern)
+        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, reedited)
         document.cancelCommand()
         XCTAssertNil(document.sketchPattern)
         XCTAssertEqual(document.sketch?.draft, revised)
