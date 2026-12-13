@@ -1,12 +1,14 @@
 # MacCad
 
-**Open-source parametric CAD for the Mac.** Design a planetary gearbox, check the gap between meshing teeth, and send a dimensioned drawing to the shop. Your sketches, assembly and drawing layouts live in one editable file.
+**Make Beautiful Things**
+
+MacCad is open-source parametric CAD for the Mac. Shape a part from a sketch, check its fit in an assembly, and light it in Photo Studio. Your model, saved views and shop drawings live in one editable file.
 
 **[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.5.0](docs/whats-new.md) · [Explore 164 editable models](Examples/README.md)
 
 [![Solstice R9 in MacCad Photo Studio. Nine finned cylinders and paired copper pipes surround a cobalt crankcase and brass cam ring.](docs/screenshots/solstice-r9.png)](docs/screenshots/solstice-r9.png)
 
-**Nine cylinders. 249 solids. One edit.** In [Solstice R9](Examples/README.md#20-solstice-r9), increase the pipe wall from 1.4 to 1.8 mm. All 18 bores narrow together while the outside diameters stay fixed. MacCad rendered [all three views](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways) from the same editable model.
+**Recreate this view.** Open [Solstice R9](Examples/README.md#20-solstice-r9) and choose **Saved Views → 10 · Brass and cobalt**. MacCad restores the camera, softbox lighting and midnight backdrop. Explore [all three views](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways) of the same 249 solids, then change `tube_wall` from 1.4 to 1.8 mm to thicken all 18 copper pipes.
 
 | Pull the cylinders away from the pistons | Cut through the engine in Blueprint |
 | --- | --- |

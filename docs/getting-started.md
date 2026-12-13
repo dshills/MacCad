@@ -10,14 +10,26 @@
 
 ## Open an example
 
+Start with **Almach Twin Helix**. One dimension changes the silhouette of both windings. The copper and silver tubes keep the same bore and height as they flare outward.
+
+| 32 mm crown | 108 mm crown |
+| --- | --- |
+| ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
+
 The models are a separate download. For MacCad 0.5.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.5.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
-3. Repeat with **108 mm**. Both tubes flare outward. Compare your result with the [before and after images](whats-new.md#wind-a-spring-or-tube).
+3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
 If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.5.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+
+### Light the twin helix
+
+In the Solid toolbar, choose **Views → Photo Studio**, then **Preset → Showcase**. Rotate the light and watch the bright bands travel along the windings. Try an angle where the highlights separate the two tubes as they cross.
+
+Use **Saved Views** to keep the composition. Choose **File → Export Viewport PNG…** to share the image. [Explore Photo Studio lighting and materials](inspection-and-exchange.md#photo-studio)
 
 ## Choose tabs and a theme
 

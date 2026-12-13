@@ -14,6 +14,8 @@ Look for ways to make Photo Studio lighting, reflections, and shadows more reali
 
 ## MacCad documentation
 
+MacCad’s project tagline is **Make Beautiful Things**. Use it on the project overview. Carry that idea into the guides by showing what readers can make, then giving them a concrete way to change the model or recreate the view.
+
 Keep `README.md` short with the project overview, quick start, guide links, and representative screenshots. Put feature instructions and details in the appropriate guide under `docs/`. Link any new guide from the README.
 
 ## CAD feature examples
