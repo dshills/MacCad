@@ -489,7 +489,7 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 **Enclosure** is the default method. It recognizes common stock shapes and gives you separate control of the floor.
 
-1. Choose **Model → Shell** on a convex polygonal, rounded-rectangle, circular or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
+1. Choose **Model → Shell** on a convex polygonal, rounded-rectangle, circular or obround prism without internal openings. Shell also accepts uniformly drafted convex polygons, tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
@@ -498,6 +498,12 @@ While replacing either face, the viewport shows the bodies in their input positi
 Choose **Enclosure** on a straight prism with 3 to 16 sides. The outline can have unequal edges. Each corner must turn outward and each inset edge must still be at least 0.001 mm long. Pick either end of the extrusion. On imported STEP stock, choose the planar end face. Use **Wall Thickness** to offset every side inward, then set a separate **Floor Thickness** to control the depth from the opening.
 
 Try [Apis](../Examples/README.md#110-apis-honeycomb-cassette). A 34 mm hexagon with 1.5 mm walls gives a 31 mm opening across the flats. With a height of 32 mm, an 18 mm floor leaves 14 mm of usable depth.
+
+### Keep a normal wall on a tapered polygon
+
+Set **Draft Angle** when extruding a convex polygon. Use **Enclosure** and pick the small or large end. MacCad offsets each sloping face by the wall thickness measured perpendicular to that face. A cross section parallel to the opening shows a slightly larger inset. The floor is measured along the extrusion direction.
+
+Use a single draft angle with 3 to 16 sides. Both ends must retain the same set of straight edges. Check the narrow end of the cavity when increasing the wall or changing draft. In [Pleiades](../Examples/README.md#111-pleiades-optical-array), preview a change from −12° to 6° to reverse the taper on all seven hoods.
 
 ### Shell a solid with General Offset
 

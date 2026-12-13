@@ -7120,6 +7120,38 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testTaperedPolygonShellKeepsNormalWallAndIndependentFloorOnBothEnds() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        var draft = SketchDraft()
+        try draft.positionedRegularPolygon(center: Point2(32, -9), radius: 16 / cos(.pi / 6), sides: 6, orientation: .vertexRight)
+        let sketch = Feature.sketch(draft)
+        let tool = Feature(.extrude(try .init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
+        try await append([sketch, tool], to: history)
+        let stock = try firstBody(in: history), version = stock.version
+        let caps = history.current.shellOpenings(for: version)
+        let factor = 6 * tan(Double.pi / 6)
+        func frustum(_ a: Double, _ b: Double, _ height: Double) -> Double {
+            factor * height * (a * a + a * b + b * b) / 3
+        }
+        let initial = frustum(16, 11, 20), offset = 2 * hypot(1.0, 0.25)
+        let shell = Feature(.shell(try .init(thickness: 2, floorThickness: 4)),
+                            inputs: [.target(version), .face(version, try XCTUnwrap(caps.end))])
+        try await append(shell, to: history)
+        let result = try firstBody(in: history)
+        assertSolid(result.scene.properties, volume: initial - frustum(11 - offset, 15 - offset, 16))
+        let cut = try await service.section(of: result.scene.solid, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(cut).area, factor * (169 - pow(13 - offset, 2)), accuracy: 1e-5)
+        try await editFeature(shell.id, in: history) {
+            $0.inputs = [.target(version), .face(version, try XCTUnwrap(caps.start))]
+        }
+        let reopened = try await roundTrip(history, named: "Drafted hexagon.maccad")
+        let reverse = try firstBody(in: reopened)
+        assertSolid(reverse.scene.properties, volume: initial - frustum(16 - offset, 12 - offset, 16))
+        XCTAssertEqual(reverse.id, stock.id)
+        let faces = try await service.shellFaceOpenings(of: stock.scene.solid)
+        XCTAssertEqual(faces.filter { abs($0.normal.z) > 0.999 }.count, 2)
+    }
+
     @MainActor func testConvexPrismShellUsesNormalThicknessAndIndependentFloorOnEitherCap() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let sketch = Feature.sketch(.polygon([.zero, Point2(16, 0), Point2(0, 12)]))

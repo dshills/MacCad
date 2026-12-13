@@ -8064,11 +8064,15 @@ bool shellCapMatches(const TopoDS_Shape &face, const gp_Pnt &location, const gp_
 struct PolygonShell {
     ConvexOutline outline;
     std::vector<std::string> sides;
+    double slope = 0;
     double area(double inset = 0) const { return outline.areaAt(inset); }
+    double volume(double start, double end, double depth) const {
+        return depth * (area(start) + 4 * area((start + end) / 2) + area(end)) / 6;
+    }
 };
 
 std::optional<PolygonShell> polygonShell(const ShellBoundary &boundary) {
-    if (!boundary.prismatic || !boundary.rounds.empty()) { return std::nullopt; }
+    if (!boundary.rounds.empty()) { return std::nullopt; }
     std::vector<MCGCurve> edges;
     for (const auto &side : boundary.lines) { edges.push_back(lineCurve(side.first, side.last)); }
     auto outline = convexOutline(edges.data(), edges.size());
@@ -8148,6 +8152,39 @@ bool shellRoundWallMatches(const BRepAdaptor_Surface &surface, const gp_Pnt &cen
     // Opposite signs would cross the apex rather than span one tapered wall.
     return std::signbit(first) == std::signbit(last) && std::abs(std::abs(first) - firstRadius) <= precision
         && std::abs(std::abs(last) - lastRadius) <= precision;
+}
+
+// A uniformly drafted polygon has one signed parallel offset between
+// caps. Match both ends of every wall before applying that offset inside.
+std::optional<PolygonShell> draftedPolygonShell(const MCGShape &stock, const ShellTopology &topology,
+                                               const ShellSection &section, const TopoDS_Face &opposite,
+                                               const std::optional<ShellBoundary> &other, double depth) {
+    const auto *polygon = std::get_if<PolygonShell>(&section);
+    if (!polygon || !other || !other->rounds.empty()) { return std::nullopt; }
+    const auto &vertices = polygon->outline.vertices;
+    const size_t count = vertices.size();
+    if (other->lines.size() != count || other->walls.size() != count ||
+        topology.faces.Extent() != static_cast<int>(count + 2)) { return std::nullopt; }
+    double inset = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto &key = polygon->sides[i];
+        const auto wall = resolve(&stock, TopAbs_FACE, key.c_str());
+        const auto edge = std::find_if(other->lines.begin(), other->lines.end(), [&](const auto &s) { return s.source == key; });
+        if (!wall || edge == other->lines.end() || shapeCount(*wall, TopAbs_WIRE) != 1 ||
+            BRepAdaptor_Surface(TopoDS::Face(*wall)).GetType() != GeomAbs_Plane) { return std::nullopt; }
+        if (i == 0) {
+            const gp_Vec2d side(vertices[0].point, vertices[1].point);
+            const auto normal = gp_Vec2d(-side.Y(), side.X()).Normalized();
+            inset = normal.Dot(gp_Vec2d(vertices[0].point, edge->first)) / normal.Dot(vertices[0].inset);
+            if (!std::isfinite(inset) || inset > polygon->outline.maxInset + 1e-9) { return std::nullopt; }
+        }
+        if (!shellEndsMatch(edge->first, edge->last, polygon->outline.vertex(i, inset),
+                            polygon->outline.vertex((i + 1) % count, inset))) { return std::nullopt; }
+    }
+    if (!shellCapAreaMatches(opposite, polygon->area(inset))) { return std::nullopt; }
+    auto result = *polygon;
+    result.slope = inset / depth;
+    return result;
 }
 
 std::optional<TaperedShellOutline> taperedShellOutline(const MCGShape &stock, const ShellTopology &topology,
@@ -8241,7 +8278,8 @@ MCGStatus authoredShellOpening(const MCGShape &stock, const ShellTopology &topol
     if (!boundary->prismatic) {
         const auto tapered = existingShellOpening(stock, topology, topology.faces.FindIndex(cap), volume);
         if (!tapered || (!std::holds_alternative<TaperedShellOutline>(tapered->section)
-                         && !std::holds_alternative<ConicalShellOutline>(tapered->section))) { return unsupported; }
+                         && !std::holds_alternative<ConicalShellOutline>(tapered->section)
+                         && !std::holds_alternative<PolygonShell>(tapered->section))) { return unsupported; }
         plan = *tapered;
         return status();
     }
@@ -8292,6 +8330,9 @@ std::optional<ShellOpeningPlan> existingShellOpening(const MCGShape &stock, cons
             } else if (const auto cone = conicalShellOutline(stock, topology, *section, opposite, oppositeBoundary, basis, *depth)) {
                 expectedVolume = circularFrustumVolume(cone->openingRadius, cone->oppositeRadius, *depth);
                 result = *cone;
+            } else if (const auto polygon = draftedPolygonShell(stock, topology, *section, opposite, oppositeBoundary, *depth)) {
+                expectedVolume = polygon->volume(0, polygon->slope * *depth, *depth);
+                result = *polygon;
             } else {
                 continue;
             }
@@ -8359,6 +8400,34 @@ MCGStatus taperedShellCutter(const ShellOpeningPlan &opening, const ShellOutline
     return result;
 }
 
+MCGStatus polygonShellCutter(const ShellOpeningPlan &opening, const PolygonShell &polygon, double bottom, double top,
+                             double cavityDepth, double extra, const std::string &feature, MCGShape **out) {
+    const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the polygonal cavity.", MCG_INPUT_AMOUNT);
+    const gp_Vec outward(opening.outward);
+    const auto first = opening.basis.Translated(-outward * cavityDepth), last = opening.basis.Translated(outward * extra);
+    const size_t count = polygon.sides.size();
+    PolygonLoftRing low, high;
+    for (size_t i = 0; i < count; ++i) {
+        low.corners.push_back(shellPoint(first, polygon.outline.vertex(i, bottom)));
+        high.corners.push_back(shellPoint(last, polygon.outline.vertex(i, top)));
+    }
+    const auto floorFace = loftLoopCap<PolygonLoftRing>(gp_Pln(first), low, nullptr);
+    const auto endFace = loftLoopCap<PolygonLoftRing>(gp_Pln(last), high, nullptr);
+    if (floorFace.IsNull() || endFace.IsNull()) { return invalid; }
+    std::vector<AnalyticBoundaryFace> faces{{floorFace, subshapeKey("history", "shell-tool-floor", feature), 0},
+                                            {endFace, subshapeKey("history", "shell-tool-end", feature), 1}};
+    for (size_t i = 0; i < count; ++i) {
+        const auto j = (i + 1) % count;
+        const auto wall = loftQuadrilateral({low.corners[i], low.corners[j], high.corners[j], high.corners[i]});
+        if (wall.IsNull()) { return invalid; }
+        faces.push_back({wall, shellWallKey(feature, polygon.sides[i])});
+    }
+    auto status = finishAnalyticBody(faces, polygon.volume(bottom, top, cavityDepth + extra), "shell-tool",
+                                     feature.c_str(), out);
+    if (status.code != MCG_OK) { status.input = MCG_INPUT_AMOUNT; }
+    return status;
+}
+
 MCGStatus conicalShellCutter(const ShellOpeningPlan &opening, const gp_Pnt &floorCenter,
                              double floorRadius, double endRadius, double travel, const std::string &wallKey,
                              const std::string &feature, MCGShape **out) {
@@ -8409,7 +8478,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
         const auto existing = existingShellOpening(stock, topology, static_cast<uint32_t>(ordinal), before.volume);
         if (!existing) {
             return status(MCG_UNSUPPORTED_TOPOLOGY,
-                "Choose a planar end cap of a supported prism or tapered rectangular, rounded rectangular, or round solid.",
+                "Choose an end cap of a supported prism or a tapered polygonal, rounded rectangular or round solid.",
                 MCG_INPUT_SUPPORT);
         }
         opening = *existing;
@@ -8456,6 +8525,30 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
         }
         MCGShape *cutter = nullptr;
         const auto built = taperedShellCutter(opening, cavityFloor, overrun, cavityDepth, extra, feature, &cutter);
+        if (built.code != MCG_OK) { return built; }
+        tool.reset(cutter);
+    } else if (const auto *polygon = std::get_if<PolygonShell>(&opening.section); polygon && polygon->slope != 0) {
+        // Use the perpendicular distance to the sloped plane, not the
+        // amount the rim moves in the sketch plane.
+        const double mouth = wallThickness * std::hypot(1.0, polygon->slope);
+        const double bottom = mouth + cavityDepth * polygon->slope;
+        const double limit = polygon->outline.maxInset;
+        if (mouth > limit + 1e-9) { return collapsed; }
+        if (cavityDepth <= precision) { return collapsedFloor; }
+        if (bottom > limit + 1e-9) { return collapsed; }
+        double extra = std::min(1.0, wallThickness);
+        if (polygon->slope < 0) { extra = std::min(extra, (limit - mouth) / (-2 * polygon->slope)); }
+        if (extra <= precision) { return collapsed; }
+        expectedRemoval = polygon->volume(mouth, bottom, cavityDepth);
+        if (!std::isfinite(expectedRemoval)) { return collapsed; }
+        if (expectedRemoval <= minimumRemoval) { return collapsedFloor; }
+        for (const auto &side : polygon->sides) {
+            const auto key = shellWallKey(feature, side);
+            wallTags.emplace_back(key, key);
+        }
+        MCGShape *cutter = nullptr;
+        const auto built = polygonShellCutter(opening, *polygon, bottom, mouth - extra * polygon->slope,
+                                              cavityDepth, extra, feature, &cutter);
         if (built.code != MCG_OK) { return built; }
         tool.reset(cutter);
     } else if (const auto *cone = std::get_if<ConicalShellOutline>(&opening.section)) {

@@ -732,6 +732,8 @@ With a 3–16 sided convex prism as `$cell`, choose the start or end cap and bin
 {"command":"maccad_shell","arguments":{"opening":{"body":"$cell.bodyID","cap":"end"},"method":"enclosure","thickness":1.5,"floorThickness":3,"formulas":{"thickness":"web","floorThickness":"sole"}}}
 ```
 
+To follow a [uniform polygon taper](solid-modeling.md#keep-a-normal-wall-on-a-tapered-polygon), set `draftAngle` on the preceding extrusion. The same shell step works on either cap. In [Pleiades](../Examples/README.md#111-pleiades-optical-array), change the angle parameter `pull` from `-12 deg` to `6 deg` and compare the seven Z = 40 mm sections with `maccad_measure_section`.
+
 ### Edit an existing shell
 
 Call `maccad_edit_shell` with the current `document`, `revision` and Shell `featureID`. Supply only the settings you want to change. The original stock and output keep their identities.

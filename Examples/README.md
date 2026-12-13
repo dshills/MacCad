@@ -1325,3 +1325,13 @@ Choose **Top** and change `pull` from 9° to −4°. All twelve jaws flare at th
 | [![Nineteen hexagonal bins mounted in a circular tray](screenshots/110-apis-deep.png)](screenshots/110-apis-deep.png) | [![Top view of the thicker rims and raised floors](screenshots/110-apis-shallow.png)](screenshots/110-apis-shallow.png) |
 
 Change `sole` from 3 to 18 mm. All 19 floors rise by 15 mm. Change `web` from 1.5 to 4 mm to shrink the openings from 31 to 26 mm across the flats. Slice at Z = 10 mm to see solid floors, then move up to Z = 25 mm to see open cells.
+
+### 111 Pleiades Optical Array
+
+[Editable optical array](111%20Pleiades%20Optical%20Array.maccad) · [Keep a normal wall on a tapered polygon](../docs/solid-modeling.md#keep-a-normal-wall-on-a-tapered-polygon) · [MCP](../docs/mcp.md#give-a-polygonal-cell-a-separate-floor)
+
+| Flare · −12° | Inward taper · 6° |
+| --- | --- |
+| [![Seven flared octagonal hoods in the circular mount](screenshots/111-pleiades-flare.png)](screenshots/111-pleiades-flare.png) | [![Top view through the narrow octagonal openings](screenshots/111-pleiades-hood.png)](screenshots/111-pleiades-hood.png) |
+
+Change `pull` from −12° to 6°. The openings shrink from 56.44 to 27.30 mm across the inside flats. Slice through the central lens. The sloping walls stay 2.5 mm thick and the floor remains 9 mm above the mounting face.
