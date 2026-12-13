@@ -24,6 +24,7 @@ extension MacCadMCP {
 
     private static let rackFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "baseThickness": .rackBase,
+        "leftExtension": .rackLeftExtension, "rightExtension": .rackRightExtension,
         "toothThinning": .gearThinning, "travel": .rackTravel, "pressureAngleDegrees": .gearPressure
     ]
 
@@ -90,7 +91,11 @@ extension MacCadMCP {
         let base = GearRackParameters.baseThicknessRange, travel = GearRackParameters.travelRange
         arguments["baseThickness"] = ["type": "number", "minimum": base.lowerBound, "maximum": base.upperBound] as Object
         arguments["travel"] = ["type": "number", "minimum": travel.lowerBound, "maximum": travel.upperBound] as Object
-        return tool("gear_rack", "Preview a gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match both module and pressure angle on mating parts. The preview reports basePitchMM. baseThickness extends below the roots. Optional travel shifts the rack center along X. Optional toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Both default to zero. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
+        let limits = GearRackParameters.extensionRange
+        let extensionLength: Object = ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+        arguments["leftExtension"] = extensionLength
+        arguments["rightExtension"] = extensionLength
+        return tool("gear_rack", "Preview a gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match both module and pressure angle on mating parts. baseThickness extends below the roots. travel sets the X midpoint of the toothed span. leftExtension and rightExtension add plain mounting stock to the base along −X and +X without shifting teeth. toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Travel, both extensions and thinning default to zero. The preview reports basePitchMM, toothedLengthMM, overall lengthMM and signed leftEndMM and rightEndMM. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth", "baseThickness"])
     }
 
@@ -113,7 +118,9 @@ extension MacCadMCP {
         let rack = try GearRackParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), baseThickness: args.required("baseThickness"),
                                           toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0,
-                                          pressureAngleRadians: gearPressureAngle(args))
+                                          pressureAngleRadians: gearPressureAngle(args),
+                                          leftExtension: args.optional("leftExtension") ?? 0,
+                                          rightExtension: args.optional("rightExtension") ?? 0)
         return try hardwareFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
     }
 

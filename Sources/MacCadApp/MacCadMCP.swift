@@ -1924,7 +1924,12 @@ struct MacCadMCP {
             receipt["circularPitchMM"] = rack.circularPitch
             receipt["basePitchMM"] = rack.basePitch
             receipt["pitchToothThicknessMM"] = rack.pitchToothThickness
+            receipt["leftExtensionMM"] = rack.leftExtension
+            receipt["rightExtensionMM"] = rack.rightExtension
+            receipt["toothedLengthMM"] = rack.toothedLength
             receipt["lengthMM"] = rack.length
+            receipt["leftEndMM"] = rack.leftEnd
+            receipt["rightEndMM"] = rack.rightEnd
             receipt["overallHeightMM"] = rack.overallHeight
             receipt["pressureAngleDegrees"] = rack.pressureAngleRadians * 180 / .pi
         }

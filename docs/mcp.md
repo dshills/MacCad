@@ -48,7 +48,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
-| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -824,7 +824,7 @@ Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`.
 
 ### Create and edit a gear rack
 
-Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of its midpoint. With an even tooth count a gap sits at that midpoint.
+Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of the midpoint of the toothed span. With an even tooth count a gap sits at that midpoint.
 
 This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and share a 25° [pressure angle](#match-the-pressure-angle). The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
 
@@ -848,9 +848,30 @@ In the rack's result, `circularPitchMM` is π × module, about 6.2832 mm. The ra
 
 Both previews report `basePitchMM` of about 5.6945 mm. Change `mesh_angle` to 20° using `maccad_set_parameters`. The base pitch increases to about 5.9043 mm on both parts while the pinion stays at the same center distance.
 
-Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all seven input names. Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
+Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all rack dimensions, including [mounting extensions](#extend-a-gear-rack). Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
 
 To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
+
+#### Extend a gear rack
+
+Use `leftExtension` and `rightExtension` to leave flat stock for mounting holes beyond the teeth. Each adds 0–1,000 mm of base along −X or +X, respectively. Both default to zero. The teeth stay centered at `travel` even when one end is longer.
+
+Try these steps in an empty document. The middle tooth sits at X = 4 mm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"mount_pad","kind":"length","formula":{"text":"8 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_gear_rack","as":"rack","arguments":{
+    "teeth":9,"module":2,"faceWidth":8,"baseThickness":4,"travel":4,
+    "rightExtension":14,"formulas":{"leftExtension":"mount_pad"}}}
+]
+```
+
+The preview reports `leftExtensionMM` of 8 and `rightExtensionMM` of 14. The teeth span nine pitches, so `toothedLengthMM` is about 56.549 mm and the overall `lengthMM` is about 78.549 mm. The signed X limits are `leftEndMM` ≈ −32.274 and `rightEndMM` ≈ 46.274.
+
+After applying, change `mount_pad` to 18 mm. Only the left end moves, adding 10 × 4 × 8 = 320 mm³ of stock. To remove the extensions with `replace`, resend the full rack definition, omit both extension inputs and clear their formulas. Try the editable [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) to see the mounting stock on a finished part.
 
 ### Create and edit a helical coil
 

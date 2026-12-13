@@ -18,6 +18,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) combines [eight new finishes](solid-modeling.md#solid-appearance) on one dial. Recall its three Studio views to compare the brushed case, enamel ring and polished gears.
 - [Merak Fairing](../Examples/README.md#169-merak-fairing) pairs a Studio portrait with [Zebra Stripes](inspection-and-exchange.md#inspect-zebra-stripes). Rotate the bands to inspect changes in surface direction along the fairing.
 - [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
+- [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
 
 ## Check a planetary drive
 

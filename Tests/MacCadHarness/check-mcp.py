@@ -250,6 +250,7 @@ def check(client, scratch):
     check_gear_profile_shift(client, scratch)
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
+    check_gear_rack_extensions(client, scratch)
     check_gear_pressure_angle(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
@@ -3706,6 +3707,58 @@ def check_gear_rack(client, scratch):
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["type"] == "gearRack" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 6
     client.call("close_document", document=saved["id"])
+
+
+def check_gear_rack_extensions(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def pad(value):
+        return dict(name="mount_pad", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    rack = dict(teeth=9, module=2, faceWidth=8, baseThickness=4, travel=4)
+    for bad in [dict(leftExtension="-1 mm"), dict(rightExtension="1001 mm")]:
+        trial = call("gear_rack", revision=0, **rack, formulas=bad)
+        wait_for_plan(client, doc, trial, "failed")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[pad(12)])},
+        {"command": "maccad_gear_rack", "arguments": dict(rack, leftExtension=8, rightExtension=14)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    length = 18 * math.pi
+    left, right = 4 - length / 2, 4 + length / 2
+    assert record["leftExtensionMM"] == 8 and record["rightExtensionMM"] == 14
+    assert math.isclose(record["toothedLengthMM"], length) and math.isclose(record["lengthMM"], length + 22)
+    assert math.isclose(record["leftEndMM"], left - 8) and math.isclose(record["rightEndMM"], right + 14)
+    applied = call("apply_plan", planId=plan["planId"])
+    (stock,) = applied["bodies"]
+    assert_body_bounds(stock, [left - 8, -6.5, 0], [right + 14, 2, 8])
+
+    # The center tooth and its selection reference must stay put as one end grows.
+    def center_tip():
+        return call("get_topology", body=record["bodyID"], kind="face", expectedCount=1,
+                    filter=dict(surface="plane", nearPointMM=[4, 2, 4], withinMM=0.001))["items"][0]["selector"]
+
+    tip = center_tip()
+    preview = call("gear_rack", revision=applied["revision"], replace=record["featureID"], **rack,
+                   formulas=dict(leftExtension="mount_pad", rightExtension="14 mm"))
+    edit = wait_for_plan(client, doc, preview, "ready")
+    assert edit["results"][0]["leftExtensionMM"] == 12 and edit["results"][0]["rightExtensionMM"] == 14
+    call("apply_plan", planId=edit["planId"])
+    path = str(scratch / "Rack mounting extensions.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    (longer,) = call("set_parameters", revision=saved["revision"], parameters=[pad(18)])["bodies"]
+    assert longer["id"] == stock["id"] and longer["featureID"] == record["featureID"]
+    assert_body_bounds(longer, [left - 18, -6.5, 0], [right + 14, 2, 8])
+    assert math.isclose(longer["volumeMM3"] - stock["volumeMM3"], 10 * 4 * 8)
+    assert center_tip() == tip
+    call("save_document")
+    call("close_document")
 
 
 def check_gear_pressure_angle(client, scratch):

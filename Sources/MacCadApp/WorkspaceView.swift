@@ -2139,10 +2139,15 @@ struct WorkspaceView: View {
                     .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
                     .init("Travel", .length(p.travel), input: .rackTravel),
                     .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
+                    .init("Left Extension", .length(p.leftExtension), input: .rackLeftExtension),
+                    .init("Right Extension", .length(p.rightExtension), input: .rackRightExtension),
                     .init("Circular Pitch", .length(p.circularPitch)),
                     .init("Base Pitch", .length(p.basePitch)),
                     .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
-                    .init("Rack Length", .length(p.length)),
+                    .init("Toothed Length", .length(p.toothedLength)),
+                    .init("Overall Length", .length(p.length)),
+                    .init("Left End X", .length(p.leftEnd)),
+                    .init("Right End X", .length(p.rightEnd)),
                     .init("Overall Height", .length(p.overallHeight))]
         case .helicalCoil(let p):
             let section = ModelCommand.CoilSection(p)
@@ -6239,7 +6244,15 @@ private struct ModelingInspectorView: View {
             toothThinningField
             labeledDimension("Travel (\(unit.rawValue))", label: "Rack travel", input: .rackTravel, maxWidth: 130)
                 .help("Move the rack along X. One circular pitch moves the rack by one tooth.")
-            Text("Travel sets the center’s X coordinate. The pitch line stays at Y = 0 and the teeth point along +Y.")
+            Text("Travel sets the X coordinate of the tooth run’s center. The pitch line stays at Y = 0 and the teeth point along +Y.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("Mounting Extensions").font(.subheadline.weight(.medium))
+            labeledDimension("Left Extension (\(unit.rawValue))", label: "Left extension", input: .rackLeftExtension, maxWidth: 130)
+                .help("Extend the base toward −X. Enter 0 for no extension.")
+            labeledDimension("Right Extension (\(unit.rawValue))", label: "Right extension", input: .rackRightExtension, maxWidth: 130)
+                .help("Extend the base toward +X. Enter 0 for no extension.")
+            Text("Add flat mounting surfaces at tooth-root height. The teeth stay in place.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             switch result {
@@ -6248,9 +6261,12 @@ private struct ModelingInspectorView: View {
                     LabeledContent("Circular Pitch", value: unit.formatEditableLength(rack.circularPitch))
                     LabeledContent("Base Pitch", value: unit.formatEditableLength(rack.basePitch))
                     LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(rack.pitchToothThickness))
-                    LabeledContent("Rack Length", value: unit.formatEditableLength(rack.length))
+                    LabeledContent("Toothed Length", value: unit.formatEditableLength(rack.toothedLength))
+                    LabeledContent("Overall Length", value: unit.formatEditableLength(rack.length))
+                    LabeledContent("Left End X", value: unit.formatEditableLength(rack.leftEnd))
+                    LabeledContent("Right End X", value: unit.formatEditableLength(rack.rightEnd))
                     LabeledContent("Overall Height", value: unit.formatEditableLength(rack.overallHeight))
-                    LabeledContent("Rack Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
+                    LabeledContent("Tooth Run Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
                 }.font(.caption).monospacedDigit()
             case .failure(let error):
                 if document.inputIssue == nil {

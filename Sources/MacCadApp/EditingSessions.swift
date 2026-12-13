@@ -46,7 +46,8 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .rackBase, .rackTravel,
+             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure,
+             .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilStripThickness, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
         }
@@ -1549,6 +1550,8 @@ struct ModelCommand: Equatable {
     var gearProfileShift: String { get { fields[.gearProfileShift] } set { fields[.gearProfileShift] = newValue } }
     var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
     var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
+    var rackLeftExtension: String { get { fields[.rackLeftExtension] } set { fields[.rackLeftExtension] = newValue } }
+    var rackRightExtension: String { get { fields[.rackRightExtension] } set { fields[.rackRightExtension] = newValue } }
 
     var gearTeethRange: ClosedRange<Int> {
         if kind == .gearRack { return GearRackParameters.teethRange }
@@ -1617,6 +1620,8 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.baseThickness ?? 6, for: .rackBase, unit: unit)
         fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
         fields.setLoaded(parameters?.travel ?? 0, for: .rackTravel, unit: unit)
+        fields.setLoaded(parameters?.leftExtension ?? 0, for: .rackLeftExtension, unit: unit)
+        fields.setLoaded(parameters?.rightExtension ?? 0, for: .rackRightExtension, unit: unit)
         fields.setLoaded(parameters?.pressureAngleRadians ?? GearRackParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
     }
@@ -1628,7 +1633,9 @@ struct ModelCommand: Equatable {
                                baseThickness: dimensionValue(.rackBase, unit: unit),
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
                                travel: dimensionValue(.rackTravel, unit: unit),
-                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit))
+                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
+                               leftExtension: dimensionValue(.rackLeftExtension, unit: unit),
+                               rightExtension: dimensionValue(.rackRightExtension, unit: unit))
     }
 
     var coilDiameter: String { get { fields[.coilDiameter] } set { fields[.coilDiameter] = newValue } }
@@ -3378,6 +3385,9 @@ struct ModelNumericInput {
         case .rackTravel:
             guard command.kind == .gearRack else { return nil }
             self.init(field, .length, GearRackParameters.travelRange)
+        case .rackLeftExtension, .rackRightExtension:
+            guard command.kind == .gearRack else { return nil }
+            self.init(field, .length, GearRackParameters.extensionRange)
         case .nutClearance:
             guard command.kind == .matchingNut else { return nil }
             self.init(field, .length, MatchingNutParameters.clearanceRange)

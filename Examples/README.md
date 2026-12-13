@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
 | Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
 | Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
 | Change a part family | [Compare Atlas configurations](#25-atlas-radial-cooler) | [Skip two Libra sockets](#leave-two-sockets-empty) |
@@ -2123,3 +2124,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Saved Views → Three degree check**. From left to right the outside walls have **+8°, +4°, +1.5°, −4° and −8°** draft. Look for two teal walls, one amber and two coral.
 2. Raise **Draft Angle** from **3°** to **6°**. The middle three walls turn amber. Change **Pull Direction** to **−Z** and watch the outer two exchange colors. These controls only change the inspection.
 3. Return to the model. In **Model → Parameters…**, set `middle_angle` to **7°**. Recall **Three degree check** again. The middle boss now narrows toward the top and its outer wall turns teal. The straight bore remains amber.
+
+### 171 Rasalas Rack Slide
+
+[Editable slide](171%20Rasalas%20Rack%20Slide.maccad) · [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) · [MCP](../docs/mcp.md#extend-a-gear-rack)
+
+| 26 mm right extension | 42 mm right extension |
+| --- | --- |
+| [![A bronze pinion driving a titanium rack with a short mounting slot](screenshots/171-rasalas.png)](screenshots/171-rasalas.png) | [![The right mounting slot grows while the left round hole stays put](screenshots/171-rasalas-extended.png)](screenshots/171-rasalas-extended.png) |
+
+1. Open a copy and recall **Rack and pinion**. Find the round hole at the left end and the slot on the right.
+2. In **Model → Parameters…**, change `right_pad` from **26 mm** to **42 mm**. The rack and the slot grow 16 mm to the right. The left end stays at **−68.265 mm**. Check **Travel rack** against **Drive pinion** for about **0.075 mm** clearance in both positions.
+3. Set `stroke` to **6 mm**. Now both ends move 6 mm to the right, the screw seats follow, and the pinion turns about **14.32°**.

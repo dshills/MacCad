@@ -9,6 +9,7 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
     public static let faceWidthRange = SpurGearParameters.faceWidthRange
     public static let baseThicknessRange = 0.1...1000.0
     public static let travelRange = -10_000.0...10_000.0
+    public static let extensionRange = 0.0...1000.0
     public static let pressureAngle = SpurGearParameters.pressureAngle
     public static let pressureAngleRange = SpurGearParameters.pressureAngleRange
 
@@ -19,18 +20,25 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
     public let baseThickness: Double
     /// Total width removed from each tooth at the pitch line.
     public let toothThinning: Double
-    /// Signed X coordinate of the rack midpoint, in millimeters.
+    /// Signed X coordinate of the toothed span's midpoint, in millimeters.
     public let travel: Double
     public let pressureAngleRadians: Double
+    /// Extra backing beyond the toothed span at the left (−X) and right (+X) ends.
+    public let leftExtension: Double
+    public let rightExtension: Double
 
     public var circularPitch: Double { .pi * module }
     public var basePitch: Double { circularPitch * cos(pressureAngleRadians) }
-    public var length: Double { Double(teeth) * circularPitch }
+    public var toothedLength: Double { Double(teeth) * circularPitch }
+    public var length: Double { toothedLength + leftExtension + rightExtension }
+    public var leftEnd: Double { travel - toothedLength / 2 - leftExtension }
+    public var rightEnd: Double { travel + toothedLength / 2 + rightExtension }
     public var overallHeight: Double { baseThickness + 2.25 * module }
     public var pitchToothThickness: Double { circularPitch / 2 - toothThinning }
 
     public init(teeth: Int, module: Double, faceWidth: Double, baseThickness: Double,
-                toothThinning: Double = 0, travel: Double = 0, pressureAngleRadians: Double = Self.pressureAngle) throws {
+                toothThinning: Double = 0, travel: Double = 0, pressureAngleRadians: Double = Self.pressureAngle,
+                leftExtension: Double = 0, rightExtension: Double = 0) throws {
         guard Self.teethRange.contains(teeth) else {
             throw ModelInputError("Choose 2 to 120 rack teeth.", fields: .gearTeeth)
         }
@@ -44,8 +52,11 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
         self.travel = try requireInRange(travel, Self.travelRange, "Enter travel from −10,000 to 10,000 mm.", fields: .rackTravel)
         self.pressureAngleRadians = try requireInRange(pressureAngleRadians, Self.pressureAngleRange,
                                                       "Enter a pressure angle from 14.5° to 25°.", fields: .gearPressure)
-        // The limiting widths are the tip and either end land, which is
-        // half of a normal root gap.
+        self.leftExtension = try requireInRange(leftExtension, Self.extensionRange,
+                                               "Enter a left extension from 0 to 1,000 mm.", fields: .rackLeftExtension)
+        self.rightExtension = try requireInRange(rightExtension, Self.extensionRange,
+                                                "Enter a right extension from 0 to 1,000 mm.", fields: .rackRightExtension)
+        // Check each tip and the unextended end land, half of a normal root gap.
         let slope = tan(pressureAngleRadians), minimum = SketchConstraint.linearDimensionRange.lowerBound
         guard pitchToothThickness - 2 * module * slope >= minimum,
               (circularPitch - pitchToothThickness) / 2 - 1.25 * module * slope >= minimum else {
@@ -56,11 +67,13 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "baseThickness", "toothThinning",
-                                                           "travel", "pressureAngleRadians"])
+                                                           "travel", "pressureAngleRadians", "leftExtension", "rightExtension"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"), faceWidth: object.get("faceWidth"),
                       baseThickness: object.get("baseThickness"), toothThinning: object.getPresent("toothThinning") ?? 0,
                       travel: object.getPresent("travel") ?? 0,
-                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle)
+                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
+                      leftExtension: object.getPresent("leftExtension") ?? 0,
+                      rightExtension: object.getPresent("rightExtension") ?? 0)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -72,11 +85,15 @@ public struct GearRackParameters: Codable, Equatable, Sendable {
         if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
         if travel != 0 { try object.encode(travel, forKey: "travel") }
         if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
+        if leftExtension != 0 { try object.encode(leftExtension, forKey: "leftExtension") }
+        if rightExtension != 0 { try object.encode(rightExtension, forKey: "rightExtension") }
     }
 
     func profile(id: CADID) throws -> SketchDraft {
         let root = -1.25 * module, tip = module, bottom = root - baseThickness
-        let left = travel - length / 2, right = travel + length / 2
+        // Lengthen the existing lands, preserving every tooth and reference
+        // even when either extension returns to zero.
+        let left = leftEnd, right = rightEnd
         let slope = tan(pressureAngleRadians)
         let halfRoot = pitchToothThickness / 2 - root * slope
         let halfTip = pitchToothThickness / 2 - tip * slope
