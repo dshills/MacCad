@@ -735,9 +735,11 @@ The flat DXF uses four lines per sharp window. The [Lyric controller](../Example
 
 Open **Sheet Metal → Punches…**, add a punch and choose **Edge notch**. Under **From**, select **Near** (Y = 0) or **Far** (Y = sheet width). **Along** locates the center of the mouth. **Span / Length** sets the opening along that edge. **Width** sets how far it cuts into the sheet.
 
+Set **Diameter** to 0 for square corners, or enter a corner diameter for two tangent arcs. For a U-slot, set the diameter equal to the notch length. For example, a 12 mm opening with diameter 6 mm has two R3 corners and a 6 mm flat bottom. Diameter 12 mm replaces the flat with a single R6 semicircle. Leave at least 0.01 mm of straight side before each arc and at least 0.02 mm of bottom between separate arcs.
+
 Use **Repeat…** to create one row along the edge. Set a column count and signed pitch, leave the grid angle at zero and skip positions as needed. Keep the corners 0.01 mm from bend tangencies, adjacent cuts and the opposite edge. Length and depth each need at least 0.02 mm.
 
-On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the three cut sides. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
+On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the straight sides and the bottom. Rounded notches retain circular arcs in both flat exports. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
 
 ### Inspect the blank layout
 

@@ -1327,15 +1327,15 @@ Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) o
 
 ### Cut notches along a sheet edge
 
-Use `kind: "notch"`, `across: 0` and `diameter: 0`. Set `acrossFrom` to `near` or `far`. The opening is centered at `along`. Set its length along the edge with `windowLength` and depth into the sheet with `windowWidth`. Omit rotation. A single unrotated row can have a signed pitch and skipped columns.
+Use `kind: "notch"` and `across: 0`. Set `diameter` to 0 for square corners, to the corner diameter for a rounded recess, or to `windowLength` for a U-slot. Set `acrossFrom` to `near` or `far`. The opening is centered at `along`. Set its length along the edge with `windowLength` and depth into the sheet with `windowWidth`. Omit rotation. A single unrotated row can have a signed pitch and skipped columns.
 
-For the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
+For the square version of the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
 
 ```json
 {"run":1,"along":14,"across":0,"acrossFrom":"far","kind":"notch","diameter":0,"windowLength":12,"windowWidth":"notch_depth","grid":{"columns":8,"rows":1,"alongPitch":20}}
 ```
 
-`maccad_get_sheet_metal` reports the mouth midpoint in `flatCenter`. Each far-edge Y follows the sheet width. Edit the pattern with `maccad_edit_sheet_metal` using its seed ID. Both flat exports include each notch in the perimeter.
+`maccad_get_sheet_metal` reports the mouth midpoint in `flatCenter`. Each far-edge Y follows the sheet width. Edit the pattern with `maccad_edit_sheet_metal` using its seed ID. Both flat exports include each notch in the perimeter. In Aurora, set the named length `corner_diameter` to 12 mm. Both rows now use R6 semicircles. The DXF contains 16 notch arcs and 22 arcs from enclosed slots.
 
 ### Reference punch edges
 

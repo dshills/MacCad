@@ -26,7 +26,7 @@ struct SheetBlankLayout: View {
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep"
+                shape = punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
                     : "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
@@ -121,8 +121,21 @@ struct SheetBlankLayout: View {
     }
 
     private func draw(_ context: inout GraphicsContext, _ map: Map) {
-        var blank = Path()
-        blank.addLines(sheet.blankPerimeter.map { map.point($0) })
+        func outline(_ edges: [Curve]) -> Path {
+            var path = Path()
+            if let start = edges.first?.point(.start) { path.move(to: map.point(start)) }
+            for edge in edges {
+                switch edge {
+                case .line(_, let end): path.addLine(to: map.point(end))
+                case let .arc(center, radius, start, sweep):
+                    path.addRelativeArc(center: map.point(center), radius: radius * map.scale,
+                                        startAngle: .radians(-start), delta: .radians(-sweep))
+                default: break
+                }
+            }
+            return path
+        }
+        var blank = outline(sheet.blankPerimeter)
         blank.closeSubpath()
         context.fill(blank, with: .color(.blue.opacity(0.19)))
         context.stroke(blank, with: .color(.white.opacity(0.88)), lineWidth: 1.3)
@@ -150,12 +163,7 @@ struct SheetBlankLayout: View {
             let cut = sheet.cutouts[i]
             let ring: Path
             if cut.kind == .notch {
-                let dx = cut.halfSpan.x * map.scale
-                let y = p.y + (center.y == 0 ? -1 : 1) * cut.halfSpan.y * map.scale
-                var notch = Path()
-                notch.addLines([CGPoint(x: p.x - dx, y: p.y), CGPoint(x: p.x - dx, y: y),
-                                CGPoint(x: p.x + dx, y: y), CGPoint(x: p.x + dx, y: p.y)])
-                ring = notch
+                ring = outline(cut.notchEdges(at: center))
             } else if cut.kind == .hexagon {
                 var polygon = Path()
                 polygon.addLines(cut.hexagonOffsets.map { map.point(center + $0) })

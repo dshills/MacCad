@@ -172,7 +172,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
             case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
             // The notch tool straddles an edge. Only the inside half cuts stock.
-            case .notch: Point2((windowLength ?? 0) / 2, windowWidth ?? 0)
+            case .notch: Point2(((windowLength ?? 0) - diameter) / 2, (windowWidth ?? 0) - cornerRadius)
             case .window: Point2(((windowLength ?? diameter) - diameter) / 2, ((windowWidth ?? diameter) - diameter) / 2)
             }
         }
@@ -259,6 +259,28 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             return min(nearest(self, other, -delta), nearest(other, self, delta)) - radii
         }
 
+        /// The path starts on the left at the near edge and on the right
+        /// at the far edge. Both recesses turn clockwise in sheet coordinates.
+        public func notchEdges(at center: Point2) -> [Curve] {
+            guard kind == .notch else { return [] }
+            let sign: Double = center.y == 0 ? 1 : -1
+            let r = cornerRadius, h = halfSpan
+            let entry = center - Point2(sign * (h.x + r), 0)
+            let exit = center + Point2(sign * (h.x + r), 0)
+            let rise = Point2(0, sign * h.y)
+            let a = entry + rise, b = exit + rise
+            if r == 0 { return [.line(entry, a), .line(a, b), .line(b, exit)] }
+            let angle: Double = sign > 0 ? .pi : 0
+            if h.x == 0 {
+                return [.line(entry, a), .arc(center: center + rise, radius: r, startAngle: angle, sweep: -.pi), .line(b, exit)]
+            }
+            let first = a + Point2(sign * r, 0), last = b - Point2(sign * r, 0)
+            let offset = Point2(0, sign * r)
+            return [.line(entry, a), .arc(center: first, radius: r, startAngle: angle, sweep: -.pi / 2),
+                    .line(first + offset, last + offset),
+                    .arc(center: last, radius: r, startAngle: angle - .pi / 2, sweep: -.pi / 2), .line(b, exit)]
+        }
+
         func boundary(at center: Point2) -> [Curve] {
             let r = cornerRadius
             if kind == .hexagon {
@@ -269,7 +291,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             func rotated(_ p: Point2) -> Point2 { Self.rotate(p, by: rotation) }
             let diagonal = rotated(halfSpan)
             let a = center - diagonal, b = center + diagonal
-            if kind == .window || kind == .notch {
+            if kind == .window || (kind == .notch && halfSpan.x > 0) {
                 let opposite = rotated(Point2(halfSpan.x, -halfSpan.y))
                 let c = center + opposite, d = center - opposite
                 if r == 0 { return [.line(a, c), .line(c, b), .line(b, d), .line(d, a)] }
@@ -525,9 +547,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 throw ModelInputError("Choose an existing straight run for each punch.", fields: .profile)
             }
             if seed.kind == .notch {
-                guard seed.across == 0, seed.diameter == 0, seed.degrees == 0,
+                guard seed.across == 0, seed.degrees == 0,
                       seed.ring == nil, seed.grid?.rows ?? 1 == 1, seed.grid?.angle ?? 0 == 0 else {
-                    throw ModelInputError("For an edge notch use zero across, diameter and turn. Repeat only along the run in one unrotated row.", fields: .profile)
+                    throw ModelInputError("For an edge notch use zero across and turn. Repeat only along the run in one unrotated row.", fields: .profile)
                 }
             }
             let i = seed.run - 1
@@ -537,8 +559,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         for (i, punch) in cutouts.enumerated() {
             if punch.kind == .notch {
                 guard let length = punch.windowLength, let depth = punch.windowWidth,
-                      length >= 0.02, depth >= 0.02, depth <= width - 0.01 else {
-                    throw ModelInputError("Use a notch length and depth of at least 0.02 mm. Keep 0.01 mm of stock at the opposite edge.", fields: .profile)
+                      length >= 0.02, depth >= 0.02, depth <= width - 0.01,
+                      depth >= punch.cornerRadius + 0.01,
+                      length == punch.diameter || length >= punch.diameter + 0.02 else {
+                    throw ModelInputError("Leave 0.01 mm at each straight side and the opposite edge. For a U-slot set the diameter equal to the notch length. Otherwise leave at least 0.02 mm of straight bottom.", fields: .profile)
                 }
             } else if punch.kind == .window {
                 guard let length = punch.windowLength, let width = punch.windowWidth,
@@ -714,7 +738,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let shapeKey = punch.centerDistance != nil ? "slot" : punch.kind.rawValue
             let entities = punch.boundary(at: center).enumerated().map { index, curve in
                 // Preserve the four straight wall references when the corner arcs disappear.
-                let slot = punch.kind == .window && punch.diameter == 0 ? 2 * index : index
+                let slot: Int
+                if punch.kind == .notch && punch.diameter > 0 {
+                    // Existing square notches name the four flats 0...3.
+                    // A full semicircle replaces both arcs and the base.
+                    slot = punch.halfSpan.x == 0 ? [1, 8, 3, 9][index] : [0, 4, 1, 5, 2, 6, 3, 7][index]
+                } else {
+                    slot = punch.kind == .window && punch.diameter == 0 ? 2 * index : index
+                }
                 return SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/\(shapeKey)/\(slot)"))
             }
             // Stop at the two skins so a close return flange cannot be punched through as well.
@@ -727,21 +758,30 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         return try await geometry.cut(body.solid, with: tools)
     }
 
-    /// Follow the two long edges in opposite directions. The three sides
-    /// of each notch replace the span at its mouth in the outer cut.
-    public var blankPerimeter: [Point2] {
-        let openings = zip(cutouts, flatPunchCenters).filter { $0.0.kind == .notch }.sorted { $0.1.x < $1.1.x }
-        func edge(_ y: Double, inward: Double) -> [Point2] {
-            var points = [Point2(0, y)]
-            for (notch, center) in openings where center.y == y {
-                let left = center.x - notch.halfSpan.x, right = center.x + notch.halfSpan.x
-                let base = y + inward * notch.halfSpan.y
-                points += [Point2(left, y), Point2(left, base), Point2(right, base), Point2(right, y)]
-            }
-            points.append(Point2(flatLength, y))
-            return points
+    /// Trace the perimeter counterclockwise. A notch replaces the span
+    /// at its mouth, including any tangent corner arcs in the same chain.
+    public var blankPerimeter: [Curve] {
+        let openings = zip(cutouts, flatPunchCenters).filter { $0.0.kind == .notch }
+        let length = flatLength
+        var current = Point2.zero, curves: [Curve] = []
+        func line(to point: Point2) {
+            curves.append(.line(current, point))
+            current = point
         }
-        return edge(0, inward: 1) + edge(width, inward: -1).reversed()
+        for far in [false, true] {
+            let y = far ? width : 0
+            let row = openings.filter { $0.1.y == y }.sorted { far ? $0.1.x > $1.1.x : $0.1.x < $1.1.x }
+            for (notch, center) in row {
+                let path = notch.notchEdges(at: center)
+                guard let start = path.first?.point(.start), let end = path.last?.point(.end) else { continue }
+                line(to: start)
+                curves += path
+                current = end
+            }
+            line(to: Point2(far ? 0 : length, y))
+            line(to: Point2(far ? 0 : length, far ? 0 : width))
+        }
+        return curves
     }
 
     /// Physical millimeter units. SVG's vertical axis runs down from the top of the sheet.
@@ -754,9 +794,19 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         let corners = blankPerimeter
         if corners.count == 4 {
             lines.append(#"<rect x="0" y="0" width="\#(length)" height="\#(width)"/>"#)
-        } else {
-            let points = corners.map { "\($0.x),\(width - $0.y)" }.joined(separator: " ")
+        } else if corners.allSatisfy({ $0.kind == .line }) {
+            let points = corners.compactMap { $0.point(.start) }.map { "\($0.x),\(width - $0.y)" }.joined(separator: " ")
             lines.append(#"<polygon points="\#(points)"/>"#)
+        } else {
+            var path = "M 0 \(width)"
+            for curve in corners {
+                guard let end = curve.point(.end) else { continue }
+                if case .arc(_, let radius, _, _) = curve {
+                    path += " A \(radius) \(radius) 0 0 1"
+                } else { path += " L" }
+                path += " \(end.x) \(width - end.y)"
+            }
+            lines.append(#"<path d="\#(path) Z"/>"#)
         }
         for (punch, center) in zip(cutouts, flatPunchCenters) where punch.kind != .notch {
             let radius = punch.cornerRadius
@@ -790,9 +840,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     }
 
     public func flatDXF(includeBends: Bool) throws -> Data {
-        let corners = blankPerimeter
-        var curves = corners.indices.map { Curve.line(corners[$0], corners[($0 + 1) % corners.count]) }
-        var layers = Array(repeating: SketchDXF.Layer.cut, count: corners.count)
+        var curves = blankPerimeter
+        var layers = Array(repeating: SketchDXF.Layer.cut, count: curves.count)
         for (punch, center) in zip(cutouts, flatPunchCenters) where punch.kind != .notch {
             let outline = punch.boundary(at: center)
             curves += outline

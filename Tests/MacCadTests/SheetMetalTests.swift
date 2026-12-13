@@ -331,7 +331,7 @@ final class SheetMetalTests: XCTestCase {
         let replay = try await roundTrip(history, named: "Notched blank.maccad")
         XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, 2 * (60 * sheet.flatLength - 172), accuracy: 1e-5)
         XCTAssertEqual(flat.flatPunchCenters.map(\.y), [0, 0, 60])
-        let corners = flat.blankPerimeter
+        let corners = flat.blankPerimeter.compactMap { $0.point(.start) }
         XCTAssertEqual(corners.count, 16)
         let area = corners.indices.reduce(0.0) { sum, i in
             let a = corners[i], b = corners[(i + 1) % corners.count]
@@ -354,6 +354,44 @@ final class SheetMetalTests: XCTestCase {
         draft.punches[0].rows = 2
         draft.punches[0].acrossPitch = "20"
         XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+    }
+
+    @MainActor func testRoundedEdgeNotchesShareSideReferencesAndExportTrueArcs() async throws {
+        func sheet(_ diameter: Double) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 52, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                runs: [30, 36], bendDegrees: [90], punches: [
+                    .init(run: 1, along: 15, across: 0, diameter: diameter, kind: .notch,
+                          windowLength: 12, windowWidth: 16),
+                    .init(run: 2, along: 18, across: 0, diameter: diameter, kind: .notch,
+                          windowLength: 12, windowWidth: 16, acrossFrom: .far)])
+        }
+        let base = try sheet(0), history = makeHistory()
+        let (original, feature) = try await addBody(.sheetMetal(base), inputs: [], to: history)
+        var draft = SheetMetalDraft(base, unit: .mm)
+        let sides = Set(original.scene.mesh.faceReferences.values)
+        for diameter in [6.0, 12.0] {
+            draft.punches[0].diameter = String(diameter)
+            draft.punches[1].diameter = String(diameter)
+            let rounded = try draft.parameters(thickness: 2, unit: .mm)
+            try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(rounded) }
+            let body = try firstBody(in: history)
+            let r = diameter / 2, removed = 12 * 16 - (2 - Double.pi / 2) * r * r
+            XCTAssertEqual(body.scene.properties.volume, 2 * (52 * base.flatLength - 2 * removed), accuracy: 1e-5)
+            let lost = sides.subtracting(body.scene.mesh.faceReferences.values)
+            XCTAssertEqual(lost.count, diameter == 12 ? 2 : 0)
+            let dxf = try SketchDXF.decode(rounded.flatDXF(includeBends: false))
+            let arcs = dxf.entities.filter { $0.curve.kind == .arc }
+            XCTAssertEqual(arcs.count, diameter == 12 ? 2 : 4)
+            let svg = String(decoding: rounded.flatSVG(includeBends: false), as: UTF8.self)
+            XCTAssertEqual(svg.components(separatedBy: " A ").count - 1, arcs.count)
+            let edges = rounded.blankPerimeter
+            for i in edges.indices {
+                let end = try XCTUnwrap(edges[i].point(.end))
+                let next = try XCTUnwrap(edges[(i + 1) % edges.count].point(.start))
+                XCTAssertLessThan(simd_distance(end, next), 1e-8)
+            }
+        }
+        XCTAssertThrowsError(try sheet(12.01))
     }
 
     @MainActor func testSharpWindowPreservesStraightSidesAndCutsFourLinesAfterUnfolding() async throws {

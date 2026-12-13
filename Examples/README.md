@@ -1403,3 +1403,13 @@ Change `duct_wall` from **1.5 to 4 mm**. In **Top**, inspect the clipped corners
 | [![Folded blue comb around sixteen color-coded leads](screenshots/117-aurora-comb.png)](screenshots/117-aurora-comb.png) | [![Two rows of deeper notches exposing the orange insulator](screenshots/117-aurora-deep.png)](screenshots/117-aurora-deep.png) |
 
 Change `notch_depth` from **18 to 30 mm**. All 16 notches reach farther toward the center vents while the 12 mm openings stay aligned with the cables. Open **Edge comb → Blank Layout…** and follow the outside cut around both rows. Each notch opens directly onto the sheet edge.
+
+#### Round the notch bottoms on Aurora
+
+[U-slot SVG](drawings/aurora-u.svg) · [U-slot DXF](drawings/aurora-u.dxf)
+
+| Two R3 corners | One R6 semicircle |
+| --- | --- |
+| [![Six millimeter flat between two corner arcs behind each cable](screenshots/117-aurora-round.png)](screenshots/117-aurora-round.png) | [![A single circular arc wraps around each cable](screenshots/117-aurora-u.png)](screenshots/117-aurora-u.png) |
+
+With `notch_depth` at **18 mm**, change `corner_diameter` from **0 to 6 mm**, then to **12 mm**. In **Blank Layout…**, the short flat between the two corner arcs disappears. The mouth and depth stay fixed. The U-slot files above show the final cut path.

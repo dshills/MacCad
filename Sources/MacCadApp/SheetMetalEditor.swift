@@ -258,7 +258,7 @@ struct SheetMetalDraft: Equatable {
             return try SheetMetalParameters.Punch(id: p.id, run: p.run,
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: p.kind == .notch ? 0 : read(p.across, .punchAcross(p.id), .length, p.source.across),
-                diameter: p.kind == .notch ? 0 : read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
+                diameter: read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
                 centerDistance: p.kind == .slotAlong || p.kind == .slotAcross
                     ? read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter) : nil,
                 windowLength: p.kind == .window || p.kind == .notch
@@ -463,7 +463,7 @@ struct SheetMetalEditor: View {
             Text("Punches and Edge Notches").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. Length follows the edge and Width sets the depth.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. Length follows the edge and Width sets the depth. Match the diameter to the notch length for a U-slot.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
@@ -497,7 +497,7 @@ struct SheetMetalEditor: View {
                                     entry("Along run", $punch.along)
                                     if punch.kind == .notch {
                                         Text(punch.acrossFrom == .near ? "Near edge" : "Far edge")
-                                        Text("—").foregroundStyle(.secondary)
+                                        entry("Notch corner diameter", $punch.diameter)
                                     } else {
                                         entry("Across sheet", $punch.across)
                                         entry(punch.kind == .hexagon ? "Across flats" : (punch.kind == .window ? "Corner diameter" : "Punch diameter"), $punch.diameter)
