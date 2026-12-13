@@ -4041,3 +4041,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Signed punch arcs
 
 - On a disposable [Lacerta](../../Examples/README.md#69-lacerta-monitor-console), change `dial_arc` from −270° to −180°. Confirm the three 19-hole scales change from 15° to 10° spacing. Compare all 64 punch IDs and DXF/SVG centers before and after reopening. Confirm material volume stays constant and the deck clears the encoders.
+
+## Paired guides on rounded lofts
+
+- On a disposable [Octans](../../Examples/README.md#70-octans-thermal-bridge), check the four ducts at Z = 57 mm. Widen `mid_width` from 18 to 46 mm. Each cut gains 112 mm² of material. Check the wall thickness, stable body IDs, interference, STEP export and reopening.

@@ -668,9 +668,15 @@ To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold),
 
 ### Vary a rectangular duct with paired guides
 
-Use two aligned sharp rectangles on parallel planes. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
+Use two aligned rectangles on parallel planes. Both profiles must have sharp corners or both must have rounded corners. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
 
 The [Auriga air crown](../Examples/README.md#64-auriga-air-crown) starts with 30 × 18 mm and 30 × 24 mm profiles centered on X = 66 mm, Y = 0 mm, at Z = 0 and 84 mm. In XZ, both splines have controls at heights 28 and 56 mm. The left spline starts and ends at X = 51 mm with both controls at X = 79 mm. The right spline starts and ends at X = 81 mm with both controls at X = 85 mm. The 2 mm hollow wall leaves an 8 × 17 mm opening halfway up.
+
+### Shape a rounded duct with two guides
+
+Use two splines through opposite straight-side midpoints. The width or depth between them follows the guide pair. The other dimension and the corner radius interpolate between the two profiles. For a hollow part, each inside corner radius equals the outside radius minus the wall thickness. Leave enough room for a straight edge between the corners throughout the duct.
+
+In [Octans](../Examples/README.md#70-octans-thermal-bridge) each copper duct connects a 30 × 24 mm inlet with 5 mm corners to a 30 × 30 mm outlet with 9 mm corners. At **Z = 57 mm**, the 2 mm wall leaves 5 mm inside corners. Widen `mid_width` from **18 mm** to **46 mm**. The section changes from 18 × 27 mm to 46 × 27 mm while both end connections stay fixed.
 
 ### Guide a rounded loft
 

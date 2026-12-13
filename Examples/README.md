@@ -882,4 +882,14 @@ Set **Section** to **Y = 0 mm**. The two empty rectangles belong to the same rin
 
 Change `dial_arc` from **−270°** to **−180°**. Each scale keeps 19 holes and its first hole stays fixed. Open **Control deck → Blank Layout…** to see the three new semicircles alongside the unchanged shaft and mounting holes.
 
+### 70 Octans Thermal Bridge
+
+[Editable assembly](70%20Octans%20Thermal%20Bridge.maccad) · [Rounded lofts with two guides](../docs/solid-modeling.md#shape-a-rounded-duct-with-two-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 18 mm midpoint | 46 mm midpoint |
+| --- | --- |
+| [![Four copper ducts with narrow waists](screenshots/70-octans-narrow.png)](screenshots/70-octans-narrow.png) | [![Four broadened ducts with the same blue outlets](screenshots/70-octans-wide.png)](screenshots/70-octans-wide.png) |
+
+Change `mid_width` from **18 mm** to **46 mm**. All four ducts widen between the same collars. Set **Section** to **Z = 57 mm** to see the openings grow from **14 × 23 mm** to **42 × 23 mm** with unchanged 5 mm inside corners.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

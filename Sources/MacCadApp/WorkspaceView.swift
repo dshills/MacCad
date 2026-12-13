@@ -3887,7 +3887,7 @@ private struct ModelingInspectorView: View {
                     Text("None").tag(nil as CADID?)
                     profileOptions(loftGuide: true)
                 }.modelInput(.path, issue: issue, tint: style.invalid)
-                Text("Join matching rim points with a cubic spline. For two guides in one sketch, join opposite points on circles or opposite side midpoints on sharp rectangles. Match the control heights.")
+                Text("Join matching rim points with a cubic spline. For two guides in one sketch, join opposite points on circles or opposite side midpoints on two sharp or two rounded rectangles. Match the control heights.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))

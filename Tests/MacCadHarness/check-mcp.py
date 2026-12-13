@@ -5375,6 +5375,13 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(rounded["volumeMM3"], (36 - 3 * (4 - math.pi)) * 30, abs_tol=1e-4)
     assert math.isclose(rounded["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.append(dict(id="opposite", type="spline", start=[-6, 0], control1=[-6, 10], control2=[-6, 20], end=[-6, 30]))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (paired_rounded,) = proof["bodies"]
+    assert math.isclose(paired_rounded["volumeMM3"], (48 - 3 * (4 - math.pi)) * 30, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.pop()
     steps[1].update(command="maccad_create_sketch", arguments=dict(plane="XY", shape="circle", radius=6, offset=30))
     preview = client.call("preview_plan", document=document, revision=0, steps=steps)
     proof = wait_for_plan(client, document, preview, "ready")

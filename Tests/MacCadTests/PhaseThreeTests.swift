@@ -10275,6 +10275,42 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testPairedRoundedDuctFollowsSpanAndTaperingCornerRadius() async throws {
+        let service = geometry
+        func section(_ w: Double, _ d: Double, _ r: Double) throws -> SketchDraft {
+            var draft = SketchDraft()
+            try draft.positionedRoundedRectangle(lowerLeft: Point2(-w / 2, -d / 2), width: w, height: d, radius: r)
+            return draft
+        }
+        func spline(_ x: Double, _ u: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(x, 0), control1: Point2(u, 10), control2: Point2(u, 20), end: Point2(x, 30)))
+        }
+        for width in [true, false] {
+            let inlet = try section(width ? 12 : 8, width ? 8 : 12, 2)
+            let outlet = try section(12, 12, 3)
+            let plane = SketchFrame(width ? .xz : .yz)
+            let stations = [(CADID(), inlet, SketchFrame(.xy)), (CADID(), outlet, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+            let rails = (SketchDraft(entities: [spline(6, 18), spline(-6, -6)]), plane)
+            let stock = try await service.loft(stations, id: CADID(), rail: rails)
+            let solid = try await service.properties(of: stock)
+            // Mean width 18, mean perpendicular dimension 10 and mean squared radius 19/3.
+            assertSolid(solid, volume: 5400 - (4 - Double.pi) * 190, volumeAccuracy: 1e-4)
+            let duct = try await service.loft(Array(stations.reversed()), id: CADID(), wallThickness: 1, rail: rails)
+            let result = try await service.properties(of: duct)
+            assertSolid(result, volume: 30 * (52 - 4 * (4 - Double.pi)), volumeAccuracy: 1e-4)
+            let slice = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(slice)
+            XCTAssertEqual(cut.area, 58 - 4 * (4 - Double.pi), accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.x, width ? 4.5 : 0, accuracy: 1e-5)
+            XCTAssertEqual(cut.centroid.y, width ? 0 : 4.5, accuracy: 1e-5)
+            // The corners fit at both ends and at t = 0.5, but cross just past the midpoint.
+            let pinch = SketchDraft(entities: [spline(6, 1.35), spline(-6, -1.35)])
+            try await expectGeometryFailure("Accepted overlapping rounded corners.") {
+                _ = try await service.loft(stations, id: CADID(), rail: (pinch, plane))
+            } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+        }
+    }
+
     func testRectangularGuideRailRejectsInteriorAndOppositeSideEndpoints() async throws {
         let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
         let sections = [(CADID(), rectangle, SketchFrame(.xy)),
