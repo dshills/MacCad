@@ -210,6 +210,7 @@ def check(client, scratch):
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
+    check_formula_functions(client, scratch)
     check_move_bodies(client, scratch)
     check_sketch_patterns(client, scratch)
     check_sketch_mirror(client, scratch)
@@ -965,6 +966,74 @@ def check_parameter_edits(client, scratch):
     fixed = call("apply_plan", planId=repair["planId"])
     assert math.isclose(fixed["bodies"][0]["volumeMM3"], 1470) and not call("list_parameters")["missingLinks"]
     call("save_document")
+    call("close_document")
+
+
+def check_formula_functions(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(steps, status="ready"):
+        rev = call("list_parameters")["revision"]
+        return wait_for_plan(client, doc, call("preview_plan", revision=rev, steps=steps), status)
+
+    def parameter(name, kind, text):
+        return dict(name=name, kind=kind, formula=dict(text=text, lengthUnit="mm"))
+
+    def set_value(name, text):
+        return dict(command="maccad_edit_parameter", arguments=dict(
+            action="set", name=name, formula=dict(text=text, lengthUnit="mm")))
+
+    definitions = [
+        parameter("arm", "length", "80 mm"), parameter("tilt", "angle", "30 deg"),
+        parameter("rise", "length", "arm * sin(tilt)"),
+        parameter("reach", "length", "sqrt(arm * arm - rise * rise)"),
+        parameter("ratio", "number", "tan(45)"),
+        parameter("incline", "angle", "atan(rise / reach)"),
+        parameter("from_sine", "angle", "asin(rise / arm)"),
+        parameter("from_cosine", "angle", "acos(reach / arm)")]
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=definitions)},
+        {"command": "maccad_create_sketch_geometry", "as": "base", "arguments": dict(plane="XY", entities=[],
+            profiles=[dict(id="envelope", shape="rectangle", x=0, y=0, width="arm * cos(tilt)", height="20 mm * ratio")])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$base", distance=1, distanceFormula="abs(-rise)")},
+        {"command": "maccad_list_parameters", "arguments": {}}]
+
+    def verify(plan, degrees):
+        rows = {p["name"]: p for p in plan["results"][-1]["items"]}
+        rise = 80 * math.sin(math.radians(degrees))
+        reach = 80 * math.cos(math.radians(degrees))
+        assert math.isclose(rows["rise"]["valueMM"], rise) and math.isclose(rows["reach"]["valueMM"], reach)
+        assert math.isclose(rows["ratio"]["value"], 1)
+        for name in ["incline", "from_sine", "from_cosine"]:
+            assert math.isclose(rows[name]["valueDegrees"], degrees)
+        assert_body_bounds(plan["bodies"][0], [0, 0, 0], [reach, 20, rise], tolerance=1e-5)
+        return rows
+
+    created = preview(steps)
+    initial = verify(created, 30)
+    original = call("apply_plan", planId=created["planId"])
+    tilt = initial["tilt"]["parameterID"]
+    renamed = preview([dict(command="maccad_edit_parameter", arguments=dict(
+        action="rename", parameterID=tilt, newName="opening")), set_value("opening", "45 deg"), steps[-1]])
+    updated = verify(renamed, 45)
+    assert updated["opening"]["parameterID"] == tilt and "sin(opening)" in updated["rise"]["formula"]["text"]
+    changed = call("apply_plan", planId=renamed["planId"])
+    assert changed["bodies"][0]["id"] == original["bodies"][0]["id"]
+    path = str(scratch / "Formula functions.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    before = call("get_model")
+    assert call("list_parameters")["items"] == renamed["results"][-1]["items"]
+    # Even a successful first edit must roll back if the next expression fails.
+    for name, text in [("reach", "sqrt(arm)"), ("rise", "sqrt(-1 mm * 1 mm)"),
+                       ("incline", "asin(2)"), ("ratio", "sin(arm)"), ("rise", "80 mm * cos(ratio)")]:
+        failed = preview([set_value("opening", "60 deg"), set_value(name, text)], "failed")
+        assert failed["completedSteps"] == 1
+    assert call("get_model") == before
     call("close_document")
 
 

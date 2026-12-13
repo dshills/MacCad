@@ -248,6 +248,9 @@ public struct DocumentParameter: Codable, Equatable, Identifiable, Sendable {
             }
             path.append(name)
             defer { path.removeLast() }
+            // Finish nested formulas before evaluating this one, so a chain
+            // of parameters cannot multiply the parser's nesting depth.
+            for symbol in try source.formula.references().sorted() { _ = try resolve(symbol) }
             let value = ParameterValue(kind: source.kind, value: try source.formula.evaluate(as: source.kind, resolve: resolve))
             values[name] = value
             return value

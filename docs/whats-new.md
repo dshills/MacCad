@@ -22,6 +22,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
 - [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
 - [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
+- [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift) turns one angle into horizontal and vertical travel. Try [eight new formula functions](solid-modeling.md#drive-a-mechanism-with-formulas) and copy examples from the Parameters editor.
 
 ## Check a planetary drive
 

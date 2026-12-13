@@ -3,13 +3,15 @@ import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
+    static let formulaFunctionHelp = "Use lowercase sin, cos or tan with an angle or bare degrees. They return unitless numbers. Multiply by a length, e.g. 80 mm * sin(30 deg). asin, acos and atan take unitless inputs and return angles. sqrt requires a nonnegative value with even unit powers, e.g. sqrt(a * a + b * b). abs preserves units."
+
     static var parameterTools: [Tool] {
         let formula = modelingObject(["text": string, "lengthUnit": choice(LengthUnit.allCases.map(\.rawValue))],
                                      requiring: ["text", "lengthUnit"])
         return [
             tool("list_parameters", "Read named dimensions, identities, locks, formulas, evaluated values (mm, degrees or number) and missing links.",
                  readOnly: true),
-            tool("edit_parameter", "Preview one parameter edit. Create with name, kind and formula. For set, rename, lock, unlock or delete select by parameterID or name. Set takes formula. Rename takes newName. Repair takes a retired missingID and an existing replacement parameterID. Apply or cancel the plan.",
+            tool("edit_parameter", "Preview one parameter edit. Create with name, kind and formula. For set, rename, lock, unlock or delete select by parameterID or name. Set takes formula. Rename takes newName. Repair takes a retired missingID and an existing replacement parameterID. Apply or cancel the plan. \(formulaFunctionHelp)",
                  ["revision": integer, "action": choice(["create", "set", "rename", "lock", "unlock", "delete", "repair"]),
                   "parameterID": string, "name": string, "kind": choice(ParameterKind.allCases.map(\.rawValue)),
                   "formula": formula, "newName": string, "missingID": string],

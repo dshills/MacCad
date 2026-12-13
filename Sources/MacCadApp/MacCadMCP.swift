@@ -244,7 +244,7 @@ struct MacCadMCP {
         tool("set_extrusion_depth", "Set an existing extrusion or pocket to a fixed depth while preserving its feature and body IDs.",
              ["revision": integer, "featureID": string, "distance": number, "distanceFormula": string, "preview": boolean],
              requiring: ["revision", "featureID", "distance"]),
-        tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset.",
+        tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
         tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report the resulting appearance. Read saved body finishes in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,

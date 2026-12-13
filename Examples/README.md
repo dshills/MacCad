@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
 | Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
 | Lay out a folded mounting rail | [Lengthen six keyholes on Gacrux](#173-gacrux-mounting-rail) | [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) |
 | Hang a removable panel | [Slide the screws into the Phecda keyholes](#172-phecda-keyhole-panel) | [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) |
@@ -2176,3 +2177,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 2. In **Model → Parameters…**, set `spacing` to **116 mm** and choose **Preview → Apply**. The right carriage slides out 12 mm and the contact length increases to **397.573 mm**.
 3. Set `driver` to **18 mm**. With equal radii, the straight runs become parallel and each pulley carries half a turn. The contact length is **345.097 mm**.
 4. Set `follower` to **30 mm** and `gauge` to **4 mm**. The longer arc moves to the right and the belt thickens outward. Check **Belt** against each pulley for zero gap and zero overlap.
+
+### 175 Alula Scissor Lift
+
+[Editable lift](175%20Alula%20Scissor%20Lift.maccad) · [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) · [MCP](../docs/mcp.md#use-formula-functions)
+
+| 24° · Scissor action | 54° · Raised table |
+| --- | --- |
+| [![Alula’s slotted blue table on folded bronze and steel arms](screenshots/175-alula.png)](screenshots/175-alula.png) | [![The pins slide toward the fixed hinges as the table rises](screenshots/175-alula-raised.png)](screenshots/175-alula-raised.png) |
+
+1. Open a copy and recall **Scissor action**. In **Model → Parameters…**, find `span` and `rise`. Both use the same **130 mm** arm length and **24°** tilt.
+2. Change only `tilt` to **54 deg**. Choose **Preview → Apply**, then recall **Raised table**. The view sets the camera. The formulas set the height.
+3. The distance between the lower pins falls from **118.761 mm** to **76.412 mm**. The gap from **Base** to **Table** grows from **74.876 mm** to **127.172 mm**. Check **Lower slide pin** against **Front Lower track** for **0.1 mm** clearance in either position.

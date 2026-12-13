@@ -91,6 +91,28 @@ Select a part to show its available actions. Right-click the part for the full m
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Drive a mechanism with formulas
+
+In the [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift), one angle raises the table and moves the sliding pins. Open **Model → Parameters…** and choose **Functions** (ƒ) for a worked example with selectable expressions. To recreate the lift calculations, add these four parameters in order.
+
+| Name | Kind | Formula | At 24° |
+| --- | --- | --- | --- |
+| `arm` | Length | `130 mm` | 130 mm |
+| `tilt` | Angle | `24 deg` | 24° |
+| `span` | Length | `arm * cos(tilt)` | 118.761 mm |
+| `rise` | Length | `arm * sin(tilt)` | 52.876 mm |
+
+Use `span` for the horizontal distance between the lower pins and `rise` for the vertical distance between the lower and upper pins. Set `tilt` to **54 deg** and choose **Preview**. The lift gets taller as the pins move closer together. Choose **Apply** to keep the position.
+
+| Function | Input and result | Try it |
+| --- | --- | --- |
+| `sin`, `cos`, `tan` | An angle gives a number. Bare literals use degrees. | `80 mm * sin(30 deg)` gives 40 mm. Use a named length or include the length unit. |
+| `asin`, `acos`, `atan` | A number or ratio gives an angle. | `atan(rise / span)` recovers the arm angle. |
+| `sqrt` | Square root of a nonnegative value. Unit powers must be even. | `sqrt(span * span + rise * rise)` gives the 130 mm arm length. |
+| `abs` | Magnitude with the same units. | `abs(rise - span)` gives the absolute difference. |
+
+Use lowercase function names. The editor flags invalid values such as `tan(90 deg)`, `asin(2)` or `sqrt(-1)`. For a complete modeling plan see [Use formula functions with MCP](mcp.md#use-formula-functions).
+
 ### Repair a missing parameter link
 
 Use **Model → Parameters…**, then remove the parameter and choose **Preview**. Review any affected features before applying the deletion. MacCad keeps the original link in each expression, including when another parameter later uses the same name. Affected features show a repair diagnostic. Independent solids can still rebuild and export, and the part remains saveable.

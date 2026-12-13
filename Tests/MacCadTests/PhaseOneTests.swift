@@ -62,6 +62,90 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertThrowsError(try Dimensions.count("20 mm + 1", locale: english))
     }
 
+    func testDimensionFunctionsEvaluateUnitsAndQuadrants() throws {
+        let locale = Locale(identifier: "en_US_POSIX")
+        func length(_ text: String) throws -> Double { try Dimensions.length(text, unit: .cm, locale: locale) }
+        XCTAssertEqual(try length("sqrt(3 mm * 3 mm + 0.4 cm * 0.4 cm)"), 5, accuracy: 1e-12)
+        XCTAssertEqual(try length("sqrt(81)"), 90)
+        XCTAssertEqual(try length("abs(-2 in) * cos(60)"), 25.4, accuracy: 1e-12)
+        XCTAssertEqual(try length("8 mm * sin (0.5235987755982988 rad)"), 4, accuracy: 1e-12)
+        XCTAssertEqual(try length("5 mm * tan(atan(6 mm / 5 mm))"), 6, accuracy: 1e-12)
+        XCTAssertEqual(try length("2 mm * (sin(-180 deg) + cos(270°) + tan(540))"), 0)
+        XCTAssertEqual(try Dimensions.angle("asin(0.5) + acos(0.5)", locale: locale), .pi / 2, accuracy: 1e-12)
+        XCTAssertEqual(try Dimensions.angle("sqrt(30° * 30°)", locale: locale), .pi / 6, accuracy: 1e-12)
+        XCTAssertEqual(try Dimensions.count("sqrt(16) + abs(-3)"), 7)
+        XCTAssertFalse(Dimensions.isDimensionLiteral("sqrt(16)", kind: .length, unit: .mm))
+        XCTAssertEqual(try Dimensions.length("abs(−٢٫٥ mm) × sin(٣٠)", unit: .mm, locale: Locale(identifier: "ar_EG")),
+                       1.25, accuracy: 1e-12)
+    }
+
+    func testDimensionFunctionsRejectInvalidDomainsAndUnsafeNesting() throws {
+        let locale = Locale(identifier: "en_US_POSIX")
+        let deep = String(repeating: "abs(", count: 65) + "1" + String(repeating: ")", count: 65)
+        for text in ["sqrt(-1)", "tan(90)", "tan(-270°)", "tan(1.5707963267948966 rad)",
+                     "sin(3 mm)", "abs()", "sqrt(4, 9)", "sine(30)", deep] {
+            XCTAssertThrowsError(try Dimensions.evaluateFormula(text, kind: .number, unit: .mm, locale: locale) { _ in
+                XCTFail("A function call should not resolve as a parameter.")
+                return .init(kind: .number, value: 0)
+            }, text)
+        }
+        XCTAssertThrowsError(try Dimensions.length("2 mm / cos(90)", unit: .mm))
+        XCTAssertThrowsError(try Dimensions.length("sqrt(3 mm)", unit: .mm))
+        XCTAssertThrowsError(try Dimensions.length("20 * sin(30)", unit: .mm))
+        XCTAssertThrowsError(try Dimensions.angle("atan(10 deg)"))
+        XCTAssertThrowsError(try Dimensions.angle("asin(1.001)", locale: locale))
+        XCTAssertThrowsError(try Dimensions.angle("acos(-2)"))
+        XCTAssertThrowsError(try ParameterFormula(deep, unit: .mm).references())
+        XCTAssertEqual(try ParameterFormula("sqrt(height - width) + sin (tilt)", unit: .mm).references(),
+                       ["height", "width", "tilt"])
+    }
+
+    func testDimensionFunctionsBindRenameAndRebuildNamedFeature() throws {
+        func parameter(_ name: String, _ kind: ParameterKind, _ text: String) throws -> DocumentParameter {
+            try .init(name: name, kind: kind, formula: .init(text, unit: .mm))
+        }
+        var manifest = PartManifest(occt: "8.0.2")
+        let tilt = try parameter("tilt", .angle, "atan(rise / 4 mm)")
+        let stock = try parameter("sin", .length, "10 mm")
+        let rise = try parameter("rise", .length, "3 mm")
+        manifest.setParameters([tilt, stock, rise])
+        let expression = FeatureExpression(field: .amount, formula: try .init("sin * sin(tilt)", unit: .mm))
+        manifest.features = [.extrude(CADID(), distance: 1, expressions: [expression])]
+        try manifest.resolveParameters()
+        guard case .extrude(let first) = manifest.features[0].parameters else { return XCTFail() }
+        XCTAssertEqual(first.distance, 6, accuracy: 1e-12)
+        let identity = try XCTUnwrap(manifest.parameterIdentity(named: "sin"))
+        try manifest.renameParameter("sin", to: "stock")
+        let renamed = try XCTUnwrap(manifest.features.first?.expressions.first?.formula)
+        XCTAssertEqual(renamed.text, "stock * sin(tilt)")
+        XCTAssertEqual(renamed.parameterBindings?["stock"], identity)
+        XCTAssertEqual(try renamed.references(), ["stock", "tilt"])
+        XCTAssertEqual(try JSONDecoder().decode(ParameterFormula.self, from: JSONEncoder().encode(renamed)), renamed)
+        manifest.setParameters(try [tilt, parameter("stock", .length, "10 mm"), parameter("rise", .length, "4 mm")])
+        try manifest.resolveParameters()
+        guard case .extrude(let changed) = manifest.features[0].parameters else { return XCTFail() }
+        XCTAssertEqual(changed.distance, sqrt(50.0), accuracy: 1e-12)
+        XCTAssertThrowsError(try DocumentParameter.values(of: [parameter("sin", .number, "abs(sin)")]))
+    }
+
+    func testDimensionFunctionsPreserveAuthoringUnitsWhenCopied() throws {
+        let french = Locale(identifier: "fr_FR"), wire = Locale(identifier: "en_US_POSIX")
+        let formula = try ParameterFormula("abs(base + 0,5) * sin(tilt + 15) + sqrt(4)", unit: .inch, locale: french)
+        XCTAssertEqual(formula.localized(locale: french), "abs(base + 0,5) * sin(tilt + 15) + sqrt(4)")
+        func resolve(_ name: String) throws -> ParameterValue {
+            switch name {
+            case "base": .init(kind: .length, value: 12.7)
+            case "tilt": .init(kind: .angle, value: .pi / 12)
+            default: throw SketchError.invalid("Unexpected symbol.")
+            }
+        }
+        let copied = try Dimensions.explicitLengthFormula(formula.text, unit: .inch, locale: wire, resolve: resolve)
+        XCTAssertEqual(copied, "abs(base + (0.5) in) * sin(tilt + 15) + (sqrt(4)) in")
+        let evaluated = try Dimensions.evaluateFormula(copied, kind: .length, unit: .mm, locale: wire, resolve: resolve)
+        XCTAssertTrue(evaluated.usesParameters)
+        XCTAssertEqual(evaluated.value, 63.5, accuracy: 1e-12)
+    }
+
     func testParameterRenameTargetsIdentifiersWithoutChangingNumericTokens() throws {
         let locale = Locale(identifier: "en_US_POSIX")
         let formula = try ParameterFormula("e + 1e-3 + e_extra - e + 2 mm / 4 mm", unit: .cm, locale: locale)

@@ -193,9 +193,58 @@ private struct DimensionExpression {
         }
     }
 
+    private enum Function: String {
+        case sin, cos, tan, asin, acos, atan, sqrt, abs
+
+        var takesAngle: Bool { self == .sin || self == .cos || self == .tan }
+    }
+
+    private static func applying(_ function: Function, to argument: Quantity) throws -> Quantity {
+        switch function {
+        case .abs:
+            return Quantity(value: abs(argument.value), powers: argument.powers, isBare: argument.isBare)
+        case .sqrt:
+            let powers = argument.powers
+            guard powers.length.isMultiple(of: 2), powers.angle.isMultiple(of: 2) else {
+                throw SketchError.invalid("sqrt needs even powers of each unit. For a length, take the square root of an area.")
+            }
+            guard argument.value >= 0 else { throw SketchError.invalid("sqrt needs a nonnegative value.") }
+            return Quantity(value: sqrt(argument.value), powers: Powers(length: powers.length / 2, angle: powers.angle / 2),
+                            isBare: argument.isBare)
+        case .asin, .acos, .atan:
+            guard argument.powers == .scalar else {
+                throw SketchError.invalid("\(function.rawValue) needs a number without units or a ratio of like dimensions.")
+            }
+            let value = argument.value
+            guard function == .atan || abs(value) <= 1 else {
+                throw SketchError.invalid("\(function.rawValue) needs a value from −1 to 1.")
+            }
+            let radians = function == .atan ? atan(value) : (function == .asin ? asin(value) : acos(value))
+            return Quantity(value: radians, powers: .angle, isBare: false)
+        case .sin, .cos, .tan:
+            guard argument.isBare || argument.powers == .angle else {
+                throw SketchError.invalid("\(function.rawValue) needs an angle. Bare numbers are degrees.")
+            }
+            let radians = argument.isBare ? try Unit.degrees.convert(argument.value) : argument.value
+            // Suppress only roundoff at quarter turns. Exact zeros also make
+            // division by an axis projection fail instead of yielding a huge length.
+            let tolerance = min(1e-12, 4 * radians.ulp)
+            let value: Double
+            if abs(cos(radians)) <= tolerance {
+                guard function != .tan else { throw SketchError.invalid("tan is undefined at odd multiples of 90°.") }
+                value = function == .cos ? 0 : sin(radians)
+            } else if abs(sin(radians)) <= tolerance {
+                value = function == .cos ? cos(radians) : 0
+            } else {
+                value = function == .sin ? sin(radians) : (function == .cos ? cos(radians) : tan(radians))
+            }
+            return Quantity(value: try finite(value), isBare: false)
+        }
+    }
+
     private var remaining: Substring
     private let decimal: String
-    private let defaultUnit: Unit?
+    private var defaultUnit: Unit?
     private let resolve: ((String) throws -> ParameterValue)?
     private var referenceRanges: [Range<String.Index>]?
     private var implicitLengthRanges: [Range<String.Index>]?
@@ -252,9 +301,11 @@ private struct DimensionExpression {
             if referenceRanges != nil { continue }
             if left.powers != right.powers, let unit = defaultUnit {
                 if left.isBare && right.powers == unit.powers {
-                    implicitLengthRanges?.append(start..<end); left = try left.applying(unit)
+                    if case .length = unit { implicitLengthRanges?.append(start..<end) }
+                    left = try left.applying(unit)
                 } else if right.isBare && left.powers == unit.powers {
-                    implicitLengthRanges?.append(rightStart..<remaining.startIndex); right = try right.applying(unit)
+                    if case .length = unit { implicitLengthRanges?.append(rightStart..<remaining.startIndex) }
+                    right = try right.applying(unit)
                 }
             }
             guard left.powers == right.powers else { throw SketchError.invalid("Add or subtract values with compatible units.") }
@@ -282,6 +333,19 @@ private struct DimensionExpression {
         return left
     }
 
+    private mutating func parenthesized(depth: Int, function: Function? = nil) throws -> Quantity {
+        guard depth < 64 else { throw SketchError.invalid("The expression has too many nested parentheses.") }
+        hasArithmetic = true
+        let outerUnit = defaultUnit
+        if function?.takesAngle == true { defaultUnit = .degrees }
+        defer { defaultUnit = outerUnit }
+        let argument = try sum(depth: depth + 1)
+        guard take(")") else { throw SketchError.invalid("Close the open parenthesis in the expression.") }
+        // Dependency scans must also work before the referenced values exist.
+        guard let function, referenceRanges == nil else { return argument }
+        return try Self.applying(function, to: argument)
+    }
+
     private mutating func term(depth: Int) throws -> Quantity {
         var negative = false
         skipWhitespace()
@@ -291,22 +355,24 @@ private struct DimensionExpression {
         }
         var value: Quantity
         if take("(") {
-            guard depth < 64 else { throw SketchError.invalid("The expression has too many nested parentheses.") }
-            hasArithmetic = true
-            value = try sum(depth: depth + 1)
-            guard take(")") else { throw SketchError.invalid("Close the open parenthesis in the expression.") }
-        } else if resolve != nil || referenceRanges != nil, let first = remaining.first, first.isLetter || first == "_" {
+            value = try parenthesized(depth: depth)
+        } else if let first = remaining.first, first.isLetter || first == "_" {
             let name = remaining.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
             remaining.removeFirst(name.count)
-            if let resolve {
+            if take("(") {
+                guard let function = Function(rawValue: String(name)) else {
+                    throw SketchError.invalid("Unknown function “\(name)”.")
+                }
+                value = try parenthesized(depth: depth, function: function)
+            } else if let resolve {
                 let named = try resolve(String(name))
                 let powers: Powers = switch named.kind { case .length: .length; case .angle: .angle; case .number: .scalar }
                 value = Quantity(value: named.value, powers: powers, isBare: false)
                 usesParameters = true
-            } else {
+            } else if referenceRanges != nil {
                 referenceRanges?.append(name.startIndex..<name.endIndex)
                 value = Quantity(value: 0, isBare: false)
-            }
+            } else { throw Self.syntaxError }
         } else {
             value = Quantity(value: try number())
         }

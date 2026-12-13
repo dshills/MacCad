@@ -4,6 +4,41 @@ import XCTest
 @testable import MacCadCore
 
 final class ParameterLinkWorkflowTests: XCTestCase {
+    @MainActor func testFormulaHelpExamplesPreviewAndRecoverFromInvalidUnits() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let examples = try DocumentParametersView.formulaExamples()
+        let original = document.part.package.manifest
+        var candidate = original
+        candidate.setParameters(examples)
+        try candidate.bindParameterReferences()
+        XCTAssertEqual(Set(try candidate.parameterUsage().keys), ["arm", "tilt", "rise", "run"])
+        XCTAssertTrue(try candidate.missingParameterBindings().isEmpty)
+        let results = try candidate.parameterResolution()
+        XCTAssertEqual(try results.value(for: "rise").value, 60, accuracy: 1e-9)
+        XCTAssertEqual(try results.value(for: "run").value, 80, accuracy: 1e-9)
+        XCTAssertEqual(try results.value(for: "gap").value, 20, accuracy: 1e-9)
+
+        var invalid = candidate
+        invalid.setParameters(try examples.map { $0.name == "rise" ? try definition("rise", "arm * sin(arm)") : $0 })
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(invalid)
+        XCTAssertFalse(document.canApplyParameterPreview(invalid))
+        XCTAssertTrue(try XCTUnwrap(document.error).contains("angle"))
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        // A bare parameter may share a name with a function call in the same expression.
+        try candidate.renameParameter("arm", to: "sin")
+        await document.previewParametersAndWait(candidate)
+        XCTAssertTrue(document.canApplyParameterPreview(candidate), document.error ?? "")
+        document.applyParameterPreview(candidate)
+        XCTAssertNil(document.error)
+        let rise = try XCTUnwrap(document.documentParameters.first { $0.name == "rise" })
+        XCTAssertEqual(rise.formula.text, "sin * sin(tilt)")
+        XCTAssertEqual(try rise.formula.references(), ["sin", "tilt"])
+        XCTAssertEqual(try XCTUnwrap(document.parameterValues["rise"]?.value), 60, accuracy: 1e-9)
+    }
+
     @MainActor func testDeletedDrillBindingSurvivesReopenAndExplicitRepair() async throws {
         let history = makeHistory()
         let extra = try await add(Feature.rectSketch(Point2(80, 0), Point2(100, 15)), to: history)

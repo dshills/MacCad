@@ -48,6 +48,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
+| Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
 | Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
@@ -103,6 +104,38 @@ On a fresh [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-ex
   {"command":"maccad_trace_dependencies","arguments":{"root":{"parameterID":"$renamed.parameterID"},"direction":"outputs"}}
 ]
 ```
+
+### Use formula functions
+
+Use functions in parameter definitions or directly in sketch and feature formulas. To see an angle drive several parts, open a copy of [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift). For a smaller test, send the following steps to `maccad_preview_plan` in an empty document. The block shows the horizontal reach and vertical rise of an 80 mm arm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"arm","kind":"length","formula":{"text":"80 mm","lengthUnit":"mm"}},
+    {"name":"tilt","kind":"angle","formula":{"text":"30 deg","lengthUnit":"mm"}},
+    {"name":"rise","kind":"length","formula":{"text":"arm * sin(tilt)","lengthUnit":"mm"}},
+    {"name":"reach","kind":"length","formula":{"text":"sqrt(arm * arm - rise * rise)","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"base","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"envelope","shape":"rectangle","x":0,"y":0,"width":"arm * cos(tilt)","height":20}
+    ]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$base","distance":1,"distanceFormula":"abs(-rise)"}},
+  {"command":"maccad_list_parameters","arguments":{}}
+]
+```
+
+The final result reports `rise` of 40 mm and `reach` of about 69.282 mm. The body should measure 69.282 × 20 × 40 mm. Apply the plan, then [set the angle](#edit-a-single-parameter) `tilt` to `45 deg`. Both reach and rise become about 56.569 mm. Renaming `tilt` updates references inside the function calls.
+
+| Functions | Input and result |
+| --- | --- |
+| `sin`, `cos`, `tan` | Supply an angle or a bare literal in degrees. The result is unitless. For a length, use `80 mm * sin(30)`. Define a named angle with `kind: "angle"`. |
+| `asin`, `acos`, `atan` | Supply a unitless value or a ratio such as `atan(rise / reach)`. Read the angle in `valueDegrees`. The inputs to `asin` and `acos` must be between −1 and 1 inclusive. |
+| `sqrt` | Supply a nonnegative value with even powers of each unit. For example, `sqrt(reach * reach + rise * rise)` gives a length. |
+| `abs` | Return the magnitude with the original units. For example, `abs(-5 mm)` gives 5 mm. |
+
+Use lowercase names and parentheses. Expressions such as `sqrt(arm)` and `tan(90)` fail validation. A failed preview leaves the committed model unchanged, including edits earlier in the plan.
 
 ### Trace dependencies
 
