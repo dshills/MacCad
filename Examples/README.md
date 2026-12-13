@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Bow a duct around a part | [Narrow the Zaurak bridge](#185-zaurak-flow-bridge) | [Guide a polygon to a circle](../docs/solid-modeling.md#guide-a-polygon-to-a-circle) |
 | Loft between hexagons and circles | [Resize the seven openings on Matar](#184-matar-intake) | [Polygon to circle](../docs/solid-modeling.md#loft-from-a-polygon-to-a-circle) |
 | Mesh a herringbone rack | [Straighten the teeth on Kochab](#183-kochab-rack-drive) | [Helical racks](../docs/solid-modeling.md#mesh-a-helical-rack) |
 | Reverse a herringbone gear | [Change the hand on Rotanev](#182-rotanev-herringbone-drive) | [Herringbone gears](../docs/solid-modeling.md#make-a-herringbone-gear) |
@@ -2326,3 +2327,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Intake**. Each horn starts with two circles and ends in an offset hexagon. The brass lip follows the inside flats.
 2. Choose **Model → Parameters…**, change `wall` from **1.5 mm** to **3 mm**, then **Preview → Apply**. The seven openings narrow from **40 mm** to **37 mm** across the flats. The outside stays fixed.
 3. In **Section**, cut across the necks at **Z = 16 mm**. The round openings shrink from **21 mm** to **18 mm** in diameter.
+
+### 185 Zaurak Flow Bridge
+
+[Editable bridge](185%20Zaurak%20Flow%20Bridge.maccad) · [Guide a polygon to a circle](../docs/solid-modeling.md#guide-a-polygon-to-a-circle) · [MCP](../docs/mcp.md#guide-a-polygon-to-a-circle)
+
+| 28 mm guide offset | 8 mm guide offset |
+| --- | --- |
+| [![Eight brass transition ducts bow around a finned core between blue flanges](screenshots/185-zaurak.png)](screenshots/185-zaurak.png) | [![The same ducts drawn inward without moving the ports](screenshots/185-zaurak-slim.png)](screenshots/185-zaurak-slim.png) |
+
+1. Open a copy and recall **Flow**. Follow **Bridge** from the lower hexagonal opening to the round upper port. Its XZ sketch, **Flow guide**, drives the bend.
+2. Choose **Model → Parameters…**, change `bow` from **28 mm** to **8 mm**, then **Preview → Apply**. The circular pattern brings all eight ducts inward together.
+3. Inspect **Section** at **Z = 42 mm**. Each duct center moves from **67 mm** to **52 mm** off the axis. Both end centers stay **46 mm** off the axis.

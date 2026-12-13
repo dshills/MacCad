@@ -1550,7 +1550,39 @@ To build one transition, pass these steps to `maccad_preview_plan` in an empty d
 
 Apply the solid loft. Pass the last step's `featureID` and `wallThickness: "wall"` to [`maccad_edit_loft`](#edit-an-existing-loft). Apply the edit to open both ends. The opening measures **21 mm across the flats** and **15 mm in diameter** at the outlet. Save and reopen the model, then increase `wall` to 3 mm. The openings shrink to **18 mm** and **12 mm** respectively.
 
-Use two to eight ordered sketches on parallel planes and omit `guideRail`. Circles can appear anywhere in the sequence. Align all regular polygons and keep the same side count throughout. [Loft accepts 3–32 sides](solid-modeling.md#loft-from-a-polygon-to-a-circle) and the `regularPolygon` sketch tool creates 3–16. Squares follow the existing [rectangle-to-circle rules](solid-modeling.md#bend-a-rectangular-to-round-transition).
+Use two to eight ordered sketches on parallel planes. Circles can appear anywhere in the sequence. Align all regular polygons and keep the same side count throughout. [Loft accepts 3–32 sides](solid-modeling.md#loft-from-a-polygon-to-a-circle) and the `regularPolygon` sketch tool creates 3–16. Omit `guideRail` for straight spans or [add a single guide](#guide-a-polygon-to-a-circle). Squares follow the existing [rectangle-to-circle rules](solid-modeling.md#bend-a-rectangular-to-round-transition).
+
+### Guide a polygon to a circle
+
+Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `bow` from 28 mm to 8 mm and apply the ready plan. The guide pulls the bend closer to the centerline while the two ends stay in place.
+
+To try one duct in an empty document, pass these steps to `maccad_preview_plan`. The 30° angle puts a flat on the right of the hexagon. The XZ guide connects the middle of that flat to the rightmost point of the outlet circle. Both spline controls use the same length parameter.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"bow","kind":"length","formula":{"text":"28 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"mouth","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"rim","shape":"regularPolygon","x":0,"y":0,"sides":6,"inscribedDiameter":24,"angleDegrees":30}]}},
+  {"command":"maccad_create_sketch","as":"outlet","arguments":{
+    "plane":"XY","offset":60,"shape":"circle","radius":12}},
+  {"command":"maccad_create_sketch_geometry","as":"rail","arguments":{
+    "plane":"XZ","entities":[
+      {"id":"guide","type":"spline","start":[12,0],"control1":[40,20],"control2":[40,40],"end":[12,60]}],
+    "constraints":[
+      {"id":"lower","type":"fixPoint","references":[{"entity":"guide","role":"control1"}],"xFormula":"12 mm + bow"},
+      {"id":"upper","type":"fixPoint","references":[{"entity":"guide","role":"control2"}],"xFormula":"12 mm + bow"}]}},
+  {"command":"maccad_loft","arguments":{"sections":["$mouth","$outlet"],"guideRail":"$rail","wallThickness":2}}
+]
+```
+
+Apply the plan and call [`maccad_measure_section`](#measure-section-areas) with `section: {"axis":"z","offset":30}`. Expect `centroidMM` near **[21, 0, 30]**. Reduce `bow` to 8 mm and measure at the new revision. The centroid moves to **[6, 0, 30]** and `sumAreaMM2` stays the same.
+
+For [a guided polygon-to-circle loft](solid-modeling.md#guide-a-polygon-to-a-circle), use one cubic spline or one connected chain in a single sketch. Pass through the section planes in order and place each junction on a section rim. For an off-center attachment, project the point on the circular arc onto its chord. Its fraction along the chord must match the fraction along the corresponding flat. In the example, ending at **[−12, 60]** hits the opposite arc and fails.
+
+Paired guides are available for [rectangle-to-circle transitions](solid-modeling.md#control-a-sharp-transition-with-paired-guides), including squares. To remove the bend, pass the loft's `featureID` and `removeGuide: true` to [`maccad_edit_loft`](#edit-an-existing-loft).
 
 ### Twist a polygon loft
 

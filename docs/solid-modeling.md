@@ -1430,7 +1430,19 @@ Make a six-sided intake that fits a round tube. [Matar Intake](../Examples/READM
 3. Choose **Model → Loft** and pick the sketches in order. The inspector highlights how one flat maps to a 60° arc. Each corner meets the circle at the same angle around its own center.
 4. Choose **Hollow Loft**, set **Wall Thickness** to **1.5 mm**, then **Preview → Apply**. Measure the neck in **Section**. Its opening is **21 mm** across and the mouth measures **40 mm** between the inside flats. At **3 mm** wall thickness those openings shrink to **18 mm** and **37 mm**.
 
-For more stations, keep all polygon sections regular, aligned and equal in side count. You can change the size and center at each plane. Leave **Guide Rail** at **None**. A square and a circle use the [rectangle transition](#bend-a-rectangular-to-round-transition), which also accepts guides. [Build a hollow adapter through MCP](mcp.md#loft-from-a-polygon-to-a-circle).
+For more stations, keep all polygon sections regular, aligned and equal in side count. You can change the size and center at each plane. Leave **Guide Rail** at **None** for straight transitions or [add a spline](#guide-a-polygon-to-a-circle) to bend the duct. A square and a circle use the [rectangle transition](#bend-a-rectangular-to-round-transition). [Build a hollow adapter through MCP](mcp.md#loft-from-a-polygon-to-a-circle).
+
+### Guide a polygon to a circle
+
+In [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge), eight ducts bow outward to clear the cooling fins. The two ports on each duct stay put when you adjust the guide.
+
+1. On XY draw a **24 mm** across-flats hexagon centered at **(46, 0)**. Set **Vertex Angle** to **30°** so the right flat is at X = 58 mm.
+2. Draw a **12 mm** radius circle at the same center on a plane **84 mm** above XY.
+3. On XZ, draw a cubic spline from **(58, 0)** to **(58, 84)** with control points at **(86, 28)** and **(86, 56)**. This joins the right flat’s midpoint to the circle’s rightmost point.
+4. In **Model → Loft**, select the two profiles and choose the XZ sketch under **Guide Rail**. The dots in the diagram show a matching pair of midpoints. Enable **Hollow Loft**, set a **2 mm** wall and choose **Preview → Apply**.
+5. Look at **Section** at **Z = 42 mm**. The center of the duct is at **X = 67 mm**. Set both control X coordinates to **66 mm** to move it inward to **52 mm**. In Zaurak, change `bow` from **28 mm** to **8 mm** to move all eight ducts together.
+
+Use one spline or a connected chain passing through each intermediate rim. For an off-center attachment, match the fraction along the flat to the fraction along the **chord** of the arc. Project from that chord onto the arc at right angles. [Try the guide through MCP](mcp.md#guide-a-polygon-to-a-circle).
 
 ### Twist a polygon loft
 

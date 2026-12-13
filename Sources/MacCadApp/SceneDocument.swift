@@ -10250,15 +10250,9 @@ final class SceneDocument: ObservableObject {
         return PolygonLoftTurns(sides: first.draft.entities.filter(\.contributesToProfile).count, radians: turns)
     }
 
-    enum PolygonCircleLoft: Equatable {
-        case correspondence(sides: Int)
-        case removeGuide
-    }
-
-    func polygonCircleLoft(in command: ModelCommand) -> PolygonCircleLoft? {
-        guard let sections = loftSections(in: command),
-              let sides = GeometryService.polygonCircleLoftSides(sections) else { return nil }
-        return command.loftGuide == nil ? .correspondence(sides: sides) : .removeGuide
+    func polygonCircleLoftSides(in command: ModelCommand) -> Int? {
+        guard let sections = loftSections(in: command) else { return nil }
+        return GeometryService.polygonCircleLoftSides(sections)
     }
 
     private var loftOrderByPlane: [Int]? {

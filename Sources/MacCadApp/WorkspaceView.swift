@@ -3619,7 +3619,7 @@ private struct PolygonCircleLoftPreview: View {
             Canvas { context, size in
                 // Draw one highlighted side and its arc in a common angular frame.
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let radius = min(size.width, size.height) / 2 - 3
+                let radius = min(size.width, size.height) / 2 - 5
                 let pitch = 2 * Double.pi / Double(sides), start = -Double.pi / 2 - pitch / 2
                 func point(_ index: Int, scale: CGFloat = 1) -> CGPoint {
                     let angle = start + Double(index) * pitch
@@ -3635,7 +3635,7 @@ private struct PolygonCircleLoftPreview: View {
                 polygon.closeSubpath()
                 context.stroke(spokes, with: .color(.secondary))
                 context.stroke(polygon, with: .color(line), lineWidth: 1.5)
-                context.stroke(Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3)),
+                context.stroke(Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 5, dy: 5)),
                                with: .color(line), lineWidth: 1.5)
                 var segment = Path()
                 segment.addArc(center: center, radius: radius, startAngle: .radians(start),
@@ -3645,18 +3645,24 @@ private struct PolygonCircleLoftPreview: View {
                 segment.closeSubpath()
                 context.fill(segment, with: .color(emphasis.opacity(0.25)))
                 context.stroke(segment, with: .color(emphasis), lineWidth: 1.5)
+                // The highlighted flat and arc are symmetric about the vertical axis.
+                for y in [point(0, scale: 0.6).y, center.y - radius] {
+                    let dot = Path(ellipseIn: CGRect(x: center.x - 3, y: y - 3, width: 6, height: 6))
+                    context.fill(dot, with: .color(emphasis))
+                    context.stroke(dot, with: .color(.primary), lineWidth: 1)
+                }
             }
             .frame(width: 64, height: 64)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(sides) sides · \(sides) equal arcs").fontWeight(.medium)
-                Text("Each corner maps to the same angle around the circle’s center. Keep all polygon sections aligned.")
+                Text("Align polygon corners. The dots mark the middle of one flat and its matching arc.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.caption)
         .accessibilityElement(children: .combine)
-        .help("The diagram shows one side and its matching arc. Section sizes and centers can differ.")
+        .help("Each corner maps to the same angle around the circle’s center. The dots show where a guide can touch both rims.")
     }
 }
 
@@ -4542,32 +4548,27 @@ private struct ModelingInspectorView: View {
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         let turns = document.polygonLoftTurns(in: command)
-        let transition = turns == nil ? document.polygonCircleLoft(in: command) : nil
+        let transitionSides = turns == nil ? document.polygonCircleLoftSides(in: command) : nil
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Result", selection: field(\.mode)) {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            if case .correspondence(let sides)? = transition {
+            if let sides = transitionSides {
                 PolygonCircleLoftPreview(sides: sides, style: style)
-            } else if transition == .removeGuide {
-                Label("Set Guide Rail to None to connect these circles and polygons.", systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
             } else if let turns {
                 Text("Loft connects the nearest vertices. Keep each turn under \(Dimensions.formatAngle(turns.limit))°. For a larger twist, add intermediate sections.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Use parallel planes. Combine circles with matching, aligned regular polygons without rails, or with aligned rectangles of one corner style. For other convex polygons, match parallel sides. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
+                Text("Use parallel planes. Combine circles with matching, aligned regular polygons or with aligned rectangles of one corner style. For other convex polygons, match parallel sides. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Picker("Guide Rail", selection: field(\.loftGuide)) {
                 Text("None").tag(nil as CADID?)
                 profileOptions(loftGuide: true)
-            }
-            .disabled(transition != nil && command.loftGuide == nil)
-            .modelInput(.path, issue: issue, tint: style.invalid)
-            if transition != nil {
-                Text("Circle and polygon transitions support offsets and hollow walls without guide rails.")
+            }.modelInput(.path, issue: issue, tint: style.invalid)
+            if transitionSides != nil {
+                Text("Use at most one guide rail. Try a cubic spline through matching midpoints on every outer rim, or join spline segments at those points in one sketch.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if turns != nil {
                 Text("Leave the rail off to twist matching regular polygons with 3–16 sides.")

@@ -278,6 +278,7 @@ def check(client, scratch):
     check_sketch_dxf(client, scratch)
     check_guided_loft_and_shell(client, scratch)
     check_polygon_circle_loft(client, scratch)
+    check_guided_polygon_circle_loft(client, scratch)
     check_twisted_polygon_loft(client, scratch)
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
@@ -8150,6 +8151,62 @@ def check_polygon_circle_loft(client, scratch):
     check(opened, 1.5)
     check(call("set_parameters", revision=opened["revision"], parameters=parameters(3)), 3)
     call("save_document")
+    call("close_document")
+
+
+def check_guided_polygon_circle_loft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(mm):
+        return [dict(name="bow", kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))]
+
+    rim = dict(id="rim", shape="regularPolygon", x=0, y=0, sides=6, inscribedDiameter=24, angleDegrees=30)
+    guide = dict(id="guide", type="spline", start=[12, 0], control1=[40, 20], control2=[40, 40], end=[12, 60])
+    controls = [dict(id=name, type="fixPoint", references=[dict(entity="guide", role=role)], xFormula="12 mm + bow")
+                for name, role in [("lower", "control1"), ("upper", "control2")]]
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(28))},
+        {"command": "maccad_create_sketch_geometry", "as": "mouth",
+         "arguments": dict(plane="XY", entities=[], profiles=[rim])},
+        {"command": "maccad_create_sketch", "as": "outlet",
+         "arguments": dict(plane="XY", offset=60, shape="circle", radius=12)},
+        {"command": "maccad_create_sketch_geometry", "as": "rail",
+         "arguments": dict(plane="XZ", entities=[guide], constraints=controls)},
+        {"command": "maccad_loft", "arguments": dict(sections=["$mouth", "$outlet"], guideRail="$rail", wallThickness=2)},
+    ]
+
+    # Both endpoints are on the rims, but the far side of the circle doesn't match the right flat.
+    opposite = dict(id="opposite", type="spline", start=[-12, 0], control1=[-12, 20], control2=[-12, 40], end=[-12, 60])
+    for invalid in [[dict(guide, end=[-12, 60])], [guide, opposite]]:
+        rail = dict(steps[3], arguments=dict(steps[3]["arguments"], entities=invalid))
+        trial = call("preview_plan", revision=0, steps=steps[:3] + [rail, steps[4]])
+        assert "Step 5" in wait_for_plan(client, doc, trial, "failed")["message"]
+    assert not call("get_model")["manifest"]["features"]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    rail, loft = plan["results"][-2:]
+    assert loft["guideRail"] == rail["featureID"]
+
+    def check(model, x):
+        body, = model["bodies"]
+        assert body["id"] == loft["bodyID"] and body["solidCount"] == 1
+        cut = call("measure_section", revision=model["revision"], section=dict(axis="z", offset=30))
+        # The symmetric cubic places the center three quarters of the control offset from the axis.
+        assert math.dist(cut["centroidMM"], [x, 0, 30]) < 1e-4, cut
+        return cut["sumAreaMM2"]
+
+    model = call("apply_plan", planId=plan["planId"])
+    area = check(model, 21)
+    changed = call("set_parameters", revision=model["revision"], parameters=parameters(8))
+    assert math.isclose(check(changed, 6), area, rel_tol=1e-6)
+    path = str(scratch / "Guided polygon to circle.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    assert math.isclose(check(opened, 6), area, rel_tol=1e-6)
     call("close_document")
 
 

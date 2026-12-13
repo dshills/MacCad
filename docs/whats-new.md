@@ -32,6 +32,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) reverses the [chevrons on three gears](solid-modeling.md#make-a-herringbone-gear) while the teeth at both ends stay in position.
 - Match a [helical rack](solid-modeling.md#mesh-a-helical-rack) to two pinions in [Kochab](../Examples/README.md#183-kochab-rack-drive). One angle straightens all three sets of teeth and shortens the backing.
 - Flare a [round neck into a hexagonal mouth](solid-modeling.md#loft-from-a-polygon-to-a-circle). Change one wall thickness across seven offset horns in [Matar Intake](../Examples/README.md#184-matar-intake).
+- Use a [spline to bend a hexagon into a circular port](solid-modeling.md#guide-a-polygon-to-a-circle). Adjust the sweep of all eight brass ducts in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge) without moving the ports.
 
 ## Check a planetary drive
 

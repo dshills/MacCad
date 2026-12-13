@@ -11692,6 +11692,61 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(slice).area, rimArea * halfTurn * halfTurn, accuracy: 1e-4)
     }
 
+    func testGuidedHexagonUsesProjectedChordFractionAndNonlinearHeight() async throws {
+        let service = geometry, plane = SketchFrame(.xy), id = CADID()
+        var hex = SketchDraft()
+        try hex.positionedRegularPolygon(center: .zero, radius: 12, sides: 6, angle: .pi / 6)
+        let rim = SketchDraft.circleDraft(.zero, radius: 12)
+        let sections = [(CADID(), hex, plane), (CADID(), rim, plane.offsetAlongNormal(by: 32))]
+        // Y = 3 cuts the +X flat three quarters of the way along its chord.
+        let flat = 6 * sqrt(3.0), arc = sqrt(135.0)
+        let frame = SketchFrame(.xz).offsetAlongNormal(by: -3)
+        func guide(_ end: Double) -> SketchDraft {
+            SketchDraft(entities: [SketchEntity(.spline(start: Point2(flat, 0), control1: Point2(26, 4),
+                                                       control2: Point2(28, 12), end: Point2(end, 32)))])
+        }
+        let rail = (guide(arc), frame)
+        let solid = try await service.loft(sections, id: id, rail: rail)
+        // Equal circumradii yield linear area in t. Integrating t dz gives
+        // 32 minus the average control height, or 20 mm.
+        let p = 216 * sqrt(3.0), c = 144 * Double.pi
+        let volume = 12 * p + 20 * c
+        assertSolid(try await service.properties(of: solid), volume: volume, volumeAccuracy: 0.001)
+        let reverse = try await service.loft(Array(sections.reversed()), id: id, rail: rail)
+        let imported = try await roundTripSTEP(reverse, geometry: service)
+        assertSolid(try await service.properties(of: imported), volume: volume, volumeAccuracy: 0.005)
+        let section = try await service.section(of: imported, origin: SIMD3(0, 0, 10), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, (p + c) / 2, accuracy: 0.001)
+        XCTAssertEqual(cut.centroid.x, 3 * (54 - flat - arc) / 8, accuracy: 0.0001)
+        XCTAssertEqual(cut.centroid.y, 0, accuracy: 0.0001)
+        let wrong = guide(-arc)
+        try await expectGeometryFailure("Accepted a rail ending on the opposite sector.") {
+            _ = try await service.loft(sections, id: id, rail: (wrong, frame))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
+    func testOneGuidePassesFlatAndRoundSpansOfAHollowTransition() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        func hexagon(_ x: Double) throws -> SketchDraft {
+            var hex = SketchDraft()
+            try hex.positionedRegularPolygon(center: Point2(x, 0), radius: 10 / cos(.pi / 6), sides: 6, angle: .pi / 6)
+            return hex
+        }
+        let profiles = try [hexagon(0), hexagon(6), SketchDraft.circleDraft(Point2(6, 0), radius: 10),
+                            SketchDraft.circleDraft(.zero, radius: 10)]
+        let sections = profiles.enumerated().map { (CADID(), $0.element, plane.offsetAlongNormal(by: Double($0.offset * 10))) }
+        let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(10, 30), control1: Point2(19, 20),
+                                                              control2: Point2(19, 10), end: Point2(10, 0)))])
+        let body = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+        for (z, factor) in [(5.0, 2 * sqrt(3.0)), (25.0, Double.pi)] {
+            let section = try await service.section(of: body, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(section)
+            XCTAssertEqual(cut.area, factor * 19, accuracy: 0.0001)
+            XCTAssertEqual(cut.centroid.x, 3.75, accuracy: 0.0001)
+        }
+    }
+
     func testRegularPolygonToCircleKeepsExactArcsAndProjectedChordSections() async throws {
         let service = geometry, plane = SketchFrame(.xy)
         let rim = SketchDraft.circleDraft(Point2(3, -4), radius: 10)

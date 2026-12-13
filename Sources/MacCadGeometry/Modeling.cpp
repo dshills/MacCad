@@ -2757,7 +2757,10 @@ gp_Pnt pairedTransitionPole(const LoftRail &rail, const gp_Pnt &first, const gp_
 TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransitionLoop &b,
                                size_t side, double height, const gp_Dir &normal, const LoftRail *rail = nullptr) {
     if (!a.round() && !b.round()) {
-        if (rail) { return guidedLoftSide(*rail, a.rectangle->corners, b.rectangle->corners, side); }
+        if (rail) {
+            return a.rectangle ? guidedLoftSide(*rail, a.rectangle->corners, b.rectangle->corners, side)
+                               : guidedLoftSide(*rail, a.polygon, b.polygon, side);
+        }
         const auto next = (side + 1) % a.sides;
         return loftQuadrilateral({a.corner(side), a.corner(next), b.corner(next), b.corner(side)});
     }
@@ -2783,8 +2786,8 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
             } else {
                 auto pole = rail ? rail->pole(start[i], end[i], j)
                                  : (j == 0 ? start[i] : end[i]).Translated(-offset);
-                if (rail && rail->span == LoftRail::Span::radial && !a.rectangle && !b.rectangle) {
-                    // The middle rational pole is sqrt(2) radii away. Scale it with the end poles.
+                if (rail && rail->span == LoftRail::Span::radial && a.round() && b.round()) {
+                    // The middle rational pole lies beyond the arc. Scale it with the end poles.
                     pole.Translate(gp_Vec(a.circle.Location(), start[i]) * (rail->halfSpanOffsets[j] / a.radius));
                 }
                 poles(i + 1, j + 1) = pole;
@@ -2895,38 +2898,45 @@ const LoftSection *earliestLoftSection(const std::vector<LoftSection> &stations,
 
 MCGStatus mixedLoftRail(const MCGCurve &guide, MCGFrame frame, const LoftTransitionLoop &a,
                         const LoftTransitionLoop &b, const gp_Vec &axis, LoftRail &rail) {
-    if (a.rectangle && b.rectangle) {
-        return straightEdgeLoftRail(guide, frame, a.rectangle->corners, b.rectangle->corners, axis, rail);
+    if (!a.round() && !b.round()) {
+        return a.rectangle ? straightEdgeLoftRail(guide, frame, a.rectangle->corners, b.rectangle->corners, axis, rail)
+                           : straightEdgeLoftRail(guide, frame, a.polygon, b.polygon, axis, rail);
     }
-    if (!a.rectangle && !b.rectangle) {
+    if (a.round() && b.round()) {
         return readLoftRail(guide, frame, a.circle, b.circle, a.radius, b.radius, rail);
     }
     std::array<gp_Pnt, 4> points;
     if (const auto checked = loftRailPoints(guide, frame, axis, points); checked.code != MCG_OK) { return checked; }
-    const auto &corners = (a.rectangle ? a : b).rectangle->corners;
-    const auto &round = a.rectangle ? b : a;
-    const auto &flatHit = a.rectangle ? points.front() : points.back();
-    const auto &roundHit = a.rectangle ? points.back() : points.front();
+    const auto &polygon = a.round() ? b : a, &round = a.round() ? a : b;
+    const auto &flatHit = a.round() ? points.back() : points.front();
+    const auto &roundHit = a.round() ? points.front() : points.back();
     const auto center = round.circle.Location();
-    const double chord = std::sqrt(2.0) * round.radius;
-    for (size_t i = 0; i < 4; ++i) {
-        const gp_Vec edge(corners[i], corners[(i + 1) % 4]);
-        const auto tangent = edge.Normalized();
-        // The middle pole of each rational quarter projects to its chord midpoint.
+    const double chord = (polygon.rectangle ? std::sqrt(2.0) : 2 * std::sin(kPi / polygon.sides)) * round.radius;
+    for (size_t i = 0; i < polygon.sides; ++i) {
+        const auto &corner = polygon.corner(i);
+        const gp_Vec edge(corner, polygon.corner((i + 1) % polygon.sides));
+        // The common angular frame avoids magnifying corner roundoff on a
+        // small polygon connected to a much larger circular section.
+        const double mid = round.firstAngle(i) + kPi / round.sides;
+        const auto tangent = polygon.rectangle ? edge.Normalized()
+            : gp_Vec(round.circle.YDirection()) * std::cos(mid) - gp_Vec(round.circle.XDirection()) * std::sin(mid);
+        // The middle pole of each rational arc projects to its chord midpoint.
         // A matching straight side therefore has the same projected chord fraction.
         const double fraction = std::clamp(edge.Magnitude() >= chord
-            ? gp_Vec(corners[i], flatHit).Dot(tangent) / edge.Magnitude()
+            ? gp_Vec(corner, flatHit).Dot(tangent) / edge.Magnitude()
             : 0.5 + gp_Vec(center, roundHit).Dot(tangent) / chord, 0.0, 1.0);
-        const auto flat = corners[i].Translated(edge * fraction);
+        const auto flat = corner.Translated(edge * fraction);
         if (flat.Distance(flatHit) > tolerance) { continue; }
         const double along = (fraction - 0.5) * chord;
         const double outward = std::sqrt(round.radius * round.radius - along * along);
         const auto arc = center.Translated(tangent * along + tangent.Crossed(axis) * outward);
         if (arc.Distance(roundHit) > tolerance) { continue; }
-        const LoftRimPair rim = a.rectangle ? LoftRimPair{flat, arc} : LoftRimPair{arc, flat};
+        const LoftRimPair rim = a.round() ? LoftRimPair{arc, flat} : LoftRimPair{flat, arc};
         return placeLoftRail(points, rim, rim.first, rim.second, axis, rail);
     }
-    return status(MCG_INVALID_INPUT, "Join a rectangle side to its matching circle quarter. Try the midpoint of each.", MCG_INPUT_PATH);
+    return status(MCG_INVALID_INPUT, polygon.rectangle
+                  ? "Join a rectangle side to its matching circle quarter. Try the midpoint of each."
+                  : "Join a polygon side to its matching circular arc. Try the midpoint of each.", MCG_INPUT_PATH);
 }
 
 MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out,
@@ -3788,7 +3798,10 @@ MCGStatus readPolygonCircleLoft(const std::vector<LoftSection> &stations, double
 }
 
 MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double thickness,
-                                const char *seed, MCGShape **out) {
+                                const char *seed, MCGShape **out, const LoftGuides &guide) {
+    if (guide.paired()) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a single guide chain for a polygon-to-circle loft.", MCG_INPUT_PATH);
+    }
     std::vector<PolygonCircleStation> profiles;
     if (const auto fit = readPolygonCircleLoft(stations, thickness, profiles); fit.code != MCG_OK) { return fit; }
     const bool hollow = thickness > 0;
@@ -3807,10 +3820,16 @@ MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double
         const bool ascending = previous.position < next.position;
         const auto &a = ascending ? previous : next, &b = ascending ? next : previous;
         const double height = b.position - a.position;
+        LoftRail rail{};
+        if (guide) {
+            const auto checked = mixedLoftRail(guide.first[i - 1], guide.frame, a.outer, b.outer, gp_Vec(normal), rail);
+            if (checked.code != MCG_OK) { return checked; }
+        }
+        const auto *path = guide ? &rail : nullptr;
         for (size_t side = 0; side < sides; ++side) {
             const auto key = subshapeKey("history", "loft-polygon-wall", {seed, a.keys[side], b.keys[side]});
-            if (const auto added = addLoftWallPair(faces, loftTransitionWall(a.outer, b.outer, side, height, normal),
-                    [&] { return loftTransitionWall(a.inner, b.inner, side, height, normal); },
+            if (const auto added = addLoftWallPair(faces, loftTransitionWall(a.outer, b.outer, side, height, normal, path),
+                    [&] { return loftTransitionWall(a.inner, b.inner, side, height, normal, path); },
                     key, hollow, i + 1, "OCCT could not build the polygon-to-circle wall.");
                 added.code != MCG_OK) { return added; }
         }
@@ -3820,8 +3839,13 @@ MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double
         const double f = a.outer.round() ? kPi : factor, g = b.outer.round() ? kPi : factor;
         const double r = a.outer.radius, s = b.outer.radius;
         const double x = hollow ? a.inner.radius : 0, y = hollow ? b.inner.radius : 0;
-        volume += height / 6 * (2 * f * (r - x) * (r + x) + 2 * g * (s - y) * (s + y)
-                               + (f + g) * ((r - x) * s + x * (s - y)));
+        const double first = f * (r - x) * (r + x), last = g * (s - y) * (s + y);
+        const double mixed = (f + g) * ((r - x) * s + x * (s - y));
+        // A single rail translates each section and supplies its cubic height law.
+        volume += guide ? rail.integrate([&](double t) {
+            const double u = 1 - t;
+            return first * u * u + mixed * u * t + last * t * t;
+        }) : height / 6 * (2 * first + mixed + 2 * last);
     }
     return finishAnalyticBody(faces, volume, "loft", seed, out, tolerance, 1e-6, true);
 }
@@ -3899,17 +3923,12 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (auto s = inputs.read(curves, curveCount, sections, sectionCount); s.code != MCG_OK) { return s; }
         const auto &[stations, hasRectangles, hasCircles, hasRounded, hasPolygons] = inputs;
         const double thickness = requestedThickness.value_or(0);
-        if (hasPolygons && hasCircles) {
-            if (guide) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Remove the guides for a polygon-to-circle loft.", MCG_INPUT_PATH);
-            }
-            return loftPolygonCircleBody(stations, thickness, seed, out);
-        }
         LoftGuides rails{guideFrame, {}, {}};
         if (guide) {
             const auto split = collectLoftGuides(guide, guideCount, stations, rails);
             if (split.code != MCG_OK) { return split; }
         }
+        if (hasPolygons && hasCircles) { return loftPolygonCircleBody(stations, thickness, seed, out, rails); }
         if (hasPolygons || (hasRectangles && !hasCircles && !hasRounded)) {
             const auto result = hasPolygons ? loftPolygonalBody(stations, thickness, seed, out, rails)
                                             : loftRectangularBody(stations, thickness, seed, out, rails);
