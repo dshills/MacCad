@@ -11024,6 +11024,37 @@ final class PhaseThreeTests: XCTestCase {
         assertSolid(reverse.scene.properties, volume: factor * 2 * (18 + 16), volumeAccuracy: 1e-6)
     }
 
+    @MainActor func testTrapezoidalLoftKeepsIndependentOffsetsThroughAGuideAndReversal() async throws {
+        let history = makeHistory()
+        let lower = Feature.sketch(.polygon([Point2(-12, -3), Point2(12, -3), Point2(6, 3), Point2(-6, 3)]))
+        let upper = Feature.sketch(.polygon([Point2(5, 2), Point2(9, -2), Point2(-9, -2), Point2(-5, 2)]), offset: 30)
+        let spline = SketchEntity(.spline(start: Point2(9, 0), control1: Point2(21, 10),
+                                          control2: Point2(19, 20), end: Point2(7, 30)))
+        let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [lower.id, upper.id]
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append([lower, upper, rail, loft], to: history)
+        let solid = try firstBody(in: history)
+        // Areas at the ends and middle are 108, 56 and 80 square mm.
+        assertSolid(solid.scene.properties, volume: 2420, volumeAccuracy: 1e-5)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Trapezoid.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        let middle = 32 + 6 * sqrt(2.0)
+        assertSolid(duct.scene.properties, volume: 30 * middle, volumeAccuracy: 1e-4)
+        let plane = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(plane)
+        XCTAssertEqual(cut.area, middle, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+    }
+
     func testPolygonLoftChecksStraightOctagonsAndRejectsIncompatibleStations() async throws {
         let service = geometry
         func polygon(_ sides: Int, orientation: SketchDraft.PolygonOrientation = .vertexRight) throws -> SketchDraft {

@@ -1383,3 +1383,13 @@ In **Assembly Motion**, change **Traverse** from 25 to 125 mm. In **Check Travel
 | [![Ten swept orange ducts around a brass-lined hub](screenshots/115-izar-volute.png)](screenshots/115-izar-volute.png) | [![Thicker walls at each trapezoidal outlet](screenshots/115-izar-passages.png)](screenshots/115-izar-passages.png) |
 
 Change `duct_wall` from **1.25 to 2.75 mm**. Look at the two outlets facing you. The opening between each pair of upright walls shrinks from **7.5 to 4.5 mm**. All ten passages retain the same sloping roof and 75° bend. Select **Curved duct** to check its new volume of **6,888.31 mm³**.
+
+### 116 Bellatrix Return Manifold
+
+[Editable manifold](116%20Bellatrix%20Return%20Manifold.maccad) · [Guide a polygon loft](../docs/solid-modeling.md#guide-a-polygon-loft) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 1.5 mm walls | 4 mm walls from above |
+| --- | --- |
+| [![Seven teal return ducts arch around a finned feed tube](screenshots/116-bellatrix-arch.png)](screenshots/116-bellatrix-arch.png) | [![Seven eight-sided mouths with thicker rims around the feed](screenshots/116-bellatrix-rims.png)](screenshots/116-bellatrix-rims.png) |
+
+Change `duct_wall` from **1.5 to 4 mm**. In **Top**, inspect the clipped corners of the seven mouths. The opening across the shorter dimension narrows from 29 to 24 mm. In **Section**, cut at **Z = 48 mm**. The wall area of each duct grows from 153.21 to 375.43 mm² while its center stays 83 mm from the shaft axis.

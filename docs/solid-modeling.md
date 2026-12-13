@@ -938,7 +938,9 @@ To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), 
 
 ### Guide a polygon loft
 
-Pick two to eight regular polygons with the same side count and orientation on parallel planes. Run one cubic spline through corresponding vertices or matching fractions along corresponding sides. Keep both controls between the end planes in order. Pick the spline sketch in **Guide Rail**. Between sections, the side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
+Pick two to eight convex polygons on parallel planes. Use 3 to 16 straight sides and keep each side parallel to its match. Side lengths can change independently. Each outline must have the same number of sides, with no notches or crossed edges. Run one cubic spline through corresponding vertices or matching fractions along corresponding sides. Keep both controls between the end planes in order. Pick the spline sketch in **Guide Rail**. Between sections, the side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
+
+For [Bellatrix](../Examples/README.md#116-bellatrix-return-manifold), start with a 20 × 24 mm rectangle with 4 mm clipped corners and end with a 32 × 44 mm rectangle with 7 mm clipped corners. Each clipped corner is a straight 45° line. The guide passes through the midpoint of the right side of each octagon. At Z = 48 mm, the guide moves the section center from X = 57.5 to X = 83 mm without changing its area. Set `duct_wall` to 4 mm and measure the metal in one cross-section there. Its area is 375.43 mm².
 
 For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
 
@@ -991,7 +993,7 @@ In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports ha
 
 ### Straight transitions and hollow sections
 
-For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
+For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
 
 Try an offset hexagonal duct. Draw two **Flat bottom** hexagons on parallel planes 30 mm apart with radii of 16 and 10 mm. Offset the smaller center by 5 mm. Loft both sketches and set **Hollow Loft** to 1.5 mm. **Section** shows the opening and six flat walls. Edit either sketch radius to resize the duct.
 
