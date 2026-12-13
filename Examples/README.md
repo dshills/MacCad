@@ -1250,4 +1250,6 @@ Change **Parameters → tool_radius** from **4 mm** to **20 mm**. The rear corne
 
 Recall **Balanced** from Saved Views. In **Photo Studio → Light Levels** set **Key** to **15%**, **Fill** to **55%** and **Rim** to **300%**. Compare with **Edge light**. The faces of the 20 swept vanes darken while the edges catch the light. **Reset Light Levels** restores the balanced look without moving the camera.
 
+Try [Manufacturing Checks](../docs/solid-modeling.md#run-manufacturing-checks) with **CNC**. The report should complete without interference. The 16 studs pass through the casing, rim trim and base with 0.5 mm of radial clearance.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

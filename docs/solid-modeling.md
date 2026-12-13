@@ -130,6 +130,8 @@ The fabrication package supports up to 64 solids and a 64 MiB ZIP. If the export
 
 All three reports screen authored fitted walls, fit clearances, unmodified extrusion thicknesses, and positive-volume solid interference at the current pose. **Check Incomplete** lists any geometry or limits that prevented full screening. These checks cover the documented geometry and setup assumptions.
 
+On large assemblies the interference check can rule out separated pins, bores and nested rings even when their bounding boxes intersect. MacCad compares conservative radial bounds around a common axis. Any pair it cannot rule out still needs a native solid comparison. The limit of 256 such comparisons remains in effect. A complete check of the [Sirius impeller](../Examples/README.md#104-sirius-impeller) includes all 114 solids.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.

@@ -6,6 +6,40 @@ import XCTest
 @testable import MacCadCore
 
 final class ManufacturingChecksTests: XCTestCase {
+    func testNestedRingsKeepLatePinChecksWithinInterferenceBudget() async throws {
+        let service = geometry
+        let center = Point2(31, -8)
+        func body(_ rings: [(Point2, Double)]) async throws -> EvaluatedBody {
+            let profile = SketchDraft(entities: rings.map { SketchEntity(.circle(center: $0.0, radius: $0.1)) })
+            let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 5)
+            let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+
+        // All 276 ring pairs have intersecting boxes. A late pin must
+        // still be measured for both a running gap and a positive overlap.
+        var rings: [EvaluatedBody] = []
+        for i in 1...24 {
+            let r = Double(i * 2)
+            rings.append(try await body([(center, r + 1), (center, r)]))
+        }
+        func inspect(_ offset: Double, gap: Double) async throws -> AssemblyInterference.Report {
+            let pin = try await body([(center + Point2(offset, 0), 1.5)])
+            let parts = rings + [pin]
+            return try await AssemblyInterference.check(bodies: parts, moving: Set(parts.map(\.id)),
+                                                        minimumClearance: gap, using: service)
+        }
+        let tight = try await inspect(0.25, gap: 0.3)
+        XCTAssertTrue(tight.isComplete)
+        XCTAssertTrue(tight.overlaps.isEmpty)
+        XCTAssertEqual(tight.shortfalls.count, 1)
+        XCTAssertEqual(try XCTUnwrap(tight.shortfalls.first).distance, 0.25, accuracy: 1e-6)
+        let collision = try await inspect(0.75, gap: 0)
+        XCTAssertTrue(collision.isComplete)
+        XCTAssertEqual(collision.overlaps.count, 1)
+        XCTAssertEqual(collision.overlaps.first?.firstBodyID, rings.first?.id)
+    }
+
     @MainActor func testFDMUsesEachPlacedBodyBaseAndFindsOnlyPositiveNativeInterference() async throws {
         let service = geometry
         let (history, stem, _) = try await makeStockHistory(size: Point2(4, 4), thickness: 6, geometry: service)

@@ -105,6 +105,7 @@ public enum AssemblyInterference {
         var overlaps: [Overlap] = [], shortfalls: [Shortfall] = []
         func report() -> Report { Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues) }
         var probes = 0
+        var radial = RadialScreen()
 
         for (index, movingBody) in eligible.enumerated() where moving.contains(movingBody.id) {
             for (otherIndex, otherBody) in eligible.enumerated() where otherBody.id != movingBody.id {
@@ -113,6 +114,8 @@ public enum AssemblyInterference {
                 let minimumClearance = gapRule.threshold(movingBody.id, otherBody.id)
                 let a = movingBody.scene.properties, b = otherBody.scene.properties
                 guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
+                if eligible.count * (eligible.count - 1) / 2 > maximumPairProbes,
+                   try await radial.separated(movingBody, otherBody, by: minimumClearance, using: geometry) { continue }
                 guard probes < maximumPairProbes else {
                     issues.append(.probeLimit)
                     return report()
@@ -151,6 +154,56 @@ public enum AssemblyInterference {
         }
         try Task.checkCancellation()
         return report()
+    }
+
+    /// For a pin in a bore, or one ring inside another, the boxes can overlap
+    /// even when the solids have disjoint radial ranges. Cache by pose-local
+    /// body and axis. Bound the extra work independently of pair comparisons.
+    private struct RadialScreen {
+        private struct Key: Hashable {
+            let body: CADID
+            let origin: SIMD3<Double>
+            let axis: Int
+        }
+        private var ranges: [Key: ClosedRange<Double>] = [:]
+
+        private mutating func radii(_ body: EvaluatedBody, origin: SIMD3<Double>, axis: Int,
+                                    using geometry: GeometryService) async throws -> ClosedRange<Double> {
+            let key = Key(body: body.id, origin: origin, axis: axis)
+            if let range = ranges[key] { return range }
+            let unknown = 0...Double.infinity
+            guard ranges.count < 2 * maximumPairProbes else { return unknown }
+            var direction = SIMD3<Double>.zero
+            direction[axis] = 1
+            let line = AssemblyAxis(origin: origin, direction: direction)
+            let range = (try? await geometry.hingeRadii(body.scene.solid, about: line)) ?? unknown
+            try Task.checkCancellation()
+            ranges[key] = range
+            return range
+        }
+
+        mutating func separated(_ a: EvaluatedBody, _ b: EvaluatedBody, by gap: Double,
+                                using geometry: GeometryService) async throws -> Bool {
+            // Try the projection in which one box most clearly fits inside
+            // the other. Only the padded native bounds can certify separation.
+            let p = a.scene.properties, q = b.scene.properties
+            let ratio = (p.maximum - p.minimum) / (q.maximum - q.minimum)
+            var best = 1.0, axis = 0, firstInside = true
+            for i in 0..<3 {
+                let x = ratio[(i + 1) % 3], y = ratio[(i + 2) % 3]
+                if min(x, y) > best { best = min(x, y); axis = i; firstInside = false }
+                if 1 / max(x, y) > best { best = 1 / max(x, y); axis = i; firstInside = true }
+            }
+            guard best > 1 else { return false }
+            let (inner, outer) = firstInside ? (a, b) : (b, a)
+            let bounds = inner.scene.properties
+            var origin = (bounds.minimum + bounds.maximum) * 0.5
+            origin[axis] = 0
+            let hole = try await radii(outer, origin: origin, axis: axis, using: geometry)
+            guard hole.lowerBound > gap else { return false }
+            let stock = try await radii(inner, origin: origin, axis: axis, using: geometry)
+            return hole.lowerBound > stock.upperBound + gap
+        }
     }
 
     public enum TravelSampling: Sendable {
