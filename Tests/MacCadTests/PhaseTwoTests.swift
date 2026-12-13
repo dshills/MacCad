@@ -71,6 +71,31 @@ final class PhaseTwoTests: XCTestCase {
         document.closeExplodedEditor()
     }
 
+    @MainActor func testExplosionFitsTravelInBothLensesAndViewportShapes() async throws {
+        let (history, _, _) = try await makeStockHistory(size: Point2(24, 16), thickness: 8)
+        let body = try firstBody(in: history)
+        let travel = SIMD3<Double>(-130, 95, 82)
+        for projection in Camera.Projection.allCases {
+            for size in [CGSize(width: 1000, height: 600), CGSize(width: 600, height: 1000)] {
+                var camera = Camera()
+                camera.projection = projection
+                let frame = try XCTUnwrap(camera.framedForExplosion([body], offsets: [body.id: travel], viewport: size))
+                let matrix = frame.matrix(aspect: Float(size.width / size.height), relativeTo: frame.center)
+                var reach: Float = 0
+                for fraction in [0.0, 0.5, 1.0] {
+                    for vertex in body.scene.mesh.vertices {
+                        let world = body.scene.mesh.worldPoint(vertex.position) + fraction * travel
+                        let clip = matrix * SIMD4(SIMD3<Float>(world - frame.center), 1)
+                        XCTAssertGreaterThan(clip.w, 0)
+                        XCTAssertTrue((0...1).contains(clip.z / clip.w))
+                        reach = max(reach, max(abs(clip.x), abs(clip.y)) / clip.w)
+                    }
+                }
+                XCTAssertEqual(reach, 0.9, accuracy: 1e-5)
+            }
+        }
+    }
+
     @MainActor func testExplodedViewEditorSavesPresentationAndRestoresAssembledCamera() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
         let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))
@@ -117,7 +142,23 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(reopened.hasCloseableDraft)
         XCTAssertEqual(reopened.part.package.manifest.explodedView, layout)
         XCTAssertEqual(reopened.explodedPreviewOffsets, layout.offsets)
+        let savedRevision = reopened.part.package.manifest.revision
+        let travelCamera = reopened.camera
+        reopened.scrubExplosion(0.4)
+        reopened.fit()
+        XCTAssertEqual(reopened.camera, travelCamera)
+        XCTAssertEqual(reopened.explodedPreviewOffsets[offsetBody.id], SIMD3(0, 0, 30))
+        reopened.playExplosion()
+        XCTAssertTrue(reopened.explosionPlaying)
+        reopened.scrubExplosion(0.25)
+        XCTAssertFalse(reopened.explosionPlaying)
+        XCTAssertEqual(reopened.explodedPreviewOffsets[offsetBody.id], SIMD3(0, 0, 18.75))
+        XCTAssertEqual(reopened.part.package.manifest.revision, savedRevision)
+        XCTAssertEqual(reopened.part.package.manifest.explodedView, layout)
+        reopened.playExplosion()
         reopened.toggleSavedExplodedView()
+        XCTAssertFalse(reopened.explosionPlaying)
+        XCTAssertEqual(reopened.explodedFraction, 1)
         XCTAssertEqual(reopened.camera, reopenedCamera)
         let restored = try XCTUnwrap(reopened.part.bodies.first { $0.id == offsetBody.id })
         assertDistance(restored.scene.properties.minimum, offsetBody.scene.properties.minimum, accuracy: 1e-7)

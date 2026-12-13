@@ -10,6 +10,11 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Explore a toolroom lathe | [Monarch](#204-monarch-toolroom-lathe) | [Animate an exploded view](../docs/inspection-and-exchange.md#exploded-views) |
+| Drive three gears with one angle | [Change Gear Train](#205-monarch-change-gear-train) | [Change the gear ratio](../docs/solid-modeling.md#drive-a-change-gear-train) |
+| Dimension a turned shaft | [Stepped Shaft](#201-monarch-stepped-shaft) | [Shaft Hardware](#203-monarch-shaft-hardware) |
+| Change a bearing fit | [Bearing Cartridge](#202-monarch-bearing-cartridge) | [Open Riverton](#199-riverton-lathe-spindle) |
+| Try 1,000 solids | [Pin Bed](#200-monarch-pin-bed) | [Filter and isolate bodies](../docs/inspection-and-exchange.md#find-commands-and-control-visibility) |
 | Look inside a lathe headstock | [Explore Riverton’s spindle](#199-riverton-lathe-spindle) | [Revolve](../docs/solid-modeling.md#choose-an-axis-for-revolve) |
 | Turn a row of fins and pockets together | [Tilt Acamar’s fins](#198-acamar-cooling-bridge) | [Repeat Feature](../docs/solid-modeling.md#angle-a-linear-feature-repeat) |
 | Match angled bores to their pins | [Turn Furud’s grid](#197-furud-index-plate) | [Solid Grid Angle](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) |
@@ -2517,4 +2522,71 @@ Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Save
 4. Return to Model and choose **View → Exploded View…**. The saved layout lifts the housing above the bearings and drops the shaft below them. All 228 solids belong to 17 groups.
 5. In the current build, choose **Drawing…** to see the complete spindle on one A3 sheet. Compare the [Engineering PDF](drawings/riverton-engineering.pdf) with the [Presentation PDF](drawings/riverton-presentation.pdf) or [export your own](../docs/shop-drawings.md#export-an-exploded-assembly-drawing).
 
+In the development build, press **Command-K** and choose **Product Configurations**. Compare **Cutaway** with **Enclosed** to switch between the two without entering an angle. Both configurations keep all 228 solids.
+
 Riverton is a study model. Its clearances and bearing arrangement are illustrative.
+
+## Project Monarch
+
+Use the [current development build](../docs/development.md#build-and-test) for these six models. Duplicate a package before editing it. You can also start fresh from **File → New from Template** for the three shaft examples and the change gears.
+
+### 200 Monarch Pin Bed
+
+[Editable pin bed](200%20Monarch%20Pin%20Bed.maccad) · [1,000-pin Presentation PDF](drawings/monarch-1000-presentation.pdf) · [Body patterns](../docs/solid-modeling.md#pattern-a-solid) · [Viewport performance](../docs/development.md#assembly-viewport-performance)
+
+[![Ten banks of steel, brass and dark pins form a stepped cradle](screenshots/200-monarch-pin-bed.png)](screenshots/200-monarch-pin-bed.png)
+
+Recall **Tooling bed**. Ten rectangular patterns each carry 100 pins. Change `lift` from **24 mm** to **12 mm**. The tallest pins drop from 34 mm to 22 mm and the cradle becomes shallower. In **Exploded View**, play the layout to separate all ten banks.
+
+### 201 Monarch Stepped Shaft
+
+[Editable shaft](201%20Monarch%20Stepped%20Shaft.maccad) · [Two-sheet PDF](drawings/monarch-turning.pdf) · [Turning schedules](../docs/shop-drawings.md#draw-a-turning-schedule)
+
+[![Turned steel shaft with tapered nose, flange, relieved shoulders and hollow journal](screenshots/201-monarch-stepped-shaft.png)](screenshots/201-monarch-stepped-shaft.png)
+
+Before editing, open **Shop Drawing → Check Shaft Fit…**. Use the Ø40 rim at X = 40 mm for the shaft and enter a 40 mm bore with deviations of 0 and +0.025 mm. The [fit check](../docs/shop-drawings.md#check-a-shaft-and-bore-fit) should report a transition fit with diametral clearance from −0.010 to +0.045 mm.
+
+Recall **Journal**. Set `journal_diameter` to **46 mm** and `journal_length` to **48 mm**. Open **Shop Drawing** for **Stepped shaft** and check the schedule on page 2. The shoulder moves from X = 40 to X = 48 mm. The Ø40 rim becomes Ø46 and keeps the example's +0.01/−0.02 mm deviations, giving limits of 45.98 and 46.01 mm.
+
+### 202 Monarch Bearing Cartridge
+
+[Editable cartridge](202%20Monarch%20Bearing%20Cartridge.maccad) · [Bearing parameters](../docs/solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge)
+
+[![Blue cutaway cartridge revealing rollers, turned brass cage and steel races](screenshots/202-monarch-cartridge.png)](screenshots/202-monarch-cartridge.png)
+
+Recall **Journal**. Change `journal_diameter` from **40 mm** to **46 mm** and watch the races and 16 rollers move outward. Set `coverage` to **360°** to close the sleeve and outer race. Restore **240°** to see inside.
+
+### 203 Monarch Shaft Hardware
+
+[Editable shaft hardware](203%20Monarch%20Shaft%20Hardware.maccad) · [Seal, ring and locknut](../docs/solid-modeling.md#fit-a-seal-retaining-ring-and-locknut)
+
+[![Bronze seal carrier and slotted brass locknut on a steel shaft](screenshots/203-monarch-hardware.png)](screenshots/203-monarch-hardware.png)
+
+Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknut shift 16 mm along the shaft while the seal stays in place. Change `ring_gap` from **32°** to **48°** to widen the opening in the red ring. The locknut is an unthreaded blank.
+
+### 204 Monarch Toolroom Lathe
+
+[Editable lathe](204%20Monarch%20Toolroom%20Lathe.maccad) · [Watch the 11-second breakdown](videos/monarch-motion.mp4) · [Presentation PDF](drawings/monarch-presentation.pdf) · [Engineering PDF](drawings/monarch-engineering.pdf) · [Exploded views](../docs/inspection-and-exchange.md#exploded-views)
+
+[![Monarch with a geared feed selector, compound rest, three-jaw chuck and live center](screenshots/204-monarch-lathe.png)](screenshots/204-monarch-lathe.png)
+
+1. Recall **Toolroom** for the full machine. Try **Operator**, **Drive** and **Headstock** to inspect the controls, spindle and slide arrangement.
+2. Return to Model. In **Product Configurations**, compare **32 mm stock** and **40 mm stock**. Preview the larger size. The grip grows by 8 mm in diameter, all three jaws open by 4 mm and the quill nose and live center retract by 32 mm. Apply or cancel the preview.
+3. Press **Command-F**, search for `three jaw chuck` and isolate the result. Look for the stepped jaws and recessed socket details. Choose **Exit** to restore the whole machine.
+4. In **Views → Edit Exploded Layout…**, press **Play**. Pause halfway and drag the slider to inspect the cross slide, compound and tool post. Choose **Drawing…** for a sheet at full separation.
+
+[![Monarch from the drive end, showing the rear spindle cover and graduated handwheels](screenshots/204-monarch-drive.png)](screenshots/204-monarch-drive.png)
+
+The video uses MacCad viewport frames captured through MCP and encoded with FFmpeg. It plays the layout forward, orbits the separated groups and brings them back together. In the editor, drag the slider left to reassemble.
+
+The 567 solids form a visual assembly study. The controls and gearbox exterior illustrate the machine layout. The model does not simulate the internal gear train, powered cutting or a scroll mechanism. The example dimensions and tolerances are for practicing CAD.
+
+### 205 Monarch Change Gear Train
+
+[Editable change gears](205%20Monarch%20Change%20Gear%20Train.maccad) · [Drive a change gear train](../docs/solid-modeling.md#drive-a-change-gear-train)
+
+[![Brass input, turned steel idler and bronze output wheels with red timing marks](screenshots/205-monarch-change-gears.png)](screenshots/205-monarch-change-gears.png)
+
+Recall **Timing marks**. The three red dots start at twelve o’clock. Return to **Model** and set `input_angle` to **90°**. Recall the same view. The small wheel turns 90° counterclockwise, the idler turns 60° clockwise and the large wheel turns 45° counterclockwise.
+
+Change `gear_module` from **2 mm** to **2.5 mm**. The two shaft spacings increase from 50 and 70 mm to 62.5 and 87.5 mm. The timing marks keep their angles.

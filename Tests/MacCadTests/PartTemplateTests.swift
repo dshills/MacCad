@@ -53,7 +53,8 @@ final class PartTemplateTests: XCTestCase {
         let application = try XCTUnwrap(NSApp.delegate as? Application)
         let file = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "File" })
         let submenu = try XCTUnwrap(file.item(withTitle: "New from Template")?.submenu)
-        XCTAssertEqual(submenu.items.map(\.title), ["Parametric Box", "Mounting Plate"])
+        XCTAssertEqual(submenu.items.map(\.title), ["Parametric Box", "Mounting Plate", "Stepped Shaft", "Bearing Cartridge",
+                                                    "Shaft Hardware", "Change Gear Train"])
 
         func choose(_ item: NSMenuItem) throws -> DocumentWindow {
             let openWindows = Set(application.mcpWindows.map(\.automationID))
@@ -117,6 +118,126 @@ final class PartTemplateTests: XCTestCase {
         XCTAssertNil(callout.issue)
         XCTAssertEqual(callout.entranceRadius, 2, accuracy: 1e-8)
         XCTAssertEqual(sheet.visibleEntries[.top]?.count, 4)
+    }
+
+    @MainActor func testSteppedShaftRebuildsJournalAndThroughBore() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.steppedShaft).value
+        XCTAssertNil(document.error)
+        let shaft = try document.firstBody()
+        assertDistance(shaft.scene.properties.minimum, SIMD3(-48, -34, -34), accuracy: 1e-5)
+        assertDistance(shaft.scene.properties.maximum, SIMD3(80, 34, 34), accuracy: 1e-5)
+        let edit = try parameterEdit(document, changes: ["journal_diameter": "46 mm", "journal_length": "48 mm",
+                                                          "taper_length": "20 mm", "bore_diameter": "20 mm"])
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(edit)
+        XCTAssertTrue(document.canApplyParameterPreview(edit), document.error ?? "")
+        document.applyParameterPreview(edit)
+        let rebuilt = try document.firstBody()
+        XCTAssertEqual(shaft.id, rebuilt.id)
+        assertDistance(rebuilt.scene.properties.maximum, SIMD3(88, 37, 37), accuracy: 1e-5)
+        let pilot = try await document.geometry.box(width: 100, depth: 1, height: 1)
+        let clearance = try await document.geometry.clearance(between: rebuilt.scene.solid, and: pilot)
+        XCTAssertEqual(clearance.distance, 10 - sqrt(2.0), accuracy: 1e-5)
+        XCTAssertEqual(clearance.overlapVolume, 0)
+    }
+
+    @MainActor func testMCPBearingTemplatePreservesRaceClearancesThroughEditAndReopen() async throws {
+        let application = try XCTUnwrap(NSApp.delegate as? Application)
+        let mcp = MacCadMCP(application: application)
+        let request = ["template": "Bearing Cartridge"]
+        let tool = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_new_document" })
+        XCTAssertTrue(tool.accepts(request))
+        XCTAssertFalse(tool.accepts(["template": "Missing"]))
+        let response = try await mcp.call(tool.name, request).value
+        let window = try XCTUnwrap(application.mcpWindows.first { $0.automationID == response["id"] as? String })
+        defer { window.window?.close() }
+        let document = window.sceneDocument
+        let original = document.part.bodies.map(\.id)
+        XCTAssertEqual(original.count, 38)
+        let edit = try parameterEdit(document, changes: ["journal_diameter": "46 mm", "journal_length": "48 mm",
+                                                          "seat_clearance": "0.08 mm", "coverage": "360 deg"])
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(edit)
+        XCTAssertTrue(document.canApplyParameterPreview(edit), document.error ?? "")
+        document.applyParameterPreview(edit)
+        let saved = try await saveAndReopenDocument(document, named: "Bearing Cartridge.maccad")
+        defer { saved.document.cancelOperations() }
+        let part = saved.document.part
+        XCTAssertEqual(part.bodies.map(\.id), original)
+        func solid(_ name: String) throws -> Solid {
+            let record = try XCTUnwrap(part.package.manifest.bodies.first { $0.name == name })
+            return try XCTUnwrap(part.bodies.first { $0.id == record.id }).scene.solid
+        }
+        for (a, b, gap) in [("Stepped shaft", "Inner race", 0.08), ("Roller", "Inner race", 0.06),
+                              ("Roller", "Outer race", 0.06), ("Roller", "Rear cage", 0.2)] {
+            let check = try await saved.document.geometry.clearance(between: solid(a), and: solid(b))
+            XCTAssertEqual(check.distance, gap, accuracy: 1e-5, "\(a) to \(b)")
+            XCTAssertEqual(check.overlapVolume, 0)
+        }
+    }
+
+    @MainActor func testShaftHardwareTracksDriveLengthAndRadialSeatEdits() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.shaftHardware).value
+        XCTAssertNil(document.error)
+        let before = document.part.bodies
+        XCTAssertEqual(before.count, 6)
+        let edit = try parameterEdit(document, changes: ["drive_length": "56 mm", "journal_diameter": "46 mm",
+                                                         "slot_width": "7 mm", "ring_gap": "48 deg"])
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(edit)
+        XCTAssertTrue(document.canApplyParameterPreview(edit), document.error ?? "")
+        let next = try XCTUnwrap(document.preview?.result)
+        XCTAssertEqual(next.bodies.map(\.id), before.map(\.id))
+        for feature in next.package.manifest.features { XCTAssertEqual(next.states[feature.id], .valid, feature.name) }
+        let shaft = try firstBody(in: next)
+        for (name, travel, gap) in [("Lip seal", 0.0, 0.08), ("Retaining ring", 16.0, 0.06), ("Locknut blank", 16.0, 0.10)] {
+            let id = try XCTUnwrap(next.package.manifest.bodies.first { $0.name == name }?.id)
+            let original = try XCTUnwrap(before.first { $0.id == id })
+            let moved = try XCTUnwrap(next.bodies.first { $0.id == id })
+            XCTAssertEqual(moved.scene.properties.minimum.x - original.scene.properties.minimum.x, travel, accuracy: 1e-5, name)
+            let check = try await document.geometry.clearance(between: shaft.scene.solid, and: moved.scene.solid)
+            XCTAssertEqual(check.distance, gap, accuracy: 1e-5, name)
+            XCTAssertEqual(check.overlapVolume, 0)
+        }
+    }
+
+    func testChangeGearTrainMaintainsMeshAndTimingThroughModuleAndAngleEdit() async throws {
+        let service = geometry
+        var package = try await PartTemplate.changeGearTrain.makePackage(using: service)
+        let initial = package.manifest.bodies.map(\.id)
+        XCTAssertEqual(initial.count, 12)
+        let changes = ["gear_module": "2.5 mm", "input_angle": "90 deg"]
+        package.manifest.setParameters(try (package.manifest.parameters ?? []).map { parameter in
+            guard let value = changes[parameter.name] else { return parameter }
+            return .init(name: parameter.name, kind: parameter.kind, formula: try ParameterFormula(value, unit: .mm))
+        })
+        let next = try await PartEvaluator(geometry: service).evaluate(package)
+        for feature in package.manifest.features { XCTAssertEqual(next.states[feature.id], .valid, feature.name) }
+        XCTAssertEqual(next.bodies.map(\.id), initial)
+        func part(_ name: String) throws -> EvaluatedBody {
+            let id = try XCTUnwrap(next.package.manifest.bodies.first { $0.name == name }?.id)
+            return try XCTUnwrap(next.bodies.first { $0.id == id })
+        }
+        // Check physical mark positions relative to the axes, including the
+        // opposite sense of the idler and the two-to-one output reduction.
+        for (label, x, teeth, degrees) in [("Input", -75.0, 20.0, 90.0), ("Idler", -12.5, 30.0, -60.0),
+                                            ("Output", 75.0, 40.0, 45.0)] {
+            let mark = try part(label + " timing mark").scene.properties
+            let radius = teeth * 2.5 * 0.32, angle = degrees * .pi / 180
+            assertDistance((mark.maximum + mark.minimum) / 2,
+                           SIMD3(x - radius * sin(angle), radius * cos(angle), 10.3), accuracy: 1e-5)
+        }
+        for end in ["Input gear", "Output gear"] {
+            let gap = try await service.clearance(between: part(end).scene.solid,
+                                                  and: part("Idler gear").scene.solid, includeOverlapMesh: false)
+            XCTAssertEqual(gap.overlapVolume, 0)
+            XCTAssertGreaterThan(gap.distance, 0)
+            XCTAssertLessThan(gap.distance, 0.25)
+        }
     }
 
     @MainActor private func parameterEdit(_ document: SceneDocument, changes: [String: String]) throws -> PartManifest {

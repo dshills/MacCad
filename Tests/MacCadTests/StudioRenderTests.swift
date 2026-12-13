@@ -507,6 +507,14 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(pearl.y, max(coated.y, red.y))
     }
 
+    func testTurningAxisRecognizesBothShaftAndFlangeWithFacetedRims() {
+        XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(361, 147, 146.9)), 0)
+        XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(64, 8, 63.95)), 1)
+        XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(63.95, 64, 8)), 2)
+        XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(30, 30, 30)), 2)
+        XCTAssertEqual(ViewportRenderer.turningAxis(size: SIMD3(100, 30, 40)), 2)
+    }
+
     @MainActor func testTurnedHighlightsFollowLightAndStayCenteredOnTranslatedBody() async throws {
         let scene = try await box()
         func render(_ angle: Double, offset: SIMD3<Double> = .zero) async throws -> Raster {

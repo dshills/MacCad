@@ -38,7 +38,7 @@ MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
   .build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The same flag keeps Debug `MacCad --mcp` document windows hidden and enables offscreen Studio and viewport PNG exports. Focus and drawing-window requests are unavailable in this mode. Use the normal host for the full suite. Some interface tests explicitly activate their own windows. Release builds ignore this flag.
+The same flag keeps Debug `MacCad --mcp` document windows hidden and enables offscreen Studio and viewport PNG exports. Focus and drawing-window requests are unavailable in this mode. In hosted tests the File menu creates invisible workspaces so native tab groups, settings and dependency inspectors can run in the background. Use `MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh` for a full background run. Opt-in interactive checks that explicitly activate windows still need the normal host. Release builds ignore this flag.
 
 Tests launched from Xcode, `Scripts/test-maccad.sh`, and `Scripts/check-file-transactions.sh` put their temporary fixtures in a fresh directory under `.build/test-scratch`. The file transaction driver also puts its logs and Xcode results there. On failure, it prints the last 40 lines of each driver log before cleanup. The runner removes scratch at the end of the test run or when the test host exits. A later run removes abandoned scratch directories after 24 hours if their locks have been released. Wrap standalone probes too, and reuse `.build/scratch-module-cache` for Swift compiler modules.
 
@@ -52,6 +52,10 @@ python3 Scripts/with-maccad-scratch.py /bin/bash -c '
 See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-test workflow.
 
 ## Assembly viewport performance
+
+To measure the cost of opening repeated parts, make ten XY layers at 10 mm intervals. On each layer, extrude a Ø6 mm circle by 4 mm and pattern it into a 10 × 10 grid at 10 mm pitch. Use a running background MCP host per build. Warm each host by opening and closing the saved package once. Alternate five opens per build, timing each `maccad_open_document` request through its response. Verify 1,000 bodies and close the document outside the timed interval.
+
+On an M4 Pro with 64 GB of memory, median warm Debug open time for this fixture went from 1.649 s to 0.453 s with mesh reuse for translated copies. This measures a repeated cylinder pattern. The [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) exercises a different mix of solids, placements and finishes.
 
 When comparing **Isolate Selection** with **Exit Isolation**, repeat the cycle without editing the model. During isolation the viewport can retain up to 256 hidden meshes within a 32 MiB buffer budget. Restoring the view can reuse those Metal buffers. For a separate test of geometry reuse, run [Ankaa’s six clearance checks](whats-new.md#check-a-planetary-drive) twice with different thresholds, then change the position and measure again.
 

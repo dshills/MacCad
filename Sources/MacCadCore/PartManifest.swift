@@ -478,6 +478,9 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let holeDimensionGuides: Bool
     public let hiddenEdges: Bool
     public let isometricView: Bool
+    public let turningAxis: SectionAxis?
+    /// Deviations keyed by a persistent circular edge reference, independent of station order.
+    public let turningTolerances: [String: DimensionTolerance]
     public let detailView: DetailView?
     public let paperSize: PaperSize
     public let printScale: PrintScale
@@ -490,25 +493,28 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
-        case hiddenEdges, isometricView, titleBlock, overallTolerances, detailView, pocketDimensions
+        case hiddenEdges, isometricView, turningAxis, turningTolerances, titleBlock, overallTolerances, detailView, pocketDimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
-                hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
+                turningTolerances: [String: DimensionTolerance] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
                 overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
                 pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
-                      isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
+                      isometricView: isometricView, turningAxis: turningAxis, turningTolerances: turningTolerances,
+                      paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
                       overallTolerances: overallTolerances, detailView: detailView, pocketDimensions: pocketDimensions)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
-                hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
+                turningTolerances: [String: DimensionTolerance] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
                 overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
                 pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
@@ -548,6 +554,11 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.holeDimensionGuides = holeDimensionGuides
         self.hiddenEdges = hiddenEdges
         self.isometricView = isometricView
+        guard turningTolerances.count <= 64, turningTolerances.keys.allSatisfy({ $0.isProvenanceKey }) else {
+            throw SketchError.invalid("A drawing can tolerance up to 64 turned diameters with valid edge references.")
+        }
+        self.turningAxis = turningAxis
+        self.turningTolerances = turningTolerances
         self.detailView = detailView
         self.paperSize = paperSize
         self.printScale = printScale
@@ -560,7 +571,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
-                                                          "holeDimensionGuides", "hiddenEdges", "isometricView", "paperSize",
+                                                          "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis",
+                                                          "turningTolerances", "paperSize",
                                                           "printScale", "dimensions", "titleBlock", "overallTolerances",
                                                           "detailView", "pocketDimensions"])
         let fraction: Double? = try object.getPresent("sectionFraction")
@@ -581,6 +593,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       holeDimensionGuides: object.getPresent("holeDimensionGuides") ?? false,
                       hiddenEdges: object.getPresent("hiddenEdges") ?? false,
                       isometricView: object.getPresent("isometricView") ?? false,
+                      turningAxis: object.getPresent("turningAxis"),
+                      turningTolerances: object.getPresent("turningTolerances") ?? [:],
                       paperSize: object.getPresent("paperSize") ?? .a3,
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
@@ -604,6 +618,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if holeDimensionGuides { try object.encode(true, forKey: .holeDimensionGuides) }
         if hiddenEdges { try object.encode(true, forKey: .hiddenEdges) }
         if isometricView { try object.encode(true, forKey: .isometricView) }
+        try object.encodeIfPresent(turningAxis, forKey: .turningAxis)
+        if !turningTolerances.isEmpty { try object.encode(turningTolerances, forKey: .turningTolerances) }
         if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
         if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }

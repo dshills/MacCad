@@ -400,6 +400,9 @@ final class SceneDocument: ObservableObject {
     @Published var studioSettings = StudioSettings.Preset.showcase.settings
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
+    @Published private(set) var explodedFraction = 1.0
+    @Published private(set) var explosionPlaying = false
+    private var explosionTask: Task<Void, Never>?
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
     @Published private(set) var assemblyMotionEditorID: UUID?
@@ -2696,9 +2699,13 @@ final class SceneDocument: ObservableObject {
             ids.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) && isBodyComponentVisible($0.id)
         }
     }
+    func isolationCandidates(in ids: Set<CADID>) -> (ids: Set<CADID>, canIsolate: Bool) {
+        let eligible = Set(bodiesToIsolate(ids).map(\.id))
+        return (eligible, !eligible.isEmpty && eligible != bodyIsolation?.bodyIDs)
+    }
     var canIsolateSelection: Bool { canIsolateBodies(bodySelectionForIsolation) }
     func canIsolateBodies(_ bodyIDs: Set<CADID>) -> Bool {
-        let ids = Set(bodiesToIsolate(bodyIDs).map(\.id)); return !ids.isEmpty && ids != bodyIsolation?.bodyIDs
+        isolationCandidates(in: bodyIDs).canIsolate
     }
     func isolateSelection() { isolateBodies(bodySelectionForIsolation) }
 
@@ -4533,13 +4540,11 @@ final class SceneDocument: ObservableObject {
             return
         }
         if isShowingExplodedView {
-            let offsets = explodedPreviewOffsets
-            for body in visibleGeometry {
-                let offset = offsets[body.id] ?? .zero, geometry = body.scene.properties
-                bounds.include(geometry.minimum + offset)
-                bounds.include(geometry.maximum + offset)
+            let layout = explodedEditorID == nil ? part.package.manifest.explodedView : explodedDraftLayout
+            if let framed = camera.framedForExplosion(visibleGeometry, offsets: layout?.offsets ?? [:],
+                                                       viewport: solidViewport?.bounds.size) {
+                camera = framed
             }
-            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
             return
         }
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
@@ -4759,6 +4764,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelOperations() {
+        stopExplosion()
         timelineBuildStory.reset()
         saveOrExportRequest = nil; pendingSaveOrExport = false
         cancelEditing(); finishMeasurement(); stopCameraTurn(); cancelProjectionTransition()
@@ -12527,7 +12533,34 @@ final class SceneDocument: ObservableObject {
     var explodedPreviewOffsets: [CADID: SIMD3<Double>] {
         guard isShowingExplodedView else { return [:] }
         let layout = explodedEditorID == nil ? part.package.manifest.explodedView : explodedDraftLayout
-        return layout?.offsets ?? [:]
+        let offsets = layout?.offsets ?? [:]
+        return explodedFraction == 1 ? offsets : offsets.mapValues { $0 * explodedFraction }
+    }
+
+    func scrubExplosion(_ fraction: Double) {
+        guard isShowingExplodedView, fraction.isFinite else { return }
+        stopExplosion()
+        explodedFraction = min(1, max(0, fraction))
+    }
+
+    func stopExplosion() {
+        explosionTask?.cancel()
+        explosionTask = nil
+        explosionPlaying = false
+    }
+
+    func playExplosion() {
+        guard isShowingExplodedView, !explosionPlaying else { return }
+        if explodedFraction == 1 { explodedFraction = 0 }
+        let start = ProcessInfo.processInfo.systemUptime - 3 * explodedFraction
+        explosionPlaying = true
+        explosionTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled, let self, self.isShowingExplodedView {
+                self.explodedFraction = min(1, (ProcessInfo.processInfo.systemUptime - start) / 3)
+                if self.explodedFraction >= 1 { self.stopExplosion(); return }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            }
+        }
     }
 
     func beginExplodedView() {
@@ -12557,6 +12590,7 @@ final class SceneDocument: ObservableObject {
 
     func updateExplodedDraft(_ layout: ExplodedViewLayout?) {
         guard explodedEditorID != nil, explodedDraftLayout != layout else { return }
+        scrubExplosion(1)
         invalidateExplodedPreview()
         explodedDraftLayout = layout
     }
@@ -12599,6 +12633,8 @@ final class SceneDocument: ObservableObject {
 
     func showExplodedView(_ shown: Bool) {
         guard isShowingExplodedView != shown, !shown || canToggleExplodedView else { return }
+        stopExplosion()
+        explodedFraction = 1
         stopCameraAnimations()
         if shown {
             finishMeasurement()

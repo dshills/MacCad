@@ -96,6 +96,22 @@ struct ExplodedViewEditor: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("Exploded View").font(.headline)
             viewPicker
+            if document.isShowingExplodedView && !groups.isEmpty {
+                HStack {
+                    Button {
+                        if document.explosionPlaying { document.stopExplosion() }
+                        else { document.playExplosion() }
+                    } label: {
+                        Image(systemName: document.explosionPlaying ? "pause.fill" : "play.fill")
+                    }
+                    .accessibilityLabel(document.explosionPlaying ? "Pause explosion" : "Play explosion")
+                    Slider(value: Binding(get: { document.explodedFraction }, set: { document.scrubExplosion($0) }), in: 0...1)
+                        .accessibilityLabel("Explosion progress")
+                    Text(document.explodedFraction, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption.monospacedDigit()).frame(width: 42, alignment: .trailing)
+                }
+                .help("Preview the movement. Drawings and saved layouts use the full distances.")
+            }
             HStack {
                 Picker("Group", selection: $selectedID) {
                     if groups.isEmpty { Text("No groups").tag(nil as CADID?) }

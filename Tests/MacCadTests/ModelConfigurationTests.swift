@@ -71,6 +71,15 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertEqual(try before.package.manifest.parameterValues()["column_count"]?.value, 2)
 
         let comparison = try await history.compareConfigurations([small.id, large.id])
+        var budget = ConfigurationMeshBudget(live: before)
+        try budget.retain(try XCTUnwrap(comparison.rows.first?.result))
+        XCTAssertEqual(budget.bytes, 0, "The unchanged configuration shares the open document's buffers.")
+        let rebuilt = try XCTUnwrap(comparison.rows.last?.result)
+        try budget.retain(rebuilt)
+        let extraBytes = budget.bytes
+        XCTAssertGreaterThan(extraBytes, 0)
+        try budget.retain(rebuilt)
+        XCTAssertEqual(budget.bytes, extraBytes, "Shared buffers should only be charged once.")
         XCTAssertTrue(history.configurationComparisonIsCurrent(comparison))
         XCTAssertEqual(history.current.package.manifest, before.package.manifest)
         XCTAssertEqual(history.current.evaluationID, before.evaluationID)

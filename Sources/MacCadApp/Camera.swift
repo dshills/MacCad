@@ -120,13 +120,31 @@ struct Camera: Equatable {
     /// Fit the displayed mesh, including section crossings, into a 16:9 image.
     func framedForHD(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                      section: ViewportSection?, fill: Double) -> Camera? {
+        framed(bodies, offsets: offsets, section: section, fill: fill, aspect: 16.0 / 9, includeTravel: false)
+    }
+
+    /// Every translated corner travels on a segment. Fitting both endpoints
+    /// keeps the camera fixed while scrubbing, even if groups cross paths.
+    func framedForExplosion(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>], viewport: CGSize?) -> Camera? {
+        let aspect: Double
+        if let viewport, viewport.width > 0, viewport.height > 0 {
+            aspect = viewport.width / viewport.height
+        } else {
+            // Before the first layout, fit inside the shorter viewport dimension.
+            aspect = 1
+        }
+        return framed(bodies, offsets: offsets, section: nil, fill: 0.9, aspect: aspect, includeTravel: true)
+    }
+
+    private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
+                        section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool) -> Camera? {
         guard let first = bodies.first, (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
         let origin = first.scene.mesh.origin + (offsets[first.id] ?? .zero)
         let axes = basis
         let right = SIMD3<Double>(axes.0), up = SIMD3<Double>(axes.1), eye = SIMD3<Double>(axes.2)
         let slope = Double(lensSlope(projection))
-        let limits = SIMD2(16.0 / 9.0 * fill, fill)
+        let limits = SIMD2(aspect * fill, fill)
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         var lower = SIMD2<Double>(repeating: .infinity), upper = -lower
         func include(_ point: SIMD3<Double>) {
@@ -141,7 +159,19 @@ struct Camera: Equatable {
         }
         for body in bodies {
             let mesh = body.scene.mesh
-            if let section {
+            if includeTravel {
+                let offset = offsets[body.id] ?? .zero
+                let bounds = body.scene.properties
+                for x in [bounds.minimum.x, bounds.maximum.x] {
+                    for y in [bounds.minimum.y, bounds.maximum.y] {
+                        for z in [bounds.minimum.z, bounds.maximum.z] {
+                            let point = SIMD3(x, y, z)
+                            include(point)
+                            if offset != .zero { include(point + offset) }
+                        }
+                    }
+                }
+            } else if let section {
                 section.includeVisibleExtrema(of: mesh, in: include)
             } else {
                 let base = mesh.origin + (offsets[body.id] ?? .zero)
@@ -157,7 +187,7 @@ struct Camera: Equatable {
         result.radius = max(0.001, Float(simd_length(high - low) / 2))
         let height = max(heights.x, heights.y) - slope * depth
         let nearLimit = slope * (high.z - depth + 0.002 * Double(result.radius))
-        result.scale = max(0.08, Float(max(height, nearLimit)) / result.halfHeight(16.0 / 9, at: 1))
+        result.scale = max(0.08, Float(max(height, nearLimit)) / result.halfHeight(Float(aspect), at: 1))
         return result
     }
 

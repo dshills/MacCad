@@ -432,7 +432,10 @@ public struct DisplayMesh: Sendable {
         public let radius: Double
     }
 
+    /// Identity of one displayed occurrence, including its position and references.
     public let id = UUID()
+    /// Geometry shared by translations. Never use this as an occurrence or selection key.
+    public let bufferID: UUID
     /// World position of the mesh's local origin, in millimeters.
     public let origin: SIMD3<Double>
     public let vertices: [Vertex]
@@ -473,21 +476,24 @@ public struct DisplayMesh: Sendable {
     /// Spatial index in the same local coordinates as the mesh geometry.
     public let pickIndex: MeshPickIndex
 
-    /// Render buffers, picking hierarchy, and conservative lookup storage.
-    var retainedStorageBytes: Int {
+    /// Render buffers and picking hierarchy in local coordinates.
+    var bufferStorageBytes: Int {
         func buffer<Element>(_ values: [Element]) -> Int { values.count * MemoryLayout<Element>.stride }
-        func lookup<Key: Hashable>(_ values: [Key: String]) -> Int {
-            values.count * 2 * MemoryLayout<(Key, String)>.stride + values.values.reduce(0) { $0 + $1.utf8.count }
-        }
         let faceSets = [planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, toroidalFaceKeys, sphericalFaceKeys,
                         freeformFaceKeys, filletFaceKeys, chamferFaceKeys, taperWallFaceKeys]
         let classificationBytes = faceSets.reduce(0) { $0 + $1.count * 2 * MemoryLayout<UInt32>.stride }
         let buffers = buffer(vertices) + buffer(indices) + buffer(faceKeys) + buffer(edgePoints) + buffer(edgeDisplayIndices)
             + buffer(edges) + buffer(circularEdges) + buffer(corners) + buffer(cornerRoles)
-        let references = lookup(faceReferences) + lookup(edgeReferences) + lookup(vertexReferences)
+        return buffers + classificationBytes + pickIndex.storageBytes
+    }
+
+    var referenceStorageBytes: Int {
+        func lookup<Key: Hashable>(_ values: [Key: String]) -> Int {
+            values.count * 2 * MemoryLayout<(Key, String)>.stride + values.values.reduce(0) { $0 + $1.utf8.count }
+        }
+        return lookup(faceReferences) + lookup(edgeReferences) + lookup(vertexReferences)
             + lookup(legacyFaceReferences) + lookup(legacyEdgeReferences)
             + legacyFaceReferences.keys.reduce(0) { $0 + $1.utf8.count } + legacyEdgeReferences.keys.reduce(0) { $0 + $1.utf8.count }
-        return buffers + references + classificationBytes + pickIndex.storageBytes
     }
 
     public func worldPoint(_ local: SIMD3<Double>) -> SIMD3<Double> { origin + local }
@@ -526,6 +532,7 @@ public struct DisplayMesh: Sendable {
 
     fileprivate init(_ view: MCGMeshView, shape: OpaquePointer?, buildPickIndex: Bool = true) {
         func slice<T>(_ p: UnsafePointer<T>?, _ n: Int) -> UnsafeBufferPointer<T> { UnsafeBufferPointer(start: p, count: n) }
+        bufferID = id
         origin = view.origin.vector
         vertices = slice(view.vertices, view.vertexCount).map {
             Vertex(position: SIMD3($0.x, $0.y, $0.z), normal: SIMD3($0.nx, $0.ny, $0.nz))
@@ -562,17 +569,57 @@ public struct DisplayMesh: Sendable {
             faceReferences = [:]; edgeReferences = [:]; legacyFaceReferences = [:]; legacyEdgeReferences = [:]; vertexReferences = [:]
             return
         }
-        let faces = Self.subshapeReferences(
-            for: Set(faceKeys), shape: shape, kind: MCG_FACE, legacy: mcg_legacy_face_key,
+        (faceReferences, legacyFaceReferences) = Self.faces(on: shape, ordinals: Set(faceKeys))
+        (edgeReferences, legacyEdgeReferences) = Self.edges(on: shape, edges: edges)
+        vertexReferences = Self.vertices(on: shape, count: corners.count)
+    }
+
+    // Called only after OCCT has verified identical subshape ordinals. Swift
+    // arrays share storage, but the moved solid has its own persistent names.
+    fileprivate init(translating source: DisplayMesh, by offset: SIMD3<Double>, shape: OpaquePointer) {
+        bufferID = source.bufferID
+        origin = source.origin + offset
+        vertices = source.vertices
+        indices = source.indices
+        faceKeys = source.faceKeys
+        planarFaceKeys = source.planarFaceKeys
+        cylindricalFaceKeys = source.cylindricalFaceKeys
+        conicalFaceKeys = source.conicalFaceKeys
+        toroidalFaceKeys = source.toroidalFaceKeys
+        sphericalFaceKeys = source.sphericalFaceKeys
+        freeformFaceKeys = source.freeformFaceKeys
+        filletFaceKeys = source.filletFaceKeys
+        chamferFaceKeys = source.chamferFaceKeys
+        // A rigid copy is no longer the original tapered extrusion.
+        taperWallFaceKeys = []
+        edgePoints = source.edgePoints
+        edgeDisplayIndices = source.edgeDisplayIndices
+        edges = source.edges
+        circularEdges = source.circularEdges
+        corners = source.corners
+        cornerRoles = source.cornerRoles
+        pickIndex = source.pickIndex
+        (faceReferences, legacyFaceReferences) = Self.faces(on: shape, ordinals: Set(faceKeys))
+        (edgeReferences, legacyEdgeReferences) = Self.edges(on: shape, edges: edges)
+        vertexReferences = Self.vertices(on: shape, count: corners.count)
+    }
+
+    private static func faces(on shape: OpaquePointer, ordinals: Set<UInt32>) -> ([UInt32: String], [String: String]) {
+        subshapeReferences(
+            for: ordinals, shape: shape, kind: MCG_FACE, legacy: mcg_legacy_face_key,
             aliasCapacity: mcg_rigid_face_alias_capacity(shape), defaultAlias: MCGFaceAlias(),
             fillAliases: { mcg_rigid_face_aliases(shape, $0, $1, $2) }, aliasKey: \.key, aliasOrdinal: \.ordinal)
-        faceReferences = faces.names; legacyFaceReferences = faces.legacy
-        let edgeRefs = Self.subshapeReferences(
+    }
+
+    private static func edges(on shape: OpaquePointer, edges: [Edge]) -> ([UInt32: String], [String: String]) {
+        subshapeReferences(
             for: Set(edges.map(\.key)), shape: shape, kind: MCG_EDGE, legacy: mcg_legacy_edge_key,
             aliasCapacity: mcg_edge_alias_capacity(shape), defaultAlias: MCGEdgeAlias(),
             fillAliases: { mcg_edge_aliases(shape, $0, $1, $2) }, aliasKey: \.key, aliasOrdinal: \.ordinal)
-        edgeReferences = edgeRefs.names; legacyEdgeReferences = edgeRefs.legacy
-        vertexReferences = Dictionary(uniqueKeysWithValues: (0..<view.cornerCount).compactMap { index in
+    }
+
+    private static func vertices(on shape: OpaquePointer, count: Int) -> [UInt32: String] {
+        Dictionary(uniqueKeysWithValues: (0..<count).compactMap { index in
             let key = UInt32(index + 1)
             return mcg_subshape_key(shape, MCG_VERTEX, key).map { (key, String(cString: $0)) }
         })
@@ -1851,6 +1898,14 @@ public final class GeometryService: Sendable {
         try await runSolid { mcg_rotate_about(solid.pointer, MCGPoint(origin), MCGPoint(normal), angle, $0) }
     }
 
+    private func placementFailure(_ failure: GeometryFailure, at copy: BodyPatternParameters.Placement) -> GeometryFailure {
+        let message = "\(copy.label): \(failure.message)"
+        if copy.helical && [.invalidInput, .invalidShape].contains(failure.kind) {
+            return GeometryFailure(failure.kind, message, fields: .axialStep, .sweep, .patternCenterX, .patternCenterY)
+        }
+        return GeometryFailure(failure.kind, message)
+    }
+
     private func placeCopy(_ copy: BodyPatternParameters.Placement, of source: Solid) throws -> Solid {
         do {
             return try makeSolid {
@@ -1864,19 +1919,35 @@ public final class GeometryService: Sendable {
                 }
             }
         } catch let failure as GeometryFailure {
-            if copy.helical && [.invalidInput, .invalidShape].contains(failure.kind) {
-                throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)", fields: .axialStep, .sweep, .patternCenterX, .patternCenterY)
-            }
-            throw GeometryFailure(failure.kind, "\(copy.label): \(failure.message)")
+            throw placementFailure(failure, at: copy)
         }
     }
 
-    func patternScenes(of source: Solid, placements: [BodyPatternParameters.Placement]) async throws
+    private func translatedCopy(of source: SolidScene, by translation: SIMD3<Double>) throws -> SolidScene {
+        var sameOrdinals: Int32 = 0
+        var properties = MCGProperties()
+        let solid = try makeSolid {
+            mcg_translate_instance(source.solid.pointer, MCGPoint(translation), &sameOrdinals, &properties, $0)
+        }
+        guard sameOrdinals != 0 else { return try buildScene(for: solid) }
+        return SolidScene(solid: solid, properties: SolidProperties(properties),
+                          mesh: DisplayMesh(translating: source.mesh, by: translation, shape: solid.pointer))
+    }
+
+    func translatedScene(of source: SolidScene, by translation: SIMD3<Double>) async throws -> SolidScene {
+        try await run { try self.translatedCopy(of: source, by: translation) }
+    }
+
+    func patternScenes(of source: SolidScene, placements: [BodyPatternParameters.Placement]) async throws
         -> [(key: String, scene: SolidScene)] {
         try await runCancellable { checkCancelled in
             try placements.map { copy in
                 try checkCancelled()
-                return (copy.provenanceKey, try self.buildScene(for: self.placeCopy(copy, of: source)))
+                if case .rigid(let transform) = copy.motion, transform.rotation == .zero {
+                    do { return (copy.provenanceKey, try self.translatedCopy(of: source, by: transform.translation)) }
+                    catch let failure as GeometryFailure { throw self.placementFailure(failure, at: copy) }
+                }
+                return (copy.provenanceKey, try self.buildScene(for: self.placeCopy(copy, of: source.solid)))
             }
         }
     }

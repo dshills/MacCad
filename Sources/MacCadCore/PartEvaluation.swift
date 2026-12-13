@@ -1672,13 +1672,21 @@ public struct PartEvaluator: Sendable {
         case .bodyInstance(let transform):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to instance.")
             let relative = result.relativeComponentPlacement(from: source.version, to: feature.componentID)
-            let operand = try await placeSolid(source.scene.solid, with: relative)
-            let placed = try await geometry.transformByAxes(operand, by: transform)
-            try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), try await geometry.scene(for: placed.solid), nil)],
+            let scene: SolidScene, placement: ResolvedAxisMove
+            if relative.isIdentity, transform.rotation == .zero, transform.pivot == nil {
+                scene = try await geometry.translatedScene(of: source.scene, by: transform.translation)
+                placement = .init(pivot: .zero, rotation: simd_quatd(real: 1, imag: .zero), translation: transform.translation)
+            } else {
+                let operand = try await placeSolid(source.scene.solid, with: relative)
+                let placed = try await geometry.transformByAxes(operand, by: transform)
+                scene = try await geometry.scene(for: placed.solid)
+                placement = placed.placement
+            }
+            try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), scene, nil)],
                               copyingFrom: source, for: feature, at: index, result: &result)
-            let recorded = AssemblyRigidPose(rotation: placed.placement.rotation, translation: placed.placement.translation)
+            let recorded = AssemblyRigidPose(rotation: placement.rotation, translation: placement.translation)
                 .composed(with: relative)
-            result.resolvedAxisMoves[feature.id] = .init(pivot: placed.placement.pivot, rotation: recorded.rotation, translation: recorded.translation)
+            result.resolvedAxisMoves[feature.id] = .init(pivot: placement.pivot, rotation: recorded.rotation, translation: recorded.translation)
         case .fittedPart(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body for the fitted part.")
             let sourceFrame = result.authoredPlacement(for: source.version)
@@ -2497,7 +2505,7 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.invalidInput, "Keep at least one body copy in addition to the source.")
         }
         guard mode == .joinSource else {
-            let copies = try await geometry.patternScenes(of: source.scene.solid, placements: placements)
+            let copies = try await geometry.patternScenes(of: source.scene, placements: placements)
             try publishBodies(copies.map { ($0.key, $0.scene, nil) }, copyingFrom: source, for: feature, at: index, result: &result)
             switch feature.parameters {
             case .pointPattern, .pathPattern:

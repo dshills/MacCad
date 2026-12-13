@@ -39,6 +39,7 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let modelDimension: Object = ["type": ["number", "string"]]
+    static let fitDiameter = modelingObject(["diameterMM": number, "lowerMM": number, "upperMM": number], requiring: ["diameterMM"])
     static let thinWallPlacements = choice(ThinWallPlacement.allCases.map(\.rawValue))
     static let thinWallDescription = "Use thinWallThickness in mm on a whole path or circle. thinWallPlacement defaults to centered. Use inside or outside for closed paths, left or right for open paths. For left or right, optional thinWallAnchor is a path curve ID whose authored direction defines the side."
     private static let shellMethods = choice(["enclosure"] + ShellParameters.Method.allCases.map(\.rawValue))
@@ -152,7 +153,8 @@ struct MacCadMCP {
 
     static let tools: [Tool] = [
         .init("maccad_list_documents", "List live MacCad windows and their document handles.", readOnly: true),
-        .init("maccad_new_document", "Create a new untitled MacCad document in a visible window."),
+        .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
+              ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
         .init("maccad_open_document", "Open a native .maccad package in a visible MacCad window.", ["path": string], requiring: ["path"]),
         tool("focus_document", "Bring a specific document window to the front."),
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
@@ -331,6 +333,9 @@ struct MacCadMCP {
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
              ["feature": string, "body": string, "kind": choice(["face", "edge", "vertex"]), "reference": string, "additive": boolean]),
+        tool("navigator", "Search bodies by name, component, finish, exploded group or saved visibility. Use byAssembly to include STEP branches. Isolate visible matches with the current revision and a query or activeComponentOnly. Restore exits isolation and restores the camera.",
+             ["action": choice(["search", "isolate", "restore"]), "query": string, "activeComponentOnly": boolean,
+              "byAssembly": boolean, "revision": integer], requiring: ["action"]),
         tool("set_view", "Set view, projection, Blueprint divider, fit or section. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
              ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
@@ -367,8 +372,10 @@ struct MacCadMCP {
         tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge, helical joint or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
-             ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
+        .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
+              ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances to an object keyed by rim reference with upper and lower deviation magnitudes in mm.",
+             ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools
 
@@ -386,9 +393,32 @@ struct MacCadMCP {
              "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",
              "maccad_apply_library_import", "maccad_cancel_library_import":
             return try await libraryCall(name, args: args)
+        case "maccad_shaft_fit":
+            func limits(_ name: String) throws -> ShopShaftFit.Limits {
+                let input = Arguments(values: try args.object(name))
+                do {
+                    return try ShopShaftFit.Limits(diameter: input.required("diameterMM"),
+                                                lower: input.optional("lowerMM") ?? 0, upper: input.optional("upperMM") ?? 0)
+                } catch { throw MCPFailure("\(name.capitalized). \(error.localizedDescription)") }
+            }
+            let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
+            return ["fit": fit.kind.rawValue, "minimumClearanceMM": fit.minimumClearance,
+                    "maximumClearanceMM": fit.maximumClearance,
+                    "shaft": ["minimumMM": fit.shaft.minimum, "maximumMM": fit.shaft.maximum],
+                    "bore": ["minimumMM": fit.bore.minimum, "maximumMM": fit.bore.maximum]]
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
-        case "maccad_new_document": return summary(try application.mcpNewWindow())
+        case "maccad_new_document":
+            let template: PartTemplate? = try args.optional("template")
+            let window = try application.mcpNewWindow(template: template)
+            if let template {
+                await window.sceneDocument.openTemplate(template).value
+                if let error = window.sceneDocument.error {
+                    window.window?.close()
+                    throw MCPFailure(error)
+                }
+            }
+            return summary(window)
         case "maccad_open_document": return summary(try await application.mcpOpen(args.path(extensions: ["maccad"])))
         case "maccad_list_workflows": return ["workflows": application.modelingWorkflows.workflows.map(\.object),
                                               "storageIssue": application.modelingWorkflows.storageIssue.map { $0 as Any } ?? NSNull()]
@@ -653,6 +683,7 @@ struct MacCadMCP {
         case "maccad_measure": return try await measure(args, in: doc)
         case "maccad_measure_sketch_points": return try measureSketchPoints(args, in: doc)
         case "maccad_select": try select(args, in: doc)
+        case "maccad_navigator": return try navigateBodies(args, in: doc)
         case "maccad_set_view":
             try await setView(args, in: doc)
             var result = summary(window)
@@ -2338,6 +2369,34 @@ struct MacCadMCP {
         return angles
     }
 
+    private func navigateBodies(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        let action: String = try args.required("action")
+        let query: String = try args.optional("query") ?? ""
+        let activeOnly: Bool = try args.optional("activeComponentOnly") ?? false
+        let byAssembly: Bool = try args.optional("byAssembly") ?? false
+        let filter = NavigatorFilter(query)
+        guard !doc.isShowingExplodedView else { throw MCPFailure("Leave Exploded View before navigating bodies.") }
+        guard !doc.editing, !doc.commandSearch else { throw MCPFailure("Finish the active operation before navigating bodies.") }
+        if action == "isolate" || args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        let result = NavigatorBodyResults(doc, filter: filter, activeComponentOnly: activeOnly, byAssembly: byAssembly)
+        let eligible = doc.isolationCandidates(in: result.matches).ids
+        switch action {
+        case "search": break
+        case "isolate":
+            guard filter.isActive || activeOnly else { throw MCPFailure("Specify a query or limit the search to the active component.") }
+            guard !eligible.isEmpty else { throw MCPFailure("No visible bodies match this search.") }
+            doc.isolateBodies(eligible)
+        case "restore":
+            guard !filter.isActive, !activeOnly, !byAssembly else { throw MCPFailure("Restore does not take search options.") }
+            doc.exitBodyIsolation()
+        default: throw MCPFailure("Choose search, isolate or restore.")
+        }
+        return ["revision": doc.part.package.manifest.revision,
+                "bodyIDs": result.bodies.map { $0.id.description },
+                "isolatableBodyIDs": result.bodies.compactMap { eligible.contains($0.id) ? $0.id.description : nil },
+                "isolated": doc.showsBodyIsolation, "visibleBodyIDs": doc.visibleGeometry.map { $0.id.description }]
+    }
+
     private func setView(_ args: Arguments, in doc: SceneDocument) async throws {
         let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection")
         let fit: String? = try args.optional("fit")
@@ -2643,6 +2702,31 @@ struct MacCadMCP {
             doc.selectBody(bodyID)
             window.showShopDrawing(body: bodyID, section: section)
             return ["body": bodyID.description, "shown": true]
+        case "turningSchedule":
+            guard let axis = settings.turningAxis else { throw MCPFailure("Set turningAxis in the shop drawing settings.") }
+            let properties = body.scene.properties
+            let center = properties.minimum + (properties.maximum - properties.minimum) / 2
+            let schedule = try ShopTurningSchedule(axis: axis, mesh: body.scene.mesh, origin: center)
+            try schedule.validate(settings.turningTolerances)
+            let stations: [Object] = schedule.stations.enumerated().map { index, station in
+                let rims: [Object] = station.rims.map { rim in
+                    var info: Object = ["diameterMM": rim.diameter]
+                    if let reference = rim.reference {
+                        info["reference"] = reference
+                        if let tolerance = settings.turningTolerances[reference] {
+                            info["upperMM"] = tolerance.upper
+                            info["lowerMM"] = tolerance.lower
+                            info["minimumMM"] = rim.diameter - tolerance.lower
+                            info["maximumMM"] = rim.diameter + tolerance.upper
+                        }
+                    }
+                    return info
+                }
+                return ["station": index + 1, "coordinateMM": station.coordinate, "fromDatumMM": station.coordinate - schedule.datum,
+                        "diametersMM": station.diameters, "rims": rims]
+            }
+            return ["revision": part.package.manifest.revision, "body": bodyID.description,
+                    "turningAxis": axis.rawValue, "datumMM": schedule.datum, "stations": stations]
         case "saveLayout":
             try requireRevision(args, in: doc)
             guard doc.saveShopDrawing(settings) else { throw MCPFailure(doc.error ?? "The drawing layout could not be saved.") }
@@ -2681,6 +2765,8 @@ struct MacCadMCP {
                     return try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
                                                      boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
+                                                     turningAxis: format == .pdf ? settings.turningAxis : nil,
+                                                     turningTolerances: settings.turningTolerances,
                                                      paperSize: settings.paperSize, printScale: settings.printScale,
                                                      titleBlock: settings.titleBlock, overallTolerances: settings.overallTolerances,
                                                      detailView: settings.detailView, pocketDimensions: settings.pocketDimensions,

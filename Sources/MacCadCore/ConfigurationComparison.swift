@@ -48,9 +48,19 @@ public struct ConfigurationComparison: Sendable {
 }
 
 struct ConfigurationMeshBudget {
-    private var meshIDs: Set<UUID> = []
-    private var triangles = 0
-    private var bytes = 0
+    private var meshIDs: Set<UUID>
+    private var bufferIDs: Set<UUID>
+    private(set) var triangles = 0
+    private(set) var bytes = 0
+
+    init(live: PartEvaluation) {
+        // A comparison expires when its live history changes. Only additional
+        // meshes retained by the preview rows consume the comparison budget.
+        meshIDs = Set(live.versions.values.lazy.map { $0.scene.mesh.id })
+        meshIDs.formUnion(live.assembly.bodies.values.lazy.map { $0.scene.mesh.id })
+        bufferIDs = Set(live.versions.values.lazy.map { $0.scene.mesh.bufferID })
+        bufferIDs.formUnion(live.assembly.bodies.values.lazy.map { $0.scene.mesh.bufferID })
+    }
 
     mutating func retain(_ result: PartEvaluation) throws {
         var next = self
@@ -58,11 +68,14 @@ struct ConfigurationMeshBudget {
         // as those posed for the viewport. Reused meshes share their storage.
         let meshes = result.versions.values.map { $0.scene.mesh } + result.assembly.bodies.values.map { $0.scene.mesh }
         for mesh in meshes where next.meshIDs.insert(mesh.id).inserted {
-            next.triangles += mesh.indices.count / 3
-            next.bytes += mesh.retainedStorageBytes
+            next.bytes += mesh.referenceStorageBytes
+            if next.bufferIDs.insert(mesh.bufferID).inserted {
+                next.triangles += mesh.indices.count / 3
+                next.bytes += mesh.bufferStorageBytes
+            }
             guard next.triangles <= ConfigurationComparison.maximumTriangles,
                   next.bytes <= ConfigurationComparison.maximumMeshBytes else {
-                throw SketchError.invalid("This rebuild would exceed the comparison limit of 250,000 display triangles or 64 MiB of mesh data. Compare fewer variants or simplify the part.")
+                throw SketchError.invalid("These variants would add more than 250,000 display triangles or 64 MiB of mesh data. Compare fewer variants or simplify the part.")
             }
         }
         self = next

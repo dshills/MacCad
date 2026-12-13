@@ -2394,7 +2394,21 @@ Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-explode
 3. **apply** takes the returned `previewID` and saves the reviewed layout in one undoable edit. **cancel** takes the same ID and discards the draft. A manual edit invalidates the ID. Inspect the native editor before starting another preview.
 4. Call `maccad_export_exploded_pdf` with `document`, the new `revision`, an absolute PDF `path` and `style` set to `engineering` or `presentation`. The first produces vector outlines and the second produces a dark shaded sheet with an assembled inset. Set `overwrite` to true only when replacing an existing file. Save the document separately to keep the layout.
 
-Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 256 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
+Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 1,000 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
+
+For a half-open view, pass `action: "show"` with `fraction: 0.5`. Use **play** to continue toward 1, **pause** to hold the current frame and **status** to read `playing`, `fraction` and the interpolated offsets. Playing from 1 starts again at 0. The saved geometry, revision, layout distances and exported PDF stay unchanged.
+
+To reproduce the opening movement in the [Monarch clip](../Examples/videos/monarch-motion.mp4), open a copy of [the lathe](../Examples/README.md#204-monarch-toolroom-lathe). Include its document ID in each request.
+
+1. Call `maccad_exploded_view` with `action: "show"` and `fraction: 0`. Call `maccad_set_view` with `cameraAngles: {"azimuth": -70, "elevation": 20}` and `fit: "all"`. The frame includes all 15 groups at both ends of their travel.
+2. For frames 0 through 72, call **show** with the frame number divided by 72. After each call, use `maccad_export_image` with `subject: "viewport"`, `resolution: "hd"` and a distinct absolute PNG path. Setting the fraction explicitly keeps the motion independent of export speed.
+3. Return to **model**. To make a movie, encode the frames externally at 24 frames per second.
+
+### Isolate matching bodies
+
+Open [Riverton Lathe Spindle](../Examples/199%20Riverton%20Lathe%20Spindle.maccad) and call `maccad_navigator` with the document ID, `action: "search"` and `query: "front roller pair"`. The 78 matches come from the saved exploded group. You can also search by body name, component, finish or saved visibility. Add `activeComponentOnly: true` for the current component or `byAssembly: true` to include STEP branch names.
+
+Inspect `bodyIDs` for all matches and `isolatableBodyIDs` for those available to show. Repeat the query with `action: "isolate"` and the returned `revision`. Check `visibleBodyIDs`, then use `maccad_export_image` with `subject: "viewport"` to capture the bearings. Call `maccad_navigator` with just the document ID and `action: "restore"` to return to the original framing. Isolation leaves saved visibility and the revision unchanged.
 
 ### Compare body finishes
 
@@ -2753,6 +2767,21 @@ For linked movements, put several `maccad_set_motion` steps in one `maccad_previ
 ### Export a shop drawing
 
 Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. Set `useCurrentSection: true` on `show`, `saveLayout`, or `export` to copy the current viewport section onto the drawing. The section must be aligned to a world axis and pass inside the body’s bounds. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
+
+For a [turning schedule](shop-drawings.md#draw-a-turning-schedule), call `maccad_shop_drawing` with `action: "turningSchedule"`, `body` and a saved layout or complete `settings` containing `bodyId`, `sectionFraction: 0.5` and `turningAxis: "x"`, `"y"` or `"z"`. The response includes `datumMM` and ordered `stations` with world `coordinateMM`, `fromDatumMM` and `rims`. Each rim gives its `diameterMM` and a `reference` when unique.
+
+To specify an upper deviation of 0.01 mm and a lower deviation of 0.02 mm, set `settings.turningTolerances` to `{"<rim reference>":{"upper":0.01,"lower":0.02}}`. Substitute the actual reference for the placeholder. Call `turningSchedule` with that layout to read `minimumMM` and `maximumMM`. Use `saveLayout` with the current revision to keep the limits, then `export` to include all station sheets in a PDF. SVG and DXF export sheet 1.
+
+Use the read-only `maccad_shaft_fit` without a document to [compare shaft and bore limits](shop-drawings.md#check-a-shaft-and-bore-fit). Supply **signed** deviations in millimeters. Omitted deviations default to zero. When copying a rim from `turningSchedule`, negate its positive lower magnitude.
+
+```json
+{
+  "shaft": {"diameterMM": 40, "lowerMM": -0.02, "upperMM": 0.01},
+  "bore": {"diameterMM": 40, "lowerMM": 0, "upperMM": 0.025}
+}
+```
+
+This returns `fit` of `transition`, `minimumClearanceMM` of −0.01 and `maximumClearanceMM` of +0.045, plus the two diameter ranges. Negative clearance indicates interference. Other fit values are `clearance`, `interference` and `lineToLine`.
 
 ## Sheet metal and flat DXF
 
@@ -3347,3 +3376,12 @@ The benchmark opens disposable copies of Aster, Cyclone, Meridian and the 100-bo
 - `pngHDMS` measures one native 1920 × 1080 isometric viewport export through file replacement. The harness verifies the PNG dimensions separately.
 
 Use the same hardware and build configuration for comparisons. File and renderer caches can affect individual runs. The scratch wrapper removes copies and images after the process closes.
+
+## Start from a part template
+
+Call `maccad_new_document` with an optional `template` matching the **File → New from Template** menu. Choose `Parametric Box`, `Mounting Plate`, `Stepped Shaft`, `Bearing Cartridge`, [`Shaft Hardware`](solid-modeling.md#fit-a-seal-retaining-ring-and-locknut) or [`Change Gear Train`](solid-modeling.md#drive-a-change-gear-train). Omit the argument to start with a blank part.
+
+1. Send `{"template":"Bearing Cartridge"}` to `maccad_new_document`. The response contains the new unsaved document's `id`, `revision` and 38 solids.
+2. Use the returned `id` as `document` in `maccad_get_model`. Read `manifest.bodies` for the IDs of **Stepped shaft**, **Inner race**, **Roller** and **Outer race**.
+3. Preview a parameter edit for `journal_diameter` at **46 mm** and `seat_clearance` at **0.08 mm**. Apply the ready plan. Call `maccad_measure` with `kind` set to `clearance` and the shaft and inner race IDs as `body` and `otherBody`. Expect `distanceMM` close to **0.08** and `overlapMM3` equal to **0**. The roller should still have **0.06 mm** clearance to each race.
+4. Save to a new `.maccad` path with `maccad_save_document`. Reopen it to continue the [shaft and bearing exercise](solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge).

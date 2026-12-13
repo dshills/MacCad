@@ -125,6 +125,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     var holeDimensionGuides: Bool
     var hiddenEdges: Bool
     var isometricView: Bool
+    var turningAxis: ShopDrawingSettings.SectionAxis?
+    var turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
     var detail: Detail
     var paperSize: ShopDrawingSettings.PaperSize
     var printScale: ShopDrawingSettings.PrintScale
@@ -140,6 +142,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         holeDimensionGuides = layout?.holeDimensionGuides ?? false
         hiddenEdges = layout?.hiddenEdges ?? false
         isometricView = layout?.isometricView ?? false
+        turningAxis = layout?.turningAxis
+        turningTolerances = layout?.turningTolerances ?? [:]
         detail = Detail(layout?.detailView)
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
@@ -154,7 +158,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 sectionAxis: section.axis, sectionReversed: section.reversed,
                                 centerMarks: centerMarks, boltCircles: boltCircles,
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
-                                isometricView: isometricView, paperSize: paperSize, printScale: printScale,
+                                isometricView: isometricView, turningAxis: turningAxis,
+                                turningTolerances: turningTolerances, paperSize: paperSize, printScale: printScale,
                                 dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances,
                                 detailView: detail.validatedSetting(), pocketDimensions: pocketDimensions)
     }
@@ -255,6 +260,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         update(\.holeDimensionGuides)
         update(\.hiddenEdges)
         update(\.isometricView)
+        update(\.turningAxis)
+        update(\.turningTolerances)
         if detail.setting == old.detail.setting, old.detail.setting != saved.detail.setting { detail = saved.detail }
         update(\.paperSize)
         update(\.printScale)
@@ -364,6 +371,8 @@ struct ShopDrawingPanel: View {
         let holeDimensionGuides: Bool
         let hiddenEdges: Bool
         let isometricView: Bool
+        let turningAxis: ShopDrawingSettings.SectionAxis?
+        let turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
@@ -376,7 +385,8 @@ struct ShopDrawingPanel: View {
             try ShopDrawingPDF.render(sheet, dimensions: dimensions, centerMarks: centerMarks,
                                       boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
                                       hiddenEdges: hiddenEdges, isometricView: isometricView,
-                                      paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
+                                      turningAxis: captureVectors ? nil : turningAxis,
+                                      turningTolerances: turningTolerances, paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
                                       overallTolerances: overallTolerances, detailView: detailView,
                                       pocketDimensions: pocketDimensions, captureVectors: captureVectors)
         }
@@ -409,6 +419,8 @@ struct ShopDrawingPanel: View {
     @State private var dimensionEditor: DimensionEditor?
     @State private var showsTitleBlockEditor = false
     @State private var showsToleranceEditor = false
+    @State private var showsTurningEditor = false
+    @State private var showsShaftFit = false
     @State private var showsDetailControls = false
     @State private var preview: Preview?
     @State private var failure: (Request, String)?
@@ -444,7 +456,8 @@ struct ShopDrawingPanel: View {
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, source: source,
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
-                       isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
+                       isometricView: draft.isometricView, turningAxis: draft.turningAxis,
+                       turningTolerances: draft.turningTolerances, paperSize: draft.paperSize, printScale: draft.printScale,
                        dimensions: draft.dimensions, pocketDimensions: draft.pocketDimensions,
                        titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
                        detailView: draft.detail.setting)
@@ -475,6 +488,14 @@ struct ShopDrawingPanel: View {
     private var selectedBounds: SolidProperties? {
         selectedBody.flatMap { ShopDrawingSheet.drawingBody($0, in: document.part)?.scene.properties }
     }
+    private var turningSchedule: ShopTurningSchedule? {
+        guard let axis = draft.turningAxis, let selectedBody,
+              let body = ShopDrawingSheet.drawingBody(selectedBody, in: document.part) else { return nil }
+        let properties = body.scene.properties
+        let center = properties.minimum + (properties.maximum - properties.minimum) / 2
+        return try? ShopTurningSchedule(axis: axis, mesh: body.scene.mesh, origin: center)
+    }
+
     private var coordinateText: String {
         switch draft.section.position {
         case .fraction: ""
@@ -496,7 +517,7 @@ struct ShopDrawingPanel: View {
         if !activeDraft.detail.isEnabled { activeDraft.detail = .init(nil) }
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
-    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor }
+    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor || showsTurningEditor || showsShaftFit }
 
     private var canSaveLayout: Bool {
         export == nil && !document.editing && !document.saving && !hasLayoutEditor
@@ -602,6 +623,20 @@ struct ShopDrawingPanel: View {
         .sheet(isPresented: $showsTitleBlockEditor) {
             ShopDrawingTitleBlockEditor(titleBlock: draft.titleBlock) { draft.titleBlock = $0 }
         }
+        .sheet(isPresented: $showsShaftFit) {
+            ShopShaftFitCalculator(schedule: turningSchedule, tolerances: draft.turningTolerances, unit: document.unit)
+                .id(request?.source?.meshID)
+        }
+        .sheet(isPresented: $showsTurningEditor) {
+            if let schedule = turningSchedule {
+                ShopDrawingTurningEditor(schedule: schedule, unit: document.unit, initial: draft.turningTolerances) {
+                    draft.turningTolerances = $0
+                }
+                .id(request?.source?.meshID)
+            } else {
+                Button("Close") { showsTurningEditor = false }.padding()
+            }
+        }
         .sheet(isPresented: $showsToleranceEditor) {
             ShopDrawingToleranceEditor(tolerances: draft.overallTolerances, bounds: selectedBounds, unit: document.unit) {
                 draft.overallTolerances = $0
@@ -644,7 +679,8 @@ struct ShopDrawingPanel: View {
                 } else {
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
-                            Button("\(format.title)…") { exportDrawing(format) }
+                            let single = draft.turningAxis != nil && format != .pdf
+                            Button(single ? "\(format.title) · Sheet 1…" : "\(format.title)…") { exportDrawing(format) }
                                 .disabled(!canExportDrawing)
                         }
                         if let openPartsList {
@@ -668,6 +704,24 @@ struct ShopDrawingPanel: View {
                     }
                 }
                 positionControls
+                HStack(spacing: 8) {
+                    Picker("Turning Schedule", selection: $draft.turningAxis) {
+                        Text("Off").tag(ShopDrawingSettings.SectionAxis?.none)
+                        ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { axis in
+                            Text(axis.rawValue.uppercased()).tag(Optional(axis))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .help("Choose the spindle axis to append shoulder locations and rim diameters to the PDF.")
+                    Button("Check Shaft Fit…") { showsShaftFit = true }.disabled(document.editing)
+                    if draft.turningAxis != nil {
+                        Button("Diameter Limits…") { showsTurningEditor = true }
+                            .disabled(document.editing || turningSchedule == nil)
+                        Text("Station sheets are PDF only.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .font(.callout)
             .disabled(export != nil || selectedBounds == nil)
@@ -1001,7 +1055,7 @@ struct ShopDrawingPanel: View {
             let pdf = try await ShopDrawingPDF.renderPreview { [sheet] in try key.render(sheet) }
             try Task.checkCancellation()
             guard key == request else { return }
-            guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount == 1 else {
+            guard let rendered = PDFDocument(data: pdf.data), rendered.pageCount >= 1 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated sheet.")
             }
             failure = nil
@@ -1264,6 +1318,230 @@ extension ShopDrawingToleranceInput.Fields {
     }
 }
 
+struct ShopFitInput {
+    var diameter = ""
+    var lower = ""
+    var upper = ""
+
+    init() {}
+
+    init(rim: ShopTurningSchedule.Rim, tolerance: ShopDrawingSettings.DimensionTolerance?, unit: LengthUnit) {
+        func text(_ value: Double) -> String {
+            Dimensions.formatMeasurement(value / unit.multiplier, fractionDigits: 12, grouped: false)
+        }
+        diameter = text(rim.diameter)
+        if let tolerance {
+            lower = text(-tolerance.lower)
+            upper = text(tolerance.upper)
+        }
+    }
+
+    func limits(in unit: LengthUnit, name: String) throws -> ShopShaftFit.Limits {
+        func deviation(_ text: String) throws -> Double {
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : try Dimensions.length(text, unit: unit)
+        }
+        do {
+            return try ShopShaftFit.Limits(diameter: Dimensions.length(diameter, unit: unit),
+                                        lower: deviation(lower), upper: deviation(upper))
+        } catch {
+            throw ShopDrawingError.message("\(name). \(error.localizedDescription)")
+        }
+    }
+}
+
+private struct ShopShaftFitCalculator: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var shaft = ShopFitInput()
+    @State private var bore = ShopFitInput()
+    let schedule: ShopTurningSchedule?
+    let tolerances: [String: ShopDrawingSettings.DimensionTolerance]
+    let unit: LengthUnit
+
+    private func formatted(_ value: Double, signed: Bool = false) -> String {
+        let prefix = signed && value > 0 ? "+" : ""
+        return prefix + Dimensions.formatMeasurement(value / unit.multiplier, fractionDigits: 9, grouped: false)
+    }
+
+    @ViewBuilder private func row(_ name: String, input: Binding<ShopFitInput>) -> some View {
+        GridRow {
+            Text(name).fontWeight(.semibold)
+            TextField("Diameter", text: input.diameter).accessibilityLabel("\(name) diameter")
+            TextField("0", text: input.lower).accessibilityLabel("\(name) lower deviation")
+            TextField("0", text: input.upper).accessibilityLabel("\(name) upper deviation")
+            if let schedule {
+                Menu("Use Rim") {
+                    ForEach(schedule.stations.indices, id: \.self) { i in
+                        let station = schedule.stations[i]
+                        ForEach(station.rims.indices, id: \.self) { j in
+                            let rim = station.rims[j]
+                            let tolerance = rim.reference.flatMap { tolerances[$0] }
+                            Button("S\(i + 1)   Ø\(formatted(rim.diameter))\(tolerance == nil ? "" : "   ·   limits")") {
+                                input.wrappedValue = ShopFitInput(rim: rim, tolerance: tolerance, unit: unit)
+                            }
+                        }
+                    }
+                }.fixedSize().accessibilityLabel("Copy \(name) from turning schedule")
+            }
+        }
+    }
+
+    private func title(_ kind: ShopShaftFit.Kind) -> String {
+        switch kind {
+        case .clearance: "Clearance fit"
+        case .interference: "Interference fit"
+        case .transition: "Transition fit"
+        case .lineToLine: "Line-to-line fit"
+        }
+    }
+
+    @ViewBuilder private var result: some View {
+        if shaft.diameter.isEmpty || bore.diameter.isEmpty {
+            Text("Enter both diameters to see the minimum and maximum clearance.").foregroundStyle(.secondary)
+        } else {
+            let fit = Result {
+                try ShopShaftFit(shaft: shaft.limits(in: unit, name: "Shaft"), bore: bore.limits(in: unit, name: "Bore"))
+            }
+            switch fit {
+            case .success(let value):
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(title(value.kind)).font(.headline)
+                    Text("Diametral clearance   \(formatted(value.minimumClearance, signed: true)) to \(formatted(value.maximumClearance, signed: true)) \(unit.rawValue)")
+                        .font(.title3.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Text("Shaft   \(formatted(value.shaft.minimum)) to \(formatted(value.shaft.maximum)) \(unit.rawValue)     ·     Bore   \(formatted(value.bore.minimum)) to \(formatted(value.bore.maximum)) \(unit.rawValue)")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            case .failure(let error):
+                Text(error.localizedDescription).foregroundStyle(.red)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Check Shaft Fit").font(.title2.bold())
+            Text("Enter signed deviations in \(unit.rawValue), including the minus sign for values below nominal. Blank deviations count as zero.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow {
+                    Text("Part")
+                    Text("Nominal Ø")
+                    Text("Lower deviation")
+                    Text("Upper deviation")
+                }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                row("Shaft", input: $shaft)
+                row("Bore", input: $bore)
+            }.textFieldStyle(.roundedBorder)
+            result.frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                .padding(12)
+                .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Text("Negative clearance means interference. This check leaves the drawing unchanged.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .monospacedDigit().padding(20).frame(width: 600)
+    }
+}
+
+private struct ShopDrawingTurningEditor: View {
+    typealias Fields = ShopDrawingToleranceInput.Fields
+    typealias Tolerances = [String: ShopDrawingSettings.DimensionTolerance]
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var edits: [String: Fields] = [:]
+    @State private var removeMissing = false
+    let schedule: ShopTurningSchedule
+    let unit: LengthUnit
+    let initial: Tolerances
+    let onApply: (Tolerances) -> Void
+
+    private var missing: Set<String> { Set(initial.keys).subtracting(schedule.references) }
+
+    private func resolved() throws -> Tolerances {
+        var result = initial
+        if removeMissing {
+            for key in missing { result[key] = nil }
+        }
+        for (key, fields) in edits {
+            result[key] = try fields.resolved(in: unit, original: initial[key], preserving: initial[key])
+        }
+        try schedule.validate(result)
+        return result
+    }
+
+    private func field(_ reference: String, key: WritableKeyPath<Fields, String>, label: String) -> some View {
+        let binding = Binding<String>(
+            get: { (edits[reference] ?? Fields(initial[reference], unit: unit))[keyPath: key] },
+            set: {
+                var value = edits[reference] ?? Fields(initial[reference], unit: unit)
+                value[keyPath: key] = $0
+                edits[reference] = value
+            })
+        return TextField("0", text: binding).textFieldStyle(.roundedBorder)
+            .accessibilityLabel(label).monospacedDigit()
+    }
+
+    var body: some View {
+        let validation = Result { try resolved() }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Diameter Limits").font(.title2.bold())
+            Text("Enter positive deviations in \(unit.rawValue). One blank means zero. Clear both fields to remove a tolerance.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let columns = [GridItem(.fixed(60)), GridItem(.fixed(100)), GridItem(.fixed(120)),
+                           GridItem(.flexible()), GridItem(.flexible())]
+            LazyVGrid(columns: columns, alignment: .leading) {
+                Text("Station")
+                Text("World \(schedule.axis.rawValue.uppercased())")
+                Text("Diameter")
+                Text("Upper (+)")
+                Text("Lower (−)")
+            }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Divider()
+            ScrollView {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(schedule.stations.indices, id: \.self) { index in
+                        let station = schedule.stations[index]
+                        ForEach(station.rims.indices, id: \.self) { row in
+                            let rim = station.rims[row]
+                            let name = "S\(index + 1)"
+                            let diameter = "Ø" + Dimensions.format(rim.diameter, unit: unit)
+                            Text(name).bold().foregroundStyle(.secondary)
+                            Text(Dimensions.format(station.coordinate, unit: unit))
+                            Text(diameter)
+                            if let key = rim.reference {
+                                field(key, key: \.upper, label: "\(name) \(diameter) upper tolerance")
+                                field(key, key: \.lower, label: "\(name) \(diameter) lower tolerance")
+                            } else {
+                                Text("No reference").font(.caption)
+                                Text("—")
+                            }
+                        }
+                    }
+                }.monospacedDigit()
+            }
+            if !missing.isEmpty {
+                Toggle("Remove limits for unavailable rims (\(missing.count))", isOn: $removeMissing)
+            }
+            if case .failure(let error) = validation {
+                Text(error.localizedDescription).foregroundStyle(.red).font(.callout)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    if let values = try? validation.get() { onApply(values); dismiss() }
+                }
+                .disabled((try? validation.get()) == nil)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 585, height: 490)
+    }
+}
+
 private struct ShopDrawingToleranceEditor: View {
     typealias Axis = ShopDrawingSettings.SectionAxis
     typealias Tolerances = ShopDrawingSettings.OverallTolerances
@@ -1395,6 +1673,16 @@ struct ShopDrawingPreview: View {
         let magnification = Double(viewport.reading.scale).formatted(.percent.precision(.fractionLength(0)))
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if document.pageCount > 1 {
+                    Button("Previous sheet", systemImage: "chevron.left") { viewport.changePage(by: -1) }
+                        .labelStyle(.iconOnly)
+                        .disabled(viewport.reading.page == 0)
+                    Text("Sheet \(viewport.reading.page + 1) of \(document.pageCount)")
+                        .monospacedDigit()
+                    Button("Next sheet", systemImage: "chevron.right") { viewport.changePage(by: 1) }
+                        .labelStyle(.iconOnly)
+                        .disabled(viewport.reading.page + 1 >= document.pageCount)
+                }
                 Spacer(minLength: 0)
                 Text("Preview zoom").foregroundStyle(.secondary)
                 Button("Zoom Out", systemImage: "minus.magnifyingglass", action: viewport.zoomOut)
@@ -1435,6 +1723,7 @@ private struct ShopDrawingPDFView: NSViewRepresentable {
 
 @MainActor final class ShopDrawingPreviewViewport: ObservableObject {
     struct Reading: Equatable {
+        var page = 0
         var scale: CGFloat = 1
         var fitsPage = true
         var canZoomOut = false
@@ -1450,6 +1739,7 @@ private struct ShopDrawingPDFView: NSViewRepresentable {
         view.displaysPageBreaks = false
         view.autoScales = true
         observation = NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: view)
+            .merge(with: NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: view))
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateReading() }
     }
@@ -1458,8 +1748,10 @@ private struct ShopDrawingPDFView: NSViewRepresentable {
         guard view.document !== document else { return }
         let fitsPage = view.autoScales
         let scale = view.scaleFactor
-        let previousDestination = fitsPage ? nil : matchingDestination(in: document)
+        let page = min(pageIndex, max(0, document.pageCount - 1))
+        let previousDestination = fitsPage ? nil : matchingDestination(in: document, page: page)
         view.document = document
+        if page > 0, let current = document.page(at: page) { view.go(to: current) }
         view.autoScales = fitsPage
         if !fitsPage {
             view.scaleFactor = scale
@@ -1488,9 +1780,22 @@ private struct ShopDrawingPDFView: NSViewRepresentable {
         updateReading()
     }
 
-    private func matchingDestination(in document: PDFDocument) -> PDFDestination? {
+    private var pageIndex: Int {
+        guard let document = view.document, let current = view.currentPage else { return 0 }
+        let index = document.index(for: current)
+        return index == NSNotFound ? 0 : index
+    }
+
+    func changePage(by delta: Int) {
+        guard let document = view.document, (0..<document.pageCount).contains(pageIndex + delta),
+              let page = document.page(at: pageIndex + delta) else { return }
+        view.go(to: page)
+        updateReading()
+    }
+
+    private func matchingDestination(in document: PDFDocument, page: Int) -> PDFDestination? {
         guard let destination = view.currentDestination, let oldPage = destination.page,
-              let newPage = document.page(at: 0) else { return nil }
+              let newPage = document.page(at: page) else { return nil }
         let oldBounds = oldPage.bounds(for: view.displayBox)
         let newBounds = newPage.bounds(for: view.displayBox)
         let point = destination.point
@@ -1505,7 +1810,7 @@ private struct ShopDrawingPDFView: NSViewRepresentable {
     }
 
     private func updateReading() {
-        let value = Reading(scale: view.scaleFactor, fitsPage: view.autoScales,
+        let value = Reading(page: pageIndex, scale: view.scaleFactor, fitsPage: view.autoScales,
                             canZoomOut: view.canZoomOut, canZoomIn: view.canZoomIn)
         if value != reading { reading = value }
     }

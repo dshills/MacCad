@@ -227,10 +227,16 @@ static float brushedGrain(float coordinate, float footprint) {
     return mix(finishValue(i), finishValue(i + 1u), blend) * (1.0 - smoothstep(0.32, 0.95, footprint));
 }
 
-// A lathe cuts around the Z spindle through the mesh center. The half
+// In the spindle's local frame a lathe cuts around Z. The half
 // vector can tilt across the grooves much more readily than along them.
 // The opposed highlights follow the lamps, while the cut stays on the part.
-static float turnedLight(float3 normal, float3 eye, float2 tangent, float width, float4 light) {
+// Detail 4, 6 and 7 describe Z, X and Y spindles respectively.
+static float3 latheFrame(float3 v, float detail) {
+    return detail == 6.0 ? v.yzx : (detail == 7.0 ? v.zxy : v);
+}
+
+static float turnedLight(float3 normal, float3 eye, float2 tangent, float width, float4 light, float detail) {
+    light.xyz = latheFrame(light.xyz, detail);
     const float3 halfVector = eye + light.xyz;
     // A nearly head-on lamp has no preferred azimuth. Let its ordinary
     // specular reflection carry the center instead of washing out the face.
@@ -240,15 +246,18 @@ static float turnedLight(float3 normal, float3 eye, float2 tangent, float width,
 }
 
 static float3 turnedReflection(float3 radiance, float3 color, float3 point, float3 normal, float3 eye,
-                                float roughness, constant StudioLighting &lighting, float4 visibility, float coverage) {
+                                float roughness, constant StudioLighting &lighting, float4 visibility, float coverage, float detail) {
+    point = latheFrame(point, detail);
+    normal = latheFrame(normal, detail);
+    eye = latheFrame(eye, detail);
     const float radius = length(point.xy);
     const float2 tangent = float2(-point.y, point.x) / max(radius, 1e-5);
     const float footprint = max(fwidth(radius), 1e-5);
     const float width = 0.045 + 0.45 * roughness;
     const float3 lobes =
-        lighting.keyTint.rgb * visibility.x * turnedLight(normal, eye, tangent, width, lighting.keyDirection)
-        + lighting.fillTint.rgb * visibility.y * turnedLight(normal, eye, tangent, width, lighting.fillDirection)
-        + lighting.rimTint.rgb * visibility.z * turnedLight(normal, eye, tangent, width, lighting.rimDirection);
+        lighting.keyTint.rgb * visibility.x * turnedLight(normal, eye, tangent, width, lighting.keyDirection, detail)
+        + lighting.fillTint.rgb * visibility.y * turnedLight(normal, eye, tangent, width, lighting.fillDirection, detail)
+        + lighting.rimTint.rgb * visibility.z * turnedLight(normal, eye, tangent, width, lighting.rimDirection, detail);
     const float weight = smoothstep(0.45, 0.98, abs(normal.z)) * smoothstep(footprint, 6.0 * footprint, radius);
     const float3 turned = radiance * 0.31 + linearFromSRGB(saturate(color)) * lobes * (0.29 / width);
     return mix(radiance, turned, weight * lighting.reflections * (1.0 - coverage));
@@ -344,9 +353,10 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                           + 0.78 * volumeGrain(v.color.rgb * 22.0);
         color *= 1.0 + 0.11 * grain;
         surface.y -= 0.075 * grain;
-    } else if (style.response.w == 4.0) {
+    } else if (style.response.w == 4.0 || style.response.w == 6.0 || style.response.w == 7.0) {
         // Face cuts are concentric, side cuts wrap at constant height.
-        const float across = abs(normal.z) > 0.5 ? length(v.color.xy) : v.color.z;
+        const float3 position = latheFrame(v.color.rgb, style.response.w);
+        const float across = abs(latheFrame(normal, style.response.w).z) > 0.5 ? length(position.xy) : position.z;
         const float footprint = fwidth(across);
         const float grain = 0.62 * brushedGrain(across * 2.4, footprint * 2.4)
                           + 0.86 * brushedGrain(across * 8.0, footprint * 8.0)
@@ -365,9 +375,9 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
                                          lighting, visibility, reflectedScene, v.cameraRelative, indirect);
-        if (style.response.w == 4.0) {
+        if (style.response.w == 4.0 || style.response.w == 6.0 || style.response.w == 7.0) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
-                                        lighting, visibility, reflectedScene.a);
+                                        lighting, visibility, reflectedScene.a, style.response.w);
         }
         return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }

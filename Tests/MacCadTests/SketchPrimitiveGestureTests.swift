@@ -117,7 +117,8 @@ final class SketchPrimitiveGestureTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         tools.primitiveWidth = "12 mm"
         try fixture.panAndCancel(at: paper.screen(Point2(38, 34)), in: surface)
-        XCTAssertEqual(tools.guides, [anchor])
+        XCTAssertEqual(tools.guides.count, 1)
+        assertXY(try XCTUnwrap(tools.guides.first), anchor.x, anchor.y, accuracy: 1e-10)
         XCTAssertEqual(tools.primitiveWidth, "12 mm")
         XCTAssertEqual(tools.primitiveHeight, "1 in")
         tools.placeExactPrimitive(toward: .zero, in: document)

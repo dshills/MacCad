@@ -172,10 +172,13 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                   backing: .buffered, defer: false)
         super.init(window: window)
+        Application.prepareBackgroundWindow(window)
         window.sceneDocument = document
         if let openDroppedProject { window.acceptProjectDrops(open: openDroppedProject) }
         window.delegate = self
-        window.title = "MacCad"
+        let initialName = templateName.map { "Untitled \($0)" } ?? untitledName
+        let initialTitle = initialName + (startsTutorial ? " — MacCad Tutorial" : " — MacCad")
+        window.title = initialTitle
         window.minSize = NSSize(width: 790, height: 460)
         // A background MCP document keeps its normal window lifetime, but
         // renders on demand without attaching the interactive workspace.
@@ -197,8 +200,6 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.center()
         document.$url.sink { [weak window] url in
             window?.representedURL = url
-            let initialName = templateName.map { "Untitled \($0)" } ?? untitledName
-            let initialTitle = initialName + (startsTutorial ? " — MacCad Tutorial" : " — MacCad")
             window?.title = url?.deletingPathExtension().lastPathComponent
                 ?? initialTitle
             window?.tab.title = url?.deletingPathExtension().lastPathComponent
@@ -445,6 +446,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         panel.tabbingMode = .disallowed
+        Application.prepareBackgroundWindow(panel)
         panel.title = title + " — " + (window?.title ?? "MacCad")
         panel.minSize = minimumSize
         panel.isReleasedWhenClosed = false
@@ -515,6 +517,14 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    // Native tab groups and inspectors need ordered windows and a real responder chain.
+    // Keep those windows invisible and let pointer events pass through during hosted tests.
+    static func prepareBackgroundWindow(_ window: NSWindow?) {
+        guard backgroundTests else { return }
+        window?.alphaValue = 0
+        window?.ignoresMouseEvents = true
+    }
+
     static var backgroundTests: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["MACCAD_BACKGROUND_TESTS"] == "1"
@@ -713,6 +723,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                               templateName: String? = nil, mode: DocumentOpeningMode = .preferred,
                               beside anchor: NSWindow? = nil) -> DocumentWindow {
         let target = mode == .tabs ? (anchor ?? tabAnchor) : nil
+        let attachWorkspace = !Self.backgroundTests || mcpOutput == nil
         let document = SceneDocument(geometry: geometry, recoveryRoot: documentRecoveryRoot)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
@@ -737,7 +748,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             document.flatMap { self?.save($0) }
         }, saveCopy: { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
-        }, startsTutorial: startsTutorial, templateName: templateName, untitledName: unusedDocumentName)
+        }, startsTutorial: startsTutorial, templateName: templateName, untitledName: unusedDocumentName,
+           attachWorkspace: attachWorkspace)
         if presentations == nil, mcpOutput == nil, !Self.backgroundTests, NSClassFromString("XCTestCase") == nil {
             let placement = DocumentWindowPlacement()
             controller.placement = placement
@@ -753,7 +765,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
-        if !Self.backgroundTests {
+        if attachWorkspace {
             controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
         }
         return controller
@@ -784,6 +796,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showWorkspaceSettings() {
         if workspaceSettings == nil {
             workspaceSettings = WorkspaceSettingsController { [weak self] in self?.tabAnchor }
+            Self.prepareBackgroundWindow(workspaceSettings?.window)
         }
         workspaceSettings?.showWindow(nil)
         workspaceSettings?.window?.makeKeyAndOrderFront(nil)
@@ -839,9 +852,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     var mcpWindows: [DocumentWindow] { windows }
 
-    func mcpNewWindow() throws -> DocumentWindow {
+    func mcpNewWindow(template: PartTemplate? = nil) throws -> DocumentWindow {
         guard !quitting else { throw MCPFailure("MacCad is closing.") }
-        let window = createWindow()
+        let window = createWindow(templateName: template?.rawValue)
         if !Self.backgroundTests { NSApp.activate(ignoringOtherApps: true) }
         return window
     }

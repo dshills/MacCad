@@ -7,6 +7,7 @@
 | What you need | Where to export it |
 | --- | --- |
 | Dimensioned views, a section and hole callouts for one body | [Shop Drawing](#create-a-shop-drawing) as PDF, SVG or DXF at the drawing scale |
+| Axial shoulder positions and concentric diameters | [Turning Schedule](#draw-a-turning-schedule) on additional PDF sheets |
 | A full-size sheet-metal outline with optional bend lines | [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal) for DXF or [Blank Layout](solid-modeling.md#inspect-the-blank-layout) for SVG |
 | Bend locations and punch coordinates | [Bend Table](solid-modeling.md#read-a-bend-table) and [Blank Layout](solid-modeling.md#export-punch-coordinates) as separate CSV files |
 | Assembly instructions or a presentation sheet | [Exploded assembly drawing](#export-an-exploded-assembly-drawing) as PDF |
@@ -20,6 +21,34 @@
 4. Choose **Export → PDF…** and save under a new name. Compare it with the [90 mm sheet](assets/spindle-cartridge-shop-drawing-90-mm.pdf). The layout follows the model. An exported PDF records one revision, so export it again after further edits.
 
 To check the spindle fit before and after the change, use [Measure → Interference](inspection-and-exchange.md#measure-and-check-interference) or follow the [same workflow through MCP](mcp.md#spindle-cartridge-walkthrough).
+
+## Draw a turning schedule
+
+1. Choose **File → New from Template → Stepped Shaft**. Select the shaft and choose **Views → Shop Drawing…**.
+2. Choose **Turning Schedule → X**. The arrows beside **Sheet 1** open the station sheets. Each blue tag on the side view locates a row in the table. Read the diameter change from Ø40 to Ø34 at X = 40 mm, 88 mm from S1.
+3. Choose **Diameter Limits…**. For Ø40 at X = 40 mm, enter **0.01** in **Upper (+)** and **0.02** in **Lower (−)**. Choose **Apply** and **Save Layout**. The diameter now reads **Ø40 +0.01/−0.02**. These are illustrative deviations you specify.
+4. In **Model → Parameters…**, change `journal_length` to **53 mm** and `journal_diameter` to **44 mm**. Choose **Preview**, then **Apply**. The same shoulder moves to X = 53 mm, 101 mm from S1. The journal now reads **Ø44 +0.01/−0.02** (43.98 to 44.01 mm). The adjoining diameter changes to Ø38.
+5. Choose **Export → PDF…** for all sheets. **SVG** and **DXF** contain only the first sheet. Save the part to keep the axis selection and tolerances.
+
+For a larger example, open a copy of [Riverton](../Examples/README.md#199-riverton-lathe-spindle), select **Hollow spindle** and choose **X**. Changing `bar_bore` from **36 mm** to **37 mm** updates the bore rims while the bolt-circle holes stay out of the table.
+
+The turning axis passes through the center of the body's bounds, parallel to the world axis you choose. MacCad groups complete circular edges on that axis by position, including bore and chamfer rims. Partial arcs and off-axis holes are omitted. **S1** is the first qualifying rim plane in the positive axis direction. The table shows world coordinates, distance from S1, distance from the previous station and rim diameters in document units. The profile above it is a locator drawn without a print scale.
+
+Each body needs 2–192 distinct stations with at most four diameters per station. A4 and Letter fit 12 stations on each schedule sheet. A3 and Tabloid fit 17. Smaller features or model changes can add or remove stations, so use the coordinates to identify a shoulder across revisions.
+
+**Diameter Limits** follows the selected circular edge when the model changes. You can tolerance up to 64 rims. Enter positive amounts in document units. One empty field means zero. Clear both fields to remove a tolerance. If the edge disappears, check the selected axis and profile. To drop obsolete tolerances, open **Diameter Limits…** and choose **Remove limits for unavailable rims**. Only rims with unique references support tolerances.
+
+To inspect the dimensions from MCP, call `maccad_shop_drawing` with the active body ID in `body`, `action` set to `turningSchedule` and a saved layout or full `settings` object including `turningAxis` (`x`, `y` or `z`). Each station returns `coordinateMM`, `fromDatumMM` and `diametersMM`. Use the same settings with `export` and an absolute PDF path to draw the schedule.
+
+## Check a shaft and bore fit
+
+Choose **Check Shaft Fit…** in Shop Drawing. Enter nominal diameters and **signed** lower and upper deviations in document units. Blank deviations mean zero. With a Turning Schedule active, **Use Rim** copies a measured diameter and its current limits into either row. You can edit the copies without changing the drawing.
+
+1. Using the original Stepped Shaft above, copy **S10 Ø40** into the shaft row, or enter **40**, **−0.02**, **+0.01** in mm.
+2. Enter **40**, **0**, **+0.025** for the bore. The range is **−0.01 to +0.045 mm**. This is a transition fit because the parts could interfere or have clearance.
+3. Change the shaft upper deviation to **−0.01**. The minimum clearance becomes **+0.01 mm**.
+
+The minimum is the smallest bore minus the largest shaft. The maximum is the largest bore minus the smallest shaft. These are diametral differences. Negative values indicate interference. If just one endpoint is zero, the other determines the fit type. Two zero endpoints indicate a line-to-line fit. The calculator compares only the dimensions you supply.
 
 ## Create a shop drawing
 
@@ -152,4 +181,4 @@ The parts list includes hidden bodies. If a copy lacks a density, its row report
 
 Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
-One sheet supports up to 256 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit.
+One sheet supports up to 1,000 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit. Very detailed meshes or linework can still exceed a sheet's geometry budget. Hide unnecessary detail or isolate the components you want to illustrate.

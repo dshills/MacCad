@@ -572,6 +572,10 @@ MCGStatus mcg_chamfer_distance_angle(const MCGShape *target, const char *const *
                                     const char *referenceFace, double distance, double angle,
                                     MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
+// A translated occurrence may share local display buffers only when every
+// face, edge and vertex kept its source ordinal in the exact shape history.
+MCGStatus mcg_translate_instance(const MCGShape *target, MCGPoint translation, int32_t *sameOrdinals,
+                                 MCGProperties *properties, MCGShape **out);
 // Applies world X/Y/Z rotations about pivot, then translation. Returns the actual affine placement.
 MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
                                    MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out);
@@ -739,7 +743,7 @@ MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint e
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
-#define MCG_MAX_ASSEMBLY_BODIES 256
+#define MCG_MAX_ASSEMBLY_BODIES 1000
 
 // Sampled assembly linework with visibility resolved across all translated bodies. Each visible
 // anchor lies on its body's linework; an unrepresented body's anchor is set to NaN.

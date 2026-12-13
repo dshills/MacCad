@@ -81,6 +81,10 @@ Choose **File → New from Template** and select a starting part. Each template 
 | --- | --- | --- |
 | Parametric Box | Centered 80 × 50 mm base, extruded 20 mm | `width`, `height`, `depth` |
 | Mounting Plate | Centered 80 × 50 × 5 mm plate with four Ø3.2 mm through holes, 10 mm from the adjoining edges | `plate_width`, `plate_height`, `plate_thickness`, `hole_diameter`, `hole_offset_x`, `hole_offset_y` |
+| [Stepped Shaft](solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge) | Ø40 mm journal, 16 mm bore and a tapered nose | `journal_diameter`, `journal_length`, `bore_diameter`, `taper_length` |
+| [Bearing Cartridge](solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge) | Shaft with two races, 16 rollers and a 240° housing | `journal_diameter`, `roller_diameter`, `seat_clearance`, `running_gap`, `coverage` |
+| [Shaft Hardware](solid-modeling.md#fit-a-seal-retaining-ring-and-locknut) | Shaft with a lip seal, retaining ring and locknut blank | `drive_length`, `ring_gap`, `slot_width`, `seal_clearance` |
+| [Change Gear Train](solid-modeling.md#drive-a-change-gear-train) | Three spur gears with timing marks and a 2:1 reduction | `input_angle`, `gear_module`, `input_teeth`, `idler_teeth`, `output_teeth` |
 
 Open **Model → Parameters…**, enter the dimensions, then choose **Preview** and **Apply**. On the mounting plate, the centers follow the outline and offsets, and the Hole feature drills through the current thickness. For example, set `plate_width` to `100 mm` and `hole_offset_x` to `15 mm` to move the two columns to X = ±35 mm. Use **File → Save** to keep the editable `.maccad` part.
 

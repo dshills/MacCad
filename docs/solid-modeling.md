@@ -10,6 +10,8 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
+| Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
+| Add a seal, retaining ring and slotted nut | [Shaft Hardware](#fit-a-seal-retaining-ring-and-locknut) | Lengthen the drive end while keeping the seal on the shoulder. |
 | Mesh two gears or drive a rack | [Spur Gear](#build-a-spur-gear), [Internal](#build-an-internal-ring-gear) or [Gear Rack](#build-a-gear-rack) | Match [module and pressure angle](#match-pressure-angles). Position the axes, adjust [phase and tooth thinning](#set-tooth-clearance-and-phase), then [measure interference](inspection-and-exchange.md#choose-a-clearance-check). |
 | Wind wire, tubing or strip | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. [Rectangular Strip](#wind-a-rectangular-strip) gives independent width and thickness. |
 | Repeat separate parts | [Body Pattern → Helical](#pattern-bodies-along-a-helix) or [Path Pattern](#pattern-a-body-along-a-sketch-curve) | Use angular and axial steps around an axis, or distribute a count along a [connected path](#follow-connected-curves). Use [Fixed Pitch](#set-a-fixed-pitch) to keep earlier copies in place. |
@@ -145,6 +147,8 @@ Use the inspector to edit a linked depth or to set the termination for **Through
 
 Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
 
+In [Monarch](../Examples/README.md#204-monarch-toolroom-lathe), compare **32 mm stock** with **40 mm stock**. Both rows should show 567 bodies. MacCad shares unchanged display meshes across the live document and its previews. If rebuilt variants together add more than 250,000 display triangles or 64 MiB of mesh data, compare fewer variants at a time.
+
 After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
 
 ### Export one configuration for fabrication
@@ -187,7 +191,7 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 | Ceramic and enamel | Ceramic Ivory, Racing Enamel |
 | Polymers | Plastic, Textured Nylon, Rubber |
 
-**Turned Metals** work best on discs, collars and rings with a vertical shaft. The spindle runs parallel to Z through the center of the body's bounding box. Look for circular tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Try it on the [Syrma rotor](../Examples/README.md#177-syrma-trim-rotor).
+**Turned Metals** follow axis-aligned shafts, collars and discs. MacCad estimates the spindle axis from the two nearly equal radial dimensions of the body's bounding box and defaults to Z when the result is ambiguous. Look for concentric tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Compare the horizontal [Riverton spindle](../Examples/README.md#199-riverton-lathe-spindle) and the vertical [Syrma rotor](../Examples/README.md#177-syrma-trim-rotor).
 
 **Clearcoat Paint** places a glossy transparent layer over the colored base. On the [Merak fairing](../Examples/README.md#169-merak-fairing), watch the light catch the shoulder as you orbit. The clear layer reflects the color of the lights, even over deep blue or red paint. Zoom in to see fine flakes. Lower **Softbox Reflections** to soften the effect.
 
@@ -1708,3 +1712,35 @@ The views use the current parameters and the feature's position in history. Late
 Dashed magenta marks the original face or edge when its exact reference can be found in the current model or either of the two nearest Undo steps. Solid cyan marks the replacement. A reopened file with a lost reference may only show the replacement. **Back to References** returns from the face repair preview and lets you change the choice.
 
 **Replace Reference** keeps the edge slots of a Fillet or Chamfer. Pick replacements in order or choose the slot to repair. If you change the target body, the slots stay visible so you can assign edges on the new target.
+
+## Start a stepped shaft or bearing cartridge
+
+Choose **File → New from Template → Stepped Shaft** to turn a hollow shaft from a single XZ profile. The tapered nose lies to the left of the bearing seat. The journal starts at X = 0 and the drive end extends along +X. Each shoulder, relief and bore edge belongs to the editable sketch.
+
+1. In **Model → Parameters…**, change `journal_diameter` from **40 mm** to **46 mm** and `journal_length` from **40 mm** to **48 mm**. Choose **Preview**. The nose stays at X = −48 mm and the drive end moves from X = 80 mm to X = 88 mm.
+2. Change `bore_diameter` from **16 mm** to **20 mm** and choose **Apply**. Use Section along the shaft axis to inspect the through-bore. Adjust `taper_length`, `relief_depth` or `drive_length` separately.
+3. Open **File → New from Template → Bearing Cartridge** for the same shaft inside a cutaway housing. Change the journal diameter again. The inner race, 16 rollers, cage pins and outer race move radially with the journal. Set `coverage` from **240°** to **360°** to close the outer race and housing.
+
+`seat_clearance` is the radial gap between the shaft and inner race. `running_gap` sets the radial gap on **each** side of a roller. Try **0.08 mm** and **0.06 mm** respectively, then [measure the clearances](inspection-and-exchange.md#choose-a-clearance-check). The template models nominal geometry. Check dimensions and interference after edits, especially when changing `roller_diameter` or the pattern counts.
+
+You can also [create these templates from MCP](mcp.md#start-from-a-part-template).
+
+## Fit a seal, retaining ring and locknut
+
+Choose **File → New from Template → Shaft Hardware**. In Section, cut along the X axis to see the rubber lip, bronze carrier and circular envelope of the garter spring. The red ring sits in the drive-end groove next to the brass locknut blank.
+
+1. In **Model → Parameters…**, change `drive_length` from **40 mm** to **56 mm**. Choose **Preview**. The ring, groove and locknut move 16 mm toward +X. The seal stays at the journal shoulder.
+2. Increase `ring_gap` from **32°** to **48°** to open the split in the ring. Change `slot_width` from **6 mm** to **7 mm** to widen all six spanner slots. Choose **Apply**.
+3. Try `journal_diameter` at **46 mm**. The hardware follows the larger drive end. Measure the shaft against each part to check the default radial gaps of **0.08 mm** at the seal lip, **0.06 mm** at the ring and **0.10 mm** at the nut.
+
+The `seal_clearance`, `ring_clearance` and `nut_clearance` parameters model gaps for inspection. The locknut starts as an unthreaded blank, and the spring envelope shows the space it occupies. The model does not simulate elastic preload or sealing.
+
+## Drive a change gear train
+
+Choose **File → New from Template → Change Gear Train** and look down from **Top**. Three spur gears sit on parallel shafts. The red marks start at twelve o’clock. Each wheel has six web holes, so you can follow the plate and its teeth through a change of angle.
+
+1. Open **Model → Parameters…** and change `input_angle` from **0°** to **90°**. Choose **Preview**. The 20-tooth input turns 90° counterclockwise. The 30-tooth idler turns 60° clockwise and the 40-tooth output turns 45° counterclockwise. Choose **Apply**.
+2. Change `gear_module` from **2 mm** to **2.5 mm**. The centers move from **50 mm** and **70 mm** apart to **62.5 mm** and **87.5 mm**. Both meshes keep the same gear ratio. Change `face_width` to adjust all three wheels together.
+3. With the input still at **90°**, change `output_teeth` to **30**. The output mark now sits 60° counterclockwise from twelve o’clock. Change `idler_teeth` to **31** and watch the centers adjust while the output mark keeps its angle.
+
+The template uses [native spur gears](#build-a-spur-gear) and formula-driven placements. The idler turns by `-input_angle * input_teeth / idler_teeth`. The output turns by `input_angle * input_teeth / output_teeth`. Keep the three angles within ±360° and use 18–60 teeth at the default 20° pressure angle. Use [clearance checks](inspection-and-exchange.md#choose-a-clearance-check) after changing a ratio. Each preview shows a single position.

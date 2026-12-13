@@ -13074,19 +13074,20 @@ gp_Trsf worldAxesTransform(MCGPoint rotation, MCGPoint translation, MCGPoint piv
     return transform;
 }
 
-void aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuilderAPI_Transform &operation) {
+bool aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuilderAPI_Transform &operation) {
     const auto originals = maps(input.solid), transformed = maps(output.solid);
     const auto inputOwners = uniqueKeyOrdinals(input, originals), outputOwners = uniqueKeyOrdinals(output, transformed);
-    bool added = false;
+    bool added = false, sameOrdinals = true;
     for (size_t slot = 0; slot < selectable.size(); ++slot) {
         const auto &source = originals[slot], &destination = transformed[slot];
-        if (source.Extent() != destination.Extent()) { continue; }
+        if (source.Extent() != destination.Extent()) { sameOrdinals = false; continue; }
         // Require a bijection from OCCT's exact history for this subshape type.
         std::vector<int> counterpart(source.Extent() + 1);
         std::vector<bool> assigned(destination.Extent() + 1);
         bool bijective = true;
         for (int index = 1; index <= source.Extent(); ++index) {
             const auto mapped = destination.FindIndex(operation.ModifiedShape(source(index)));
+            if (mapped != index) { sameOrdinals = false; }
             if (!mapped || assigned[mapped]) { bijective = false; break; }
             counterpart[index] = mapped; assigned[mapped] = true;
         }
@@ -13099,10 +13100,12 @@ void aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuil
         }
     }
     if (added) { output.invalidateLookupCache(); }
+    return sameOrdinals;
 }
 
 MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transform,
-                                 const char *failure, MCGShape **out) {
+                                 const char *failure, MCGShape **out, int32_t *sameOrdinals = nullptr,
+                                 MCGProperties *properties = nullptr) {
     // A direct, unit rigid transform preserves the source solid's volume.
     // Integrating reoriented trimmed splines can otherwise vary with the
     // world-space quadrature plane. Revalidate topology and bounds in world space.
@@ -13129,7 +13132,7 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
         });
     }
     mapHistory(*result, operation, {&target});
-    if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
+    const bool preservesOrdinals = !transform.IsNegative() && aliasRigidSubshapes(*result, target, operation);
     if (target.coilGrid || !target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {
         const auto originalFaces = mapShapes(target.solid, TopAbs_FACE),
                    transformedFaces = mapShapes(result->solid, TopAbs_FACE);
@@ -13154,9 +13157,24 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
         mapFaces(target.filletFaceKeys, result->filletFaceKeys);
         mapFaces(target.chamferFaceKeys, result->chamferFaceKeys);
     }
+    if (sameOrdinals) { *sameOrdinals = preservesOrdinals; }
+    if (properties) { *properties = measured; }
     *out = result.release();
     return status();
 }
+}
+
+MCGStatus mcg_translate_instance(const MCGShape *target, MCGPoint translation, int32_t *sameOrdinals,
+                                 MCGProperties *properties, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!target || !sameOrdinals || !properties || !isFinite(translation)) {
+        return status(MCG_INVALID_INPUT, "A body, finite translation and instance outputs are required.");
+    }
+    return guarded([&] {
+        return publishTransformedSolid(*target, worldAxesTransform({}, translation, {}),
+                                       "OCCT could not move the body.", out, sameOrdinals, properties);
+    });
 }
 
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out) {

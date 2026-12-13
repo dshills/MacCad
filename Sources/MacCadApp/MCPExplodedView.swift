@@ -12,8 +12,9 @@ extension MacCadMCP {
             "distanceMM": ["type": "number", "minimum": 0, "maximum": ExplodedViewLayout.Group.distanceRange.upperBound]
         ], requiring: ["name", "bodyIDs", "direction", "distanceMM"])
         return [
-            tool("exploded_view", "Read status or show the saved explosion, then return to model. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
-                 ["action": choice(["status", "show", "model", "preview", "apply", "cancel"]), "revision": integer,
+            tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
+                 ["action": choice(["status", "show", "play", "pause", "model", "preview", "apply", "cancel"]), "revision": integer,
+                  "fraction": ["type": "number", "minimum": 0, "maximum": 1] as Object,
                   "groups": ["type": "array", "items": group, "maxItems": ExplodedViewLayout.maximumGroups],
                   "previewID": string], requiring: ["action"]),
             tool("export_exploded_pdf", "Export a saved exploded layout to a native A3 PDF. Choose engineering for vector lines or presentation for a dark shaded assembly and assembled inset.",
@@ -39,6 +40,10 @@ extension MacCadMCP {
 
     func explodedView(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         let action: String = try args.required("action")
+        let fraction: Double? = try args.optional("fraction")
+        if let fraction, action != "show" || !(0...1).contains(fraction) {
+            throw MCPFailure("Supply a fraction from 0 to 1 only with show.")
+        }
         let manifest = doc.part.package.manifest
         if let revision: UInt64 = try args.optional("revision"), revision != manifest.revision {
             throw MCPFailure("The model changed. Read the current revision.")
@@ -73,18 +78,26 @@ extension MacCadMCP {
                 throw MCPFailure(doc.error ?? "Could not save the exploded layout.")
             }
             doc.closeExplodedEditor()
-        case "show", "model":
+        case "show", "play", "pause", "model":
             guard doc.explodedEditorID == nil, !doc.showsStudio,
                   action == "model" || (manifest.explodedView != nil && doc.canToggleExplodedView) else {
                 throw MCPFailure("Finish editing, leave Studio and save a layout before showing the explosion.")
             }
-            doc.showExplodedView(action == "show")
+            if action == "pause" {
+                guard doc.isShowingExplodedView else { throw MCPFailure("Show the explosion before pausing.") }
+                doc.stopExplosion()
+            } else {
+                doc.showExplodedView(action != "model")
+                if action == "play" { doc.playExplosion() }
+                if action == "show" { doc.scrubExplosion(fraction ?? 1) }
+            }
         default: throw MCPFailure("Unknown exploded view action.")
         }
 
         let current = doc.part.package.manifest
         var result: Object = ["revision": current.revision, "groups": explodedGroups(current.explodedView),
-                              "shown": doc.isShowingExplodedView, "editing": doc.explodedEditorID != nil]
+                              "shown": doc.isShowingExplodedView, "editing": doc.explodedEditorID != nil,
+                              "fraction": doc.isShowingExplodedView ? doc.explodedFraction : 0, "playing": doc.explosionPlaying]
         if let id = doc.explodedAutomationPreview {
             result["previewID"] = id.uuidString.lowercased()
             result["proposedGroups"] = explodedGroups(doc.explodedDraftLayout)

@@ -2457,12 +2457,12 @@ MCGStatus drawingDetailLimit() {
 }
 
 MCGStatus appendFacetedSpan(const gp_XY &start, const gp_XY &end, std::vector<MCGPoint2> &points,
-                            std::vector<MCGDrawingSpan> &spans) {
+                            std::vector<MCGDrawingSpan> &spans, size_t spanLimit = maxDrawingSpans) {
     if (!std::isfinite(start.X()) || !std::isfinite(start.Y()) || !std::isfinite(end.X()) || !std::isfinite(end.Y())) {
         return status(MCG_INVALID_SHAPE, "A drawing curve produced nonfinite coordinates.");
     }
     if ((end - start).SquareModulus() <= 1e-20) { return status(); }
-    if (spans.size() >= maxDrawingSpans || points.size() > maxDrawingPoints - 2) { return drawingDetailLimit(); }
+    if (spans.size() >= spanLimit || points.size() > maxDrawingPoints - 2) { return drawingDetailLimit(); }
     spans.push_back({points.size(), 2});
     points.push_back({start.X(), start.Y()});
     points.push_back({end.X(), end.Y()});
@@ -2739,7 +2739,10 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             double first, last;
             float firstTolerance, lastTolerance;
             iterator.Visible(first, firstTolerance, last, lastTolerance);
-            auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans);
+            // Assembly HLR emits two-point segments, including the many short
+            // segments on circular rims. Keep the same total point ceiling.
+            auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans,
+                                            assembly ? maxDrawingPoints / 2 : maxDrawingSpans);
             if (result.code != MCG_OK) { return result; }
             if (owner && *owner < assembly->bodies.size() && std::abs(last - first) * delta.Modulus() > Precision::Confusion()) {
                 const double rightmost = delta.X() >= 0 ? last : first;

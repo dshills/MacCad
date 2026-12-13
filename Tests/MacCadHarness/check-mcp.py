@@ -312,6 +312,7 @@ def check(client, scratch):
     check_joint_definitions(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
+    check_turning_fit(client, scratch)
     check_exploded_view(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
@@ -5678,6 +5679,29 @@ def check_geometry_measurements(client, scratch):
     client.call("close_document", document=doc)
 
 
+def check_turning_fit(client, scratch):
+    doc = client.call("new_document", template="Stepped Shaft")["id"]
+    part = client.call("get_model", document=doc)
+    body, = part["document"]["bodies"]
+    layout = dict(bodyId=body["id"], sectionFraction=0.5, turningAxis="x")
+    drawing = dict(document=doc, body=body["id"])
+    schedule = client.call("shop_drawing", **drawing, action="turningSchedule", settings=layout)
+    rim = next(r for s in schedule["stations"] if math.isclose(s["coordinateMM"], 40)
+               for r in s["rims"] if math.isclose(r["diameterMM"], 40))
+    layout["turningTolerances"] = {rim["reference"]: dict(upper=0.01, lower=0.02)}
+    saved = client.call("shop_drawing", **drawing, action="saveLayout", settings=layout, revision=schedule["revision"])
+    schedule = client.call("shop_drawing", **drawing, action="turningSchedule")
+    journal, = [r for s in schedule["stations"] for r in s["rims"] if r.get("reference") == rim["reference"]]
+    # Drawing tolerances use magnitudes. The fit tool takes signed deviations.
+    shaft = dict(diameterMM=journal["diameterMM"], lowerMM=-journal["lowerMM"], upperMM=journal["upperMM"])
+    fit = client.call("shaft_fit", shaft=shaft, bore=dict(diameterMM=40, upperMM=0.025))
+    assert fit["fit"] == "transition" and math.isclose(fit["minimumClearanceMM"], -0.01)
+    assert math.isclose(fit["maximumClearanceMM"], 0.045)
+    assert client.call("get_model", document=doc)["document"]["revision"] == saved["revision"]
+    client.call("save_document", document=doc, path=str(scratch / "Shaft limits.maccad"))
+    client.call("close_document", document=doc)
+
+
 def check_exploded_view(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -5715,8 +5739,24 @@ def check_exploded_view(client, scratch):
     client.call("save_document", document=doc, path=path)
     client.call("close_document", document=doc)
     doc = client.call("open_document", path=path)["id"]
+    search = client.call("navigator", document=doc, action="search", query="cover visible")
+    assert search["bodyIDs"] == search["isolatableBodyIDs"] == [cover] and not search["isolated"]
+    client.call("navigator", document=doc, action="isolate", revision=rev, query="cover", error=True)
+    isolated = client.call("navigator", document=doc, action="isolate", revision=search["revision"], query="cover")
+    assert isolated["isolated"] and isolated["visibleBodyIDs"] == [cover]
+    client.call("navigator", document=doc, action="isolate", revision=search["revision"], query="missing", error=True)
+    assert client.call("navigator", document=doc, action="search")["visibleBodyIDs"] == [cover]
+    restored = client.call("navigator", document=doc, action="restore")
+    assert not restored["isolated"] and len(restored["visibleBodyIDs"]) == 2 and restored["revision"] == search["revision"]
+    halfway = view("show", fraction=0.5)
+    assert next(b for b in halfway["bodies"] if b["id"] == cover)["offsetMM"] == [0, 0, 6]
+    assert view("play")["playing"]
+    paused = view("pause")
+    assert not paused["playing"] and 0.5 <= paused["fraction"] <= 1
+    assert paused["revision"] == restored["revision"]
+    view("show", fraction=1.2, error=True)
     shown = view("show")
-    assert shown["groups"] == saved["groups"] and shown["shown"]
+    assert shown["groups"] == saved["groups"] and shown["shown"] and shown["fraction"] == 1
     for style in ["engineering", "presentation"]:
         pdf = scratch / (style + ".pdf")
         export(style, pdf, rev, error=True)

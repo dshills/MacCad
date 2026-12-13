@@ -5019,6 +5019,108 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(intactAtExit)
     }
 
+    func testShaftFitChecksOppositeDiameterLimitsAndSignedDeviations() throws {
+        let shaft = try ShopShaftFit.Limits(diameter: 40, lower: -0.02, upper: 0.01)
+        let bore = try ShopShaftFit.Limits(diameter: 40, lower: 0, upper: 0.025)
+        let mixed = ShopShaftFit(shaft: shaft, bore: bore)
+        XCTAssertEqual(mixed.kind, .transition)
+        XCTAssertEqual(mixed.minimumClearance, -0.01, accuracy: 1e-10)
+        XCTAssertEqual(mixed.maximumClearance, 0.045, accuracy: 1e-10)
+        let sliding = try ShopShaftFit(shaft: .init(diameter: 40, lower: -0.02, upper: -0.01), bore: bore)
+        XCTAssertEqual(sliding.kind, .clearance)
+        XCTAssertEqual(sliding.minimumClearance, 0.01, accuracy: 1e-10)
+        let pressed = try ShopShaftFit(shaft: .init(diameter: 40, lower: 0.03, upper: 0.04), bore: bore)
+        XCTAssertEqual(pressed.kind, .interference)
+        XCTAssertEqual(pressed.maximumClearance, -0.005, accuracy: 1e-10)
+        let exact = try ShopShaftFit.Limits(diameter: 40)
+        XCTAssertEqual(ShopShaftFit(shaft: exact, bore: exact).kind, .lineToLine)
+        XCTAssertEqual(ShopShaftFit(shaft: exact, bore: bore).kind, .clearance)
+        XCTAssertEqual(ShopShaftFit(shaft: bore, bore: exact).kind, .interference)
+        XCTAssertThrowsError(try ShopShaftFit.Limits(diameter: 1, lower: -1))
+        XCTAssertThrowsError(try ShopShaftFit.Limits(diameter: 1, lower: 0.02, upper: 0.01))
+        XCTAssertThrowsError(try ShopShaftFit.Limits(diameter: .infinity))
+        XCTAssertThrowsError(try ShopShaftFit.Limits(diameter: 1, upper: .nan))
+    }
+
+    func testShaftFitCopiesUnsignedTurningMagnitudesAsSignedOffsets() throws {
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.01, lower: 0.02)
+        var input = ShopFitInput(rim: .init(diameter: 40, reference: nil), tolerance: tolerance, unit: .mm)
+        let range = try input.limits(in: .mm, name: "Shaft")
+        XCTAssertEqual(range.minimum, 39.98, accuracy: 1e-10)
+        XCTAssertEqual(range.maximum, 40.01, accuracy: 1e-10)
+        input.upper = ""
+        input.lower = "-1 mm"
+        XCTAssertEqual(try input.limits(in: .mm, name: "Shaft").maximum, 40)
+        input.lower = "+1 mm"
+        XCTAssertThrowsError(try input.limits(in: .mm, name: "Shaft"))
+    }
+
+    @MainActor func testTurningScheduleTracksRebuiltShouldersAndPaginates() async throws {
+        let history = makeHistory(geometry: geometry)
+        let package = try await PartTemplate.steppedShaft.makePackage(using: geometry)
+        history.open(try await history.prepareOpen(package))
+        let shaft = try firstBody(in: history)
+        func prepare() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(forBodyID: shaft.id, sectionPosition: .fraction(0.5),
+                                               in: history.current, geometry: geometry)
+        }
+        let first = try await prepare()
+        let schedule = try ShopTurningSchedule(axis: .x, mesh: first.mesh, origin: first.origin)
+        XCTAssertEqual(schedule.datum, -48, accuracy: 1e-6)
+        func shoulder(_ schedule: ShopTurningSchedule, at x: Double, journal: Double) throws {
+            let station = try XCTUnwrap(schedule.stations.first { abs($0.coordinate - x) < 0.000001 })
+            XCTAssertEqual(station.diameters.count, 2)
+            XCTAssertEqual(try XCTUnwrap(station.diameters.first), journal, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(station.diameters.last), journal - 6, accuracy: 1e-6)
+        }
+        try shoulder(schedule, at: 40, journal: 40)
+        let rim = try XCTUnwrap(schedule.stations.first { abs($0.coordinate - 40) < 0.000001 }?.rims.first?.reference)
+        let fit = try ShopDrawingSettings.DimensionTolerance(upper: 0.01, lower: 0.02)
+        let settings = try ShopDrawingSettings(bodyID: shaft.id, turningAxis: .x, turningTolerances: [rim: fit], paperSize: .a4)
+        let encoded = try JSONEncoder().encode(settings)
+        let recovered = try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded)
+        let draft = ShopDrawingLayoutDraft(layout: recovered)
+        XCTAssertEqual(try draft.settings(for: shaft.id), settings)
+        XCTAssertThrowsError(try ShopDrawingPDF.render(first, turningAxis: .x, turningTolerances: ["missing": fit]))
+        XCTAssertThrowsError(try schedule.validate([rim: .init(upper: 0, lower: 40)]))
+        XCTAssertThrowsError(try ShopDrawingPDF.render(first, turningAxis: .y))
+        let ordinary = try ShopDrawingPDF.render(first)
+        XCTAssertEqual(PDFDocument(data: ordinary.data)?.pageCount, 1)
+        let rendered = try ShopDrawingPDF.render(first, turningAxis: recovered.turningAxis,
+                                                 turningTolerances: recovered.turningTolerances, paperSize: .a4)
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined())
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertGreaterThan(pdf.pageCount, 2)
+        let text = try XCTUnwrap(pdf.string)
+        XCTAssertTrue(text.contains("TURNING SCHEDULE"))
+        XCTAssertTrue(text.contains("Ø" + first.dimensionLabel(40, tolerance: fit, includingUnit: false)), text)
+        XCTAssertTrue(text.contains("Sheet \(pdf.pageCount) of \(pdf.pageCount)"))
+        let viewport = ShopDrawingPreviewViewport()
+        viewport.show(pdf)
+        viewport.changePage(by: 1)
+        XCTAssertEqual(viewport.reading.page, 1)
+
+        var updated = history.current.package
+        var parameters = try XCTUnwrap(updated.manifest.parameters)
+        for (name, value) in [("journal_diameter", "44 mm"), ("journal_length", "53 mm")] {
+            let index = try XCTUnwrap(parameters.firstIndex { $0.name == name })
+            parameters[index] = try DocumentParameter(name: name, kind: .length, formula: ParameterFormula(value, unit: .mm))
+        }
+        updated.manifest.setParameters(parameters)
+        try history.commit(try await history.prepareParameterEdit(updated))
+        let next = try await prepare()
+        let rebuilt = try ShopTurningSchedule(axis: .x, mesh: next.mesh, origin: next.origin)
+        try shoulder(rebuilt, at: 53, journal: 44)
+        XCTAssertFalse(rebuilt.stations.contains { abs($0.coordinate - 40) < 0.000001 })
+        let revised = try ShopDrawingPDF.render(next, turningAxis: recovered.turningAxis,
+                                                turningTolerances: recovered.turningTolerances, paperSize: .a3)
+        let replacement = try XCTUnwrap(PDFDocument(data: revised.data))
+        let revisedText = try XCTUnwrap(replacement.string)
+        XCTAssertTrue(revisedText.contains("Ø" + next.dimensionLabel(44, tolerance: fit, includingUnit: false)), revisedText)
+        viewport.show(replacement)
+        XCTAssertTrue(viewport.view.currentPage === replacement.page(at: 1))
+    }
+
     func testShopDrawingSettingsDecodeLegacyDefaultsAndRejectMalformedValues() throws {
         let legacy = try ShopDrawingSettings(bodyID: CADID(), sectionFraction: 0.4)
         let encoder = JSONEncoder()
@@ -5044,6 +5146,9 @@ final class CutWorkflowTests: XCTestCase {
             let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(layout)) as? [String: Any])
             XCTAssertEqual(encoded[key] as? Bool, true, key)
         }
+        XCTAssertNil(record["turningAxis"])
+        XCTAssertNil(record["turningTolerances"])
+        XCTAssertNil(decoded.turningAxis)
         XCTAssertNil(record["paperSize"])
         XCTAssertNil(record["printScale"])
         XCTAssertNil(record["titleBlock"])
@@ -5064,6 +5169,7 @@ final class CutWorkflowTests: XCTestCase {
 
         let invalidValues: [(String, Any)] = [
             ("centerMarks", "on"), ("boltCircles", "on"), ("hiddenEdges", "show"), ("isometricView", "show"),
+            ("turningAxis", "w"), ("turningTolerances", ["": ["upper": 0, "lower": 0]]),
             ("paperSize", "Legal"), ("printScale", "3:2"),
             ("titleBlock", ["partNumber": "BRK\n1042"]), ("titleBlock", ["drawingRevision": 12]),
             ("titleBlock", ["material": NSNull()]), ("titleBlock", ["material": String(repeating: "W", count: 97)]),
@@ -5361,15 +5467,15 @@ final class CutWorkflowTests: XCTestCase {
         let service = geometry
         let block = try await service.box(width: 1, depth: 1, height: 1)
         let limit = ExplodedViewLayout.maximumBodyCount
-        XCTAssertEqual(limit, 256)
+        XCTAssertEqual(limit, 1_000)
         let right = SIMD3<Double>(1, 0, 0), view = SIMD3<Double>(0, 0, 1)
         var grid = (0..<limit).map { index in
-            (solid: block, offset: SIMD3<Double>(Double(index % 16) * 2, Double(index / 16) * 2, 0))
+            (solid: block, offset: SIMD3<Double>(Double(index % 40) * 2, Double(index / 40) * 2, 0))
         }
         let drawing = try await service.assemblyDrawingProjection(of: grid, origin: .zero, right: right, towardViewer: view)
         XCTAssertEqual(Set(drawing.visibleAnchors.compactMap { $0 }).count, limit)
 
-        grid.append((block, SIMD3(32, 0, 0)))
+        grid.append((block, SIMD3(80, 0, 0)))
         do {
             _ = try await service.assemblyDrawingProjection(of: grid, origin: .zero, right: right, towardViewer: view)
             XCTFail("A visible body beyond the layout limit must not be silently dropped.")

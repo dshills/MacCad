@@ -69,10 +69,22 @@ final class ViewportRenderer {
     private struct CachedMesh {
         let vertices: MTLBuffer, indices: MTLBuffer, indexCount: Int
         let edges: Overlay?, tangentEdges: Overlay?
-        let origins: [SIMD3<Double>]
+        var origins: [SIMD3<Double>]
         let faces: [UInt32: [Range<Int>]]
         var shadowBounds: StudioGroundShadow.Bounds? = nil
         var drawSphere: SIMD4<Double>? = nil
+        var turnedAxis = 2
+
+        // GPU buffers contain only local coordinates. Restore the occurrence's
+        // world-space grid, shadow extents and culling sphere together.
+        func placed(at origin: SIMD3<Double>) -> Self {
+            guard origin != .zero else { return self }
+            var copy = self
+            copy.origins = origins.map { $0 + origin }
+            copy.shadowBounds = shadowBounds?.translated(by: origin)
+            copy.drawSphere = drawSphere.map { $0 + SIMD4(origin, 0) }
+            return copy
+        }
 
         var allocatedBytes: Int {
             vertices.allocatedSize + indices.allocatedSize
@@ -81,7 +93,7 @@ final class ViewportRenderer {
     }
 
     private struct ActiveBody {
-        let id: UUID, mesh: CachedMesh, color: SIMD3<Float>?
+        let id: UUID, bufferID: UUID, mesh: CachedMesh, color: SIMD3<Float>?
         var originOffset = 0
     }
 
@@ -120,6 +132,18 @@ final class ViewportRenderer {
         let pixels: SIMD2<Float>
         let style: BlueprintWireStyle
         let fringe: Float
+    }
+
+    // A shaft and a thin flange have the same two radial extents. Allow for
+    // small tessellation differences and keep the Z convention on ties.
+    nonisolated static func turningAxis(size: SIMD3<Double>) -> Int {
+        let largest = max(size.x, size.y, size.z)
+        let radialDelta = SIMD3(abs(size.y - size.z), abs(size.z - size.x), abs(size.x - size.y))
+        let candidate = radialDelta.x < radialDelta.y ? 0 : 1
+        let radiusSpan = max(size[(candidate + 1) % 3], size[(candidate + 2) % 3])
+        guard radiusSpan > 0, radialDelta[candidate] <= 0.02 * radiusSpan,
+              radialDelta[candidate] + 0.005 * largest < min(radialDelta.z, radialDelta[1 - candidate]) else { return 2 }
+        return candidate
     }
 
     private struct SurfaceFinish {
@@ -391,7 +415,7 @@ final class ViewportRenderer {
             return PresentationSurface(mesh: mesh, originStart: start, color: body.color)
         }
         // Keep the uploads for the second view and release superseded source meshes.
-        let retained = Set(bodies.map(\.mesh.id)).union(activeBodies.map(\.id))
+        let retained = Set(bodies.map(\.mesh.bufferID)).union(activeBodies.map(\.bufferID))
         meshCache = meshCache.filter { retained.contains($0.key) }
         guard let origins = Self.buffer(device, values: originValues), let command = queue.makeCommandBuffer(),
               let color = presentationTexture(.bgra8Unorm, view, storage: .shared) else { throw Failure.allocation }
@@ -595,11 +619,11 @@ final class ViewportRenderer {
         var built: [ActiveBody] = []; built.reserveCapacity(meshes.count)
         for (index, mesh) in meshes.enumerated() {
             let cached = try cachedMesh(for: mesh)
-            built.append(ActiveBody(id: mesh.id, mesh: cached, color: colors.indices.contains(index) ? colors[index] : nil))
+            built.append(ActiveBody(id: mesh.id, bufferID: mesh.bufferID, mesh: cached, color: colors.indices.contains(index) ? colors[index] : nil))
         }
         // An isolate/restore cycle changes visibility without editing the meshes.
         // Retain a bounded subset of the previous GPU buffers only while isolated.
-        var retained = Set(meshes.map(\.id))
+        var retained = Set(meshes.map(\.bufferID))
         if isolationBudget > 0 {
             var remaining = isolationBudget, slots = 256
             for (id, mesh) in meshCache where !retained.contains(id) {
@@ -661,7 +685,7 @@ final class ViewportRenderer {
     }
 
     private func cachedMesh(for mesh: DisplayMesh) throws -> CachedMesh {
-        if let cached = meshCache[mesh.id] { return cached }
+        if let cached = meshCache[mesh.bufferID] { return cached.placed(at: mesh.origin) }
         // Write the rebased vertices directly into unified memory. A staging array
         // would require an extra full-size allocation and copy for each body.
         guard !mesh.vertices.isEmpty,
@@ -675,11 +699,11 @@ final class ViewportRenderer {
         for (i, vertex) in mesh.vertices.enumerated() {
             // Solid colors are per draw. Use the spare RGB channels for local material
             // coordinates so the texture follows the body across grid cells and previews.
-            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin,
+            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: .zero,
                                                                normal: vertex.normal, color: SIMD3<Float>(vertex.position)))
             minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
-        let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
+        let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum, maximum: maximum)
         for edge in mesh.edges where edge.role != .seam {
             // Indexed wire segments already lie within the triangle bounds.
             if edge.displayIndices.count < 2 {
@@ -688,8 +712,8 @@ final class ViewportRenderer {
                 }
             }
             mesh.forEachDisplaySegment(of: edge) { a, b in
-                let first = grid.vertex(a, relativeTo: mesh.origin, color: .zero)
-                let second = grid.vertex(b, relativeTo: mesh.origin, color: .zero)
+                let first = grid.vertex(a, relativeTo: .zero, color: .zero)
+                let second = grid.vertex(b, relativeTo: .zero, color: .zero)
                 if edge.role == .feature { wire.append(first); wire.append(second) }
                 else { tangentWire.append(first); tangentWire.append(second) }
             }
@@ -700,11 +724,12 @@ final class ViewportRenderer {
             tangentEdges: try makeOverlay(tangentWire, primitive: .line),
             origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys),
             shadowBounds: shadowBounds,
-            drawSphere: SIMD4(mesh.origin + (minimum + maximum) / 2, simd_length(maximum - minimum) / 2)
+            drawSphere: SIMD4((minimum + maximum) / 2, simd_length(maximum - minimum) / 2),
+            turnedAxis: Self.turningAxis(size: maximum - minimum)
         )
-        meshCache[mesh.id] = cached
+        meshCache[mesh.bufferID] = cached
         meshBuildCount += 1
-        return cached
+        return cached.placed(at: mesh.origin)
     }
 
     private static func faceRanges(_ keys: [UInt32]) -> [UInt32: [Range<Int>]] {
@@ -724,7 +749,7 @@ final class ViewportRenderer {
               let indices = Self.buffer(device, values: fixture.indices) else { throw Failure.allocation }
         let cached = CachedMesh(vertices: vertices, indices: indices, indexCount: fixture.indices.count,
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
-        activeBodies = [ActiveBody(id: UUID(), mesh: cached, color: nil)]
+        activeBodies = [ActiveBody(id: UUID(), bufferID: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
         bodyRotations = [:]
         writeBodyOrigins(using: [])
@@ -1535,8 +1560,10 @@ final class ViewportRenderer {
             Self.setVertexRotation(rotation, on: encoder)
             currentRotation = rotation
         }
-        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
-            var surface = SurfaceStyle(tint: tint, response: finish?.response ?? .zero)
+        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, turnedAxis: Int = 2) {
+            var response = finish?.response ?? .zero
+            if response.w == 4 && turnedAxis != 2 { response.w = turnedAxis == 0 ? 6 : 7 }
+            var surface = SurfaceStyle(tint: tint, response: response)
             encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
         }
         func sectionPlane(_ e: SIMD4<Float>) { var e = e; encoder.setFragmentBytes(&e, length: MemoryLayout<SIMD4<Float>>.stride, index: 1) }
@@ -1615,7 +1642,7 @@ final class ViewportRenderer {
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
                 func triangles(_ range: Range<Int>, color surfaceTint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
                     guard !range.isEmpty else { return }
-                    color(surfaceTint, finish: finish)
+                    color(surfaceTint, finish: finish, turnedAxis: mesh.turnedAxis)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.count, indexType: .uint32,
                                                   indexBuffer: mesh.indices, indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
                 }
