@@ -465,9 +465,26 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// The difference between the sum of the two outside legs and their flat length.
     public var bendDeductions: [Double?] { deductionOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private static func outsideSetback(_ angle: Double, _ radius: Double, _ thickness: Double) -> Double {
-        // Parallel legs have no virtual sharp corner. For an open hem,
-        // outside lengths reach the farthest point of the return bend.
-        angle == .pi ? radius + thickness : (radius + thickness) * tan(angle / 2)
+        // At a return or curl each leg reaches the farthest point of
+        // the bend along its tangent. The outside setback is one radius.
+        angle >= .pi ? radius + thickness : (radius + thickness) * tan(angle / 2)
+    }
+    // A curl can bring adjacent legs back through each other. Check both
+    // rectangles in the bend plane, even when only developing the blank.
+    // Reflecting the section for a negative turn preserves separation.
+    private static func curlClears(_ degrees: Double, radius: Double, thickness: Double,
+                                   before: Double, after: Double) -> Bool {
+        let angle = abs(degrees) * .pi / 180
+        let tangent = Point2(cos(angle), sin(angle)), radial = Point2(sin(angle), -cos(angle))
+        let outer = radius + thickness
+        let incoming = [Point2(0, -radius), Point2(0, -outer), Point2(-before, -radius), Point2(-before, -outer)]
+        let outgoing = [radial * radius, radial * outer, radial * radius + tangent * after, radial * outer + tangent * after]
+        for axis in [Point2(1, 0), Point2(0, 1), tangent, radial] {
+            func project(_ p: Point2) -> Double { p.x * axis.x + p.y * axis.y }
+            let a = incoming.map(project), b = outgoing.map(project)
+            if a.max()! + 1e-7 < b.min()! || b.max()! + 1e-7 < a.min()! { return true }
+        }
+        return false
     }
     private func setback(at i: Int) -> Double {
         Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, radius(at: i), thickness)
@@ -505,8 +522,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
               runs.allSatisfy({ (0.01...100_000).contains($0) }) else {
             throw ModelInputError("Use one more straight run than bends, each at least 0.01 mm, with up to 16 bends.", fields: .profile)
         }
-        guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) || abs($0) == 180 }) else {
-            throw ModelInputError("Enter 1° to 179° or exactly 180° for an open hem, in either direction.", fields: .profile)
+        guard bendDegrees.allSatisfy({ (1...179).contains(abs($0)) || (180...359).contains(abs($0)) }) else {
+            throw ModelInputError("Enter 1° to 179° for a bend, 180° for an open hem, or over 180° through 359° for a curl. Use either sign.", fields: .profile)
         }
         if let bendRadii {
             guard bendRadii.count == bendDegrees.count, bendRadii.compactMap({ $0 }).allSatisfy({ (0.01...10_000).contains($0) }) else {
@@ -549,9 +566,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 let both = 2 * Self.outsideSetback(angle, radius, thickness)
                 let low = both - angle * (radius + thickness), high = both - angle * radius
                 let margin = 8 * both.ulp
-                // Development around a semicircle can exceed the two
+                // Development around a hem or curl can exceed the two
                 // outside setbacks, giving a negative deduction.
-                guard (angle == .pi || deduction >= 0), (low - margin...high + margin).contains(deduction) else {
+                guard (angle >= .pi || deduction >= 0), (low - margin...high + margin).contains(deduction) else {
                     throw ModelInputError("Bend \(i + 1) deduction must be between \(Dimensions.format(low, unit: .mm)) and \(Dimensions.format(high, unit: .mm)) mm.", fields: .profile)
                 }
             }
@@ -570,6 +587,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             for (i, length) in tangents.enumerated() where length < 0.01 {
                 throw ModelInputError("Outside leg \(i + 1) needs at least 0.01 mm of straight material after bend setbacks.",
                                       fields: .sheetRun(i))
+            }
+        }
+        for i in bendDegrees.indices where abs(bendDegrees[i]) > 180 {
+            guard Self.curlClears(bendDegrees[i], radius: bendRadii?[i] ?? insideRadius, thickness: thickness,
+                                  before: tangents[i], after: tangents[i + 1]) else {
+                throw ModelInputError("Curl \(i + 1) brings its straight legs into contact. Shorten a leg or reduce the turn.",
+                                      fields: .sheetBend(i))
             }
         }
         deductionOverrides = bendDeductions?.contains(where: { $0 != nil }) == true ? bendDeductions : nil
@@ -679,6 +703,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public var center: Double { end - allowance / 2 }
         public var direction: String { degrees > 0 ? "Up" : "Down" }
         public var openHemGap: Double? { abs(degrees) == 180 ? 2 * insideRadius : nil }
+        /// Remaining angle between the two tangent radii, excluding straight legs.
+        public var curlOpeningDegrees: Double? { abs(degrees) > 180 ? 360 - abs(degrees) : nil }
     }
 
     public var bendStations: [BendStation] {

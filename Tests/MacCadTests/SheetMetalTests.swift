@@ -1117,8 +1117,45 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, volume, accuracy: 1e-5)
     }
 
+    @MainActor func testRolledEdgesKeepMajorArcsAndDevelopBothWays() async throws {
+        for turn in [270.0, -300.0] {
+            let sheet = try SheetMetalParameters(width: 30, thickness: 2, insideRadius: 10, kFactor: 0.5,
+                runs: [52, 15], bendDegrees: [turn], runBasis: .outside)
+            let bend = try XCTUnwrap(sheet.bendStations.first)
+            XCTAssertNil(bend.openHemGap)
+            XCTAssertEqual(bend.curlOpeningDegrees, 360 - abs(turn))
+            XCTAssertEqual(sheet.runs, [40, 3])
+            let length = 43 + 11 * abs(turn) * .pi / 180
+            XCTAssertEqual(sheet.flatLength, length, accuracy: 1e-8)
+            let history = makeHistory()
+            let (stock, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+            XCTAssertEqual(stock.scene.properties.volume, 60 * length, accuracy: 1e-5)
+            XCTAssertEqual(stock.scene.properties.maximum.x, 52, accuracy: 1e-6)
+            XCTAssertEqual(stock.scene.properties.maximum.z - stock.scene.properties.minimum.z, 24, accuracy: 1e-6)
+            let flat = try SheetMetalParameters(width: 30, thickness: 2, insideRadius: 10, kFactor: 0.3,
+                runs: sheet.runs, bendDegrees: [turn], flat: true, bendDeductions: [bend.deduction])
+            XCTAssertEqual(flat.flatLength, length, accuracy: 1e-8)
+            try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+            let replay = try await roundTrip(history, named: "Curl \(turn).maccad")
+            XCTAssertEqual(try firstBody(in: replay).scene.properties.maximum.x, length, accuracy: 1e-6)
+        }
+    }
+
+    func testCurlChecksTheThicknessOfBothLegsEvenInFlatMode() throws {
+        for flat in [false, true] {
+            for turn in [270.0, -270, 300, -300] {
+                XCTAssertThrowsError(try SheetMetalParameters(width: 20, thickness: 2, insideRadius: 10, kFactor: 0.5,
+                    runs: [40, 10], bendDegrees: [turn], flat: flat))
+            }
+            // At 300° the inner tangent lines meet 5.774 mm from the curl.
+            // A shorter 5.5 mm tab still touches the side of a long return.
+            XCTAssertThrowsError(try SheetMetalParameters(width: 20, thickness: 2, insideRadius: 10, kFactor: 0.5,
+                runs: [5.5, 20], bendDegrees: [300], flat: flat))
+        }
+    }
+
     func testRejectsDegenerateAndMiscountedBendsOnReadAndCreate() throws {
-        for turn in [0.0, 179.5, 180.1, -181, -.infinity, .nan] {
+        for turn in [0.0, 179.5, 359.1, -360, -.infinity, .nan] {
             XCTAssertThrowsError(try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.4,
                                                           runs: [20, 10], bendDegrees: [turn]))
         }

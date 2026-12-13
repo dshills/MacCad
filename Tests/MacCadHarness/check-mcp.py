@@ -221,6 +221,7 @@ def check(client, scratch):
     check_group_clearances(client, scratch)
     check_punch_grids(client, scratch)
     check_sheet_windows(client, scratch)
+    check_sheet_curls(client, scratch)
     check_bend_radii(client, scratch)
     check_custom_finish(client, scratch)
     check_multi_shell(client, scratch)
@@ -2007,6 +2008,37 @@ def check_sheet_windows(client, scratch):
     change(dict(action="remove", id=ref["id"]))
     assert not table() and "punchWidth" not in json.dumps(call("get_model")["manifest"])
     call("save_document")
+    call("close_document")
+
+
+def check_sheet_curls(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    stock = call("sheet_metal", revision=call("get_model")["document"]["revision"],
+                 width=30, thickness=2, insideRadius=10, kFactor=0.5, runs=[40, 3], bendDegrees=[270])
+    feature = stock["feature"]["id"]
+
+    def verify(degrees):
+        table = call("get_sheet_metal", featureID=feature)
+        bend, = table["bends"]
+        assert bend["degrees"] == degrees and bend["outsideSetback"] == 12
+        assert math.isclose(table["flatLength"], 43 + 11 * math.radians(abs(degrees)))
+        return bend
+
+    assert verify(270)["curlOpeningDegrees"] == 90
+    for degrees, expected in [(350, "failed"), (-180, "ready")]:
+        preview = call("edit_sheet_metal", featureID=feature, revision=call("get_model")["document"]["revision"],
+                       bendEdits=[dict(bend=1, degrees=degrees)])
+        wait_for_plan(client, doc, preview, expected)
+        assert verify(270)["curlOpeningDegrees"] == 90
+        if expected == "ready":
+            call("apply_plan", planId=preview["planId"])
+    bend = verify(-180)
+    assert "curlOpeningDegrees" not in bend and bend["openHemGap"] == 20
+    call("save_document", path=str(scratch / "Curl to hem.maccad"))
     call("close_document")
 
 

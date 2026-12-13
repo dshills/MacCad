@@ -611,11 +611,19 @@ With **Outside** dimensions, measure to the outermost point of the bend. Each ad
 
 [Maia](../Examples/README.md#126-maia-cassette-rack) alternates two positive returns with one negative return. Change `return_radius` to **6 mm** and switch to **Front**. The three gaps widen to 12 mm.
 
+### Roll a sheet edge into a curl
+
+Enter a turn greater than **180°** and up to **359°** in **Sheet Metal**. Use a negative angle to curl downward. Set the inside radius and leave a short straight **Next run** at the end of the arc. The preview checks whether the two adjoining straight legs touch, including their thickness. If they meet, shorten a leg, increase the radius or reduce the turn. Check the folded solid for interference with other bends and parts.
+
+In **Blank Layout…**, select the bend. **Open arc** is 360° minus the magnitude of the turn. This angle measures between the two tangent radii. A straight tail extends into that opening. **Inside Ø** is twice the inside radius. For **Outside** dimensions, each leg includes one outside radius, measured to the farthest point of the bend along that leg’s tangent.
+
+Open the [Calypso hinge](../Examples/README.md#130-calypso-hinge) and section it at **Y = 54 mm**. Change `wrap_angle` from 240° to 300°. The leaf wraps farther around the spindle. Its inside diameter stays at 28 mm and its opening changes from 120° to 60°. With a 15 mm neutral radius the extra 60° adds 15.708 mm to the blank.
+
 ### Dimension outside legs
 
 Under **Measure runs**, choose **Tangent** for lengths of straight stock or **Outside** for lengths measured to the virtual sharp corners of the outside faces. Switching the setting keeps each number or formula and changes its meaning. Preview the result before applying.
 
-For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. For a 180° return, use the outside radius. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
+For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. For a 180° return or a curl, use the outside radius. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
 
 Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the leg dimensions. Older designs can still use formulas with the default reference. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
 
@@ -647,10 +655,10 @@ In the [Alhena control pod](../Examples/README.md#92-alhena-control-pod), bends 
 
 ### Use a bend deduction
 
-If the shop measures outside legs, add the two outside dimensions of a bent coupon and subtract its original flat length. The result is the bend deduction. Take both dimensions to the imaginary sharp corner where the outside faces would meet.
+If the shop measures outside legs, add the two outside dimensions of a bent coupon and subtract its original flat length. The result is the bend deduction. For turns below 180°, take both dimensions to the imaginary sharp corner where the outside faces would meet. For hems and curls measure to the nose along each leg.
 
 1. In **Sheet Metal**, keep the straight runs measured between tangencies. Choose **BD** under **Use** for the relevant bend and enter a length or parameter under **Value**.
-2. Open **Bend Table…**. **Setback** measures from one outside tangency to the sharp corner. It equals the outside radius times the tangent of half the absolute bend angle. The allowance equals twice that setback minus the deduction.
+2. Open **Bend Table…**. Below 180°, **Setback** measures from one outside tangency to the sharp corner. It equals the outside radius times the tangent of half the absolute bend angle. For hems and curls the setback equals the outside radius and the deduction can be negative. The allowance equals twice that setback minus the deduction.
 3. Check that the equivalent K-factor lies between 0 and 1. MacCad rejects deductions that put the neutral axis outside the sheet. Clear the value to restore the sheet default.
 
 On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck) the 3 mm inside radius and 2 mm sheet give a 5 mm outside setback at each 90° bend. Raising the deduction from 3.5 to 4.5 mm reduces the allowance from 6.5 to 5.5 mm on all four bends. The blank shortens by 4 mm.

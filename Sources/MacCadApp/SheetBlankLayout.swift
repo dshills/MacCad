@@ -19,6 +19,11 @@ struct SheetBlankLayout: View {
         switch selection {
         case .bend(let i) where sheet.bendDegrees.indices.contains(i):
             let bend = sheet.bendStations[i]
+            if let opening = bend.curlOpeningDegrees {
+                return "Curl · " + bend.direction + " · Open arc " + Dimensions.formatAngle(opening * .pi / 180)
+                    + "° · Inside Ø" + length(2 * bend.insideRadius) + " · Center " + length(bend.center)
+                    + " · Allowance " + length(bend.allowance)
+            }
             if let gap = bend.openHemGap {
                 return "Open hem · " + bend.direction + " · Gap " + length(gap) + " · R" + length(bend.insideRadius)
                     + " · Center " + length(bend.center) + " · Allowance " + length(bend.allowance)

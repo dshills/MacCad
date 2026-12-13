@@ -1284,6 +1284,16 @@ For the [Maia rack](../Examples/README.md#126-maia-cassette-rack) before punchin
 
 Change the parameter to 6 mm. Expect `openHemGap` of 12 mm, `outsideSetback` of 8 mm and `allowance` of 21.991149 mm per return. Check the three signed angles in `maccad_export_bend_csv`.
 
+### Roll an edge around a shaft
+
+Pass a signed turn with magnitude greater than 180° and at most 359° to `maccad_sheet_metal`. These arguments reproduce the [Calypso hinge](../Examples/README.md#130-calypso-hinge) before punching.
+
+```json
+{"width":108,"thickness":2,"insideRadius":14,"kFactor":0.5,"runs":[80,5],"bendDegrees":[240]}
+```
+
+Use `maccad_edit_sheet_metal` with `bendEdits: [{"bend":1,"degrees":300}]` on that strip, or set `wrap_angle` to 300° in the editable example. After applying, read `maccad_get_sheet_metal`. The bend reports `curlOpeningDegrees` of 60, `outsideSetback` of 16 mm and `allowance` of 78.539816 mm. The blank length is 163.539816 mm. The opening angle excludes the straight tail. An edit that brings the two adjacent legs into contact fails even for a flat blank.
+
 ### Override bend radii
 
 Use `insideRadius` for the default and optional `bendRadii` for individual overrides. Number bends from 1. Each index can appear once. With a length parameter named `shoulder`, the following arguments reproduce the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle) before piercing it.

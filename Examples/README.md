@@ -1577,3 +1577,15 @@ Check **Climb** to **74 mm** with **Gap against → Reference bush**. At a **0.1
 | [![Wide turquoise ducts and six trapezoidal ports with copper trim](screenshots/129-canopus-wide.png)](screenshots/129-canopus-wide.png) | [![The same ducts with narrow waists and fixed flanges](screenshots/129-canopus-narrow.png)](screenshots/129-canopus-narrow.png) |
 
 Change `flare` from **12 to −12 mm**. Both flanges stay put. In **Section** at **Z = 45 mm**, check that the material area in each duct drops from **294 to 150 mm²**. The 2 mm wall follows the sloped side of each trapezoid.
+
+### 130 Calypso Hinge
+
+[Editable hinge](130%20Calypso%20Hinge.maccad) · [Roll a sheet edge into a curl](../docs/solid-modeling.md#roll-a-sheet-edge-into-a-curl) · [MCP](../docs/mcp.md#roll-an-edge-around-a-shaft)
+
+[![Calypso hinge with a rolled blue leaf and copper end discs](screenshots/130-calypso-open.png)](screenshots/130-calypso-open.png)
+
+| 240° curl | 300° curl |
+| --- | --- |
+| [![Section through the open knuckle and spindle](screenshots/130-calypso-section.png)](screenshots/130-calypso-section.png) | [![The straight tail turns down toward the leaf](screenshots/130-calypso-wrapped.png)](screenshots/130-calypso-wrapped.png) |
+
+Cut a **Section** at **Y = 54 mm** and change `wrap_angle` from **240° to 300°**. Select the bend in **Blank Layout…**. The open arc shrinks from **120° to 60°** and the blank grows from **147.832 to 163.540 mm**. Measure **Hinge leaf** to **Hollow spindle** to check that the clearance stays **1.5 mm**.

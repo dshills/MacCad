@@ -395,7 +395,7 @@ struct SheetMetalEditor: View {
              ? "Measure legs to the outside corners. Choose punch references in Punches…"
              : "Measure straight runs between bend tangencies.")
             .font(.caption).foregroundStyle(.secondary)
-        Text("Use ±180° for an open hem. The gap is twice the inside radius. Outside legs reach the nose of the bend.")
+        Text("Use ±180° for an open hem or turn farther, up to ±359°, for a curl. Keep the return leg short enough to clear the sheet. Outside legs reach the nose of the bend.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
             .font(.caption).foregroundStyle(.secondary)
