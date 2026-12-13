@@ -82,6 +82,7 @@ struct MacCadMCP {
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
+        inspectSketchTool,
         tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
              ["sketch": string, "offset": integer, "limit": integer, "expectedCount": integer],
              requiring: ["sketch"], readOnly: true),
@@ -328,6 +329,7 @@ struct MacCadMCP {
         case "maccad_socket_head_fastener": return try previewSingleStep(.fastener, args, in: doc)
         case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
+        case "maccad_get_sketch": return try inspectSketch(args, in: doc.part)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
@@ -1232,6 +1234,7 @@ struct MacCadMCP {
                 case .getDraftWalls: result = try await draftWalls(args, in: part, geometry: geometry)
                 case .getThreadRims: result = try await threadRims(args, in: part, geometry: geometry)
                 case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
+                case .getSketch: result = try inspectSketch(args, in: part)
                 case .getSketchRegions: result = try await sketchRegions(args, in: part)
                 case .createSketch: edit = nativeAppend(try sketch(args, in: part), in: part)
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)

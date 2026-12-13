@@ -101,6 +101,7 @@ def check(client, scratch):
             "maccad_list_parameters", "maccad_edit_parameter",
             "maccad_move_bodies",
             "maccad_measure_section",
+            "maccad_get_sketch",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -211,6 +212,7 @@ def check(client, scratch):
     check_closing_edge(client, scratch)
     check_add_geometry(client, scratch)
     check_project_edge(client, scratch)
+    check_solved_sketch(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -1410,6 +1412,67 @@ def check_project_edge(client, scratch):
     check(call("apply_plan", planId=detached["planId"]), 7)
     check(resize(5), 7)
     call("save_document")
+    call("close_document")
+
+
+def check_solved_sketch(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    geometry = dict(componentID="$arm", plane="XY", offset=3,
+                    entities=[dict(id="hub", type="circle", center=[8, 2], radius=3)],
+                    constraints=[dict(id="location", type="fixPoint", references=[dict(entity="hub", role="center")]),
+                                 dict(id="size", type="radius", formula="8 mm / 2",
+                                      references=[dict(entity="hub", role="entity")])])
+    steps = [
+        {"command": "maccad_create_component", "as": "arm", "arguments": {"name": "Offset arm"}},
+        {"command": "maccad_create_sketch_geometry", "as": "outline", "arguments": geometry},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=4)},
+        {"command": "maccad_place_component", "arguments": dict(componentID="$arm", translationMM=[30, 0, 8],
+                                                               rotationDegrees=[0, 0, 90])},
+        {"command": "maccad_get_sketch", "arguments": dict(sketch="$outline", expectedDegreesOfFreedom=0)},
+    ]
+    trial = preview("preview_plan", steps=steps)
+    source = trial["results"][1]
+    sketch = source["featureID"]
+    item = trial["results"][-1]["items"][0]
+    assert item["localMM"]["center"] == [8, 2] and math.dist(item["worldMM"]["center"], [28, 8, 11]) < 1e-7
+    assert math.isclose(item["radiusMM"], 4) and math.isclose(item["lengthMM"], 8 * math.pi)
+    call("apply_plan", planId=trial["planId"])
+    baseline = call("get_model")
+    data = call("get_sketch", sketch=sketch)
+    assert data["items"] == [item] and data["degreesOfFreedom"] == 0 and data["constraintCount"] == 2
+    assert data["revision"] == baseline["document"]["revision"]
+    for options in (dict(offset=-1), dict(limit=101), dict(expectedDegreesOfFreedom=1), dict(entity=sketch)):
+        call("get_sketch", sketch=sketch, error=True, **options)
+    page = call("get_sketch", sketch=sketch, list="constraints", entity=item["id"], offset=1, limit=1)
+    assert page["total"] == 2 and len(page["items"]) == 1
+    size = page["items"][0]
+    assert size["formula"] == "8 mm / 2" and size["id"] == source["constraintIDs"]["size"] and size["value"] == 4
+    assert call("get_sketch", sketch=sketch, offset=1)["items"] == []
+
+    addition = dict(type="addGeometry", geometry=[dict(type="point", id="datum", position=[0, 0])])
+    steps = [{"command": "maccad_edit_sketch_geometry", "arguments": dict(sketch=sketch, edits=[addition])},
+             {"command": "maccad_get_sketch", "arguments": dict(sketch=sketch, expectedDegreesOfFreedom=0)}]
+    preview("preview_plan", "failed", steps=steps)
+    steps[-1]["arguments"]["expectedDegreesOfFreedom"] = 2
+    ready = preview("preview_plan", steps=steps)
+    assert ready["results"][-1]["items"][1]["worldMM"]["point"] == [30, 0, 11]
+    call("cancel_plan", planId=ready["planId"])
+    assert call("get_model") == baseline
+    path = str(scratch / "Placed sketch.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    assert call("get_sketch", sketch=sketch)["items"] == [item]
     call("close_document")
 
 
@@ -4943,4 +5006,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

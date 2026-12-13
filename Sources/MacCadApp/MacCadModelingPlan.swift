@@ -35,6 +35,7 @@ struct MacCadModelingPlan {
         case getThreadRims = "maccad_get_thread_rims"
         case thread = "maccad_thread"
         case getPlanarFace = "maccad_get_planar_face"
+        case getSketch = "maccad_get_sketch"
         case getSketchRegions = "maccad_get_sketch_regions"
         case createSketch = "maccad_create_sketch"
         case createFaceSketch = "maccad_create_face_sketch"
@@ -112,6 +113,7 @@ struct MacCadModelingPlan {
             case .getThreadRims: "Find Thread Rims"
             case .thread: "Thread"
             case .getPlanarFace: "Read Planar Face"
+            case .getSketch: "Inspect Sketch"
             case .getSketchRegions: "Find Sketch Regions"
             case .createSketch: "Create Sketch"
             case .createFaceSketch: "Sketch on Face"
@@ -215,7 +217,7 @@ struct MacCadModelingPlan {
                      .alignBody, .bodyMirror, .bodyPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
                      .fittedPart, .thread, .fastener, .draftFaces, .sweep, .sheetMetal, .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
-                case .getTopology, .getPlanarFace, .getSketchRegions, .getThreadRims, .getDraftWalls:
+                case .getTopology, .getPlanarFace, .getSketch, .getSketchRegions, .getThreadRims, .getDraftWalls:
                     guard object["continueBodyHistory"] == nil else { throw MCPFailure("Discovery cannot continue body history.") }
                 default: throw MCPFailure("Step \(index + 1) does not support historical insertion.")
                 }

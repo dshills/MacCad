@@ -509,6 +509,10 @@ Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-model
 2. In **Parameters**, change `divisions` from **48** to **60** and `grid_pitch` from **5 mm** to **4 mm**. The brass disc loses another **748.8 mm³**. The 36 holes stay centered because the first hole’s X and Y coordinates both use `-2.5 * grid_pitch`.
 3. Measure the center spacing between the first and last holes in one row. It drops from **25 mm** to **20 mm**. Undo once to recover the wider spacing and 48 slots.
 
+#### Inspect the solved dial
+
+On a copy of [Carina](42%20Carina%20Index%20Dial.maccad), [inspect the solved sketches](../docs/mcp.md#inspect-a-solved-sketch) before and after the changes above. In **Index windows**, the number of lines increases from **192** to **240**. Only four are source lines. In **Reader apertures**, the source circle’s world center moves from **(−12.5, −12.5, 6)** to **(−10, −10, 6) mm**. Inspect that circle’s fixed center to see how `grid_pitch` drives both coordinates.
+
 #### Angle the index windows
 
 [![Carina with 48 slanted windows on the brass disc](screenshots/42-carina-twisted.png)](screenshots/42-carina-twisted.png)

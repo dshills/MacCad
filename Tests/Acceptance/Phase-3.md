@@ -3880,3 +3880,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_project_edge` over stdio. Reject a duplicate source, an incorrect version and a later body. Cancel a construction preview, add a linked profile edge and switch its source. Check the ID, volume, Undo, Redo and reopen. Resize the source from R6 to R7, detach it and confirm changing the source to R5 leaves the opening at R7.
 - On a copy of [Argo Transfer Link](../../Examples/README.md#move-one-opening-between-bearing-seats) switch the 10 mm opening from Seat 1 to Seat 2. Confirm the same linked circle at (32, 0) mm and the same 11,459.097 mm³ volume on reopening.
+
+## Local MCP sketch inspection
+
+- Run `check_solved_sketch` over stdio. Verify a solved radius formula and local and world positions on a placed component. Reject missing entities, invalid pages and unexpected freedom counts. Cancel a staged free point, check the live manifest and compare reopened geometry.
+- On [Carina](../../Examples/README.md#inspect-the-solved-dial) page through 192 then 240 lines, verify just four source lines and inspect all 36 circle centers at both pitches. Check the updated world coordinates after reopening.

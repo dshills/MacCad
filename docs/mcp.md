@@ -137,7 +137,7 @@ The default `continueBodyHistory: true` redirects linked instances, fitted parts
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations`, `maccad_compare_configurations` and `maccad_measure_geometry` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch`, `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations`, `maccad_compare_configurations` and `maccad_measure_geometry` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -158,6 +158,22 @@ After extruding a 20 × 12 × 8 mm block under the alias `stock`, the following 
 ```
 
 A region query can feed `$regions.items.0.reference` to an Extrude or Pocket as `profileRegion`. Use a count check to guard the number of bounded regions before selecting by index.
+
+### Inspect a solved sketch
+
+Use `maccad_get_sketch` for the current solution or include it after an edit in a proposed plan. Read `status`, `degreesOfFreedom`, `entityCount`, `constraintCount` and the assembled `frame`. Set `expectedDegreesOfFreedom` to fail the preview if a step leaves the sketch freer or more constrained than intended.
+
+Try [Carina](../Examples/README.md#inspect-the-solved-dial). Get the **Reader apertures** sketch ID from `maccad_get_model`, then call `maccad_get_sketch` with these arguments.
+
+```json
+{"document":"<document>","sketch":"<Reader apertures>","limit":50,"expectedDegreesOfFreedom":1}
+```
+
+Find the circle with `linkedOutput` set to false. Its center appears in both `localMM.center` and `worldMM.center`. Pass that circle's ID as `entity` with `list` set to `constraints` to see the fixed center’s solved value and both formulas. Change `grid_pitch` from 5 to 4 mm and check that each coordinate moves from −12.5 to −10 mm in the sketch plane.
+
+- The default `entities` list reports construction status, projected sources when present, control points for splines, and `lengthMM` for lines, arcs and circles. Angles are in degrees.
+- The `constraints` list reports the ordered references, values and driving formulas. Filter by `entity` to read only its relations, or omit that field for the full list.
+- Both lists use a zero-based `offset`, `limit` of 1–100 (default 25) and the filtered `total`. Page through **Index windows** with offsets 0, 100 and 200 at limit 100 after increasing `divisions` to 60.
 
 ### Author a constrained sketch
 
