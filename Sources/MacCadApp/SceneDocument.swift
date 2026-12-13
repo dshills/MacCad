@@ -4440,9 +4440,7 @@ final class SceneDocument: ObservableObject {
         let plane = try await geometry.plane(ofFace: pick.key, on: body.scene.solid, meshOrdinal: pick.meshOrdinal)
         try Task.checkCancellation()
         guard sectionAlignmentPick == pick else { return nil }
-        let inward = -plane.normal, bounds = body.scene.properties
-        let center = (bounds.minimum + bounds.maximum) * 0.5
-        return ViewportSection(plane: .face(origin: center + simd_dot(plane.origin - center, inward) * inward, inward: inward), offset: 0)
+        return .aligned(to: plane, on: body.scene.properties)
     }
 
     private func bodiesForFitSelection(picks: [Pick]) -> [EvaluatedBody] {

@@ -819,6 +819,18 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Align a section to a face
+
+Call `maccad_set_view` with a `section` object. Supply its `offset` in mm with either a world `axis` (`x`, `y` or `z`) or a planar `face`. For a face, use a selector from `maccad_get_topology` in assembled space, or identify the start or end cap of an extrusion. The offset runs inward from the face in the current assembly pose. Changing the selection leaves the plane in place.
+
+For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), substitute the live document and body IDs. This example looks straight at the middle of the tilted plate.
+
+```json
+{"document":"<document>","projection":"Orthographic","section":{"face":{"body":"<Index table>","cap":"end"},"offset":2.5},"lookAtSection":true,"fit":"all"}
+```
+
+Read the resulting `section.originMM`, `normal`, `offset` and `keepPositive`. Set `keepPositive: false` inside the section to flip the kept side. Use either `lookAtSection` or a named orientation. For a split comparison, keep the existing cut and send `orientation: "Isometric"`, `blueprintSplit: 0.5` and `fit: "all"`. Pass `section: null` to clear it. Oblique sections can be exported as viewport PNGs. Shop drawing sections require a world axis.
+
 ## Move bodies together
 
 Use `maccad_move_bodies` to preview one rigid motion for two or more solids. Read the current `document.bodies` from `maccad_get_model`. For each target, pass its `id` as `body` and its current `featureID`. Check `groupMoveRestrictedIDs` first. For bodies involved in a joint, drive or following fit, edit the placement relationship.

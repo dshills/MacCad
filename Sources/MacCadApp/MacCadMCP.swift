@@ -203,12 +203,13 @@ struct MacCadMCP {
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
              ["feature": string, "body": string, "kind": choice(["face", "edge", "vertex"]), "reference": string, "additive": boolean]),
-        tool("set_view", "Set the native view orientation, projection, Blueprint divider, or world-axis section, and optionally fit the view. Use null to clear the divider or section.",
+        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Use null to clear divider or section.",
              ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
-              "section": ["type": ["object", "null"], "properties": ["axis": choice(["x", "y", "z"]), "offset": number, "keepPositive": boolean],
-                          "required": ["axis", "offset"], "additionalProperties": false]]),
+              "lookAtSection": boolean,
+              "section": ["type": ["object", "null"], "properties": ["axis": choice(["x", "y", "z"]), "face": faceSelector,
+                          "offset": number, "keepPositive": boolean], "required": ["offset"], "additionalProperties": false]]),
         studioTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
@@ -478,7 +479,16 @@ struct MacCadMCP {
         case "maccad_measure": return try await measure(args, in: doc)
         case "maccad_measure_sketch_points": return try measureSketchPoints(args, in: doc)
         case "maccad_select": try select(args, in: doc)
-        case "maccad_set_view": try setView(args, in: doc)
+        case "maccad_set_view":
+            try await setView(args, in: doc)
+            var result = summary(window)
+            if let section = doc.viewportSection {
+                var cut: Object = ["originMM": vector(section.origin), "normal": vector(section.normal),
+                                   "offset": section.offset, "keepPositive": section.keepPositive]
+                cut["axis"] = section.axis.map { ["x", "y", "z"][$0.rawValue] }
+                result["section"] = cut
+            } else { result["section"] = NSNull() }
+            return result
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image": return try await exportImage(args, from: doc)
@@ -543,8 +553,8 @@ struct MacCadMCP {
         var input: FeatureInput { .face(body.version, key) }
     }
 
-    func planarFace(_ args: Arguments, in part: PartEvaluation) throws -> PlanarFace {
-        let body = try activeBody(args, in: part, authored: true)
+    func planarFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true) throws -> PlanarFace {
+        let body = try activeBody(args, in: part, authored: authored)
         let featureID: CADID? = try args.optional("featureID")
         guard featureID == nil || featureID == body.version.featureId else {
             throw MCPFailure("The body has a newer feature version. Read its current planar face.")
@@ -1585,27 +1595,40 @@ struct MacCadMCP {
         }
     }
 
-    private func setView(_ args: Arguments, in doc: SceneDocument) throws {
+    private func setView(_ args: Arguments, in doc: SceneDocument) async throws {
         let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection")
         let fit: String? = try args.optional("fit")
         let split: Double? = try args.nullable("blueprintSplit")
         if let split, !(0.05...0.95).contains(split) { throw MCPFailure("The Blueprint divider must be between 0.05 and 0.95.") }
-        var section: ViewportSection?
+        let lookAtSection = try args.optional("lookAtSection") ?? false
+        guard !lookAtSection || orientation == nil else { throw MCPFailure("Use either lookAtSection or orientation.") }
+        var section = args.values["section"] == nil ? doc.viewportSection : nil
         if args.values["section"] != nil, !(args.values["section"] is NSNull) {
             let plane = Arguments(values: try args.object("section"))
-            let axis: String = try plane.required("axis")
+            let axis: String? = try plane.optional("axis")
             let offset: Double = try plane.required("offset")
             let positive = try plane.optional("keepPositive") ?? true
-            guard let index = ["x", "y", "z"].firstIndex(of: axis), let direction = ViewportSection.Axis(rawValue: index),
-                  abs(offset) <= SketchCoordinateSpace.worldLimit else {
-                throw MCPFailure("Specify an x, y, or z section at a supported world offset.")
+            guard (axis == nil) != (plane.values["face"] == nil), abs(offset) <= SketchCoordinateSpace.worldLimit else {
+                throw MCPFailure("Choose one section axis or planar face and an offset within ±100,000 mm.")
             }
-            section = ViewportSection(axis: direction, offset: offset, keepPositive: positive)
+            if let axis, let index = ["x", "y", "z"].firstIndex(of: axis), let direction = ViewportSection.Axis(rawValue: index) {
+                section = ViewportSection(axis: direction, offset: offset, keepPositive: positive)
+            } else {
+                let part = doc.part
+                let selector = try planarFace(Arguments(values: plane.object("face")), in: part, authored: false)
+                let body = selector.body
+                let face = try await doc.geometry.plane(ofFace: selector.key, on: body.scene.solid)
+                try Task.checkCancellation()
+                guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Refresh the face selection.") }
+                section = .aligned(to: face, on: body.scene.properties, offset: offset, keepPositive: positive)
+            }
         }
+        guard !lookAtSection || section != nil else { throw MCPFailure("Choose a section before looking at its cut.") }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }
         if args.values["blueprintSplit"] != nil { doc.blueprintSplit = split }
         if args.values["section"] != nil { doc.viewportSection = section }
+        if lookAtSection, let section { doc.lookAtSection(section, animated: false) }
         if fit == "all" { doc.fit() }
         if fit == "selection" { doc.fitSelection() }
     }

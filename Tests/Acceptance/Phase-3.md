@@ -3829,3 +3829,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sketch_transforms` through stdio. Translate, rotate and scale a driven circle with a 1 mm linked offset. Verify cancellation, stable IDs and exact bounds through Undo, Redo and reopening. Change both named dimensions and confirm the 1 mm offset remains intact.
 - Reject a zero translation, whole turn, negative scale, duplicate sources and moving the linked outline alone.
 - On [Carina](../../Examples/README.md#angle-the-index-windows) verify 48 angled slots, then reopen with 60 divisions and confirm an index disc volume of 15,745.28 mm³.
+
+## Local MCP face sections
+
+- Run `check_face_section` through stdio on a translated component rotated 30°. Select the end cap, cut at 2 mm and compare the world normal and midpoint. Flip the cut with a persistent face from assembled topology. Check that an ambiguous section, stale face or conflicting camera request preserves the earlier plane.
+- Export the viewport, switch to a world axis and close Section. Verify model state and history are unchanged.
+- Use [Altair](../../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness) to compare straight-on and split viewport PNGs at mid-thickness.

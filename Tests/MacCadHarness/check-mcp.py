@@ -203,6 +203,7 @@ def check(client, scratch):
     check_sketch_mirror(client, scratch)
     check_sketch_outline(client, scratch)
     check_sketch_transforms(client, scratch)
+    check_face_section(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -967,6 +968,56 @@ def check_sketch_transforms(client, scratch):
     reopened = client.call("open_document", path=path)
     check(reopened, 0, 16, 6)
     client.call("close_document", document=reopened["id"])
+
+
+def check_face_section(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    steps = [{"command": "maccad_create_component", "as": "arm", "arguments": {"name": "Sloped arm"}},
+             {"command": "maccad_create_sketch", "as": "pad", "arguments": {
+                 "componentID": "$arm", "plane": "XY", "shape": "rectangle", "width": 20, "height": 6}},
+             {"command": "maccad_extrude", "as": "bar", "arguments": {"sketch": "$pad", "distance": 4}},
+             {"command": "maccad_place_component", "arguments": {
+                 "componentID": "$arm", "translationMM": [30, 0, 8], "rotationDegrees": [30, 0, 0]}}]
+    plan = preview("preview_plan", steps=steps)
+    model = call("apply_plan", planId=plan["planId"])
+    body, = model["bodies"]
+    baseline = call("get_model")
+    cap = dict(body=body["id"], featureID=body["featureID"], cap="end")
+    args = dict(face=cap, offset=2)
+    result = call("set_view", section=args, projection="Orthographic", lookAtSection=True, fit="all")
+    plane = result["section"]
+    assert plane["keepPositive"] and "axis" not in plane
+    assert math.dist(plane["normal"], [0, .5, -math.sqrt(.75)]) < 1e-7, plane
+    assert math.dist(plane["originMM"], [40, 3*math.sqrt(.75)-1, 9.5+math.sqrt(3)]) < 1e-7, plane
+    assert result["revision"] == model["revision"]
+    for bad in (dict(args, axis="x"), dict(offset=5), dict(args, offset=100001),
+                dict(args, face=dict(cap, featureID=plan["results"][1]["featureID"]))):
+        call("set_view", section=bad, error=True)
+    call("set_view", section=None, lookAtSection=True, error=True)
+    call("set_view", lookAtSection=True, orientation="Front", error=True)
+    assert call("set_view")["section"] == plane
+    reference = next(i["selector"] for i in call("get_topology", kind="face", body=body["id"])["items"]
+                     if i.get("extrusionCap") == "end")
+    flipped = call("set_view", section=dict(face=reference, offset=2, keepPositive=False), lookAtSection=True)
+    assert flipped["section"] == dict(plane, keepPositive=False)
+    png = scratch / "Tilted arm section.png"
+    call("export_image", subject="viewport", resolution="hd", path=str(png))
+    assert png.read_bytes().startswith(b"\x89PNG")
+    assert call("set_view", section=dict(axis="x", offset=40))["section"]["axis"] == "x"
+    assert call("set_view", section=None)["section"] is None
+    assert call("get_model") == baseline
+    call("save_document", path=str(scratch / "Tilted arm.maccad"))
+    call("close_document")
 
 
 def check_body_mirror(client, scratch):
@@ -4499,4 +4550,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

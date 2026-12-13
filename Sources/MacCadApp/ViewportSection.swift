@@ -49,6 +49,14 @@ struct ViewportSection: Equatable {
         self.plane = plane; self.offset = offset; self.keepPositive = keepPositive
     }
 
+    static func aligned(to face: (origin: SIMD3<Double>, normal: SIMD3<Double>), on bounds: SolidProperties,
+                        offset: Double = 0, keepPositive: Bool = true) -> Self {
+        let inward = -face.normal
+        let center = (bounds.minimum + bounds.maximum) * 0.5
+        let origin = center + simd_dot(face.origin - center, inward) * inward
+        return Self(plane: .face(origin: origin, inward: inward), offset: offset, keepPositive: keepPositive)
+    }
+
     var axis: Axis? { if case .axis(let axis) = plane { return axis }; return nil }
     var normal: SIMD3<Double> { plane.normal }
     var origin: SIMD3<Double> { plane.reference + normal * offset }

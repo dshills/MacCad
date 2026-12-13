@@ -323,6 +323,12 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![Table sloping gently toward the low reference](screenshots/33-altair-low.png)](screenshots/33-altair-low.png) | [![Steeper table with the front edge fixed](screenshots/33-altair-high.png)](screenshots/33-altair-high.png) |
 
+#### Inspect the tilted plate at mid-thickness
+
+[![Section aligned with the top of the index plate](screenshots/33-altair-section-face.png)](screenshots/33-altair-section-face.png)
+
+Start with the original [Altair](33%20Altair%20Tilt%20Table.maccad). Select the broad upper face of **Index table**. Open [Views → Section](../docs/inspection-and-exchange.md#blueprint-and-section) and choose **Align to Selected Face**. Enter **2.5 mm** for **Depth from face**, then choose **Look at Section**. The cut runs halfway through the 5 mm plate. All 21 bores appear round. Turn on Blueprint and switch to Isometric for [a side-by-side comparison](screenshots/33-altair-section-split.png). [Try it through MCP](../docs/mcp.md#align-a-section-to-a-face).
+
 ### 34 Helios Impeller
 
 [Editable model](34%20Helios%20Impeller.maccad) · [Repeat a machining feature](../docs/solid-modeling.md#repeat-an-existing-machining-feature) · [Automate a repeat](../docs/mcp.md#repeat-a-machining-feature)
