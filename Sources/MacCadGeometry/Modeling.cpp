@@ -13541,8 +13541,14 @@ std::optional<MCGClearance> externalCylinderGap(const TopoDS_Shape &first, const
     return MCGClearance{gap <= Precision::Confusion() ? 0 : gap, 0, toPoint(p), toPoint(q)};
 }
 
-bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, double &distance, gp_Pnt &a, gp_Pnt &b) {
-    const BRepExtrema_DistShapeShape extrema(left, right, Precision::Confusion());
+bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, double &distance, gp_Pnt &a, gp_Pnt &b,
+                        bool parallel = false) {
+    BRepExtrema_DistShapeShape extrema;
+    extrema.SetMultiThread(parallel);
+    extrema.SetDeflection(Precision::Confusion());
+    extrema.LoadS1(left);
+    extrema.LoadS2(right);
+    extrema.Perform();
     if (!extrema.IsDone() || extrema.InnerSolution() || extrema.NbSolution() < 1) { return false; }
     distance = std::numeric_limits<double>::infinity();
     for (int index = 1; index <= extrema.NbSolution(); ++index) {
@@ -13608,8 +13614,8 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to measure clearance."); }
     return guarded([&] {
         MCGProperties a{}, b{};
-        if (const auto check = oneValidSolid(first->solid, a); check.code != MCG_OK) { return check; }
-        if (const auto check = oneValidSolid(second->solid, b); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(first->solid, a, kEnvelopeLimit, first->rigidVolume); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(second->solid, b, kEnvelopeLimit, second->rigidVolume); check.code != MCG_OK) { return check; }
         if (const auto gap = externalCylinderGap(first->solid, second->solid)) {
             *out = *gap;
             return status();
@@ -13627,9 +13633,11 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
         const bool mayOverlap = a.minimum.x <= b.maximum.x && b.minimum.x <= a.maximum.x
             && a.minimum.y <= b.maximum.y && b.minimum.y <= a.maximum.y
             && a.minimum.z <= b.maximum.z && b.minimum.z <= a.maximum.z;
+        bool disjointInteriors = !mayOverlap;
         if (mayOverlap) {
             BRepAlgoAPI_Common common;
             if (!runBoolean(common, left, right)) { return status(MCG_KERNEL_ERROR, "OCCT could not compute the shared volume."); }
+            disjointInteriors = !common.HasWarnings() && !common.Shape().IsNull();
             if (const auto solids = mapShapes(common.Shape(), TopAbs_SOLID); !solids.IsEmpty()) {
                 TopoDS_Shape region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
                 MCGProperties shared{};
@@ -13641,8 +13649,22 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
                 return status();
             }
         }
+        // Bounds or the common-volume check above already excluded containment.
+        // For disjoint solids the minimum is on their boundaries. Pass every
+        // shell, including cavities, so OCCT needn't classify each vertex
+        // against the entire opposite solid again.
+        const auto boundary = [disjointInteriors](const TopoDS_Shape &part) -> TopoDS_Shape {
+            if (!disjointInteriors) { return part; }
+            const auto shells = mapShapes(part, TopAbs_SHELL);
+            if (shells.IsEmpty()) { return part; }
+            if (shells.Extent() == 1) { return shells(1); }
+            return makeCompound(shells);
+        };
         double distance = 0; gp_Pnt firstPoint, secondPoint;
-        if (!closestExtremaPair(left, right, distance, firstPoint, secondPoint)) {
+        // Reserve the kernel worker pool for high face-pair counts.
+        const bool parallel = disjointInteriors && size_t(mapShapes(left, TopAbs_FACE).Extent())
+            * size_t(mapShapes(right, TopAbs_FACE).Extent()) >= 16384;
+        if (!closestExtremaPair(boundary(left), boundary(right), distance, firstPoint, secondPoint, parallel)) {
             return status(MCG_KERNEL_ERROR, "OCCT could not compute the shortest clearance between the bodies.");
         }
         const auto aPoint = toPoint(firstPoint.Translated(center)), bPoint = toPoint(secondPoint.Translated(center));
@@ -14320,8 +14342,8 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
         MCGProperties a{}, b{};
-        if (const auto check = oneValidSolid(first->solid, a); check.code != MCG_OK) { return check; }
-        if (const auto check = oneValidSolid(second->solid, b); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(first->solid, a, kEnvelopeLimit, first->rigidVolume); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(second->solid, b, kEnvelopeLimit, second->rigidVolume); check.code != MCG_OK) { return check; }
         if (a.maximum.x <= b.minimum.x || b.maximum.x <= a.minimum.x
             || a.maximum.y <= b.minimum.y || b.maximum.y <= a.minimum.y
             || a.maximum.z <= b.minimum.z || b.maximum.z <= a.minimum.z) { return status(); }

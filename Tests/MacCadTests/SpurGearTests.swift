@@ -6,6 +6,23 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testClearanceFindsOpposedHerringboneTipsBetweenTheEndsAndTheCenter() async throws {
+        let service = geometry, radial = SIMD3<Double>(0.6, 0.8, 0)
+        // Both gears fit in radius 10. Each tip turns 10° then returns.
+        // At Z = 2 and 6 the opposing teeth attain the radial lower bound.
+        let params = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 8,
+                                            phase: atan2(4.0, 3.0) - .pi / 36,
+                                            helixAngle: atan(.pi / 8), herringbone: true)
+        let driver = try await service.spurGear(params, id: CADID())
+        let mate = try await service.transform(driver, by: .init(translation: 20.125 * radial))
+        let gap = try await service.clearance(between: driver, and: mate)
+        XCTAssertEqual(gap.overlapVolume, 0)
+        XCTAssertEqual(gap.distance, 0.125, accuracy: 1e-6)
+        XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), gap.distance, accuracy: 1e-6)
+        XCTAssertEqual(simd_dot(radial, gap.firstPoint), 10, accuracy: 1e-6)
+        XCTAssertEqual(simd_dot(radial, gap.secondPoint), 10.125, accuracy: 1e-6)
+    }
+
     func testHerringboneLimitsEachHalfAndPersistsTheChoiceThroughZero() throws {
         let limit = SpurGearParameters.maximumHelixAngle(pitchDiameter: 40, faceWidth: 80, herringbone: true)
         let gear = try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit, herringbone: true)

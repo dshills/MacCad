@@ -3353,6 +3353,26 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), 0.5, accuracy: 1e-7)
     }
 
+    func testClearanceMeasuresTheInnerShellOfASealedCavityAndRecognizesContainment() async throws {
+        let stock = try await geometry.box(width: 30, depth: 30, height: 30)
+        let hollow = try await geometry.box(width: 20, depth: 20, height: 20)
+        let cutter = try await geometry.transform(hollow, by: .init(translation: SIMD3(repeating: 5)))
+        let housing = try await geometry.cut(stock, with: [cutter])
+        let cube = try await geometry.box(width: 2, depth: 2, height: 2)
+        let inside = try await geometry.transform(cube, by: .init(translation: SIMD3(6, 12, 13)))
+        let gap = try await geometry.clearance(between: housing, and: inside)
+        XCTAssertEqual(gap.distance, 1, accuracy: 1e-8)
+        XCTAssertEqual(gap.firstPoint.x, 5, accuracy: 1e-8)
+        XCTAssertEqual(gap.secondPoint.x, 6, accuracy: 1e-8)
+        let flush = try await geometry.transform(cube, by: .init(translation: SIMD3(5, 12, 13)))
+        let touch = try await geometry.clearance(between: flush, and: housing)
+        XCTAssertEqual(touch.distance, 0)
+        XCTAssertEqual(touch.overlapVolume, 0)
+        let enclosed = try await geometry.clearance(between: inside, and: stock)
+        XCTAssertEqual(enclosed.distance, 0)
+        XCTAssertEqual(enclosed.overlapVolume, 8, accuracy: 1e-8)
+    }
+
     func testClearanceDistinguishesGapContactAndInterferenceWithoutChangingOperands() async throws {
         let stock = try await geometry.box(width: 4, depth: 2, height: 3)
         let first = try await geometry.transform(stock, by: .init(translation: SIMD3(99_900, -200, 10)))
