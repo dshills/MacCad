@@ -99,6 +99,7 @@ def check(client, scratch):
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
             "maccad_list_parameters", "maccad_edit_parameter",
+            "maccad_move_bodies",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -197,6 +198,7 @@ def check(client, scratch):
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
+    check_move_bodies(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -631,6 +633,60 @@ def check_parameter_edits(client, scratch):
     call("close_document")
 
 
+def check_move_bodies(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    steps = []
+    for index, x in enumerate([10, 30, 50]):
+        steps.append({"command": "maccad_create_sketch", "as": f"p{index}", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[x, 20], width=8, height=4)})
+        steps.append({"command": "maccad_extrude", "as": f"b{index}",
+                      "arguments": dict(sketch=f"$p{index}", distance=6)})
+    plan = preview("preview_plan", steps=steps)
+    baseline = call("apply_plan", planId=plan["planId"])
+    model = call("get_model")
+    assert not model["groupMoveRestrictedIDs"]
+    a, b, fixed = [next(item for item in baseline["bodies"] if item["id"] == plan["results"][n]["bodyID"]) for n in [1, 3, 5]]
+    targets = [dict(body=item["id"], featureID=item["featureID"]) for item in [b, a]]
+    args = dict(targets=targets, pivotMM=[10, 20, 0], rotationDegrees=[0, 0, 90], translationMM=[7, -3, 2])
+    preview("move_bodies", "failed", targets=targets)
+    preview("move_bodies", "failed", **dict(args, targets=[targets[0], targets[0]]))
+    preview("move_bodies", "failed", **dict(args, rotationDegrees=[0, 0, 361]))
+    stage = preview("move_bodies", **args)
+    receipt = stage["results"][0]
+    assert receipt["pivotMM"] == args["pivotMM"]
+    assert [item["bodyID"] for item in receipt["moves"]] == [b["id"], a["id"]]
+    assert [item["inputFeatureID"] for item in receipt["moves"]] == [b["featureID"], a["featureID"]]
+    assert_body_bounds(receipt["bodies"][0], [13, 37, 2], [17, 45, 8])
+    assert_body_bounds(receipt["bodies"][1], [13, 17, 2], [17, 25, 8])
+    assert fixed in stage["bodies"]
+    call("cancel_plan", planId=stage["planId"])
+    assert call("get_model") == model
+    steps = [{"command": "maccad_move_bodies", "as": "moved", "arguments": args},
+             {"command": "maccad_compare_feature", "arguments": dict(featureID="$moved.moves.0.featureID")}]
+    plan = preview("preview_plan", steps=steps)
+    assert plan["results"][1]["changedBodyIDs"] == [b["id"]]
+    applied = call("apply_plan", planId=plan["planId"])
+    preview("move_bodies", "failed", **args)
+    assert edit("history", action="undo")["bodies"] == baseline["bodies"]
+    edit("history", action="redo")
+    path = str(scratch / "Moved group.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == applied["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
 def check_body_mirror(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -845,6 +901,11 @@ def check_fitted_parts(client, scratch):
         applied = call("apply_plan", planId=plan["planId"])
         actual = next(b for b in applied["bodies"] if b["id"] == fit["bodyID"])
         assert math.isclose(actual["volumeMM3"], volume)
+        model = call("get_model")
+        assert set(model["groupMoveRestrictedIDs"]) == {body, fit["bodyID"]}
+        targets = [dict(body=item["id"], featureID=item["featureID"]) for item in applied["bodies"]]
+        blocked = call("move_bodies", revision=applied["revision"], targets=targets, translationMM=[1, 0, 0])
+        wait_for_plan(client, doc, blocked, "failed")
         gap = call("measure", body=body, kind="clearance", otherBody=fit["bodyID"])
         assert math.isclose(gap["distanceMM"], 2) and gap["overlapMM3"] == 0
         args["replace"] = fit["featureID"]
@@ -4156,4 +4217,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

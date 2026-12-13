@@ -31,6 +31,37 @@ extension MacCadMCP {
         }
     }
 
+    static var moveBodiesTool: Tool {
+        let target = modelingObject(["body": string, "featureID": string], requiring: ["body", "featureID"])
+        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        return tool("move_bodies", "Preview one rigid move for at least two distinct active body versions. Rotate around the world origin or shared pivotMM in X, Y, Z order, then translate in world mm. See groupMoveRestrictedIDs in get_model. Apply creates one editable placement per body and one Undo.",
+                    ["revision": integer, "targets": ["type": "array", "items": target, "minItems": 2] as Object,
+                     "translationMM": xyz, "rotationDegrees": xyz, "pivotMM": xyz],
+                    requiring: ["revision", "targets"])
+    }
+
+    func moveBodies(_ args: Arguments, history: PartHistory) async throws -> Object {
+        let targets = try args.array("targets").map { item -> BodyVersion in
+            guard let object = item as? Object else { throw MCPFailure("Select a body ID and its feature version.") }
+            let selection = Arguments(values: object)
+            return try BodyVersion(selection.required("body"), selection.required("featureID"))
+        }
+        let pivot: SIMD3<Double>? = try args.optional("pivotMM")
+        let degrees: SIMD3<Double> = try args.optional("rotationDegrees") ?? .zero
+        let translation: SIMD3<Double> = try args.optional("translationMM") ?? .zero
+        let transform = RigidTransform(rotation: degrees * (Double.pi / 180), translation: translation,
+                                       pivot: pivot.map(RigidTransform.Pivot.custom))
+        let candidate = try await history.prepareBodyGroupMove(targets, transform: transform)
+        try Task.checkCancellation()
+        try history.acceptModelingPlanStep(candidate)
+        let bodies = try targets.map { try activeBody($0.bodyId, in: history.current, authored: false) }
+        let moves: [Object] = zip(targets, bodies).map { source, body in
+            ["bodyID": source.bodyId.description, "inputFeatureID": source.featureId.description,
+             "featureID": body.version.featureId.description]
+        }
+        return ["moves": moves, "bodies": bodies.map(Self.bodySummary), "pivotMM": vector(pivot ?? .zero)]
+    }
+
     static var alignBodyTool: Tool {
         tool("align_body", "Preview a persistent alignment of two distinct bodies. For planarFace select faces or caps. For circularEdge pass two rim selectors from get_topology. Gap in mm is signed along the fixed normal. Twist is in degrees. The default relation is opposed. Use replace to redefine an alignment at its original history step.",
              ["revision": integer, "kind": choice(["planarFace", "circularEdge"]), "moving": faceSelector,

@@ -450,4 +450,10 @@ Right-click **Radial slots** and choose **Compare Before and After…**. The cut
 2. Set `clocking` to **75°** and `cap_lift` to **9 mm**. The indicator turns 60° and lifts clear of the bushing. The flange and sleeve stay concentric.
 3. Measure clearance from **Indicator cap** to **Flanged bushing**. Expect **9 mm**. Set `cap_lift` back to **0 mm** to seat the cap at its new angle.
 
+#### Move the sleeve and cap together
+
+[![Rigel sleeve and cap lifted together above the flange](screenshots/41-rigel-group.png)](screenshots/41-rigel-group.png)
+
+Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-modeling.md#move-bodies-together) and select **Flanged bushing** and **Indicator cap**. Rotate **60°** around world Z at the origin and translate **+30 mm** in Z. Apply the move. The cap stays seated and the flange stays put. The vertical gap is 11 mm. The closest edges are **11.003 mm** apart because of the 0.25 mm radial clearance. Undo once to reseat the pair. [Repeat through MCP](../docs/mcp.md#move-bodies-together).
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -137,7 +137,7 @@ struct MacCadMCP {
         revolveTool,
         holeTool,
         booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, repeatFeatureTool, fittedPartTool,
-        alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
+        moveBodiesTool, alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
         filletTool,
@@ -313,7 +313,8 @@ struct MacCadMCP {
                 return ["id": feature.id.description, "state": state?.title ?? "Unavailable",
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
-            return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
+            return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features,
+                        "groupMoveRestrictedIDs": doc.part.bodyGroupMoveRestrictedIDs.sorted().map(\.description)]
         case "maccad_compare_feature":
             let comparison = try await compareFeature(args, in: doc.part)
             pngs = comparison.pngs
@@ -384,6 +385,7 @@ struct MacCadMCP {
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
         case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
         case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
+        case "maccad_move_bodies": return try previewSingleStep(.moveBodies, args, in: doc)
         case "maccad_move_body": return try previewSingleStep(.moveBody, args, in: doc)
         case "maccad_scale_body": return try previewSingleStep(.scaleBody, args, in: doc)
         case "maccad_linked_instance": return try previewSingleStep(.linkedInstance, args, in: doc)
@@ -1267,6 +1269,7 @@ struct MacCadMCP {
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
                 case .boolean: edit = nativeAppend(try booleanFeature(args, in: part), in: part)
                 case .splitBody: edit = nativeAppend(try splitBody(args, in: part), in: part)
+                case .moveBodies: result = try await moveBodies(args, history: history)
                 case .makeIndependent:
                     let id: CADID = try args.required("featureID")
                     let candidate = try await history.prepareIndependentInstance(id)

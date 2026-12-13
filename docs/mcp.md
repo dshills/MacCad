@@ -763,6 +763,18 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Move bodies together
+
+Use `maccad_move_bodies` to preview one rigid motion for two or more solids. Read the current `document.bodies` from `maccad_get_model`. For each target, pass its `id` as `body` and its current `featureID`. Check `groupMoveRestrictedIDs` first. For bodies involved in a joint, drive or following fit, edit the placement relationship.
+
+For [Rigel](../Examples/README.md#move-the-sleeve-and-cap-together), use the bushing and cap. Replace the placeholders with their live IDs and pass the document and revision when calling directly.
+
+```json
+{"command":"maccad_move_bodies","as":"lift","arguments":{"targets":[{"body":"<bushing>","featureID":"<bushing version>"},{"body":"<cap>","featureID":"<cap version>"}],"rotationDegrees":[0,0,60],"translationMM":[0,0,30]}}
+```
+
+Rotation uses world X, Y, Z order about the origin or a shared `pivotMM` point. Translation follows rotation. Review `bodies` and `moves` in target order. A later step can use `$lift.moves.0.featureID` to inspect the first placement. Apply creates one editable Move / Rotate per target with a single Undo for the plan. A stale, duplicated or restricted target blocks the whole move.
+
 ## Align two bodies
 
 Use `maccad_align_body` to keep two solids aligned as their upstream geometry changes. Pass the current document and revision, a `kind`, and `moving` and `fixed` selectors from different bodies. The moving body keeps its ID. The fixed solid stays in place.

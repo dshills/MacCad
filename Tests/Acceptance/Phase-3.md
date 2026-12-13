@@ -3799,3 +3799,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_parameter_edits` through stdio. Drive a solid from an inch length and a locked dependent formula. Rename the source, validate degree conversion, reject cycles, collisions and edits to locked values, then cancel a valid change.
 - Combine unlock, deletion, rename and formula edits. Verify one Undo, Redo and preserved IDs after reopening. Simulate reuse of a retired name on a disposable copy and repair its link explicitly by ID.
 - On the [spindle cartridge](../../Examples/README.md#trace-the-bolt-circle-on-example-16), rename and edit the mounting pitch diameter. Verify the lock, parameter identity, four traced outputs and independent 15 mm thread length after reopening.
+
+## Local MCP Move Bodies
+
+- Run `check_move_bodies` through stdio. Move two blocks about a shared offset pivot and leave the third in place. Check bounds and receipt order. Cancel and verify the model is unchanged. Reject duplicate, stale and invalid moves.
+- Compare one placement in a staged plan. Apply, Undo, Redo and reopen. In `check_fitted_parts`, verify that both ends of a following fit are restricted.
+- In [Rigel](../../Examples/README.md#move-the-sleeve-and-cap-together), rotate the bushing and cap 60° and lift both 30 mm. Verify 11.003 mm flange clearance, contact with the cap and no interference.
