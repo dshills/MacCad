@@ -12,6 +12,7 @@ Choose a plane and click **New Sketch**, then open **Precision tools** or press 
 | A curved adjustment hole | [Dimensioned Arc Slot](#sketch-a-dimensioned-arc-slot) | Set the radius to the centerline of the slot. Finish the sketch and **Cut** the closed outline. |
 | A rotating vane or a rounded port | [Angled Rectangle](#rotate-a-rectangle-about-its-anchor) or [Angled Rounded Rectangle](#rotate-a-rounded-rectangle) | Choose **Center** to keep the midpoint in place, or **Lower left** to turn around a corner. Edit the width angle to change direction. |
 | A milled pocket for a square-cornered tab | [Dogbone Pocket](#cut-a-dogbone-pocket) | Set the tab clearance in the nominal dimensions. Enter the cutter diameter to relieve all four corners. |
+| Closely spaced mortises | [T-Bone Pocket](#cut-a-t-bone-pocket) | Keep a narrow web intact by putting the cutter reliefs on the other two walls. |
 | A shaft with one or two flats | [Dimensioned D Shaft](#sketch-a-d-shaft-or-matching-bore) | **Extrude** the shaft. For the bore, increase both the radius and the center-to-flat distance by the desired gap. |
 | A belt around two pulleys | [Dimensioned Belt Path](#sketch-a-belt-path) | Extrude a thin wall outside the tangent path to keep the belt against both pulleys. |
 | A cover that lifts off two screws | [Dimensioned Keyhole](#sketch-a-keyhole-slot) | Size the round entry for the screw head and the narrow end for the shank. |
@@ -225,6 +226,17 @@ A round end mill leaves material in the corners of a rectangular pocket. A dogbo
 4. Click **Add Dogbone Pocket**, finish the sketch and choose **Extrude → Cut**. Set the cut depth and check its direction before applying.
 
 Increasing the cutter to **8 mm** doubles the relief to **1.172 mm** per side. The straight walls stay in place. Leave at least **0.001 mm** of straight edge between adjacent reliefs. The minimum nominal dimension on each axis is the cutter diameter multiplied by √2 plus 0.001 mm. The sketch ledger shows the cutter **radius**, half the diameter. See [Dogbone pockets through MCP](mcp.md#cut-a-dogbone-pocket).
+
+## Cut a T-bone pocket
+
+The [Saiph Mortise Plate](../Examples/README.md#194-saiph-mortise-plate) has two banks of pockets separated by thin webs. The left bank stacks pockets vertically, so its cutter reliefs project left and right. The right bank puts pockets side by side, so its reliefs project up and down.
+
+1. Start a sketch on the plate and search for **T-Bone Pocket** with **⌘K**. Choose **Center** or **Lower left** to locate the nominal rectangle.
+2. Choose **T-bone X**. Enter **28 mm** for **Nominal width**, **16 mm** for **Nominal height** and **4 mm** for **Cutter diameter**. Include any fit clearance in the nominal dimensions.
+3. Check the four semicircles in the preview. The cut spans **32 × 16 mm**. Switch to **T-bone Y** to move the reliefs to the other walls and see a **28 × 20 mm** outline.
+4. Choose **Add T-Bone Pocket**, finish the sketch and use **Extrude → Cut**. In Saiph, change `cutter` to **6 mm**. Each relief grows by **1 mm** at its deepest point, while the webs stay **2 mm** wide.
+
+For **T-bone X**, the nominal height must leave at least **0.001 mm** between the two cutter diameters on each side. The nominal width must fit one cutter diameter. Swap width and height for **T-bone Y**. The sketch stores the **radius**, half the cutter diameter. [Make a T-bone pocket through MCP](mcp.md#cut-a-t-bone-pocket).
 
 ## Sketch a dimensioned slot
 

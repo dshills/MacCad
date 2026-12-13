@@ -235,6 +235,7 @@ def check(client, scratch):
     check_angled_rectangle(client, scratch)
     check_angled_rounded_rectangle(client, scratch)
     check_dogbone(client, scratch)
+    check_t_bone(client, scratch)
     check_arc_slot(client, scratch)
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
@@ -2200,20 +2201,35 @@ def check_angled_rounded_rectangle(client, scratch):
 
 
 def check_dogbone(client, scratch):
+    _check_relief_pockets(client, scratch, "dogboneRectangle")
+
+
+def check_t_bone(client, scratch):
+    _check_relief_pockets(client, scratch, "tBoneRectangle")
+
+
+def _check_relief_pockets(client, scratch, shape):
     doc = client.call("new_document")["id"]
+    t_bone = shape == "tBoneRectangle"
+    parameter = "cutter" if t_bone else "cutter_diameter"
 
     def call(tool, **args):
         return client.call(tool, document=doc, **args)
 
     def parameters(diameter):
-        return [dict(name="cutter_diameter", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))]
+        return [dict(name=parameter, kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))]
 
-    left = dict(id="left", shape="dogboneRectangle", x=-18, y=0, anchor="center", width=24, height=16,
-                cutterDiameter="cutter_diameter")
+    left = dict(id="left", shape=shape, x=-18, y=0, anchor="center", width=24, height=16, cutterDiameter=parameter)
     right = dict(left, id="right", x=6, y=-8, anchor="lowerLeft")
-    for invalid in [dict(cutterDiameter=0), dict(cutterDiameter=12), dict(cutterDiameter=4, width=5),
-                    dict(cutterDiameter=4, radius=2), dict(cutterDiameter=4, angleDegrees=30)]:
-        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(left, **invalid)])
+    if t_bone:
+        right["axis"] = "vertical"
+        # Exactly two diameters leave no straight segment between the reliefs.
+        invalid = [dict(height=8), dict(width=3), dict(axis="vertical", width=8), dict(axis="vertical", height=3)]
+    else:
+        invalid = [dict(cutterDiameter=12), dict(width=5), dict(axis="horizontal")]
+    for fields in invalid + [dict(cutterDiameter=0), dict(radius=2), dict(angleDegrees=30)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[],
+                     profiles=[{**left, "cutterDiameter": 4, **fields}])
         assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
     steps = [
         {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(4))},
@@ -2230,38 +2246,45 @@ def check_dogbone(client, scratch):
     plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
     plate, sketch, added = plan["results"][2:5]
     profiles = [sketch["profiles"]["left"], added["profiles"]["right"]]
+    if t_bone:
+        assert [profile["axis"] for profile in profiles] == ["horizontal", "vertical"]
     for profile in profiles:
         assert len(profile["edgeIDs"]) == 8 and set(profile["constraintIDs"]) == {"anchor", "width", "height", "radius"}
 
     def check(model, radii):
         body, = model["bodies"]
         assert body["id"] == plate["bodyID"] and body["solidCount"] == 1
-        # Each relieved corner replaces a right triangle with a semicircle.
-        area = sum(24 * 16 + (2 * math.pi - 4) * r**2 for r in radii)
+        # T-bones add four semicircles. Dogbones also remove four corner triangles.
+        relief = 2 * math.pi if t_bone else 2 * math.pi - 4
+        area = sum(24 * 16 + relief * r**2 for r in radii)
         assert math.isclose(body["volumeMM3"], 80 * 40 * 10 - 6 * area, abs_tol=1e-5)
         solved = call("get_sketch", sketch=sketch["featureID"], limit=100, expectedDegreesOfFreedom=0)
         edges = {e["id"]: e for e in solved["items"] if not e["construction"]}
         for profile, x, r in zip(profiles, [-18, 18], radii):
             arcs = [edges[key] for key in profile["edgeIDs"] if edges[key]["type"] == "arc"]
             assert len(arcs) == 4
-            inset = r / math.sqrt(2)
+            if t_bone:
+                inset_x, inset_y = (0, r) if profile["axis"] == "horizontal" else (r, 0)
+            else:
+                inset_x = inset_y = r / math.sqrt(2)
             for arc in arcs:
                 assert math.isclose(arc["radiusMM"], r) and math.isclose(abs(arc["sweepDegrees"]), 180)
                 cx, cy = arc["localMM"]["center"]
-                assert math.dist([abs(cx - x), abs(cy)], [12 - inset, 8 - inset]) < 1e-6
+                assert math.dist([abs(cx - x), abs(cy)], [12 - inset_x, 8 - inset_y]) < 1e-6
 
     check(call("apply_plan", planId=plan["planId"]), [2, 2])
-    path = str(scratch / "Dogbone pockets.maccad")
+    path = str(scratch / f"{shape} pockets.maccad")
     call("save_document", path=path)
     call("close_document")
     opened = client.call("open_document", path=path)
     doc = opened["id"]
-    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(8))
-    check(changed, [4, 4])
-    edit = dict(type="setDimension", constraint=profiles[0]["constraintIDs"]["radius"], field="scalar", value=3)
+    diameter, independent = (6, 2.5) if t_bone else (8, 3)
+    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(diameter))
+    check(changed, [diameter / 2] * 2)
+    edit = dict(type="setDimension", constraint=profiles[0]["constraintIDs"]["radius"], field="scalar", value=independent)
     trial = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch["featureID"], edits=[edit])
     ready = wait_for_plan(client, doc, trial, "ready")
-    check(call("apply_plan", planId=ready["planId"]), [3, 4])
+    check(call("apply_plan", planId=ready["planId"]), [independent, diameter / 2])
     call("save_document")
     call("close_document")
 

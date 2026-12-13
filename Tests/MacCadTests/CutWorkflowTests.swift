@@ -9616,6 +9616,55 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testTBonePocketCommandKeepsSideReliefsAndDrivenCutterThroughCut() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(72, 42), thickness: 5)
+        func cutter(_ diameter: Int) throws -> [DocumentParameter] {
+            try [.init(name: "bit", kind: .length, formula: .init("\(diameter) mm", unit: .mm))]
+        }
+        try await setParameters(cutter(4), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        let command = try XCTUnwrap(CommandSearch.Command.search("T-Bone Pocket", in: doc).defaultCommand)
+        XCTAssertEqual(command, .tBonePocket)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .tBonePocket)
+        let diameter = try SketchDimensionInput("bit", kind: .length, unit: .mm, parameters: doc.parameterValues)
+        for axis in SketchDraft.SlotAxis.allCases {
+            let centered = axis == .horizontal
+            doc.addDogbonePocket(anchorX: .init(value: centered ? 18 : 44), anchorY: .init(value: centered ? 21 : 12),
+                                 placement: centered ? .center : .lowerLeft, width: .init(value: 18), height: .init(value: 16),
+                                 cutterDiameter: diameter, tBoneAxis: axis)
+            try await waitUntil { !doc.isSolvingSketchDraft }
+        }
+        let session = try XCTUnwrap(doc.sketch)
+        let pockets = session.draft.dimensionedTBoneRectangles()
+        XCTAssertEqual(pockets.count, 2)
+        XCTAssertTrue(session.draft.dimensionedDogboneRectangles().isEmpty)
+        XCTAssertEqual(session.dimensionFormulas.count, 2)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        try await add(.extrude(.init(distance: 5, mode: .cut, extent: .throughAll)),
+                      inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(cutter(6), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "T-bone fixture.maccad")
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.dimensionedTBoneRectangles(), pockets)
+        let tips = solved.sketch.entities.compactMap { edge -> Point2? in
+            guard edge.contributesToProfile, case .arc(let center, let radius, let start, let sweep) = edge.curve else { return nil }
+            let angle = start + sweep / 2
+            return center + radius * Point2(cos(angle), sin(angle))
+        }
+        let expected = [Point2(6, 16), Point2(30, 16), Point2(6, 26), Point2(30, 26),
+                        Point2(47, 9), Point2(59, 9), Point2(47, 31), Point2(59, 31)]
+        XCTAssertEqual(tips.count, expected.count)
+        for tip in expected { XCTAssertTrue(tips.contains { simd_distance($0, tip) < 1e-6 }) }
+        let pocketArea = 18.0 * 16 + 2 * Double.pi * 9
+        XCTAssertEqual(try firstBody(in: saved).scene.properties.volume, (72 * 42 - 2 * pocketArea) * 5, accuracy: 1e-5)
+    }
+
     @MainActor func testDogbonePocketCommandKeepsNominalSizeAndCutterLinkedThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(50, 40), thickness: 5)
         func dimensions(_ width: Int, _ height: Int, _ cutter: Int) throws -> [DocumentParameter] {

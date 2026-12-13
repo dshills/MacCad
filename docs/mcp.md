@@ -334,6 +334,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
 | [`dogboneRectangle`](#cut-a-dogbone-pocket) | Locate the nominal `lowerLeft` corner (default) or `center`. Supply the tab's `width`, `height` and a `cutterDiameter` for the four corner reliefs. |
+| [`tBoneRectangle`](#cut-a-t-bone-pocket) | Use the same nominal anchors, `width`, `height` and `cutterDiameter`. Choose `axis` of `horizontal` (default) for left and right reliefs or `vertical` for top and bottom reliefs. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | [`belt`](#sketch-a-belt-path) | Locate the first pulley center. Set `firstRadius`, `secondRadius`, `centerDistance` and the `side` toward the second pulley. The default is `right`. |
 | [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
@@ -466,6 +467,34 @@ Apply the plan and repeat the diameter change. Check `bodies[0].volumeMM3` in ea
 Keep both nominal dimensions at least `sqrt(2) × cutterDiameter + 0.001 mm` so a straight segment remains between neighboring semicircles. Each relief passes through the nominal corner and extends beyond the rectangle. The profile is axis-aligned. Omit `angleDegrees` and supply `cutterDiameter` as a length or formula.
 
 The receipt stores the **radius** driver alongside `anchor`, `width` and `height`. To give the left pocket a 6 mm cutter independently, use `profiles.left.constraintIDs.radius` in a [`setDimension` edit](#edit-a-saved-sketch) with `field: "scalar"` and `value: 3`.
+
+#### Cut a T-bone pocket
+
+Use [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) to keep two opposite edges straight for the full length of a tab. In a copy of [Saiph Mortise Plate](../Examples/README.md#194-saiph-mortise-plate), change `cutter` from 4 mm to 6 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The reliefs reach 3 mm beyond the nominal rectangle while the tab dimensions stay fixed.
+
+To compare both directions in a new document, pass these steps to `maccad_preview_plan`. Both pockets use a 24 × 16 mm tab and a shared cutter diameter.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"cutter","kind":"length","formula":{"text":"4 mm","lengthUnit":"mm"}}]}},
+  {"command":"maccad_create_sketch","as":"stock","arguments":{
+    "plane":"XY","shape":"rectangle","origin":[-40,-20],"width":80,"height":40}},
+  {"command":"maccad_extrude","as":"plate","arguments":{"sketch":"$stock","distance":10}},
+  {"command":"maccad_create_sketch_geometry","as":"pockets","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"left","shape":"tBoneRectangle","x":-18,"y":0,"anchor":"center",
+       "width":24,"height":16,"cutterDiameter":"cutter"}]}},
+  {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$pockets","edits":[
+    {"type":"addProfile","profile":{"id":"right","shape":"tBoneRectangle","x":6,"y":-8,
+     "anchor":"lowerLeft","axis":"vertical","width":24,"height":16,"cutterDiameter":"cutter"}}]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$pockets","target":"$plate.bodyID","mode":"cut","distance":6}}
+]
+```
+
+Apply the plan and increase `cutter` to 6 mm. The left pocket grows from 28 to 30 mm overall width. The right pocket grows from 20 to 22 mm overall height. The remaining plate volume drops from **27,090.41 mm³** to **26,713.42 mm³**.
+
+For horizontal reliefs, allow at least `2 × cutterDiameter + 0.001 mm` of height and one cutter diameter of width. Swap the limits for vertical reliefs. The receipt records `axis` and the four driving constraints. To give the left pocket its own 5 mm cutter, use `profiles.left.constraintIDs.radius` in a [`setDimension` edit](#edit-a-saved-sketch) with `field: "scalar"` and `value: 2.5`.
 
 #### Drive a guide arc with dimensions
 

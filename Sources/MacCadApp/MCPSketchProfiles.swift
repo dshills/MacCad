@@ -8,7 +8,7 @@ extension MacCadMCP {
         let teeth = SketchDraft.splinedShaftTeethRange
         return modelingObject([
             "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "belt", "keyhole", "arcSlot", "shaft", "keyway",
-                                            "splinedShaft", "roundedRectangle", "dogboneRectangle", "regularPolygon"]),
+                                            "splinedShaft", "roundedRectangle", "dogboneRectangle", "tBoneRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension, "cutterDiameter": dimension,
             "firstRadius": dimension, "secondRadius": dimension,
@@ -55,6 +55,14 @@ extension MacCadMCP {
             guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
             return placement == "center" ? .center : .lowerLeft
         }
+        func profileAxis() throws -> SketchDraft.SlotAxis {
+            let axis: String = try args.optional("axis") ?? "horizontal"
+            switch axis {
+            case "horizontal": return .horizontal
+            case "vertical": return .vertical
+            default: throw MCPFailure("Choose a horizontal or vertical axis.")
+            }
+        }
         let x = try dimension("x"), y = try dimension("y"), origin = Point2(x.value, y.value)
         let count = draft.entities.count
         var drivers: [String: CADID] = [:], expressions: [FeatureExpression] = []
@@ -68,6 +76,7 @@ extension MacCadMCP {
         var arcID: CADID?
         var toothCount: Int?
         var pathLength: Double?
+        var reliefAxis: SketchDraft.SlotAxis?
         switch shape {
         case "slot":
             try checkFields(["width", "centerDistance", "axis", "angleDegrees"])
@@ -80,10 +89,8 @@ extension MacCadMCP {
                                                        angle: angle.value)
                 if let id = dimensions.angle { bind("angle", id, angle) }
             } else {
-                let axis: String = try args.optional("axis") ?? "horizontal"
-                guard ["horizontal", "vertical"].contains(axis) else { throw MCPFailure("Choose a horizontal or vertical slot axis.") }
                 dimensions = try draft.positionedSlot(firstCenter: origin, centerDistance: span.value, radius: radius.value,
-                                                       axis: axis == "vertical" ? .vertical : .horizontal)
+                                                       axis: profileAxis())
             }
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
@@ -189,12 +196,21 @@ extension MacCadMCP {
             }
             anchor = position.id
             bind("radius", size.id, radius)
-        case "dogboneRectangle":
-            try checkFields(["anchor", "width", "height", "cutterDiameter"])
+        case "dogboneRectangle", "tBoneRectangle":
+            let fields: Set<String> = ["anchor", "width", "height", "cutterDiameter"]
+            try checkFields(shape == "tBoneRectangle" ? fields.union(["axis"]) : fields)
             let width = try dimension("width"), height = try dimension("height")
             let radius = try dimension("cutterDiameter").asRadius()
-            let dimensions = try draft.positionedDogboneRectangle(anchor: origin, placement: rectanglePlacement(),
+            let dimensions: SketchDraft.RoundedRectangleDimensions
+            if shape == "tBoneRectangle" {
+                let axis = try profileAxis()
+                reliefAxis = axis
+                dimensions = try draft.positionedTBoneRectangle(anchor: origin, placement: rectanglePlacement(),
+                                                                 width: width.value, height: height.value, radius: radius.value, axis: axis)
+            } else {
+                dimensions = try draft.positionedDogboneRectangle(anchor: origin, placement: rectanglePlacement(),
                                                                    width: width.value, height: height.value, radius: radius.value)
+            }
             anchor = dimensions.anchor
             bind("width", dimensions.width, width)
             bind("height", dimensions.height, height)
@@ -249,7 +265,7 @@ extension MacCadMCP {
             }
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle, dogboneRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle, dogboneRectangle, tBoneRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {
@@ -264,6 +280,7 @@ extension MacCadMCP {
         if let arcID { profiles[alias]?["arc"] = arcID.description }
         if let toothCount { profiles[alias]?["teeth"] = toothCount }
         if let pathLength { profiles[alias]?["pathLengthMM"] = pathLength }
+        if let reliefAxis { profiles[alias]?["axis"] = reliefAxis.rawValue.lowercased() }
         return expressions
     }
 }

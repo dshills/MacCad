@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Cut square-ended mortises close together | [Change Saiph’s cutter](#194-saiph-mortise-plate) | [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) |
 | Vary the width between a hexagon and a circle | [Open Sabik’s throat](#193-sabik-venturi) | [Paired loft guides](../docs/solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides) |
 | Repeat a solid at irregular positions | [Move four screws on Wezen](#192-wezen-valve-cover) | [Sketch Point Pattern](../docs/solid-modeling.md#pattern-a-body-at-sketch-points) |
 | Keep screws aligned as a jaw moves | [Open Alphecca’s jaws](#191-alphecca-sliding-clamp) | [Seat a fastener](../docs/solid-modeling.md#seat-a-fastener) |
@@ -2430,3 +2431,15 @@ Open a copy and recall **Cover**. In **Model → Parameters…**, change `spread
 | [![Sabik’s brass transition with a narrow waist](screenshots/193-sabik.png)](screenshots/193-sabik.png) | [![Sabik’s wider passage between the same flanges](screenshots/193-sabik-wide.png)](screenshots/193-sabik-wide.png) |
 
 Open a copy and recall **Throat**. In **Model → Parameters…**, change `pinch` from **16 mm** to **8 mm**, then **Preview** and **Apply**. Both guides move outward. In **Section** at **Z = 46 mm**, the inside opening across X grows from **16 mm** to **28 mm**. The hexagonal inlet and circular outlet stay fixed.
+
+### 194 Saiph Mortise Plate
+
+[Editable plate](194%20Saiph%20Mortise%20Plate.maccad) · [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) · [MCP](../docs/mcp.md#cut-a-t-bone-pocket)
+
+[![Saiph plate with a red slide and a blue key in two banks of mortises](screenshots/194-saiph.png)](screenshots/194-saiph.png)
+
+| 4 mm cutter | 6 mm cutter |
+| --- | --- |
+| [![Four semicircles per mortise with a 2 mm radius](screenshots/194-saiph-4.png)](screenshots/194-saiph-4.png) | [![Larger reliefs leave the narrow webs intact](screenshots/194-saiph-6.png)](screenshots/194-saiph-6.png) |
+
+Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter` from **4 mm** to **6 mm**, then **Preview** and **Apply**. The reliefs grow sideways in the left bank and vertically in the right bank. The **2 mm** webs between slots stay intact. Measure clearance from **Plate** to **Slide** or **Key** to check the **0.2 mm** fit.

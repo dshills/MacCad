@@ -6,6 +6,29 @@ import XCTest
 @testable import MacCadCore
 
 final class SketchDXFProfileExportTests: XCTestCase {
+    @MainActor func testTBonePocketDXFPreservesTheChosenReliefAxisAndCutterArcs() async throws {
+        var draft = SketchDraft()
+        for (center, axis) in [(Point2(20, 15), SketchDraft.SlotAxis.horizontal), (Point2(60, 15), .vertical)] {
+            _ = try draft.positionedTBoneRectangle(anchor: center, placement: .center,
+                                                   width: 24, height: 16, radius: 3, axis: axis)
+        }
+        let (document, profile) = try await openProfile(draft, name: "Mortises")
+        defer { document.cancelOperations() }
+        let offered = await document.sketchDXFExportOptions()
+        let options = try XCTUnwrap(offered)
+        for (x, dx, dy) in [(20.0, 15.0, 8.0), (60.0, 12.0, 11.0)] {
+            let slot = try region(in: document, for: profile, containing: Point2(x, 15))
+            let url = try temporaryFolder().appendingPathComponent("Mortise-\(x).dxf")
+            try await document.exportSketchDXF(to: url, unit: .inch, options: options, region: slot.reference)
+            let types = dxfEntityTypes(try Data(contentsOf: url))
+            XCTAssertEqual(types.sorted(), ["ARC", "ARC", "ARC", "ARC", "LINE", "LINE", "LINE", "LINE"])
+            let solid = try await reimportAndExtrude(url, distance: 5)
+            assertDistance(solid.minimum, SIMD3(x - dx, 15 - dy, 0), accuracy: 1e-6)
+            assertDistance(solid.maximum, SIMD3(x + dx, 15 + dy, 5), accuracy: 1e-6)
+            XCTAssertEqual(solid.volume, (24 * 16 + 18 * Double.pi) * 5, accuracy: 1e-5)
+        }
+    }
+
     @MainActor func testLensExportsTwoExactArcsAndReimportsInInches() async throws {
         var sketch = SketchDraft()
         _ = try sketch.positionedCircle(center: Point2(15, 20), radius: 10)

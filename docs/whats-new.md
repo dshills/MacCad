@@ -43,6 +43,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/README.md#191-alphecca-sliding-clamp).
 - Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/README.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
 - [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/README.md#193-sabik-venturi) without moving either flange.
+- Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/README.md#194-saiph-mortise-plate).
 
 ## Check a planetary drive
 

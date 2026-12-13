@@ -5,6 +5,112 @@ import XCTest
 @testable import MacCadCore
 
 final class ShaftProfileTests: XCTestCase {
+    func testTBoneRectangleReliefsFollowNominalEditsAndReplay() throws {
+        for axis in SketchDraft.SlotAxis.allCases {
+            for placement in SketchDraft.RectanglePlacement.allCases {
+                var draft = SketchDraft()
+                let ids = try draft.positionedTBoneRectangle(anchor: .zero, placement: placement,
+                                                             width: 60, height: 20, radius: 2, axis: axis)
+                let encoder = JSONEncoder(), decoder = JSONDecoder()
+                draft = SketchDraft(
+                    entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
+                    constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
+                )
+                draft.entities.reverse()
+                draft.constraints.reverse()
+                let anchor = Point2(28, -11), width = 18.0, height = 42.0, radius = 4.0
+                let values: [CADID: SketchConstraint.Value] = [
+                    ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), ids.radius: .scalar(radius)
+                ]
+                for i in draft.constraints.indices {
+                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
+                }
+                let solved = try SketchSolver().solve(draft)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                XCTAssertEqual(solved.sketch.dimensionedTBoneRectangles(), [ids])
+                XCTAssertTrue(solved.sketch.dimensionedDogboneRectangles().isEmpty)
+                let profile = solved.sketch.entities.reversed().filter(\.contributesToProfile)
+                XCTAssertEqual(profile.map(\.id), ids.edgeIDs)
+                let origin = placement == .center ? anchor - Point2(width, height) / 2 : anchor
+                let dx = axis == .vertical ? radius : 0, dy = axis == .horizontal ? radius : 0
+                let centers = [Point2(width - dx, dy), Point2(width - dx, height - dy),
+                               Point2(dx, height - dy), Point2(dx, dy)]
+                for i in 0..<4 {
+                    guard case .line(let a, let b) = profile[2 * i].curve,
+                          case .arc(let center, let r, _, let sweep) = profile[2 * i + 1].curve else {
+                        return XCTFail("Expected four straight sides alternating with cutter reliefs.")
+                    }
+                    XCTAssertEqual(simd_distance(a, b), i.isMultiple(of: 2) ? width - 4 * dx : height - 4 * dy, accuracy: 1e-7)
+                    XCTAssertLessThan(simd_distance(center, origin + centers[i]), 1e-7)
+                    XCTAssertEqual(r, radius, accuracy: 1e-8)
+                    XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                }
+                let regions = try SketchRegions.find(in: solved.sketch)
+                XCTAssertEqual(regions.count, 1)
+                let area = width * height + 2 * .pi * radius * radius
+                XCTAssertEqual(try XCTUnwrap(regions.first).area, area, accuracy: 1e-5)
+            }
+        }
+    }
+
+    func testTBoneRectangleKeepsLocalAxisAfterRotationAndMirror() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedTBoneRectangle(anchor: Point2(40, 0), placement: .center,
+                                                     width: 24, height: 20, radius: 2, axis: .horizontal)
+        draft = try draft.rotating(Set(draft.entities.map(\.id)), by: .pi / 2, around: .zero).draft
+        let axis = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        draft.entities.append(axis)
+        let copy = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = copy.draft
+        for (id, value) in [(ids.width, 32.0), (ids.height, 14.0), (ids.radius, 3.0)] {
+            let mirrored = try XCTUnwrap(copy.constraintIDs[id])
+            let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == mirrored })
+            edited.constraints[index].value = .scalar(value)
+        }
+        let result = try SketchSolver().solve(edited)
+        XCTAssertTrue(result.status.accepted)
+        XCTAssertEqual(result.sketch.dimensionedTBoneRectangles().count, 2)
+        let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
+        let relief = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[1]])
+        guard case .arc(let center, let radius, _, let sweep) = curves[relief],
+              case .arc(let original, _, _, let turn) = curves[ids.edgeIDs[1]] else { return XCTFail("Missing relief.") }
+        XCTAssertLessThan(simd_distance(center, Point2(56, 4)), 1e-7)
+        XCTAssertLessThan(simd_distance(original, Point2(8, 52)), 1e-7)
+        XCTAssertEqual(radius, 3, accuracy: 1e-8)
+        XCTAssertEqual(sweep, -.pi, accuracy: 1e-8)
+        XCTAssertEqual(turn, .pi, accuracy: 1e-8)
+        XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
+    }
+
+    func testTBoneRectangleValidatesToolFitAndReliefOverhang() throws {
+        for axis in SketchDraft.SlotAxis.allCases {
+            var draft = SketchDraft()
+            func add(_ span: Double, _ straight: Double, _ corner: Point2 = .zero) throws -> SketchDraft.RoundedRectangleDimensions {
+                try draft.positionedTBoneRectangle(anchor: corner, placement: .lowerLeft,
+                                                    width: axis == .horizontal ? span : straight,
+                                                    height: axis == .horizontal ? straight : span, radius: 3, axis: axis)
+            }
+            XCTAssertThrowsError(try add(5.999, 14))
+            XCTAssertThrowsError(try add(6, 12.0009))
+            XCTAssertThrowsError(try add(6, 14, Point2(-99_999, -99_999)))
+            XCTAssertEqual(draft, SketchDraft())
+            let ids = try add(6, 12.001)
+            XCTAssertEqual(try SketchSolver().solve(draft).status, .fullyConstrained)
+            let span = axis == .horizontal ? ids.width : ids.height
+            let straight = axis == .horizontal ? ids.height : ids.width
+            for (id, value) in [(span, 5.99), (straight, 12.0), (ids.radius, 3.1)] {
+                var edit = draft
+                let i = try XCTUnwrap(edit.constraints.firstIndex { $0.id == id })
+                edit.constraints[i].value = .scalar(value)
+                XCTAssertThrowsError(try SketchSolver().solve(edit))
+            }
+            let index = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .equalRadius })
+            draft.constraints.remove(at: index)
+            XCTAssertTrue(draft.dimensionedTBoneRectangles().isEmpty)
+        }
+    }
+
     func testDogboneRectangleReliefsAndStableEdits() throws {
         for placement in SketchDraft.RectanglePlacement.allCases {
             var draft = SketchDraft()

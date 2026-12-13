@@ -1094,15 +1094,26 @@ public struct SketchDraft: Equatable, Sendable {
                                           radius: drivingRadius.id, edgeIDs: ids, angle: box.angle)
     }
 
-    func dogboneCurves(anchor: Point2, placement: RectanglePlacement, width: Double, height: Double,
-                       radius: Double, bearing: Double, clockwise: Bool) throws -> [Curve] {
+    func relievedRectangleCurves(anchor: Point2, placement: RectanglePlacement, width: Double, height: Double,
+                                  radius: Double, bearing: Double, clockwise: Bool, tBoneAxis: SlotAxis?) throws -> [Curve] {
         guard SketchConstraint.linearDimensionRange.contains(width), SketchConstraint.linearDimensionRange.contains(height),
               Curve.supportedRadiusRange.contains(radius) else {
             throw SketchError.invalid("Use nominal dimensions from 0.001 to 200,000 mm and a cutter radius from 0.001 to 100,000 mm.")
         }
-        let trim = sqrt(2.0) * radius, minimum = SketchConstraint.linearDimensionRange.lowerBound
-        guard min(width, height) >= 2 * trim + minimum else {
-            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent dogbone reliefs.")
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        let trimX: Double, trimY: Double
+        if let axis = tBoneAxis {
+            guard (axis == .horizontal ? width : height) >= 2 * radius else {
+                throw SketchError.invalid("The cutter diameter must fit between the opposite walls of the T-bone pocket.")
+            }
+            trimX = axis == .horizontal ? 0 : 2 * radius
+            trimY = axis == .vertical ? 0 : 2 * radius
+        } else {
+            trimX = sqrt(2.0) * radius
+            trimY = trimX
+        }
+        guard width >= 2 * trimX + minimum, height >= 2 * trimY + minimum else {
+            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent corner reliefs.")
         }
         let frame = SketchRotation(angle: bearing, pivot: .zero)
         let x = frame.x, y = clockwise ? -frame.y : frame.y
@@ -1114,20 +1125,30 @@ public struct SketchDraft: Equatable, Sendable {
         for i in 0..<4 {
             let next = (i + 1) % 4, u = directions[i], v = directions[next]
             let corner = corners[next], middle = (corners[i] + corner) / 2
+            let trim = i.isMultiple(of: 2) ? trimX : trimY
             let span = max(minimum, (i.isMultiple(of: 2) ? width : height) - 2 * trim)
             let half = (span / 2) * u
-            // The chord is the diameter of the cutter. Its midpoint lies
-            // inside the nominal box, and the outer half passes through the corner.
-            let center = corner + (trim / 2) * (v - u)
-            let start = Curve.positiveAngle(atan2(-u.y - v.y, -u.x - v.x))
+            let center: Point2, radial: Point2
+            if tBoneAxis != nil {
+                // The chord follows a single wall. The sharp corner is one
+                // end of the cutter diameter, on the untrimmed side.
+                center = corner + radius * (trim == 0 ? v : -u)
+                radial = trim == 0 ? -v : -u
+            } else {
+                // Equal construction legs place the corner halfway along
+                // the outer semicircle of a diagonal relief.
+                center = corner + (trim / 2) * (v - u)
+                radial = -u - v
+                guides += [.line(corner, corner - trim * u), .line(corner, corner + trim * v)]
+            }
+            let start = Curve.positiveAngle(atan2(radial.y, radial.x))
             profile.append(.line(middle - half, middle + half))
             profile.append(.arc(center: center, radius: radius, startAngle: start, sweep: clockwise ? -.pi : .pi))
-            guides += [.line(corner, corner - trim * u), .line(corner, corner + trim * v)]
         }
         if placement == .center { guides.append(.line(origin, corners[2])) }
         let curves = profile + guides
         guard curves.allSatisfy({ $0.isValid(in: coordinateSpace) }), profile.allSatisfy(arcExtremaFit) else {
-            throw SketchError.invalid("Place the entire dogbone pocket, including the cutter reliefs, within the sketch coordinate range.")
+            throw SketchError.invalid("Place the entire pocket, including the cutter reliefs, within the sketch coordinate range.")
         }
         return curves
     }
@@ -1158,35 +1179,79 @@ public struct SketchDraft: Equatable, Sendable {
         return links
     }
 
+    // Keep the diameter of every T-bone on the same pair of opposite walls.
+    // A reflected or quarter-turned sketch can exchange the world axes.
+    static func tBoneLinks(_ profile: [CADID], axis: SlotAxis, vertical: Bool) -> [(SketchConstraint.Kind, [SketchRef])] {
+        var links: [(SketchConstraint.Kind, [SketchRef])] = []
+        let align: SketchConstraint.Kind = (axis == .horizontal) == vertical ? .horizontalAlignment : .verticalAlignment
+        for i in stride(from: 0, to: 8, by: 2) {
+            let arc = profile[i + 1], center = SketchRef(arc, .center)
+            links += [
+                (i.isMultiple(of: 4) == vertical ? .vertical : .horizontal, [SketchRef(profile[i], .entity)]),
+                (.coincident, [SketchRef(profile[i], .end), SketchRef(arc, .start)]),
+                (.coincident, [SketchRef(arc, .end), SketchRef(profile[(i + 2) % 8], .start)]),
+                (align, [center, SketchRef(arc, .start)]),
+                (align, [center, SketchRef(arc, .end)])
+            ]
+            if i > 0 { links.append((.equalRadius, [SketchRef(profile[1], .entity), SketchRef(arc, .entity)])) }
+        }
+        return links
+    }
+
+    static func reliefCorners(_ profile: [CADID], _ guides: [CADID], tBoneAxis: SlotAxis?) -> [SketchRef] {
+        // Lower left, lower right, upper right, upper left in the local frame.
+        if let axis = tBoneAxis {
+            return (axis == .horizontal ? [0, 1, 4, 5] : [7, 2, 3, 6]).map { SketchRef(profile[$0], .start) }
+        }
+        return [6, 0, 2, 4].map { SketchRef(guides[$0], .start) }
+    }
+
     /// Nominal dimensions describe the sharp-cornered part that fits inside
     /// the pocket. Each semicircular cutter relief projects beyond those bounds.
     @discardableResult
     public mutating func positionedDogboneRectangle(anchor: Point2, placement: RectanglePlacement,
                                                     width: Double, height: Double, radius: Double) throws -> RoundedRectangleDimensions {
-        let curves = try dogboneCurves(anchor: anchor, placement: placement, width: width, height: height,
-                                       radius: radius, bearing: 0, clockwise: false)
+        try appendRelievedRectangle(anchor: anchor, placement: placement, width: width, height: height,
+                                    radius: radius, tBoneAxis: nil)
+    }
+
+    /// Horizontal reliefs project left and right. Vertical reliefs project
+    /// above and below the nominal rectangular opening.
+    @discardableResult
+    public mutating func positionedTBoneRectangle(anchor: Point2, placement: RectanglePlacement, width: Double,
+                                                  height: Double, radius: Double, axis: SlotAxis) throws -> RoundedRectangleDimensions {
+        try appendRelievedRectangle(anchor: anchor, placement: placement, width: width, height: height,
+                                    radius: radius, tBoneAxis: axis)
+    }
+
+    private mutating func appendRelievedRectangle(anchor: Point2, placement: RectanglePlacement, width: Double,
+                                                  height: Double, radius: Double, tBoneAxis: SlotAxis?) throws -> RoundedRectangleDimensions {
+        let curves = try relievedRectangleCurves(anchor: anchor, placement: placement, width: width, height: height,
+                                                 radius: radius, bearing: 0, clockwise: false, tBoneAxis: tBoneAxis)
         let profile = curves.prefix(8).map { SketchEntity($0) }
         guard !entities.contains(where: { existing in
             existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
-        }) else { throw SketchError.invalid("A dogbone edge would coincide with an existing profile curve.") }
+        }) else { throw SketchError.invalid("A pocket edge would coincide with an existing profile curve.") }
         let guides = curves.dropFirst(8).map { SketchEntity($0, construction: true) }
         let ids = profile.map(\.id), legs = guides.map(\.id)
-        let origin = SketchRef(legs[6], .start)
+        let corners = Self.reliefCorners(ids, legs, tBoneAxis: tBoneAxis)
+        let origin = corners[0]
         var reference = origin
-        if placement == .center {
-            reference = guides[8].wholeReference
+        if placement == .center, let diagonal = guides.last {
+            reference = diagonal.wholeReference
             constraints += [
-                SketchConstraint(.coincident, [origin, SketchRef(legs[8], .start)]),
-                SketchConstraint(.coincident, [SketchRef(legs[2], .start), SketchRef(legs[8], .end)])
+                SketchConstraint(.coincident, [origin, SketchRef(diagonal.id, .start)]),
+                SketchConstraint(.coincident, [corners[2], SketchRef(diagonal.id, .end)])
             ]
         }
         let fixed = SketchConstraint(.fixPoint, [reference], .point(anchor))
-        let span = SketchConstraint(.distance, [origin, SketchRef(legs[0], .start)], .scalar(width))
-        let rise = SketchConstraint(.distance, [origin, SketchRef(legs[4], .start)], .scalar(height))
+        let span = SketchConstraint(.distance, [origin, corners[1]], .scalar(width))
+        let rise = SketchConstraint(.distance, [origin, corners[3]], .scalar(height))
         let relief = SketchConstraint(.radius, [profile[1].wholeReference], .scalar(radius))
         entities += profile + guides
         constraints += [fixed, span, rise, relief]
-        constraints += Self.dogboneLinks(ids, legs, vertical: false).map { SketchConstraint($0.0, $0.1) }
+        let links = tBoneAxis.map { Self.tBoneLinks(ids, axis: $0, vertical: false) } ?? Self.dogboneLinks(ids, legs, vertical: false)
+        constraints += links.map { SketchConstraint($0.0, $0.1) }
         return RoundedRectangleDimensions(anchor: fixed.id, width: span.id, height: rise.id, radius: relief.id,
                                           edgeIDs: ids, angle: nil)
     }

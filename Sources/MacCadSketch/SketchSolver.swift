@@ -626,7 +626,13 @@ extension SketchDraft {
     public func dimensionedDogboneRectangles() -> [RoundedRectangleDimensions] {
         guard entities.count >= 16, constraints.contains(where: { $0.kind == .pointOnCurve }),
               Set(entities.map(\.id)).count == entities.count else { return [] }
-        return AnalyticProfileRelations(self).dogbones(in: self).map(\.dimensions)
+        return AnalyticProfileRelations(self).relievedRectangles(in: self).filter { $0.tBoneAxis == nil }.map(\.dimensions)
+    }
+
+    public func dimensionedTBoneRectangles() -> [RoundedRectangleDimensions] {
+        guard entities.count >= 8, constraints.contains(where: { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return AnalyticProfileRelations(self).relievedRectangles(in: self).filter { $0.tBoneAxis != nil }.map(\.dimensions)
     }
 
     public func angledRectangles() -> [RectangleDimensions] {
@@ -658,13 +664,15 @@ private extension SketchDraft {
         let hasMidpoint = constraints.contains(where: { $0.kind == .midpoint })
         let hasLength = constraints.contains(where: { $0.kind == .length })
         let hasGuides = entities.count >= 4 && hasMidpoint && hasAngle
-        let hasAxisGuides = hasLength && constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
+        let hasAlignment = constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
+        let hasAxisGuides = hasLength && hasAlignment
         let hasBelts = hasLength && entities.count >= 5 && constraints.contains(where: { $0.kind == .tangentAtJoin })
         let hasKeyways = entities.count >= 5 && hasMidpoint && hasLength
         let hasSplines = hasLength && entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound
             && constraints.contains(where: { $0.kind == .perpendicular })
         let hasDogbones = entities.count >= 16 && hasRadius && constraints.contains(where: { $0.kind == .pointOnCurve })
-        guard hasGuides || hasAxisGuides || hasKeyways || hasSplines || hasBelts || hasDogbones else { return self }
+        let hasReliefs = hasDogbones || (entities.count >= 8 && hasRadius && hasAlignment && constraints.contains { $0.kind == .distance })
+        guard hasGuides || hasAxisGuides || hasKeyways || hasSplines || hasBelts || hasReliefs else { return self }
         let index = AnalyticProfileRelations(self)
         var result = self
         if hasGuides && hasLength && entities.count >= 7 {
@@ -692,10 +700,11 @@ private extension SketchDraft {
             }
         }
         guard hasRadius else { return result }
-        if hasDogbones {
-            for box in index.dogbones(in: self) {
-                let curves = try dogboneCurves(anchor: box.anchor, placement: box.placement, width: box.width, height: box.height,
-                                               radius: box.radius, bearing: box.bearing, clockwise: box.clockwise)
+        if hasReliefs {
+            for box in index.relievedRectangles(in: self) {
+                let curves = try relievedRectangleCurves(anchor: box.anchor, placement: box.placement, width: box.width,
+                                                         height: box.height, radius: box.radius, bearing: box.bearing,
+                                                         clockwise: box.clockwise, tBoneAxis: box.tBoneAxis)
                 for (i, curve) in zip(box.indices, curves) { result.entities[i].curve = curve }
             }
         }
@@ -891,42 +900,51 @@ private struct AnalyticProfileRelations {
         return boxes
     }
 
-    struct Dogbone {
+    struct RelievedRectangle {
         let dimensions: SketchDraft.RoundedRectangleDimensions
         let indices: [Int]
         let placement: SketchDraft.RectanglePlacement
         let anchor: Point2
         let width, height, radius, bearing: Double
         let clockwise: Bool
+        let tBoneAxis: SketchDraft.SlotAxis?
     }
 
-    func dogbones(in draft: SketchDraft) -> [Dogbone] {
-        var boxes: [Dogbone] = []
+    func relievedRectangles(in draft: SketchDraft) -> [RelievedRectangle] {
+        var boxes: [RelievedRectangle] = []
         for size in draft.constraints where size.kind == .radius && size.refs.count == 1 {
             guard let first = size.refs[0].entityId, case .scalar(let radius) = size.value else { continue }
-            // Walk the directed loop, following both ends of each relief
-            // back to the two construction legs at its nominal corner.
+            // T-bone reliefs align their diameters with a wall. Diagonal
+            // dogbones use two construction legs at each nominal corner.
+            let diameter = [SketchRef(first, .center), SketchRef(first, .start)]
+            let alongX = relation(.horizontalAlignment, diameter) != nil
+            let tBone = alongX || relation(.verticalAlignment, diameter) != nil
             var profile: [CADID] = [], legs: [CADID] = [], arc = first
             for _ in 0..<4 {
-                guard let a = mate(.coincident, SketchRef(arc, .start), .end),
-                      let b = mate(.coincident, SketchRef(arc, .end), .end),
-                      let side = mate(.coincident, SketchRef(arc, .end), .start),
+                guard let side = mate(.coincident, SketchRef(arc, .end), .start),
                       let next = mate(.coincident, SketchRef(side, .end), .start) else { break }
+                if !tBone {
+                    guard let a = mate(.coincident, SketchRef(arc, .start), .end),
+                          let b = mate(.coincident, SketchRef(arc, .end), .end) else { break }
+                    legs += [a, b]
+                }
                 profile += [arc, side]
-                legs += [a, b]
                 arc = next
             }
             guard arc == first, profile.count == 8 else { continue }
             let bottom = profile.removeLast()
             profile.insert(bottom, at: 0)
-            let origin = SketchRef(legs[6], .start)
+            let vertical = relation(.vertical, [SketchRef(bottom, .entity)]) != nil
+            let axis: SketchDraft.SlotAxis? = tBone ? (alongX == vertical ? .horizontal : .vertical) : nil
+            let corners = SketchDraft.reliefCorners(profile, legs, tBoneAxis: axis)
+            let origin = corners[0]
             guard let bearing = baseline(SketchRef(bottom, .entity), in: draft.entities),
-                  let span = relation(.distance, [origin, SketchRef(legs[0], .start)]), case .scalar(let width) = span.value,
-                  let rise = relation(.distance, [origin, SketchRef(legs[4], .start)]), case .scalar(let height) = rise.value else { continue }
+                  let span = relation(.distance, [origin, corners[1]]), case .scalar(let width) = span.value,
+                  let rise = relation(.distance, [origin, corners[3]]), case .scalar(let height) = rise.value else { continue }
             let placement: SketchDraft.RectanglePlacement
             var reference = origin
             if let diagonal = mate(.coincident, origin, .start),
-               relation(.coincident, [SketchRef(legs[2], .start), SketchRef(diagonal, .end)]) != nil {
+               relation(.coincident, [corners[2], SketchRef(diagonal, .end)]) != nil {
                 placement = .center
                 reference = SketchRef(diagonal, .entity)
                 legs.append(diagonal)
@@ -941,8 +959,8 @@ private struct AnalyticProfileRelations {
                   indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
                   case .arc(_, _, _, let sweep) = draft.entities[indices[1]].curve else { continue }
             let turn = sweep < 0 ? -Double.pi : Double.pi
-            let vertical = relation(.vertical, [SketchRef(bottom, .entity)]) != nil
-            let links = SketchDraft.dogboneLinks(profile, legs, vertical: vertical)
+            let links = axis.map { SketchDraft.tBoneLinks(profile, axis: $0, vertical: vertical) }
+                ?? SketchDraft.dogboneLinks(profile, legs, vertical: vertical)
             guard links.allSatisfy({ relation($0.0, $0.1) != nil }), profile.indices.allSatisfy({ i in
                 let curve = draft.entities[indices[i]].curve
                 if i.isMultiple(of: 2) { return curve.kind == .line }
@@ -951,8 +969,9 @@ private struct AnalyticProfileRelations {
             }) else { continue }
             let dimensions = SketchDraft.RoundedRectangleDimensions(anchor: fixed.id, width: span.id, height: rise.id,
                                                                     radius: size.id, edgeIDs: profile, angle: nil)
-            boxes.append(Dogbone(dimensions: dimensions, indices: indices, placement: placement, anchor: anchor,
-                                 width: width, height: height, radius: radius, bearing: bearing, clockwise: sweep < 0))
+            boxes.append(RelievedRectangle(dimensions: dimensions, indices: indices, placement: placement, anchor: anchor,
+                                           width: width, height: height, radius: radius, bearing: bearing, clockwise: sweep < 0,
+                                           tBoneAxis: axis))
         }
         return boxes
     }
