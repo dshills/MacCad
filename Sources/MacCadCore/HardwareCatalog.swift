@@ -1,13 +1,17 @@
 import Foundation
 import MacCadSketch
 
-/// The intent and nominal shaft diameter of a catalog Hole.
+/// Catalog sizing for a hole shaft and, for a socket head, its flush seat.
 public struct HolePreset: Codable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
-        case clearance, tapDrill
+        case clearance, tapDrill, socketHeadClearance
 
         public var label: String {
-            switch self { case .clearance: "Clearance"; case .tapDrill: "Tap Drill" }
+            switch self {
+            case .clearance: "Clearance"
+            case .tapDrill: "Tap Drill"
+            case .socketHeadClearance: "Socket Head Clearance"
+            }
         }
     }
 
@@ -47,7 +51,10 @@ public struct HolePreset: Codable, Hashable, Sendable {
         public var socketHead: SocketHead { dimensions.socketHead }
 
         fileprivate func diameter(for kind: Kind) -> Double {
-            switch kind { case .clearance: dimensions.clearance; case .tapDrill: dimensions.tapDrill }
+            switch kind {
+            case .clearance, .socketHeadClearance: dimensions.clearance
+            case .tapDrill: dimensions.tapDrill
+            }
         }
 
         private struct Dimensions {
@@ -115,7 +122,15 @@ public struct HolePreset: Codable, Hashable, Sendable {
     public let size: Size
     public let kind: Kind
     public var diameter: Double { size.diameter(for: kind) }
-    public var label: String { "\(size.label) \(kind == .clearance ? "clearance" : "tap drill")" }
+    public var label: String { "\(size.label) \(kind.label.lowercased())" }
+
+    /// Give the head the same diametral clearance as the shaft, with the
+    /// top of the catalog head flush against the hole's starting plane.
+    public var socketHeadEntrance: HoleParameters.Entrance? {
+        guard kind == .socketHeadClearance else { return nil }
+        let head = size.socketHead
+        return .counterbore(diameter: head.diameter + (diameter - size.nominalDiameter), depth: head.height)
+    }
 
     public init(size: Size, kind: Kind) {
         self.size = size

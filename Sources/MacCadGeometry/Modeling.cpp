@@ -6298,12 +6298,18 @@ MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t coun
     });
 }
 
-MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, MCGPoint location, int32_t *contains) {
+MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
+                                   MCGPoint location, int32_t *contains) {
     if (!contains) { return status(MCG_INVALID_INPUT, "A containment output is required."); }
     *contains = 0;
     return guarded([&] {
-        TopoDS_Face face; gp_Pln plane;
-        if (const auto support = resolvePlanarFace(shape, key, face, plane); support.code != MCG_OK) { return support; }
+        const auto match = inspectionSubshape(shape, TopAbs_FACE, key, meshOrdinal);
+        if (match.IsNull()) { return status(MCG_REFERENCE_ERROR, "The support face is missing or ambiguous.", MCG_INPUT_SUPPORT); }
+        const auto face = TopoDS::Face(match);
+        gp_Pln plane;
+        if (!supportPlane(face, plane)) {
+            return status(MCG_REFERENCE_ERROR, "The support face must be planar.", MCG_INPUT_SUPPORT);
+        }
         if (!inEnvelope(location, kEnvelopeLimit + tolerance)) { return status(); }
         const gp_Pnt p = toPnt(location);
         if (plane.Distance(p) <= tolerance) { *contains = pointOnPlanarFace(face, p); }

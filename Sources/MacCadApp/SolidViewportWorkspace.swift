@@ -1660,16 +1660,15 @@ struct BlueprintHolePath: Sendable {
         let tolerance = SketchSolver.linearTolerance
         let angularTolerance = sin(SketchSolver.angularTolerance)
         let stock = stackedStock.original
-        var faces: [(key: String, point: SIMD3<Double>)] = []
+        var faces: [(ordinal: UInt32, point: SIMD3<Double>)] = []
         var visited: Set<UInt32> = []
         for (triangle, face) in stock.faceKeys.enumerated() {
             if triangle.isMultiple(of: 1024) { try Task.checkCancellation() }
             guard stock.planarFaceKeys.contains(face), visited.insert(face).inserted else { continue }
             let vertex = stock.vertices[Int(stock.indices[triangle * 3])]
             guard simd_dot(SIMD3<Double>(vertex.normal), evidence.outward) > 0,
-                  simd_length(simd_cross(SIMD3<Double>(vertex.normal), evidence.outward)) <= angularTolerance,
-                  let key = stock.faceReferences[face] else { continue }
-            faces.append((key, stock.worldPoint(vertex.position)))
+                  simd_length(simd_cross(SIMD3<Double>(vertex.normal), evidence.outward)) <= angularTolerance else { continue }
+            faces.append((face, stock.worldPoint(vertex.position)))
         }
 
         let mesh = stackedStock.drilled
@@ -1723,7 +1722,10 @@ struct BlueprintHolePath: Sendable {
             candidate: for candidate in candidates {
                 for face in faces where abs(simd_dot(candidate.center - face.point, evidence.outward)) <= tolerance {
                     do {
-                        guard try await geometry.contains(candidate.center, onPlanarFace: face.key, of: evidence.stock) else { continue }
+                        // A previous cut can split the entry surface into unnamed faces.
+                        // The ordinal is local to this exact stock snapshot, never persisted.
+                        guard try await geometry.contains(candidate.center, onPlanarFace: stock.faceReferences[face.ordinal] ?? "",
+                                                          of: evidence.stock, meshOrdinal: face.ordinal) else { continue }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {

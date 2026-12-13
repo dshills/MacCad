@@ -1654,6 +1654,10 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         if let preset, diameter != preset.diameter {
             throw ModelInputError("Choose the preset diameter or switch to a custom diameter.", fields: .diameter)
         }
+        if let required = preset?.socketHeadEntrance, entrance != required {
+            throw ModelInputError("Use the socket head preset’s counterbore diameter and depth or choose a custom hole.",
+                                  fields: .entranceDiameter, .entranceDepth)
+        }
         guard omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
             throw SketchError.invalid("Omitted positions must identify copies in the hole's pattern type.")
         }

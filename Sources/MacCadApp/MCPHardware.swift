@@ -4,7 +4,7 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var hardwareCatalogTool: Tool {
-        Tool("maccad_hardware_catalog", "Read MacCad's metric coarse, UNC and UNF catalog without opening a document. Optionally filter by series or size. All dimensions are millimeters. Use the size key for Hole, Thread or a socket-head blank.",
+        Tool("maccad_hardware_catalog", "Read MacCad's metric coarse, UNC and UNF catalog without opening a document. Optionally filter by series or size. All dimensions are millimeters. Use the size key for Hole, Thread or a socket-head blank. The socketHeadClearance Hole preset uses clearanceMM, socketHeadCounterboreDiameterMM and socketHeadCounterboreDepthMM.",
              ["series": choice(HolePreset.Size.Series.allCases.map(\.rawValue)),
               "size": choice(HolePreset.Size.allCases.map(\.rawValue))], readOnly: true)
     }
@@ -183,15 +183,20 @@ extension MacCadMCP {
     func hardwareCatalog(_ args: Arguments) throws -> Object {
         let size: HolePreset.Size? = try args.optional("size")
         let series: String? = try args.optional("series")
-        let items = HolePreset.Size.allCases.filter {
+        let items = try HolePreset.Size.allCases.filter {
             (size == nil || $0 == size) && (series == nil || $0.series.rawValue == series)
         }.map { entry -> Object in
             let head = entry.socketHead
+            let socket = HolePreset(size: entry, kind: .socketHeadClearance)
+            guard case .counterbore(let diameter, let depth)? = socket.socketHeadEntrance else {
+                throw MCPFailure("The socket-head counterbore is unavailable for \(entry.label).")
+            }
             return ["size": entry.rawValue, "label": entry.label, "series": entry.series.rawValue,
                     "nominalDiameterMM": entry.nominalDiameter, "pitchMM": entry.pitch,
                     "clearanceMM": HolePreset(size: entry, kind: .clearance).diameter,
                     "tapDrillMM": HolePreset(size: entry, kind: .tapDrill).diameter,
                     "headDiameterMM": head.diameter, "headHeightMM": head.height,
+                    "socketHeadCounterboreDiameterMM": diameter, "socketHeadCounterboreDepthMM": depth,
                     "socketAcrossFlatsMM": head.socketAcrossFlats, "socketDepthMM": head.socketDepth]
         }
         return ["total": items.count, "items": items]

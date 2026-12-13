@@ -154,6 +154,76 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertEqual(try draft.feature(unit: .mm).inputs, [.target(stock), .profile(replacement)])
     }
 
+    func testSocketHeadClearanceDrivesTheSeatAndReleasesExactDimensionsWhenCustomized() throws {
+        let layout = CADID(), stock = bodyVersion()
+        var draft = makeDraft(layout: layout, centers: [CADID()])
+        draft.sketchHoleTargets = [stock]
+        draft.hole?.depthKind = .throughAll
+        draft.hole?.entrance = .counterbore
+        let oldSeat: [FeatureExpression] = try [
+            .init(field: .entranceDiameter, formula: .init("old_size", unit: .mm)),
+            .init(field: .entranceDepth, formula: .init("old_depth", unit: .mm))
+        ]
+        draft = draft.usingParameters(["old_size": .init(kind: .length, value: 9),
+                                       "old_depth": .init(kind: .length, value: 3)], expressions: oldSeat)
+        XCTAssertEqual(try draft.feature(unit: .mm).expressions, oldSeat)
+        draft.setHolePreset(.init(size: .m4, kind: .socketHeadClearance), unit: .mm)
+        let guide = try XCTUnwrap(draft.holePlacementGuide(unit: .mm, sketchCenters: [.zero]))
+        XCTAssertEqual(guide.radii, [2.25, 3.75])
+        for field in [ModelInputError.Field.entranceDiameter, .entranceDepth, .entranceAngle] {
+            XCTAssertNil(ModelNumericInput(field, for: draft, sketchSpace: .datum))
+        }
+        let socket = HolePreset(size: .uncQuarter20, kind: .socketHeadClearance)
+        draft.setHolePreset(socket, unit: .mm)
+        let feature = try draft.feature(unit: .mm)
+        guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
+        XCTAssertTrue(feature.expressions.isEmpty)
+        XCTAssertEqual(hole.entrance, try XCTUnwrap(socket.socketHeadEntrance))
+        XCTAssertEqual(try draft.sketchHoleCaptureFeature(unit: .mm).parameters, feature.parameters)
+
+        var reopened = ModelCommand(id: feature.id, kind: .hole, amount: "")
+        reopened.hole = HoleCommandDraft(hole, support: .profile(layout), unit: .inch, layoutSketch: layout)
+        reopened.loadHoleScope(feature)
+        XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        reopened.setHolePreset(.init(size: socket.size, kind: .clearance), unit: .inch)
+        let unlocked = try reopened.feature(unit: .inch)
+        guard case .hole(let editable) = unlocked.parameters else { return XCTFail("Expected an editable seat.") }
+        XCTAssertEqual(editable.entrance, hole.entrance)
+        XCTAssertEqual(editable.diameter, socket.diameter)
+        XCTAssertEqual(editable.preset?.kind, .clearance)
+        let depth = try XCTUnwrap(ModelNumericInput(.entranceDepth, for: reopened, sketchSpace: .datum, unit: .inch))
+        depth.setExact(7, unit: .inch, in: &reopened)
+        guard case .hole(let adjusted) = try reopened.feature(unit: .inch).parameters else { return XCTFail("Expected edited Hole.") }
+        XCTAssertEqual(adjusted.seatDepth, 7)
+        XCTAssertEqual(adjusted.preset, editable.preset)
+
+        draft.setHolePreset(nil, unit: .mm)
+        guard case .hole(let custom) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a custom Hole.") }
+        XCTAssertNil(custom.preset)
+        XCTAssertEqual(custom.entrance, hole.entrance)
+        XCTAssertEqual(custom.diameter, socket.diameter)
+        XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
+    }
+
+    func testTapDrillReplacesOnlyALinkedSocketHeadSeatOnAFace() throws {
+        let stock = bodyVersion(), tap = HolePreset(size: .m4, kind: .tapDrill)
+        var draft = ModelCommand(kind: .hole, target: stock, amount: "")
+        draft.hole = HoleCommandDraft(frame: SketchFrame(.xy), support: .face(stock, "face/entry"), unit: .mm)
+        draft.setHolePreset(.init(size: .m4, kind: .socketHeadClearance), unit: .mm)
+        guard case .hole(let linked) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a Hole.") }
+        XCTAssertEqual(linked.entrance, .counterbore(diameter: 7.5, depth: 4))
+        draft.setHolePreset(tap, unit: .mm)
+        guard case .hole(let pilot) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a pilot bore.") }
+        XCTAssertEqual(pilot.entrance, .standard)
+        XCTAssertEqual(pilot.diameter, tap.diameter)
+        draft.setHolePreset(.init(size: .m4, kind: .clearance), unit: .mm)
+        draft.hole?.entrance = .counterbore
+        draft.hole?.entranceDepth = "2 mm"
+        draft.setHolePreset(tap, unit: .mm)
+        guard case .hole(let custom) = try draft.feature(unit: .mm).parameters else { return XCTFail("Expected a custom seat.") }
+        XCTAssertEqual(custom.entrance, .counterbore(diameter: 7.5, depth: 2))
+    }
+
     func testSketchPlaneEntrancesKeepNamedDimensionsThroughCaptureAndEditing() throws {
         let layout = CADID(), stock = bodyVersion(), center = CADID()
         let values: [String: ParameterValue] = [

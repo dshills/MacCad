@@ -723,10 +723,12 @@ extension Feature.Parameters {
             if case .blind = p.depth { fields.append((.blindDepth, .length)) }
             if p.endOffset != nil { fields.append((.endOffset, .length)) }
             if p.drillPointAngle != nil { fields.append((.drillPointAngle, .angle)) }
-            switch p.entrance {
-            case .standard: break
-            case .counterbore: fields += [(.entranceDiameter, .length), (.entranceDepth, .length)]
-            case .countersink: fields += [(.entranceDiameter, .length), (.entranceAngle, .angle)]
+            if p.preset?.kind != .socketHeadClearance {
+                switch p.entrance {
+                case .standard: break
+                case .counterbore: fields += [(.entranceDiameter, .length), (.entranceDepth, .length)]
+                case .countersink: fields += [(.entranceDiameter, .length), (.entranceAngle, .angle)]
+                }
             }
             return fields + patternFields(p.pattern)
         case .sketch(let p):

@@ -7,6 +7,44 @@ import XCTest
 @testable import MacCad
 
 final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testSocketHeadDrawingFindsBothRearEntriesOnSplitClampLedges() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        func half(startingAt z: Double) async throws -> BodyVersion {
+            let blank = try await add(Feature.rectSketch(.zero, Point2(18, 36), offset: z), to: history)
+            let extrude = try await add(Feature.extrude(blank.id, distance: 8), to: history)
+            return try bodyFor(extrude.id, in: history).version
+        }
+        let base = try await half(startingAt: -8)
+        let cap = try await half(startingAt: 0)
+        // Cutting both native extrusions splits the base's original top face into two ledges.
+        let bore = try await add(Feature.sketch(.circleDraft(Point2(18, 0), radius: 6), on: .yz), to: history)
+        let split = try await add(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll, multipleTargets: true)),
+                                  inputs: [.profile(bore.id), .target(base), .target(cap)], to: history)
+        let points = [Point2(9, 6), Point2(9, 30)]
+        let centers = points.map { SketchEntity(.point($0)) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: centers), offset: 8), to: history)
+        let preset = HolePreset(size: .m4, kind: .socketHeadClearance)
+        let drill = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8), center: .zero,
+                                       diameter: preset.diameter, depth: .throughAll, entrance: XCTUnwrap(preset.socketHeadEntrance),
+                                       sketchCenters: centers.map(\.id), preset: preset, multipleTargets: true, sketchDirection: .reverse)
+        let holes = try await add(.hole(drill), inputs: [.target(BodyVersion(cap.bodyId, split.id)),
+                                                        .target(BodyVersion(base.bodyId, split.id)), .profile(layout.id)], to: history)
+        let rear = try XCTUnwrap(history.current.versions[BodyVersion(base.bodyId, holes.id)])
+        let sheet = try await ShopDrawingSheet.prepare(for: rear, named: "Clamp Base", sectionFraction: 0.5,
+                                                        in: history.current, geometry: service)
+        let entries = sheet.holes.filter { $0.id == holes.id }
+        XCTAssertEqual(entries.count, 1)
+        let pair = try XCTUnwrap(entries.first)
+        XCTAssertNil(pair.issue, pair.issue ?? "")
+        XCTAssertEqual(pair.lines, ["2× Entry Ø4.5 mm", "Sketch Plane Hole"])
+        XCTAssertEqual(pair.entranceRadius, 2.25, accuracy: 1e-6)
+        XCTAssertEqual(pair.centers.count, 2)
+        for (center, point) in zip(pair.centers.sorted { $0.world.y < $1.world.y }, points) {
+            assertDistance(center.world, SIMD3(point.x, point.y, 0), accuracy: 1e-6)
+            XCTAssertNotNil(sheet.visibleEntries[.top]?[center.id])
+        }
+    }
+
     @MainActor func testSketchSeatDrawingsMeasureEachStockAtItsActualEntryPlane() async throws {
         let history = makeHistory(geometry: geometry)
         let flush = try await plate("Flush", x: 0, z: -6, thickness: 6, in: history)

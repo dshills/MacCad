@@ -2937,10 +2937,11 @@ public final class GeometryService: Sendable {
         }
     }
 
-    public func contains(_ location: SIMD3<Double>, onPlanarFace face: String, of solid: Solid) async throws -> Bool {
+    public func contains(_ location: SIMD3<Double>, onPlanarFace face: String, of solid: Solid,
+                         meshOrdinal: UInt32? = nil) async throws -> Bool {
         try await runWithCString(face) { name in
             var contains: Int32 = 0
-            try Self.check(mcg_planar_face_contains(solid.pointer, name, MCGPoint(location), &contains))
+            try Self.check(mcg_planar_face_contains(solid.pointer, name, meshOrdinal ?? 0, MCGPoint(location), &contains))
             return contains != 0
         }
     }

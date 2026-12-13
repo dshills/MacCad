@@ -392,7 +392,8 @@ MCGStatus mcg_projection_boundary_edges(const MCGShape *shape, const char *faceK
 // Endpoints follow the edge's traversal on the oriented face.
 MCGStatus mcg_face_hinge(const MCGShape *shape, const char *faceKey, const char *edgeKey,
                          MCGPoint *start, MCGPoint *end, MCGPoint *normal);
-MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, MCGPoint location, int32_t *contains);
+MCGStatus mcg_planar_face_contains(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
+                                   MCGPoint location, int32_t *contains);
 MCGStatus mcg_closest_point_on_planar_face(const MCGShape *shape, const char *key, MCGPoint location, MCGPoint *out);
 MCGStatus mcg_shell(const MCGShape *target, const char *openingKey, MCGFrame sourceFrame,
                     double thickness, const char *seed, MCGShape **out);

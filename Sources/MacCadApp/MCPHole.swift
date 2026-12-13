@@ -30,7 +30,7 @@ extension MacCadMCP {
             "kind": choice(HolePreset.Kind.allCases.map(\.rawValue))
         ], requiring: ["size", "kind"])
         let formulas = modelingObject(Dictionary(uniqueKeysWithValues: holeFormulaFields.keys.map { ($0, string) }), requiring: [])
-        return tool("hole", "Preview a native Hole on a face or from a sketch plane. Choose diameter or preset. Either placement accepts an optional entrance of type counterbore (diameter and depth) or countersink (diameter and included angleDegrees). Bind formulas with entranceDiameter, entranceDepth or entranceAngle. Sketch-plane holes use ordered targets or captureTargets and blind or throughAll depth. The cutter starts once at the sketch plane, including any air gaps in the seat and blind depth. Face holes use the selected face's body and may specify additionalTargets. Lengths use millimeters, angles use degrees. Apply or cancel the returned modeling plan.",
+        return tool("hole", "Preview a native Hole on a face or from a sketch plane. Choose diameter or preset. A socketHeadClearance preset supplies the shaft diameter and matching counterbore from the hardware catalog. Omit diameter, entrance and their formulas for this preset. Other holes accept an optional entrance of type counterbore (diameter and depth) or countersink (diameter and included angleDegrees). Bind formulas with entranceDiameter, entranceDepth or entranceAngle. Sketch-plane holes use ordered targets or captureTargets and blind or throughAll depth. The cutter starts once at the sketch plane, including any air gaps in the seat and blind depth. Face holes use the selected face's body and may specify additionalTargets. Lengths use millimeters, angles use degrees. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "placement": placement, "depth": depth, "diameter": number, "preset": preset,
                      "targets": stocks, "captureTargets": boolean, "additionalTargets": stocks,
                      "entrance": entrance, "pattern": cutPatternSelector,
@@ -186,11 +186,17 @@ extension MacCadMCP {
         let omissions: [HolePatternPosition] = try args.optional("omittedPositions") ?? []
         guard Set(omissions).count == omissions.count else { throw MCPFailure("Omit each hole pattern position at most once.") }
         return try .init(diameter: diameter, preset: preset, depth: depth, end: end, endOffset: offset,
-                         drillPointAngle: drillPoint, entrance: holeEntrance(args), pattern: cutPattern(args),
+                         drillPointAngle: drillPoint, entrance: holeEntrance(args, preset: preset), pattern: cutPattern(args),
                          omissions: Set(omissions))
     }
 
-    private func holeEntrance(_ args: Arguments) throws -> HoleParameters.Entrance {
+    private func holeEntrance(_ args: Arguments, preset: HolePreset?) throws -> HoleParameters.Entrance {
+        if let seat = preset?.socketHeadEntrance {
+            guard args.values["entrance"] == nil else {
+                throw MCPFailure("Omit entrance for socketHeadClearance. The catalog supplies the counterbore.")
+            }
+            return seat
+        }
         guard args.values["entrance"] != nil else { return .standard }
         let entry = Arguments(values: try args.object("entrance"))
         switch try entry.required("type") as String {

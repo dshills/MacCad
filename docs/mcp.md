@@ -1329,7 +1329,7 @@ Equal pitches keep the end dimension available for later edits. To use a single 
 
 ### Match fasteners and holes
 
-Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.
+Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, [matching counterbore](#fit-a-socket-head), socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.
 
 Use the returned `size` key with `maccad_socket_head_fastener`, a Hole `preset` or a Thread. This example creates one blank on the XY plane. The underside of its head sits at Z = 0 and the shank extends along −Z.
 
@@ -1344,6 +1344,41 @@ Use the returned `size` key with `maccad_socket_head_fastener`, a Hole `preset` 
 Supply `length` in mm, optionally with `lengthFormula`. To change a saved blank's size or length, pass its feature ID as `replace` and omit `componentID`. Resend the formula to keep it. A literal length alone replaces the formula. Apply or cancel the plan after reviewing `size`, `lengthMM` and `bodyID`. The smooth blank supports clearance checks. Use [Thread](#model-a-thread-from-a-cylindrical-wall) to add helical geometry.
 
 In [Vela](../Examples/README.md#37-vela-hardware-rail), change `grip` to 24 mm and compare the measured gaps with half the difference between `clearanceMM` and `nominalDiameterMM`.
+
+#### Fit a socket head
+
+Open a copy of [Marfik Clamp](../Examples/README.md#190-marfik-clamp). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `lift` from 0 mm to 12 mm and apply the ready plan. One M6 fastener rises to reveal the counterbore. The other three stay flush. Reset `lift` to 0 mm to seat the head between Z = 11 mm and Z = 17 mm.
+
+Pass `{"size":"m6"}` to `maccad_hardware_catalog`. The [socket-head clearance preset](solid-modeling.md#fit-a-socket-head) links three dimensions to the selected size.
+
+| Catalog field | M6 | Purpose |
+| --- | ---: | --- |
+| `clearanceMM` | 6.6 mm | Through diameter for the 6 mm shank |
+| `socketHeadCounterboreDiameterMM` | 10.6 mm | Seat diameter for the 10 mm head |
+| `socketHeadCounterboreDepthMM` | 6 mm | Seat depth equal to the head height |
+
+Both the head and shank have **0.3 mm radial clearance**. Use `preset: {"size":"m6","kind":"socketHeadClearance"}` with `maccad_hole`. Omit `diameter`, `entrance` and their formulas. To control the seat separately, use `kind: "clearance"` with a custom `entrance`.
+
+In an empty document, pass these steps to `maccad_preview_plan`. The plate spans Z = −4 to 6 mm, so the seat floor lies at Z = 0 where the fastener blank starts. The center hole uses the plate face. The right hole uses [sketch-plane capture](#drill-seats-from-a-sketch-plane). The left point stays undrilled.
+
+```json
+[
+  {"command":"maccad_create_sketch","as":"outline","arguments":{
+    "plane":"XY","shape":"rectangle","origin":[-24,-12],"width":48,"height":24,"offset":-4}},
+  {"command":"maccad_extrude","as":"plate","arguments":{"sketch":"$outline","distance":10}},
+  {"command":"maccad_hole","arguments":{
+    "placement":{"type":"face","origin":"faceCentroid","face":{"body":"$plate.bodyID","cap":"end"},"center":[0,0]},
+    "preset":{"size":"m6","kind":"socketHeadClearance"},"depth":{"type":"throughAll"}}},
+  {"command":"maccad_create_sketch_geometry","as":"layout","arguments":{"plane":"XY","offset":6,"entities":[
+    {"id":"right","type":"point","position":[14,0]},{"id":"left","type":"point","position":[-14,0]}]}},
+  {"command":"maccad_hole","arguments":{
+    "placement":{"type":"sketchPlane","sketch":"$layout","direction":"reverse","centers":["$layout.entityIDs.right"]},
+    "captureTargets":true,"preset":{"size":"m6","kind":"socketHeadClearance"},"depth":{"type":"throughAll"}}},
+  {"command":"maccad_socket_head_fastener","arguments":{"size":"m6","length":28}}
+]
+```
+
+Apply the plan. Call `maccad_measure` with `kind: "clearance"`, the plate ID as `body` and the fastener ID as `otherBody`. Expect zero `distanceMM` at the seat floor and zero `overlapMM3`. The minimum distance measures the face contact. The radial clearance is half the difference between each opening and its matching fastener diameter.
 
 ### Model a thread from a cylindrical wall
 
@@ -1960,7 +1995,7 @@ In [Delphinus](../Examples/README.md#68-delphinus-float-gauge), call `maccad_mea
 - For a sketch-plane Hole, pass `placement` with `type: "sketchPlane"`, the layout `sketch`, and ordered `centers` as point, circle, or arc entity IDs. Use `direction: "normal"` or `"reverse"`, and pass ordered `targets` or set `captureTargets: true`. Choose Blind or Through All drilling and optionally [add a counterbore or countersink](#drill-seats-from-a-sketch-plane).
 - For a face Hole, pass `placement` with `type: "face"`, a planar `face` selector, and one placement method. Use `center: [x, y]`, a `layout` object with `sketch` and `centers`, or a `pitchCircle` with `diameter` and `seedAngleDegrees` on a circular pattern. The center uses the frame from `maccad_get_planar_face`. Set `origin: "faceCentroid"` for centroid-relative coordinates. For stacked stock, use ordered `additionalTargets`.
 
-Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Both placements accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
+Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Both placements accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. The [`socketHeadClearance` preset](#fit-a-socket-head) supplies its own counterbore. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
 
 For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
 

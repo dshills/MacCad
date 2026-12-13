@@ -262,9 +262,20 @@ Try [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Change `
 
 ### Use a fastener hole size
 
-In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). The preset uses its catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.
+In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). Both presets use the catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.
 
 Choose **Custom Diameter** to keep the current size as a free dimension, or type or scrub the diameter to switch to Custom as you edit. A drawing adds the preset name when MacCad verifies that the Hole cut the matching bore and that the bore is still present. The ordinary dimension and entrance callouts remain available for geometry with uncertain preset attribution.
+
+### Fit a socket head
+
+Try [Marfik Clamp](../Examples/README.md#190-marfik-clamp). Set `lift` to **12 mm** to raise one screw out of its counterbore. The three other screw heads stay flush with the cap.
+
+1. Choose a planar face or a layout sketch on the surface where the top of the head should sit. Start **Hole** and choose **M6** in **Hole Size**.
+2. Set **Preset Type → Socket Head Clearance**. MacCad gives the head and shank the same radial clearance and uses the catalog head height as the seat depth. For M6, that produces a **Ø6.6 mm** shaft hole and a **Ø10.6 mm** counterbore **6 mm** deep. Both leave **0.30 mm** per side around the matching blank.
+3. Choose **Through All** or a **Blind** depth beyond the seat. For stacked plates, check the stock list. A sketch plane above the first plate consumes some of the seat depth.
+4. **Preview** and **Apply**. Changing **Hole Size** later updates both diameters and the seat depth. Use **Customize Counterbore** to keep the current values and edit the seat separately.
+
+These dimensions describe a nominal fit to [MacCad’s socket-head blank](#insert-a-socket-head-fastener-blank). Check the actual hardware and required tolerances before machining. See [socket-head clearance through MCP](mcp.md#fit-a-socket-head).
 
 ## Insert a socket-head fastener blank
 

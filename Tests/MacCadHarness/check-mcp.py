@@ -260,6 +260,7 @@ def check(client, scratch):
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
+    check_socket_clearance(client, scratch)
     check_spur_gear(client, scratch)
     check_helical_gears(client, scratch)
     check_herringbone_gears(client, scratch)
@@ -3999,6 +4000,65 @@ def check_hardware(client, scratch):
     saved = client.call("open_document", path=path)
     assert check(saved, m3, 16) == body
     client.call("close_document", document=saved["id"])
+
+
+def check_socket_clearance(client, scratch):
+    rows = client.call("hardware_catalog")["items"]
+    for row in rows:
+        clearance = row["clearanceMM"] - row["nominalDiameterMM"]
+        assert math.isclose(row["socketHeadCounterboreDiameterMM"], row["headDiameterMM"] + clearance)
+        assert row["socketHeadCounterboreDepthMM"] == row["headHeightMM"]
+    m6 = next(row for row in rows if row["size"] == "m6")
+    assert m6["clearanceMM"] == 6.6 and m6["socketHeadCounterboreDiameterMM"] == 10.6 and m6["socketHeadCounterboreDepthMM"] == 6
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    preset = dict(size="m6", kind="socketHeadClearance")
+    drill = dict(preset=preset, depth=dict(type="throughAll"))
+    steps = [
+        {"command": "maccad_create_sketch", "as": "outline",
+         "arguments": dict(plane="XY", shape="rectangle", origin=[-24, -12], width=48, height=24, offset=-4)},
+        {"command": "maccad_extrude", "as": "plate", "arguments": dict(sketch="$outline", distance=10)},
+        {"command": "maccad_hole", "arguments": dict(drill, placement=dict(type="face", origin="faceCentroid",
+            face=dict(body="$plate.bodyID", cap="end"), center=[0, 0]))},
+        {"command": "maccad_create_sketch_geometry", "as": "layout", "arguments": dict(plane="XY", offset=6,
+            entities=[dict(id="right", type="point", position=[14, 0]), dict(id="left", type="point", position=[-14, 0])])},
+        {"command": "maccad_hole", "arguments": dict(drill, captureTargets=True,
+            placement=dict(type="sketchPlane", sketch="$layout", direction="reverse", centers=["$layout.entityIDs.right"]))},
+        {"command": "maccad_socket_head_fastener", "arguments": dict(size="m6", length=28)},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, plate, face, layout, captured, bolt = plan["results"]
+    assert captured["targetVersions"] == [dict(bodyID=plate["bodyID"], featureID=face["featureID"])]
+    model = call("apply_plan", planId=plan["planId"])
+    placement = dict(type="sketchPlane", sketch=layout["featureID"], direction="reverse", centers=[layout["entityIDs"]["left"]])
+    for override in [dict(diameter=6.6), dict(entrance=dict(type="standard")),
+                     dict(entrance=dict(type="counterbore", diameter=10.6, depth=6)),
+                     dict(formulas=dict(diameter="7 mm")), dict(formulas=dict(entranceDiameter="12 mm")),
+                     dict(formulas=dict(entranceDepth="5 mm")), dict(depth=dict(type="blind", distance=6))]:
+        trial = call("hole", revision=model["revision"], placement=placement, captureTargets=True, **dict(drill, **override))
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    path = str(scratch / "Flush socket head.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    assert opened["bodies"] == model["bodies"]
+    holes = [f["parameters"] for f in call("get_model")["manifest"]["features"] if f["type"] == "hole"]
+    assert len(holes) == 2
+    for hole in holes:
+        assert hole["preset"] == preset and hole["diameter"] == 6.6
+        assert hole["entrance"] == "counterbore" and hole["entranceDiameter"] == 10.6 and hole["entranceDepth"] == 6
+    bodies = {b["id"]: b for b in opened["bodies"]}
+    stock, screw = bodies[plate["bodyID"]], bodies[bolt["bodyID"]]
+    removed = 2 * math.pi * (5.3**2 * 6 + 3.3**2 * 4)
+    assert math.isclose(stock["volumeMM3"], 48 * 24 * 10 - removed, abs_tol=1e-5)
+    assert math.isclose(stock["maximumMM"][2], screw["maximumMM"][2], abs_tol=1e-6)
+    contact = call("measure", kind="clearance", body=stock["id"], otherBody=screw["id"])
+    assert contact["distanceMM"] < 1e-6 and contact["overlapMM3"] < 1e-6
+    call("close_document")
 
 
 def check_spur_gear(client, scratch):

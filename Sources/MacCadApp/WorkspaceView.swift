@@ -5158,6 +5158,22 @@ private struct ModelingInspectorView: View {
                     }
                 }
             } else if !fromSketch && hole.depthKind == .toFace { sweepEndFaceFields }
+            holeEntranceFields(hole, fromSketch: fromSketch)
+        }
+    }
+
+    @ViewBuilder private func holeEntranceFields(_ hole: HoleCommandDraft, fromSketch: Bool) -> some View {
+        let unit = document.unit
+        if let preset = hole.preset, case .counterbore(let diameter, let depth)? = preset.socketHeadEntrance {
+            VStack(alignment: .leading, spacing: 5) {
+                LabeledContent("Counterbore diameter", value: unit.formatEditableLength(diameter))
+                LabeledContent("Counterbore depth", value: unit.formatEditableLength(depth))
+                Button("Customize Counterbore") {
+                    document.setHolePreset(HolePreset(size: preset.size, kind: .clearance))
+                }
+                .help("Switch to Clearance and edit the counterbore without changing its current dimensions.")
+            }.monospacedDigit()
+        } else {
             enumPicker("Entrance", selection: holeField(hole, \.entrance))
             if hole.entrance != .standard {
                 labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
@@ -5170,11 +5186,11 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Countersink depth", value: unit.formatEditableLength(depth)).font(.caption).monospacedDigit()
                     }
                 }
-                if fromSketch {
-                    Text("The seat starts at the sketch plane. Any air gap counts toward seat depth, even with Through All.")
-                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
-                }
             }
+        }
+        if fromSketch && hole.entrance != .standard {
+            Text("The seat starts at the sketch plane. Any air gap counts toward seat depth, even with Through All.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -39,6 +39,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/README.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
 - Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/README.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
 - Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies. Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
+- Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/README.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
 
 ## Check a planetary drive
 

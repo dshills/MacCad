@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Fit a screw flush in a split clamp | [Raise Marfik’s front screw](#190-marfik-clamp) | [Socket Head Clearance](../docs/solid-modeling.md#fit-a-socket-head) |
 | Drill two plates from a shared layout | [Widen Sulafat’s seats](#189-sulafat-lens-mount) | [Sketch-plane entrances](../docs/solid-modeling.md#drill-from-a-sketch-plane) |
 | Fit a square tab into a milled pocket | [Change Talitha’s cutter](#188-talitha-tab-fixture) | [Dogbone Pocket](../docs/sketching.md#cut-a-dogbone-pocket) |
 | Turn a shaft key and both slots | [Rotate the key in Celaeno](#187-celaeno-keyed-rotor) | [Key angle](../docs/sketching.md#turn-a-keyway) |
@@ -2386,3 +2387,13 @@ Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutt
 | [![Sulafat iris and scalloped faceplate](screenshots/189-sulafat.png)](screenshots/189-sulafat.png) | [![Enlarged counterbores and countersinks on the faceplate](screenshots/189-sulafat-13.png)](screenshots/189-sulafat-13.png) |
 
 Open a copy and recall **Lens**. In **Model → Parameters…**, change `seat_diameter` from **10 mm** to **13 mm**, then choose **Preview** and **Apply**. The alternating seats around the iris widen together. Compare the shop drawings of **Faceplate** and **Backplate**. The faceplate has six counterbores **4 mm** deep and six **90°** countersinks. All twelve entries on the blue backplate stay at **Ø6 mm**.
+
+### 190 Marfik Clamp
+
+[Editable clamp](190%20Marfik%20Clamp.maccad) · [Socket Head Clearance](../docs/solid-modeling.md#fit-a-socket-head) · [MCP](../docs/mcp.md#fit-a-socket-head)
+
+| Four M6 screws seated | Front screw raised 12 mm |
+| --- | --- |
+| [![Blue bearing clamp with flush steel screws](screenshots/190-marfik.png)](screenshots/190-marfik.png) | [![Front screw lifted out of the counterbore](screenshots/190-marfik-lift.png)](screenshots/190-marfik-lift.png) |
+
+Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lift` from **0 mm** to **12 mm**, then **Preview** and **Apply**. Measure **Lift screw** against **Cap**. Seated contact changes to a **0.30 mm** radial gap. The other three heads stay flush. Inspect **M6 socket head seats** to see the **Ø6.6 mm** shaft hole and **Ø10.6 × 6 mm** counterbore.

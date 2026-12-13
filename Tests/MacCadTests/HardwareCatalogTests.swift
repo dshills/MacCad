@@ -6,6 +6,89 @@ import XCTest
 @testable import MacCadCore
 
 final class HardwareCatalogTests: XCTestCase {
+    func testSocketHeadClearanceMatchesEveryCatalogFastener() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        for size in HolePreset.Size.allCases {
+            let preset = HolePreset(size: size, kind: .socketHeadClearance)
+            let shaft = HolePreset(size: size, kind: .clearance)
+            XCTAssertNil(shaft.socketHeadEntrance)
+            XCTAssertNil(HolePreset(size: size, kind: .tapDrill).socketHeadEntrance)
+            XCTAssertEqual(preset.diameter, shaft.diameter)
+            let entrance = try XCTUnwrap(preset.socketHeadEntrance)
+            guard case .counterbore(let diameter, let depth) = entrance else { return XCTFail(size.label) }
+            XCTAssertEqual(depth, size.socketHead.height)
+            XCTAssertEqual(diameter - size.socketHead.diameter, shaft.diameter - size.nominalDiameter, accuracy: 1e-12)
+            XCTAssertGreaterThan(diameter, size.socketHead.diameter)
+            let hole = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: preset.diameter,
+                                          depth: .throughAll, entrance: entrance, preset: preset)
+            XCTAssertEqual(try decoder.decode(HoleParameters.self, from: encoder.encode(hole)), hole)
+        }
+    }
+
+    func testSocketHeadClearanceRejectsStaleSeatsAndLockedExpressions() throws {
+        let preset = HolePreset(size: .m4, kind: .socketHeadClearance)
+        func hole(_ entrance: HoleParameters.Entrance, depth: Double = 12) throws -> HoleParameters {
+            try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: preset.diameter,
+                               depth: .blind(depth), entrance: entrance, preset: preset)
+        }
+        let seat = try XCTUnwrap(preset.socketHeadEntrance)
+        XCTAssertThrowsError(try hole(.standard))
+        XCTAssertThrowsError(try hole(.countersink(diameter: 7.5, angle: .pi / 2)))
+        XCTAssertThrowsError(try hole(.counterbore(diameter: 7, depth: 4)))
+        XCTAssertThrowsError(try hole(.counterbore(diameter: 7.5, depth: 4.1)))
+        XCTAssertThrowsError(try hole(seat, depth: 4))
+        let valid = try hole(seat)
+        let data = try JSONEncoder().encode(valid)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for field in ["diameter", "entranceDiameter", "entranceDepth"] {
+            var changed = record
+            changed[field] = try XCTUnwrap(record[field] as? Double) + 0.1
+            let stale = try JSONSerialization.data(withJSONObject: changed)
+            XCTAssertThrowsError(try JSONDecoder().decode(HoleParameters.self, from: stale), field)
+        }
+        let parameters = Feature.Parameters.hole(valid)
+        // Even expressions that happen to match today would become stale on a size change.
+        let driven: [(ModelInputError.Field, String)] = [(.diameter, "4.5 mm"), (.entranceDiameter, "7.5 mm"), (.entranceDepth, "4 mm")]
+        for (field, text) in driven {
+            let expression = FeatureExpression(field: field, formula: try ParameterFormula(text, unit: .mm))
+            XCTAssertThrowsError(try parameters.resolving([expression], parameters: [:])) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [field])
+            }
+        }
+        let blind = FeatureExpression(field: .blindDepth, formula: try ParameterFormula("8 mm", unit: .mm))
+        XCTAssertEqual(try parameters.resolving([blind], parameters: [:]), .hole(try hole(seat, depth: 8)))
+    }
+
+    @MainActor func testSocketHeadClearancePlateReplaysAndChangesSize() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
+        let top = try await stock.topFace(at: 12, geometry: service)
+        func hole(_ size: HolePreset.Size) throws -> HoleParameters {
+            let preset = HolePreset(size: size, kind: .socketHeadClearance)
+            return try HoleParameters(frame: top.frame, center: local(SIMD3(20, 20, 12), on: top.frame),
+                                      diameter: preset.diameter, depth: .throughAll,
+                                      entrance: XCTUnwrap(preset.socketHeadEntrance), preset: preset)
+        }
+        let feature = try await add(.hole(hole(.m6)), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        func verify(_ part: PartEvaluation, shaft: Double, seat: Double, depth: Double) throws {
+            let body = try XCTUnwrap(part.versions[BodyVersion(stock.id, feature.id)])
+            let removed = Double.pi / 4 * (seat * seat * depth + shaft * shaft * (12 - depth))
+            XCTAssertEqual(stock.scene.properties.volume - body.scene.properties.volume, removed, accuracy: 1e-6)
+            let mesh = body.scene.mesh
+            for (z, diameter) in [(12.0, seat), (12 - depth, seat), (12 - depth, shaft), (0.0, shaft)] {
+                XCTAssertTrue(mesh.circularEdges.contains {
+                    abs(mesh.origin.z + $0.center.z - z) < 1e-7 && abs(2 * $0.radius - diameter) < 1e-7
+                }, "Missing Ø\(diameter) rim at \(z) mm.")
+            }
+        }
+        try verify(history.current, shaft: 6.6, seat: 10.6, depth: 6)
+        let inch = try hole(.uncQuarter20)
+        try await editFeature(feature.id, in: history, checkDownstream: true) { $0.parameters = .hole(inch) }
+        let replay = try await roundTrip(history, named: "Flush socket head.maccad")
+        XCTAssertEqual(replay.package.manifest.features.last?.parameters, .hole(inch))
+        try verify(replay, shaft: 7.14375, seat: 10.31875, depth: 6.35)
+    }
+
     func testCatalogPreservesExactMetricAndUnifiedUnitsAndStrictHoleWire() throws {
         let metric = HolePreset(size: .m3, kind: .clearance)
         let unc = HolePreset(size: .uncQuarter20, kind: .tapDrill)

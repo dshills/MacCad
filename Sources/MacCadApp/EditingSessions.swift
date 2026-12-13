@@ -1803,7 +1803,13 @@ struct ModelCommand: Equatable {
     mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
         guard let current = hole, current.preset != preset else { return }
         if let preset {
-            fields.formulas[.diameter] = nil
+            let driven: [ModelInputError.Field] = preset.socketHeadEntrance == nil
+                ? [.diameter] : [.diameter, .entranceDiameter, .entranceDepth, .entranceAngle]
+            for field in driven {
+                fields.formulas[field] = nil
+                hole?.fields.formulas[field] = nil
+            }
+            hole?.fields.reset(driven)
             hole?.applyPreset(preset, unit: unit)
         } else { clearHolePreset() }
     }
@@ -2902,8 +2908,13 @@ struct ModelCommand: Equatable {
             return v
         }
         guard let shaft = value(.diameter) else { return nil }
-        let entrance = hole.entrance == .standard ? nil : value(.entranceDiameter).flatMap {
-            HoleParameters.acceptsEntranceDiameter($0, forShaft: shaft) ? $0 : nil
+        let entrance: Double?
+        if case .counterbore(let diameter, _)? = hole.preset?.socketHeadEntrance {
+            entrance = diameter
+        } else {
+            entrance = hole.entrance == .standard ? nil : value(.entranceDiameter).flatMap {
+                HoleParameters.acceptsEntranceDiameter($0, forShaft: shaft) ? $0 : nil
+            }
         }
         if hole.usesSketchCenters {
             guard let sketchCenters, !sketchCenters.isEmpty else { return nil }
@@ -3236,6 +3247,8 @@ struct ModelNumericInput {
 
     init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm,
           sweepSection: SweepWallSection? = nil, pathPitchLimit: Double? = nil) {
+        if command.hole?.preset?.socketHeadEntrance != nil,
+           field == .entranceDiameter || field == .entranceDepth || field == .entranceAngle { return nil }
         if command.kind == .helicalCoil {
             typealias Coil = HelicalCoilParameters
             func valid(_ value: Double?, in range: ClosedRange<Double>) -> Double? {
@@ -3685,9 +3698,16 @@ struct HoleCommandDraft: Equatable {
     }
 
     fileprivate mutating func applyPreset(_ preset: HolePreset, unit: LengthUnit) {
+        if case .counterbore(let diameter, let depth)? = preset.socketHeadEntrance {
+            entrance = .counterbore
+            fields.setLoaded(diameter, for: .entranceDiameter, unit: unit)
+            fields.setLoaded(depth, for: .entranceDepth, unit: unit)
+            fields.setLoaded(.pi / 2, for: .entranceAngle, ofAngle: true, unit: unit)
+        } else if self.preset?.socketHeadEntrance != nil && preset.kind == .tapDrill {
+            entrance = .standard
+        }
         self.preset = preset
-        fields.formulas[.diameter] = nil
-        fields.reset([.diameter]); fields.setLoaded(preset.diameter, for: .diameter, unit: unit)
+        fields.setLoaded(preset.diameter, for: .diameter, unit: unit)
     }
 
     fileprivate mutating func clearPreset() {
@@ -3758,12 +3778,17 @@ struct HoleCommandDraft: Equatable {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
         case .throughAll: .throughAll; case .toFace: .toFace
         }
-        let entrance: HoleParameters.Entrance = switch self.entrance {
-        case .standard: .standard
-        case .counterbore: .counterbore(diameter: try dimensionValue(.entranceDiameter, unit: unit),
-                                        depth: try dimensionValue(.entranceDepth, unit: unit))
-        case .countersink: .countersink(diameter: try dimensionValue(.entranceDiameter, unit: unit),
-                                        angle: try dimensionValue(.entranceAngle, unit: unit))
+        let entrance: HoleParameters.Entrance
+        if let linked = preset?.socketHeadEntrance {
+            entrance = linked
+        } else {
+            entrance = switch self.entrance {
+            case .standard: .standard
+            case .counterbore: .counterbore(diameter: try dimensionValue(.entranceDiameter, unit: unit),
+                                            depth: try dimensionValue(.entranceDepth, unit: unit))
+            case .countersink: .countersink(diameter: try dimensionValue(.entranceDiameter, unit: unit),
+                                            angle: try dimensionValue(.entranceAngle, unit: unit))
+            }
         }
         let diameter = try preset?.diameter ?? dimensionValue(.diameter, unit: unit)
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
