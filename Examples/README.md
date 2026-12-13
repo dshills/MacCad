@@ -1128,4 +1128,14 @@ Change **Parameters → reel_wall** to **6 mm**. All six hubs grow from Ø20 to 
 
 On a Mac with ray tracing, recall **Direct light** in **Saved Views**. Raise **Color Bounce** to **100%**, or recall **Color bounce**. Look at the pale rings around the brass inserts. Their tint changes with the surrounding metal.
 
+### 95 Pictor Sample Dial
+
+[Editable assembly](95%20Pictor%20Sample%20Dial.maccad) · [Solid appearance](../docs/solid-modeling.md#solid-appearance) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| Cyan selector | Gold selector |
+| --- | --- |
+| [![Twelve colored knobs around a cyan selector](screenshots/95-pictor-cyan.png)](screenshots/95-pictor-cyan.png) | [![The same dial with a gold selector](screenshots/95-pictor-gold.png)](screenshots/95-pictor-gold.png) |
+
+Select **Selector**, the wide cyan ring at the center. Choose **Custom Finish…**, enter **#FFA811**, set **Metallic** to **90%** and **Roughness** to **27%**, then **Apply**. Recall **Spectrum** in Saved Views. Only the center ring turns gold. Undo restores cyan.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -253,7 +253,9 @@ final class StudioRenderTests: XCTestCase {
         camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
         let size = CGSize(width: 160, height: 128)
         var pixels: [BodyAppearancePreset: SIMD4<UInt8>] = [:]
-        for material in BodyAppearancePreset.allCases where material != .default {
+        let crimson = BodyAppearancePreset.custom(try BodyFinish(hex: "#E01D28", metallic: 0.1, roughness: 0.86))
+        let gloss = BodyAppearancePreset.custom(try BodyFinish(hex: "#E01D28", metallic: 0.94, roughness: 0.03))
+        for material in BodyAppearancePreset.allCases + [crimson, gloss] where material != .default {
             let body = ViewportPNG.Body(mesh: scene.mesh, preset: material)
             let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size,
                                                  studio: StudioSettings.Preset.showcase.settings)
@@ -266,6 +268,9 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(brass.y, copper.y)
         XCTAssertGreaterThan(blue.z, blue.x)
         XCTAssertLessThan(rubber.y, try XCTUnwrap(pixels[.castIron]).y)
+        let red = try XCTUnwrap(pixels[crimson])
+        XCTAssertGreaterThan(red.x, red.z)
+        XCTAssertNotEqual(pixels[crimson], pixels[gloss])
         XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
         XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
     }

@@ -222,6 +222,7 @@ def check(client, scratch):
     check_punch_grids(client, scratch)
     check_sheet_windows(client, scratch)
     check_bend_radii(client, scratch)
+    check_custom_finish(client, scratch)
     check_multi_shell(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
@@ -2076,6 +2077,47 @@ def check_bend_radii(client, scratch):
     call("close_document")
     doc = client.call("open_document", path=str(path))["id"]
     assert table()["bends"][1]["usesAllowance"] and table()["bends"][1]["allowance"] == 5
+    call("close_document")
+
+
+def check_custom_finish(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def finish():
+        return call("get_model")["manifest"]["bodies"][0].get("appearance")
+
+    steps = [{"command": "maccad_create_sketch", "as": "sk",
+              "arguments": dict(plane="XY", shape="rectangle", width=24, height=16)},
+             {"command": "maccad_extrude", "arguments": dict(sketch="$sk", distance=4)}]
+    plan = wait_for_plan(client, doc, edit("preview_plan", steps=steps), "ready")
+    stock = call("apply_plan", planId=plan["planId"])["bodies"][0]
+    body = stock["id"]
+    tint = dict(hex="#ffa811", metallic=0.9, roughness=0.27)
+    edit("set_body", body=body, appearance="steel", customFinish=tint, error=True)
+    edit("set_body", body=body, customFinish=dict(tint, hex="gold"), error=True)
+    assert finish() is None
+    plan = wait_for_plan(client, doc, edit("preview_plan", steps=[
+        dict(command="maccad_set_body", arguments=dict(body=body, customFinish=tint))]), "ready")
+    assert finish() is None
+    changed = call("apply_plan", planId=plan["planId"])["bodies"][0]
+    assert changed["volumeMM3"] == stock["volumeMM3"]
+    expected = dict(tint, hex="#FFA811")
+    assert finish() == expected
+    edit("history", action="undo")
+    assert finish() is None
+    edit("history", action="redo")
+    assert finish() == expected
+    path = str(scratch / "Gold sample.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    assert finish() == expected
     call("close_document")
 
 

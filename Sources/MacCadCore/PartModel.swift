@@ -3060,9 +3060,75 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public enum BodyAppearancePreset: String, CaseIterable, Codable, Sendable {
+public struct BodyFinish: Hashable, Codable, Sendable {
+    /// Opaque sRGB in #RRGGBB form. Material response is independent of color.
+    public let hex: String
+    public let metallic, roughness: Double
+
+    public init(hex: String, metallic: Double, roughness: Double) throws {
+        guard hex.utf8.count == 7, hex.first == "#", hex.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+            throw SketchError.invalid("Enter a color such as #E85D28.")
+        }
+        guard (0...1).contains(metallic), (0.01...1).contains(roughness) else {
+            throw SketchError.invalid("Use metallic from 0 to 1 and roughness from 0.01 to 1.")
+        }
+        self.hex = hex.uppercased()
+        self.metallic = metallic
+        self.roughness = roughness
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness"])
+        try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"))
+    }
+
+    public var rgb: SIMD3<Float> {
+        let bits = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        return SIMD3(Float(bits >> 16), Float((bits >> 8) & 255), Float(bits & 255)) / 255
+    }
+}
+
+public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case `default`, plastic, steel, aluminum
     case brushedAluminum, polishedSteel, anodizedBlue, brass, copper, castIron, rubber
+    case custom(BodyFinish)
+
+    // Keep the existing strings for the fixed palette. Custom finishes
+    // travel with the body and need no external palette.
+    public static let allCases: [Self] = [.default, .plastic, .steel, .aluminum, .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber]
+
+    public var rawValue: String {
+        switch self {
+        case .default: "default"
+        case .plastic: "plastic"
+        case .steel: "steel"
+        case .aluminum: "aluminum"
+        case .brushedAluminum: "brushedAluminum"
+        case .polishedSteel: "polishedSteel"
+        case .anodizedBlue: "anodizedBlue"
+        case .brass: "brass"
+        case .copper: "copper"
+        case .castIron: "castIron"
+        case .rubber: "rubber"
+        case .custom: "custom"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let name = try? value.decode(String.self) {
+            guard let preset = Self.allCases.first(where: { $0.rawValue == name }) else {
+                throw SketchError.invalid("Choose a known appearance or supply a custom finish.")
+            }
+            self = preset
+        } else { self = .custom(try value.decode(BodyFinish.self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        if case .custom(let finish) = self { try value.encode(finish) }
+        else { try value.encode(rawValue) }
+    }
 }
 
 public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {

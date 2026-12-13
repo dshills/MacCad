@@ -134,6 +134,10 @@ All three reports screen authored fitted walls, fit clearances, unmodified extru
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
 
+Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
+
+Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
+
 New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance outputs start with the source body's appearance. Each copy keeps its own setting after that. Editing the source finish later leaves existing copies alone. Temporarily removing a pattern row or hiding a split half preserves its finish for when it returns. **Default** still shows the original model or STEP color.
 
 ## Drill a hole or bolt circle

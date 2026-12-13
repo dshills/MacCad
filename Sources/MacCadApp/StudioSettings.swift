@@ -242,6 +242,7 @@ extension BodyAppearancePreset {
         case .polishedSteel: "Polished Steel"
         case .anodizedBlue: "Anodized Blue"
         case .castIron: "Cast Iron"
+        case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
     }
@@ -260,6 +261,7 @@ extension BodyAppearancePreset {
         case .copper: (SIMD3(0.94, 0.53, 0.34), 0.95, 0.27)
         case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)
+        case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }
     }
 }

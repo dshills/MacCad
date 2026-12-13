@@ -4137,3 +4137,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Diffuse color bounce
 
 - Reopen [Caph](../../Examples/README.md#94-caph-light-wells), recall both Studio views and export at HD. Confirm a 35 mm radius in both and a change in bounce strength from 0% to 100%. The matte rings should pick up the well colors. Check that a clipped wall contributes no tint.
+
+## Custom body finishes
+
+- Try [Pictor](../../Examples/README.md#95-pictor-sample-dial). Check that an incomplete hex value disables Apply, a valid value previews in the viewport, and Cancel restores cyan. Repeat and apply. Check single-step Undo and Redo, then save and reopen to confirm the three settings and the Studio image.

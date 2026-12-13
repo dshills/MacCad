@@ -173,7 +173,7 @@ enum PartLibraryThumbnail {
         case .plastic: SIMD3(0.32, 0.61, 0.94)
         case .steel: SIMD3(0.55, 0.65, 0.76)
         case .aluminum: SIMD3(0.85, 0.89, 0.92)
-        case .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber:
+        case .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber, .custom:
             SIMD3<Double>(preset.surface?.color ?? SIMD3(repeating: 0.5))
         case .default:
             if let color = body.rgba, color.count >= 3 {

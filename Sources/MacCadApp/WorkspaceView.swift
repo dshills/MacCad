@@ -2154,14 +2154,7 @@ struct WorkspaceView: View {
                     }.font(.caption)
                 }
             }
-            Picker("Appearance", selection: Binding(get: { document.bodyAppearance(for: body.id) },
-                                                       set: { document.setBodyAppearance($0, for: body.id) })) {
-                ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
-                    Text(preset.displayName).tag(preset)
-                }
-            }
-            .disabled(!document.canStartFeature)
-            .help("Set the finish shown in the shaded viewport")
+            BodyFinishInspector(document: document, bodyID: body.id).id(body.id)
             subshapeSelection(body, kind: subshape)
             HStack {
                 Button("Measure", action: document.measure).disabled(document.editing)
@@ -2481,6 +2474,103 @@ struct WorkspaceView: View {
 
     private var unitPicker: some View {
         enumPicker("Units", selection: Binding(get: { document.unit }, set: { document.setUnits($0) })).disabled(document.editing)
+    }
+}
+
+private struct BodyFinishInspector: View {
+    @ObservedObject var document: SceneDocument
+    let bodyID: CADID
+    @State private var editing = false
+    @State private var hex = ""
+    @State private var metallic = 0.0
+    @State private var roughness = 0.3
+
+    private var current: BodyAppearancePreset { document.bodyAppearance(for: bodyID) }
+    private var finish: BodyFinish? {
+        try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness)
+    }
+
+    private func setColor(_ r: Double, _ g: Double, _ b: Double) {
+        func channel(_ c: Double) -> Int { Int((min(1, max(0, c)) * 255).rounded()) }
+        hex = String(format: "#%02X%02X%02X", channel(r), channel(g), channel(b))
+    }
+
+    private func start() {
+        if case .custom(let saved) = current {
+            hex = saved.hex
+            metallic = saved.metallic
+            roughness = saved.roughness
+        } else {
+            let (color, metal, rough) = current.surface ?? (SIMD3<Float>(repeating: 0.7), 0.22, 0.32)
+            setColor(Double(color.x), Double(color.y), Double(color.z))
+            metallic = Double(metal)
+            roughness = Double(rough)
+        }
+        editing = true
+    }
+
+    private func preview(_ finish: BodyFinish?) {
+        if let finish { document.finishPreview = (bodyID, finish) }
+        else if document.finishPreview?.body == bodyID { document.finishPreview = nil }
+    }
+
+    private var color: Binding<Color> {
+        Binding(get: {
+            let rgb = finish?.rgb ?? .zero
+            return Color(.sRGB, red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+        }, set: { value in
+            guard let rgb = NSColor(value).usingColorSpace(.sRGB) else { return }
+            setColor(rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
+        })
+    }
+
+    private func slider(_ name: String, _ value: Binding<Double>, minimum: Double) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(name)
+                Spacer()
+                Text(value.wrappedValue.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+            }
+            Slider(value: value, in: minimum...1, step: 0.01).accessibilityLabel(name)
+        }
+    }
+
+    var body: some View {
+        Picker("Appearance", selection: Binding(get: { current }, set: { document.setBodyAppearance($0, for: bodyID) })) {
+            ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
+                Text(preset.displayName).tag(preset)
+            }
+            if case .custom = current { Text(current.displayName).tag(current) }
+        }
+        .disabled(!document.canStartFeature)
+        .help("Set the finish shown in the shaded viewport")
+        Button("Custom Finish…", systemImage: "paintpalette", action: start)
+            .disabled(!document.canStartFeature)
+            .popover(isPresented: $editing) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Custom Finish").font(.headline)
+                    HStack {
+                        ColorPicker("Color", selection: color, supportsOpacity: false)
+                        TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
+                    }
+                    if finish == nil { Text("Use six digits, such as #E85D28.").foregroundStyle(.red).font(.caption) }
+                    slider("Metallic", $metallic, minimum: 0)
+                    slider("Roughness", $roughness, minimum: 0.01)
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { preview(nil); editing = false }.keyboardShortcut(.cancelAction)
+                        Button("Apply") {
+                            preview(nil)
+                            if let finish { document.setBodyAppearance(.custom(finish), for: bodyID) }
+                            editing = false
+                        }.keyboardShortcut(.defaultAction).disabled(finish == nil || !document.canStartFeature)
+                    }
+                }
+                .padding().frame(width: 266)
+                .onAppear { preview(finish) }
+                .onChange(of: finish) { if editing { preview(finish) } }
+                .onDisappear { preview(nil) }
+            }
     }
 }
 

@@ -2370,6 +2370,9 @@ final class SceneDocument: ObservableObject {
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
+    // Only the live viewport reads this draft. Saving and exporting use committed finishes.
+    @Published var finishPreview: (body: CADID, finish: BodyFinish)?
+
     var viewportAppearancePresets: [CADID: BodyAppearancePreset] {
         Dictionary(uniqueKeysWithValues: displayPart.package.manifest.bodies.compactMap { body in
             body.appearance == .default ? nil : (body.id, body.appearance)

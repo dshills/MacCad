@@ -45,7 +45,11 @@ struct WorkflowRecording {
             var args: Object = ["body": body.id.description]
             if body.name != prior.name { args["name"] = body.name }
             if body.visible != prior.visible { args["visible"] = body.visible }
-            if body.appearance != prior.appearance { args["appearance"] = body.appearance.rawValue }
+            if body.appearance != prior.appearance {
+                if case .custom(let finish) = body.appearance {
+                    args["customFinish"] = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness] as Object
+                } else { args["appearance"] = body.appearance.rawValue }
+            }
             try edited.add(.setBody, args)
         }
         for feature in after.features where before.sketchVisibility[feature.id.description] != after.sketchVisibility[feature.id.description] {

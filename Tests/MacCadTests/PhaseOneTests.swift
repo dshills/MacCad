@@ -2012,7 +2012,16 @@ final class PhaseOneTests: XCTestCase {
         viewport.update(increasedContrast: false, light: false)
         let uploads = viewport.meshUploadCount
         XCTAssertGreaterThan(uploads, 0)
-        for preset in [BodyAppearancePreset.plastic, .steel, .aluminum, .default] {
+        let trial = try BodyFinish(hex: "#FFA811", metallic: 0.9, roughness: 0.27)
+        document.finishPreview = (body.id, trial)
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertEqual(viewport.displayedFinishes[0], .custom(trial))
+        XCTAssertEqual(document.bodyAppearance(for: body.id), .default)
+        document.finishPreview = nil
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertNil(viewport.displayedFinishes[0])
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
+        for preset in [BodyAppearancePreset.plastic, .steel, .aluminum, .custom(trial), .default] {
             document.setBodyAppearance(preset, for: body.id)
             viewport.update(increasedContrast: false, light: false)
             XCTAssertEqual(viewport.meshUploadCount, uploads)

@@ -23152,7 +23152,15 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(wire["appearance"] as? String, preset.rawValue)
             XCTAssertEqual(try decoder.decode(BodyRecord.self, from: data), finished)
         }
-        for invalid in ["chrome", "Steel", 2, NSNull()] as [Any] {
+        let finish = try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1)
+        XCTAssertEqual(finish.hex, "#FF0080")
+        XCTAssertEqual(finish.rgb, SIMD3<Float>(1, 0, 128.0 / 255))
+        XCTAssertThrowsError(try BodyFinish(hex: "#FF0080", metallic: .nan, roughness: 1))
+        for invalid in ["chrome", "Steel", "custom", 2, NSNull(),
+                        ["hex": "#12345g", "metallic": 1, "roughness": 0.1],
+                        ["hex": "#ABCDE0", "metallic": 1, "roughness": 0],
+                        ["hex": "#ABCDE0", "metallic": -1, "roughness": 1],
+                        ["hex": "#ABCDE0", "metallic": 0.5, "roughness": 0.6, "extra": true]] as [Any] {
             var wire = oldWire
             wire["appearance"] = invalid
             let data = try JSONSerialization.data(withJSONObject: wire)
@@ -23190,7 +23198,8 @@ final class PhaseThreeTests: XCTestCase {
         history.redo()
         XCTAssertEqual(appearance(of: stock.id, in: history.current), .steel)
 
-        XCTAssertTrue(try history.setBodyAppearance(.aluminum, for: originalImport.id))
+        let custom = BodyAppearancePreset.custom(try BodyFinish(hex: "#2299BE", metallic: 0.61, roughness: 0.23))
+        XCTAssertTrue(try history.setBodyAppearance(custom, for: originalImport.id))
         XCTAssertEqual(history.current.versions[importedVersion]?.rgba, color)
         XCTAssertTrue(history.current.versions[importedVersion]?.scene.solid === originalImport.scene.solid)
         try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 12)) }
@@ -23198,7 +23207,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(replayed.active[stock.id], stock.version)
         XCTAssertEqual(replayed.versions[stock.version]?.scene.properties.maximum.z, 12)
         XCTAssertEqual(appearance(of: stock.id, in: replayed), .steel)
-        XCTAssertEqual(appearance(of: originalImport.id, in: replayed), .aluminum)
+        XCTAssertEqual(appearance(of: originalImport.id, in: replayed), custom)
         XCTAssertEqual(replayed.versions[importedVersion]?.rgba, color)
         XCTAssertTrue(try history.setBodyAppearance(.default, for: originalImport.id))
         XCTAssertEqual(appearance(of: originalImport.id, in: history.current), .default)

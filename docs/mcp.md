@@ -859,6 +859,14 @@ Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `directio
 
 To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.
 
+For a custom finish, omit `appearance` and send `customFinish` with an opaque sRGB `hex`, `metallic` from 0 to 1 and `roughness` from 0.01 to 1. This plan step changes the [Pictor selector](../Examples/README.md#95-pictor-sample-dial) to gold. Substitute the body ID for `Selector` from `maccad_get_model`.
+
+```json
+{"command":"maccad_set_body","arguments":{"body":"<selector ID>","customFinish":{"hex":"#FFA811","metallic":0.9,"roughness":0.27}}}
+```
+
+Read the result in `manifest.bodies[].appearance`. A custom finish returns the three fields together, a preset returns its name, and Default omits the field.
+
 Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.
 
 ~~~json

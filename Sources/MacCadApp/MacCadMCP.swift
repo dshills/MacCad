@@ -29,6 +29,10 @@ struct MacCadMCP {
                                             "diameter": sheetDimension, "kind": punchKind, "centerDistance": sheetDimension, "rotationDegrees": sheetDimension,
                                             "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
                                            requiring: ["run", "along", "across", "diameter"])
+    static let customFinish = modelingObject([
+        "hex": string, "metallic": ["type": "number", "minimum": 0, "maximum": 1] as Object,
+        "roughness": ["type": "number", "minimum": 0.01, "maximum": 1] as Object
+    ], requiring: ["hex", "metallic", "roughness"])
     static let coordinates: Object = ["type": "array", "items": number]
 
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
@@ -191,9 +195,9 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset.",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit.",
+        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose appearance or customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1).",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
-              "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue))], requiring: ["revision", "body"]),
+              "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish], requiring: ["revision", "body"]),
         tool("set_sketch_visibility", "Show or hide a finished sketch in Solid.",
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
@@ -1238,9 +1242,14 @@ struct MacCadMCP {
             bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
             let record = package.manifest.bodies[index]
+            let appearance: BodyAppearancePreset
+            if let finish: BodyFinish = try args.optional("customFinish") {
+                guard args.values["appearance"] == nil else { throw MCPFailure("Choose a preset or a custom finish.") }
+                appearance = .custom(finish)
+            } else { appearance = try args.optional("appearance") ?? record.appearance }
             package.manifest.bodies[index] = try BodyRecord(id: body.id, name: args.optional("name") ?? record.name,
                                                           visible: args.optional("visible") ?? record.visible,
-                                                          appearance: args.optional("appearance") ?? record.appearance)
+                                                          appearance: appearance)
         case "maccad_set_sketch_visibility":
             let sketch: CADID = try args.required("sketch")
             guard package.manifest.features.contains(where: {

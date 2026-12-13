@@ -198,6 +198,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedBodyTranslations: [SIMD3<Double>] = []
     private(set) var meshUploadCount = 0
     var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
+    var displayedFinishes: [Int: BodyAppearancePreset] { renderer.bodyAppearance.presets }
+    private var committedFinishes: [Int: BodyAppearancePreset] = [:]
+    private var previewedBody: CADID?
     private var displayedHoleSelectionGuide = false
     private var displayedGeneration: UUID?, displayedInterference: UUID?
     private var displayedPicks: [SceneDocument.Pick] = [], displayedInspectedEdge: SceneDocument.Pick?
@@ -577,6 +580,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
                     highlighted.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
                 })
+                committedFinishes = visiblePresets
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
                                                 changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { highlighted.contains($0.id) }),
@@ -594,6 +598,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             }
             displayedGeneration = document.viewportGeneration
             displayedRefinements = refinementIDs
+        }
+        // Slider edits only affect shading. Avoid rebuilding geometry or the sketch paths.
+        if let draft = document.finishPreview {
+            if rebuild || previewedBody != draft.body { renderer.bodyAppearance.presets = committedFinishes }
+            if let index = displayedBodies.firstIndex(where: { $0.id == draft.body }) {
+                renderer.bodyAppearance.presets[index] = .custom(draft.finish)
+            }
+            previewedBody = draft.body
+        } else if previewedBody != nil {
+            renderer.bodyAppearance.presets = committedFinishes
+            previewedBody = nil
         }
         var bodyOffsets = exploded ? document.explodedPreviewOffsets : [:]
         var rotation: ViewportRenderer.BodyRotation?, rotatedBodies: Set<CADID> = []
@@ -634,7 +649,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let picks: [SceneDocument.Pick] = if exploded || renderingFailed { [] }
             else if showsDirectPlacement && document.componentPlacementVisual == nil {
                 document.viewportSubshapePicks + document.componentAlignmentHighlights
-            } else { document.viewportSubshapePicks }
+            } else if let previewedBody { document.viewportSubshapePicks.filter { $0.version.bodyId != previewedBody } }
+            else { document.viewportSubshapePicks }
         let inspectedEdge = exploded || renderingFailed ? nil : document.edgeInspection?.pick
         if rebuild || picks != displayedPicks || inspectedEdge != displayedInspectedEdge {
             do {
