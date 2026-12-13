@@ -969,6 +969,37 @@ Expect a volume of **3,670.48 mm³**. Set `wallThickness` to 2.75 for **6,888.31
 
 See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
 
+#### Sweep a return bend or a major arc
+
+Use a single `arc` with signed `sweepDegrees` for a 180° return or a turn past 180°. Positive angles turn counterclockwise in the sketch plane and negative angles turn clockwise. The arc must be at least 0.001 mm long and turn less than 360° in either direction. Leave clearance between the ends and make the bend radius larger than the section's inward reach. Use a `circle` for a full loop.
+
+To make a U-shaped return, replace the elbow example's route entities with this array. Both lines meet the semicircle tangentially. Keep `startSegment` on `run` to trace all three curves.
+
+```json
+[
+  {"id":"run","type":"line","start":[0,0],"end":[20,0]},
+  {"id":"bend","type":"arc","center":[20,10],"radius":10,"startAngleDegrees":-90,"sweepDegrees":180},
+  {"id":"out","type":"line","start":[20,20],"end":[0,20]}
+]
+```
+
+For a 270° tube, pass these steps to `maccad_preview_plan`. The section has a 6 mm outside diameter and a 1 mm wall. Expect about 1,110.33 mm³ of material and an end face centered at [60, −15, 0] mm.
+
+```json
+[
+  {"command":"maccad_create_sketch_geometry","as":"route","arguments":{"plane":"XY","entities":[
+    {"id":"arc","type":"arc","center":[60,0],"radius":15,"startAngleDegrees":0,"sweepDegrees":270}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"tube","arguments":{
+    "pathNormal":{"path":"$route","segment":"$route.entityIDs.arc","position":"start"},
+    "entities":[{"id":"outside","type":"circle","center":[0,0],"radius":3}]}},
+  {"command":"maccad_sweep","arguments":{
+    "section":"$tube","path":"$route","segments":["$route.entityIDs.arc"],"wallThickness":1}}
+]
+```
+
+To reverse the turn after applying the plan, retrieve the route sketch from `maccad_get_model` and copy its full feature record. The native arc stores `sweep` in **radians**. Change the arc's `sweep` in `parameters.entities` to `-4.71238898038469` for −270°. Send the edited record to `maccad_edit_feature` with `action: "replace"`, the route sketch's `featureID` and the current revision. Keep all IDs unchanged. The end face moves to [60, 15, 0] mm while the volume stays the same. Use `maccad_get_topology` with `kind: "face"` and `"filter":{"surface":"plane","nearPointMM":[60,15,0],"withinMM":0.001}` to find it.
+
 ### Draft faces before Shell
 
 Open a copy of the [rounded enclosure](../Examples/README.md#taper-the-walls-on-example-04). Read `maccad_get_model` and find the body ID, the **Enclosure Blank** feature ID and the **Open-Top Shell** feature ID.

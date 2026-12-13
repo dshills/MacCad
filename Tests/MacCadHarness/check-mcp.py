@@ -199,6 +199,7 @@ def check(client, scratch):
     check_geometry_measurements(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
+    check_major_arc_sweep(client, scratch)
     check_sweep_wall_placement(client, scratch)
     check_thin_extrude(client, scratch)
     check_thin_revolve(client, scratch)
@@ -396,6 +397,64 @@ def check_sweep(client, scratch):
     reopened = client.call("open_document", path=dest)
     assert reopened["bodies"] == changed["bodies"]
     client.call("close_document", document=reopened["id"])
+
+
+def check_major_arc_sweep(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def section(path, segment):
+        return dict(pathNormal=dict(path=f"${path}", segment=f"${path}.entityIDs.{segment}", position="start"),
+                    entities=[dict(id="outside", type="circle", center=[0, 0], radius=3)])
+
+    bend = [dict(id="lead", type="line", start=[0, 0], end=[20, 0]),
+            dict(id="turn", type="arc", center=[20, 10], radius=10, startAngleDegrees=-90, sweepDegrees=180),
+            dict(id="out", type="line", start=[20, 20], end=[0, 20])]
+    major = dict(id="arc", type="arc", center=[60, 0], radius=15, startAngleDegrees=0, sweepDegrees=270)
+    steps = [
+        {"command": "maccad_create_sketch_geometry", "as": "track", "arguments": dict(plane="XY", entities=bend)},
+        {"command": "maccad_create_sketch_geometry", "as": "rod", "arguments": section("track", "lead")},
+        {"command": "maccad_sweep", "arguments": dict(section="$rod", path="$track", startSegment="$track.entityIDs.lead")},
+        {"command": "maccad_create_sketch_geometry", "as": "route", "arguments": dict(plane="XY", entities=[major])},
+        {"command": "maccad_create_sketch_geometry", "as": "tube", "arguments": section("route", "arc")},
+        {"command": "maccad_sweep", "arguments": dict(section="$tube", path="$route", segments=["$route.entityIDs.arc"],
+                                                      wallThickness=1)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    track, _, rod, route, _, tube = plan["results"]
+    assert rod["segments"] == [track["entityIDs"][e["id"]] for e in bend] and not rod["closesAtStation"]
+    (solid,) = rod["bodies"]
+    assert math.isclose(solid["volumeMM3"], 9 * math.pi * (40 + 10 * math.pi), rel_tol=1e-6)
+    assert_body_bounds(solid, [0, -3, -3], [33, 23, 3], tolerance=1e-6)
+    applied = call("apply_plan", planId=plan["planId"])
+
+    def check_tube(result, degrees, end):
+        body = next(b for b in result["bodies"] if b["id"] == tube["bodyID"])
+        assert body["featureID"] == tube["featureID"] and body["solidCount"] == 1
+        assert math.isclose(body["volumeMM3"], 5 * math.pi * 15 * math.radians(abs(degrees)), rel_tol=1e-6)
+        cap = call("get_topology", body=body["id"], kind="face", expectedCount=1,
+                   filter=dict(surface="plane", nearPointMM=end, withinMM=1e-5))
+        return cap["references"][0]
+
+    # The two 270° sweeps have the same volume and bounding box. Their end faces distinguish direction.
+    end_cap = check_tube(applied, 270, [60, -15, 0])
+    feature = next(f for f in call("get_model")["manifest"]["features"] if f["id"] == route["id"])
+    (arc,) = feature["parameters"]["entities"]
+    assert arc["id"] == route["entityIDs"]["arc"]
+    for degrees, end in [(-180, [45, 0, 0]), (-270, [60, 15, 0])]:
+        arc["sweep"] = math.radians(degrees)
+        applied = call("edit_feature", revision=applied["revision"], action="replace", featureID=feature["id"], feature=feature)
+        assert check_tube(applied, degrees, end) == end_cap
+    arc["sweep"] = 2 * math.pi
+    call("edit_feature", revision=applied["revision"], action="replace", featureID=feature["id"], feature=feature, error=True)
+    path = str(scratch / "Major arc sweeps.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    assert check_tube(saved, -270, [60, 15, 0]) == end_cap
+    call("close_document")
 
 
 def check_sweep_wall_placement(client, scratch):

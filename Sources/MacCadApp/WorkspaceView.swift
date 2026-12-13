@@ -4388,7 +4388,11 @@ private struct ModelingInspectorView: View {
         else if draft.closesAtStation { "Closed loop · Needs repair" }
         else if count == 1 { "1 segment in route" }
         else { "\(count) segments in route" }
-        let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { ($1.id, "Segment \($0 + 1) · \($1.curve.kind.rawValue.capitalized)") })
+        let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { index, entity in
+            var label = "Segment \(index + 1) · \(entity.curve.kind.rawValue.capitalized)"
+            if case .arc(_, _, _, let angle) = entity.curve { label += " \(Dimensions.formatAngle(angle))°" }
+            return (entity.id, label)
+        })
         let unavailable = draft.pathEntities.filter { labels[$0] == nil }
         let replacements = draft.replacementOptions(from: options).compactMap { candidate in
             labels[candidate.id].map { (id: candidate.id, label: $0) }

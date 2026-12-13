@@ -1322,10 +1322,18 @@ Use **Inspect Section** on the highlighted station to frame its source sketch fa
 
 ## Sweep a solid, tube, or duct
 
-1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, rounded rectangle or convex polygon centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
+1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, rounded rectangle or convex polygon centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Use a circle for a full turn, or an arc for any smaller bend that leaves the end faces distinct.
 2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other section sketches, choose the **Path sketch** and **Start segment**. **Connected Path** traces up to 16 tangent segments and identifies a closed loop. **Look at Section** faces the cross-section at the start.
 3. Choose **New Body** for a separate solid, **Join** to add material along the route, or **Cut** to mill a groove or channel. For Join and Cut, choose the **Target** body by name or pick it in the viewport. The preview reports the added or removed volume. Apply keeps the target's identity, and the result follows edits to both sketches.
 4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. A rounded duct also needs room for its inside corner radius. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
+
+### Sweep around a half turn or longer bend
+
+Sketch a single arc for the entire bend. Use a 180° turn for a U-shaped return or a 270° turn to wrap a pipe around three sides of a housing. Sweep accepts either direction. For a full turn, sketch a circle. For a straight inlet or outlet, make the line tangent at the joint and use **Connected Path**.
+
+Keep the outside of the section clear of the center of curvature. On a long bend, also check that the outlet clears the inlet and that the end faces stay distinct along the inside wall. For an open tube, turn on **Hollow tube** in Sweep. The separate [Shell](#open-a-curved-elbow) operation for opening the side of an existing hollow bend still requires a turn under 180°.
+
+In [Elnath Cooling Plate](../Examples/README.md#155-elnath-cooling-plate) each pipe follows one 300° arc. Its section starts partway along the path, so moving the starting position trims the inlet while leaving the far end in place. See [Sweep through MCP](mcp.md#sweep-a-section-along-a-route).
 
 ### Choose which side of the sweep section grows
 

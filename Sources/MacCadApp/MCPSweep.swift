@@ -5,7 +5,7 @@ import simd
 
 extension MacCadMCP {
     static var sweepTool: Tool {
-        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or convex polygon (3 to 16 sides, vertex average at the path start). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. For Join or Cut pass one target. Set wallThickness to the total thickness in mm. Choose wallPlacement inward (default) to hold the exterior, centered to split the wall, or outward to hold the opening. Use replace for the complete definition of a saved sweep on its original stock.",
+        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or convex polygon (3 to 16 sides, vertex average at the path start). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. Path arcs accept signed sweepDegrees including ±180 and ±270. Use a circle for a complete turn. For Join or Cut pass one target. Set wallThickness to the total thickness in mm. Choose wallPlacement inward (default) to hold the exterior, centered to split the wall, or outward to hold the opening. Use replace for the complete definition of a saved sweep on its original stock.",
              ["revision": integer, "section": string, "path": string, "segments": strings, "startSegment": string,
               "mode": choice(ExtrudeParameters.Mode.allCases.map(\.rawValue)), "target": string, "featureID": string,
               "wallThickness": number, "wallPlacement": choice(SweepParameters.WallPlacement.allCases.map(\.rawValue)),

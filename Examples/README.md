@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
 | Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
 | Space copies along a sketch curve | [Add slats around an S bend](#152-alhena-s-curve-conveyor) | [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) |
@@ -1910,3 +1911,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Notice the blue index boss in the gap between the first and last copper contacts.
 2. In **Model → Parameters…**, change `contact_pitch` from **13 mm to 17 mm**. The first contact stays put. The other 19 spread counterclockwise around the track, carrying their silver rivets with them.
 3. Edit **Contact pitch**. On this 60 mm radius, **Seam Gap** falls from **129.99 mm to 53.99 mm**. This is the distance between contact centers along the circle.
+
+### 155 Elnath Cooling Plate
+
+[Editable cooling plate](155%20Elnath%20Cooling%20Plate.maccad) · [Long bends](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)
+
+| 6 mm inlet trim | 54 mm inlet trim |
+| --- | --- |
+| [![Three pipes curving around a bearing on a round plate](screenshots/155-elnath.png)](screenshots/155-elnath.png) | [![Three trimmed pipes with a wider opening and the same fixed collars](screenshots/155-elnath-open.png)](screenshots/155-elnath-open.png) |
+
+1. Open a copy and choose **Top**. Each pipe follows a single **300°** arc. The three outlets line up, while the inlets start 6 mm along the arcs.
+2. In **Model → Parameters…**, change `inlet_trim` from **6 mm to 54 mm**. Each pipe shortens by **48 mm**. The silver bands and the far ends stay fixed.
+3. Compare the openings. The inner inlet moves about **65.5°** around its 42 mm radius, while the outer one moves only **35.3°** around its 78 mm radius.

@@ -6,6 +6,81 @@ import XCTest
 @testable import MacCadCore
 
 final class SweepWallPlacementTests: XCTestCase {
+    func testSignedSemicirclesAndMajorArcsKeepExactSolidAndHollowSections() async throws {
+        let basis = SketchFrame(.xy), radius = 24.0
+        let round = SketchDraft.circleDraft(.zero, radius: 3)
+        let rectangle = try SketchDraft.rectangle(Point2(-3, -4), Point2(3, 4))
+        let cases: [(degrees: Double, profile: SketchDraft, wall: Double?, area: Double, outer: Double)] = [
+            (180, round, nil, 9 * .pi, 27),
+            (-180, rectangle, 1, 48 - 24, 28),
+            (270, round, 1, 5 * .pi, 27),
+            (-270, rectangle, nil, 48, 28),
+            (330, round, nil, 9 * .pi, 27)
+        ]
+        for sample in cases {
+            let sweep = sample.degrees * .pi / 180
+            let arc = SketchEntity(.arc(center: .zero, radius: radius, startAngle: 0, sweep: sweep))
+            let frame = try SketchFrame.perpendicularToPath(arc.curve, at: .start, in: basis)
+            let label = "\(sample.degrees)°"
+            assertDistance(frame.origin, SIMD3(radius, 0, 0), label)
+            assertDistance(frame.normal, SIMD3(0, sweep > 0 ? 1 : -1, 0), label)
+            let parameters = try SweepParameters(pathEntityIds: [arc.id], wallThickness: sample.wall)
+            let solid = try await geometry.sweep(sample.profile.entities, frame: frame, path: [arc],
+                                                 pathFrame: basis, parameters: parameters, id: CADID())
+            let properties = try await geometry.properties(of: solid)
+            let lo = sample.degrees == 180 ? 0 : -sample.outer
+            let hi = sample.degrees == -180 ? 0 : sample.outer
+            assertSolid(properties, volume: sample.area * radius * abs(sweep),
+                        min: SIMD3(-sample.outer, lo, -3), max: SIMD3(sample.outer, hi, 3), label)
+        }
+    }
+
+    @MainActor func testMajorArcSweepFromEndKeepsCapReferencesAcrossEditAndReopen() async throws {
+        let history = makeHistory(), basis = SketchFrame(.xz)
+        let arc = SketchEntity(.arc(center: Point2(3, 11), radius: 20, startAngle: 0, sweep: -3 * .pi / 2))
+        let path = Feature.sketch(SketchDraft(entities: [arc]), on: .xz, offset: 4)
+        let frame = try SketchFrame.perpendicularToPath(arc.curve, at: .end, in: basis.offsetAlongNormal(by: 4))
+        assertDistance(frame.origin, SIMD3(3, -4, 31))
+        assertDistance(frame.normal, SIMD3(-1, 0, 0))
+        let section = Feature(.sketch(.init(frame: frame, draft: .circleDraft(.zero, radius: 3))),
+                              inputs: [.pathNormal(path.id, arc.id, .end)])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: [arc.id], wallThickness: 1)),
+                            inputs: [.profile(section.id), .profile(path.id)])
+        try await append([path, section, sweep], to: history)
+        let original = try firstBody(in: history)
+        let near = try await original.planarFace(normal: SIMD3(1, 0, 0), offset: 3, geometry: geometry)
+        let far = try await original.planarFace(normal: SIMD3(0, 0, 1), offset: 11, geometry: geometry)
+        XCTAssertNotEqual(near, far)
+        let cap = try await geometry.frame(of: near, on: original.scene.solid)
+        let witness = try await add(.sketch(.init(frame: cap, draft: .circleDraft(.zero, radius: 1))),
+                                    inputs: [.face(original.version, near)], to: history)
+
+        // Both end faces become coplanar with the same outward normal at 180°.
+        // They must remain distinct and the dependent sketch must follow the moving one.
+        try await editFeature(path.id, in: history, checkDownstream: true) { feature in
+            guard case .sketch(var p) = feature.parameters else { return XCTFail("Missing arc sketch") }
+            p.entities[0].curve = .arc(center: Point2(3, 11), radius: 20, startAngle: 0, sweep: -.pi)
+            feature.parameters = .sketch(p)
+        }
+        let saved = try await roundTrip(history, named: "Return bend.maccad")
+        assertValid(saved, section.id, sweep.id, witness.id)
+        let placed = try XCTUnwrap(saved.sketches[section.id])
+        assertDistance(placed.frame.origin, SIMD3(-17, -4, 11))
+        assertDistance(placed.frame.normal, SIMD3(0, 0, -1))
+        let body = try XCTUnwrap(saved.versions[original.version])
+        assertSolid(body.scene.properties, volume: 100 * .pi * .pi)
+        XCTAssertEqual(body.scene.mesh.planarFaceKeys.count, 2)
+        for (key, x) in [(near, -17.0), (far, 23.0)] {
+            let plane = try await geometry.plane(ofFace: key, on: body.scene.solid)
+            let (area, center) = try await geometry.measure(body.scene.solid, key: key, kind: .area)
+            assertDistance(plane.normal, SIMD3(0, 0, 1))
+            assertDistance(center, SIMD3(x, -4, 11))
+            XCTAssertEqual(area, 5 * .pi, accuracy: 1e-7)
+            let bore = try await geometry.contains(center, onPlanarFace: key, of: body.scene.solid)
+            XCTAssertFalse(bore)
+        }
+    }
+
     func testWallPlacementRequiresThicknessAndPreservesLegacySweepEncoding() throws {
         let path = [CADID()]
         let prior = try SweepParameters(pathEntityIds: path, wallThickness: 1)
@@ -59,6 +134,45 @@ final class SweepWallPlacementTests: XCTestCase {
                                          pathFrame: .init(.xy), parameters: params, id: CADID())
             XCTFail("The outer wall passes through the center of the path.")
         } catch is GeometryFailure {}
+    }
+
+    func testNearlyCompleteBendKeepsItsInsideRimsDistinct() async throws {
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: 2 * .pi - 2e-5))
+        let frame = try SketchFrame.perpendicularToPath(arc.curve, at: .start, in: .init(.xy))
+        let parameters = try SweepParameters(pathEntityIds: [arc.id])
+        // The centerline gap is 0.0002 mm, but the inside gap shrinks to 0.00002 mm.
+        do {
+            _ = try await geometry.sweep(SketchDraft.circleDraft(.zero, radius: 9).entities,
+                                         frame: frame, path: [arc], pathFrame: .init(.xy),
+                                         parameters: parameters, id: CADID())
+            XCTFail("The two ends would merge along the inside of the bend.")
+        } catch let failure as GeometryFailure {
+            XCTAssertTrue(failure.fields.contains(.path), failure.message)
+        }
+    }
+
+    func testTangentExitOfMajorArcMustClearItsOwnInlet() async throws {
+        let angle = 11 * Double.pi / 6
+        let bend = SketchEntity(.arc(center: .zero, radius: 20, startAngle: 0, sweep: angle))
+        let exit = 20 * Point2(cos(angle), sin(angle))
+        let tail = SketchEntity(.line(exit, exit + 20 * Point2(-sin(angle), cos(angle))))
+        let frame = try SketchFrame.perpendicularToPath(bend.curve, at: .start, in: .init(.xy))
+        let parameters = try SweepParameters(pathEntityIds: [bend.id, tail.id])
+        func volume(radius: Double) async throws -> Double {
+            let profile = SketchDraft.circleDraft(.zero, radius: radius)
+            let solid = try await geometry.sweep(profile.entities, frame: frame, path: [bend, tail],
+                                                 pathFrame: .init(.xy), parameters: parameters, id: CADID())
+            return try await geometry.properties(of: solid).volume
+        }
+        // Both radii fit the bend. The exit line passes just 2.68 mm from the inlet center.
+        let thin = try await volume(radius: 1)
+        XCTAssertEqual(thin, .pi * (20 * angle + 20), accuracy: 1e-5)
+        do {
+            _ = try await volume(radius: 2)
+            XCTFail("The exit crosses the inlet even though the two path segments are adjacent.")
+        } catch let failure as GeometryFailure {
+            XCTAssertTrue(failure.fields.contains(.path), failure.message)
+        }
     }
 }
 

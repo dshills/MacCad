@@ -3765,6 +3765,13 @@ constexpr double sweepSewingTolerance = 3 * tolerance;
 constexpr double splineSweepTolerance = 3e-8;
 constexpr size_t maximumSweepSegments = 16;
 
+// On a partial major bend the radial rims approach each other fastest on
+// the inside of the turn. Leave enough separation to keep them distinct.
+bool sweepRimsTooClose(double turn, double insideRadius) {
+    return turn >= kPi && (kTwoPi - turn <= Precision::Angular()
+        || 2 * insideRadius * std::sin((kTwoPi - turn) / 2) <= sweepSewingTolerance);
+}
+
 enum class SweepSectionKind { circle, rectangle, roundedRectangle, polygon };
 
 constexpr size_t kindIndex(SweepSectionKind kind) { return static_cast<size_t>(kind); }
@@ -3917,11 +3924,16 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
             ? status() : status(MCG_INVALID_INPUT, "Use a spline with a measurable length.", MCG_INPUT_PATH, index + 1);
     } else if (curve.kind == MCG_ARC && localProfilePoint(curve.center) && dimension(curve.radius) && std::isfinite(curve.startAngle)) {
         const double turn = std::abs(curve.sweep);
-        if (!(turn < kPi && turn * curve.radius >= minimumCurvedSpan)) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use nonzero path arcs shorter than 180°.", MCG_INPUT_PATH, index + 1);
+        if (!(turn < kTwoPi && turn * curve.radius >= minimumCurvedSpan)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a path arc at least 0.001 mm long and shorter than 360°.",
+                          MCG_INPUT_PATH, index + 1);
         }
         if (!(curve.radius - sectionRadius > tolerance)) {
             return status(MCG_INVALID_INPUT, sweepBendMessage(kind), MCG_INPUT_PROFILE);
+        }
+        if (sweepRimsTooClose(turn, curve.radius - sectionRadius)) {
+            return status(MCG_INVALID_INPUT, "Leave more room between the arc ends or use a complete circle.",
+                          MCG_INPUT_PATH, index + 1);
         }
         const auto center = plane.pointAt(curve.center);
         auto firstRadial = plane.x * std::cos(curve.startAngle) + plane.y * std::sin(curve.startAngle);
@@ -3941,22 +3953,29 @@ MCGStatus readSweepSegment(const MCGCurve &curve, const SketchPlaneGeometry &pla
                   MCG_INPUT_PATH, index + 1);
 }
 
-struct SweepStrip { TopoDS_Wire boundary; TopoDS_Face face; Bnd_Box bounds; };
+struct SweepStrip {
+    TopoDS_Wire boundary;
+    TopoDS_Face face;
+    Bnd_Box bounds;
+    gp_Pnt interior;
+    size_t source;
+};
 
-SweepStrip sweepStrip(const SweepPathSegment &segment, const gp_Vec &normal, double radius) {
+SweepStrip sweepStrip(const SweepPathSegment &segment, const gp_Vec &normal, double radius, size_t source,
+                      double first = 0, double last = 1) {
     TopoDS_Wire boundary;
     gp_Dir faceNormal(normal);
     if (segment.arc) {
         const auto &axis = *segment.arc;
         const double smallRadius = segment.bendRadius - radius, largeRadius = segment.bendRadius + radius;
-        const auto inner = BRepBuilderAPI_MakeEdge(gp_Circ(axis, smallRadius), 0, segment.turn).Edge();
-        const auto outer = BRepBuilderAPI_MakeEdge(gp_Circ(axis, largeRadius), 0, segment.turn).Edge();
-        const auto startRadial = gp_Vec(axis.XDirection()) * radius;
-        const auto endRadial = segment.endTangent.Crossed(gp_Vec(axis.Direction())) * radius;
-        const auto start = BRepBuilderAPI_MakeEdge(segment.start.Translated(-startRadial),
-                                                   segment.start.Translated(startRadial)).Edge();
-        const auto end = BRepBuilderAPI_MakeEdge(segment.end.Translated(endRadial),
-                                                 segment.end.Translated(-endRadial)).Edge();
+        const double u = first * segment.turn, v = last * segment.turn;
+        const auto inner = BRepBuilderAPI_MakeEdge(gp_Circ(axis, smallRadius), u, v).Edge();
+        const auto outer = BRepBuilderAPI_MakeEdge(gp_Circ(axis, largeRadius), u, v).Edge();
+        const auto startRadial = segment.tangentAt(first).Crossed(gp_Vec(axis.Direction())) * radius;
+        const auto endRadial = segment.tangentAt(last).Crossed(gp_Vec(axis.Direction())) * radius;
+        const auto a = segment.pointAt(first), b = segment.pointAt(last);
+        const auto start = BRepBuilderAPI_MakeEdge(a.Translated(-startRadial), a.Translated(startRadial)).Edge();
+        const auto end = BRepBuilderAPI_MakeEdge(b.Translated(endRadial), b.Translated(-endRadial)).Edge();
         boundary = BRepBuilderAPI_MakeWire(outer, end, TopoDS::Edge(inner.Reversed()), start).Wire();
         faceNormal = axis.Direction();
     } else {
@@ -3965,7 +3984,8 @@ SweepStrip sweepStrip(const SweepPathSegment &segment, const gp_Vec &normal, dou
                                                segment.end.Translated(-halfWidth), segment.start.Translated(-halfWidth),
                                                true).Wire();
     }
-    SweepStrip strip{boundary, BRepBuilderAPI_MakeFace(gp_Pln(segment.start, faceNormal), boundary, true).Face(), {}};
+    SweepStrip strip{boundary, BRepBuilderAPI_MakeFace(gp_Pln(segment.start, faceNormal), boundary, true).Face(),
+                     {}, segment.pointAt((first + last) / 2), source};
     BRepBndLib::AddOptimal(boundary, strip.bounds, false, true);
     strip.bounds.Enlarge(sweepSewingTolerance);
     return strip;
@@ -3973,10 +3993,22 @@ SweepStrip sweepStrip(const SweepPathSegment &segment, const gp_Vec &normal, dou
 
 MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp_Vec &normal, double radius,
                          SweepSectionKind kind, bool closed) {
-    if (segments.size() < 3) { return status(); }
+    if (segments.size() == 1 || (segments.size() == 2 && segments[0].turn < kPi && segments[1].turn < kPi)) {
+        return status();
+    }
     std::vector<SweepStrip> strips;
-    strips.reserve(segments.size());
-    for (const auto &segment : segments) { strips.push_back(sweepStrip(segment, normal, radius)); }
+    strips.reserve(2 * segments.size());
+    for (size_t i = 0; i < segments.size(); ++i) {
+        // Only minor arcs stay on one side of each endpoint's tangent section plane.
+        // Split the clearance strips so we also check the far half against a neighbor.
+        // The actual walls still use one exact surface per original path segment.
+        if (segments[i].turn >= kPi) {
+            strips.push_back(sweepStrip(segments[i], normal, radius, i, 0, 0.5));
+            strips.push_back(sweepStrip(segments[i], normal, radius, i, 0.5, 1));
+        } else {
+            strips.push_back(sweepStrip(segments[i], normal, radius, i));
+        }
+    }
     for (size_t i = 2; i < strips.size(); ++i) {
         for (size_t j = 0; j + 1 < i; ++j) {
             if (closed && j == 0 && i + 1 == strips.size()) { continue; }
@@ -3987,17 +4019,17 @@ MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp
             // in the common path plane, so disjoint strips prove clearance.
             const BRepExtrema_DistShapeShape closest(left.boundary, right.boundary, Precision::Confusion());
             if (!closest.IsDone() || closest.NbSolution() < 1) {
-                return status(MCG_KERNEL_ERROR, "OCCT could not verify clearance between path segments.", MCG_INPUT_PATH, i + 1);
+                return status(MCG_KERNEL_ERROR, "OCCT could not verify clearance between path segments.", MCG_INPUT_PATH, right.source + 1);
             }
             if (closest.Value() <= sweepSewingTolerance
-                || BRepClass_FaceClassifier(left.face, segments[i].pointAt(0.5), tolerance).State() != TopAbs_OUT
-                || BRepClass_FaceClassifier(right.face, segments[j].pointAt(0.5), tolerance).State() != TopAbs_OUT) {
+                || BRepClass_FaceClassifier(left.face, right.interior, tolerance).State() != TopAbs_OUT
+                || BRepClass_FaceClassifier(right.face, left.interior, tolerance).State() != TopAbs_OUT) {
                 constexpr std::array<const char *, 4> sizes{"circle", "rectangle width", "rounded section width", "polygon width"};
                 char message[180];
                 std::snprintf(message, sizeof(message),
                               "Sweep may intersect itself between path segments %zu and %zu. Reduce the %s or separate the path.",
-                              j + 1, i + 1, sizes[kindIndex(kind)]);
-                return status(MCG_INVALID_SHAPE, message, MCG_INPUT_PATH, i + 1);
+                              left.source + 1, right.source + 1, sizes[kindIndex(kind)]);
+                return status(MCG_INVALID_SHAPE, message, MCG_INPUT_PATH, right.source + 1);
             }
         }
     }
@@ -9181,8 +9213,15 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
             const double radial = direct ? oriented : -oriented;
             if (spherical && surface.Sphere().Radius() + radial <= tolerance) { return invalid; }
             if (type == GeomAbs_Cylinder && surface.Cylinder().Radius() + radial <= tolerance) { return invalid; }
-            if (type == GeomAbs_Torus && (surface.Torus().MinorRadius() + radial <= tolerance ||
-                surface.Torus().MinorRadius() + radial >= surface.Torus().MajorRadius() - tolerance)) { return invalid; }
+            if (type == GeomAbs_Torus) {
+                const auto torus = surface.Torus();
+                const double tube = torus.MinorRadius() + radial;
+                if (tube <= tolerance || tube >= torus.MajorRadius() - tolerance) { return invalid; }
+                const double turn = surface.LastUParameter() - surface.FirstUParameter();
+                if (radial > 0 && turn < kTwoPi - Precision::Angular()
+                    && std::abs(surface.LastVParameter() - surface.FirstVParameter() - kTwoPi) <= Precision::Angular()
+                    && sweepRimsTooClose(turn, torus.MajorRadius() - tube)) { return invalid; }
+            }
             if (type == GeomAbs_Cone) {
                 const auto cone = surface.Cone();
                 const double slope = std::sin(cone.SemiAngle());
@@ -12618,7 +12657,11 @@ MCGStatus elbowShell(const MCGShape &stock, const TopoDS_Face &opening, double d
     const auto invalid = status(MCG_INVALID_SHAPE, "Reduce the wall thickness to leave the elbow open between both collars.", MCG_INPUT_AMOUNT);
     const auto original = mapShapes(stock.solid, TopAbs_FACE);
     if (original.Extent() != 4) { return unsupported; }
-    const auto torus = BRepAdaptor_Surface(opening).Torus();
+    const BRepAdaptor_Surface wall(opening);
+    // The two half-space clips below only describe a minor bend. Cap normals
+    // alone cannot distinguish a major arc from its complementary minor arc.
+    if (wall.LastUParameter() - wall.FirstUParameter() >= kPi) { return unsupported; }
+    const auto torus = wall.Torus();
     const auto center = torus.Location();
     const auto axis = torus.Axis().Direction();
     const double major = torus.MajorRadius(), mouth = torus.MinorRadius();
