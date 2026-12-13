@@ -11280,6 +11280,47 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
+// A closed solid bounded entirely by surfaces of revolution about the
+// joint axis is unchanged by rotation. An eccentric hole or radial cut
+// introduces at least one non-invariant wall, regardless of its size.
+MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoint direction, int32_t *invariant) {
+    if (!shape || !invariant) { return status(MCG_INVALID_INPUT, "Choose a solid and rotation axis."); }
+    *invariant = 0;
+    gp_Pnt base;
+    gp_Dir axis;
+    if (!parseOriginNormal(origin, direction, base, axis)) { return status(); }
+    return guarded([&] {
+        constexpr double angular = 1e-13;
+        const auto coaxial = [&](const gp_Ax1 &other) {
+            return axis.IsParallel(other.Direction(), angular)
+                && gp_Vec(base, other.Location()).Crossed(gp_Vec(axis)).Magnitude() <= 1e-9;
+        };
+        int count = 0;
+        for (TopExp_Explorer it(shape->solid, TopAbs_FACE); it.More(); it.Next()) {
+            if (++count > 128) { return status(); }
+            const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+            switch (surface.GetType()) {
+            case GeomAbs_Plane:
+                if (!axis.IsParallel(surface.Plane().Axis().Direction(), angular)) { return status(); }
+                break;
+            case GeomAbs_Cylinder:
+                if (!coaxial(surface.Cylinder().Axis())) { return status(); }
+                break;
+            case GeomAbs_Cone:
+                if (!coaxial(surface.Cone().Axis())) { return status(); }
+                break;
+            case GeomAbs_Torus:
+                if (!coaxial(surface.Torus().Axis())) { return status(); }
+                break;
+            default:
+                return status();
+            }
+        }
+        *invariant = count > 0;
+        return status();
+    });
+}
+
 // Translate a straight extrusion along its own axis. The occupied volume
 // is the trailing cap (including its holes) extended by depth + travel.
 // Reject stepped stock, tapers and cross holes rather than extrapolating

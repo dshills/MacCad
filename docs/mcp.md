@@ -960,6 +960,8 @@ Read `samples` in travel order. Each sample includes a position, `overlaps` with
 
 For a slider, Adaptive can check a continuous extrusion along the travel axis against a fixed obstacle. In [Tucana](../Examples/README.md#65-tucana-linear-stage) use `target: 106` and `minimumClearanceMM: 0.1`. Expect five poses and four verified intervals. At 0.11 mm, expect a shortfall at 6 mm. Quick checks the same five starting poses without verifying the intervals.
 
+For a full turn of [Circinus](../Examples/README.md#66-circinus-rotary-dial), set `target` to the maximum from `maccad_list_motions` and `clearanceBodyID` to the Bezel ID. A 0.19 mm threshold clears the turn. A 0.21 mm threshold fails at zero. Both use millimeters for the gap and radians for the returned joint positions.
+
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 
 ### Preview and save an assembly position

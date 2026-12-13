@@ -1954,6 +1954,14 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func isRotationInvariant(_ body: Solid, about axis: AssemblyAxis) async throws -> Bool {
+        try await run {
+            var invariant: Int32 = 0
+            try Self.check(mcg_rotation_invariant(body.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction), &invariant))
+            return invariant != 0
+        }
+    }
+
     func sliderEnvelope(of moving: Solid, travel: SIMD3<Double>) async throws -> Solid? {
         do {
             return try await run {

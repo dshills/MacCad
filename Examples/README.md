@@ -842,4 +842,14 @@ Set `mid_width` to **48 mm** instead of **12 mm**. The ten aluminum ducts widen 
 
 Open **Model → Assembly Motion…** and set **Traverse** to **106 mm**. With **Minimum gap** at **0.1 mm**, use **Adaptive → Check Travel**. MacCad verifies four intervals over the full 100 mm stroke. Raise the minimum to **0.11 mm**. The gap between **Shuttle** and **Spindle** falls short at the very first pose. For the second image, preview **78 mm**.
 
+### 66 Circinus Rotary Dial
+
+[Editable assembly](66%20Circinus%20Rotary%20Dial.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Dial at 0° | Dial at 60° |
+| --- | --- |
+| [![Perforated blue rotor inside a circular aluminum bezel](screenshots/66-circinus-zero.png)](screenshots/66-circinus-zero.png) | [![Brass needle and blue rotor turned sixty degrees](screenshots/66-circinus-sixty.png)](screenshots/66-circinus-sixty.png) |
+
+Open **Model → Assembly Motion…**. Set **Dial** to **360°**, enter **0.19 mm** for **Minimum gap**, and choose **Bezel** under **Gap against**. Run **Adaptive → Check Travel** to verify all 16 intervals. Try **0.21 mm**. The rotor falls short by 0.01 mm at the start. Preview **60°** to watch the linked needle move while the minute marks stay fixed.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

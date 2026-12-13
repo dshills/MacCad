@@ -4022,3 +4022,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - On a copy of [Tucana](../../Examples/README.md#65-tucana-linear-stage), traverse 6 to 106 mm and back. The spindle fits through the shuttle with 0.1 mm clearance. Verify the whole stroke at 0.1 mm and reject 0.10001 mm. Confirm that the through holes survive the sweep, that the first warning is at the starting pose, and that only Apply changes the document.
 - Check a sleeve moving across its own axis. Decline the straight extrusion shortcut. Keep the thin hidden stop and persistent contact tests to ensure an occupied or uncertain interval cannot be marked clear.
+
+## Concentric rotation
+
+- Verify either a centered stationary ring or a centered rotating ring preserves clearance to a rectangular arm. Reject the symmetry shortcut with the axis displaced by 0.001 mm. Keep the thin off-axis stop regression.
+- On [Circinus](../../Examples/README.md#66-circinus-rotary-dial), check a full turn against Bezel at 0.19 and 0.21 mm. Save at 60°, reopen and verify reverse travel to zero. Check that the needle follows the rotor and the bezel remains stationary.

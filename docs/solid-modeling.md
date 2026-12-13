@@ -332,6 +332,10 @@ For a straight extrusion moving along its axis past a stationary part, Adaptive 
 
 Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set to 106 mm. The shuttle slides along a 20 mm spindle inside a 20.2 mm bore. At a 0.1 mm minimum the four intervals clear. At 0.11 mm the gap already falls short in the starting position.
 
+**Concentric rotation.** A turn preserves the gap between a rotating and stationary body if either body is rotationally symmetric around the motion axis. MacCad recognizes centered circular walls, cones, toroidal faces and end planes normal to the axis. A keyway or off-center hole breaks that symmetry. A translating screw nut still needs its own travel check.
+
+Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
+
 For close approaches MacCad subdivides uncertain intervals within a limited work budget. Contact, complex shapes, unavailable poses or unexpected motion can leave ranges **unresolved**. Open **Sampled Positions** to find them and try a shorter range. An observed overlap proves interference, but its position can be later than the first contact.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.

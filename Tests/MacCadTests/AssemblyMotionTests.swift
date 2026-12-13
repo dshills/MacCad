@@ -282,6 +282,35 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+    @MainActor func testHingeProvesAGapToAConcentricRaceButRejectsAnOffsetAxis() async throws {
+        let service = geometry
+        let (history, arm, _) = try await makeStockHistory(size: Point2(16, 12), origin: Point2(-8, -6),
+                                                          thickness: 2, geometry: service)
+        let rings = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 10.2)),
+                                           SketchEntity(.circle(center: .zero, radius: 14))])
+        let profile = try await add(Feature.sketch(rings), to: history)
+        let turned = try await add(Feature.extrude(profile.id, distance: 3), to: history)
+        let race = try bodyFor(turned.id, in: history)
+        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let offCenter = AssemblyAxis(origin: SIMD3(0.001, 0, 0), direction: axis.direction)
+        let eccentric = try await service.isRotationInvariant(race.scene.solid, about: offCenter)
+        let rectangular = try await service.isRotationInvariant(arm.scene.solid, about: axis)
+        XCTAssertFalse(eccentric)
+        XCTAssertFalse(rectangular)
+        // A corner of the rectangular arm stays at radius 10 throughout the turn.
+        for moving in [arm, race] {
+            let fixed = moving.id == arm.id ? race : arm
+            let samples = try await AssemblyInterference.checkMotion(from: 0, to: 2 * .pi, moving: [moving.id],
+                sampling: .angular, gapRule: .init(minimum: 0.19, bodyID: nil), using: service) { angle in
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: angle, axis: axis.direction), translation: .zero)
+                return ([try await pose.placed(moving, using: service), fixed],
+                        .init(axis: axis, placements: [moving.id: pose], translating: [], axialPosition: 0))
+            }
+            XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .clear)
+            XCTAssertTrue(samples.dropLast().allSatisfy { $0.toNext == .clear })
+        }
+    }
+
     @MainActor func testAdaptiveHingeSubdividesToFindAStopBetweenItsInitialAngles() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),

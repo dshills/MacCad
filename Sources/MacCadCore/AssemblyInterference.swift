@@ -450,6 +450,13 @@ public enum AssemblyInterference {
             let travel = end.axialPosition - axialPosition
             let bounds = zip(bodies, end.bodies).compactMap { sweep($0, $1, delta: delta, travel: travel) }
             guard bounds.count == bodies.count else { return .unresolved }
+            var symmetry: [Int: Bool] = [:]
+            func invariant(_ index: Int) async throws -> Bool {
+                if let known = symmetry[index] { return known }
+                let result = try await geometry.isRotationInvariant(bounds[index].body.solid, about: axis)
+                symmetry[index] = result
+                return result
+            }
             for (index, a) in bounds.enumerated() where a.body.motion != .fixed {
                 var triedSweep = false
                 var envelope: Solid?
@@ -458,6 +465,12 @@ public enum AssemblyInterference {
                     if other < index && b.body.motion != .fixed { continue }
                     let minimumClearance = gapRule.threshold(a.body.version.bodyId, b.body.version.bodyId)
                     guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
+                    // A rotation relative to an invariant body preserves the
+                    // measured endpoint gap. Never apply this to a translating nut.
+                    if a.body.motion == .rotate, b.body.motion == .fixed {
+                        if try await invariant(index) { continue }
+                        if try await invariant(other) { continue }
+                    }
                     // Mesh complexity only limits work. The distance comes from
                     // the native solids, never from the display tessellation.
                     remaining -= 1 + (a.body.indexCount + b.body.indexCount) / 1000
