@@ -257,15 +257,15 @@ struct SheetMetalDraft: Equatable {
                 angleDegrees: read(p.gridAngle, .punchGridAngle(p.id), .angle, p.source.grid?.angle ?? 0))
             return try SheetMetalParameters.Punch(id: p.id, run: p.run,
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
-                across: read(p.across, .punchAcross(p.id), .length, p.source.across),
-                diameter: read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
+                across: p.kind == .notch ? 0 : read(p.across, .punchAcross(p.id), .length, p.source.across),
+                diameter: p.kind == .notch ? 0 : read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
                 centerDistance: p.kind == .slotAlong || p.kind == .slotAcross
                     ? read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter) : nil,
-                windowLength: p.kind == .window
+                windowLength: p.kind == .window || p.kind == .notch
                     ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
-                windowWidth: p.kind == .window
+                windowWidth: p.kind == .window || p.kind == .notch
                     ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring,
-                rotationDegrees: p.kind == .round ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
+                rotationDegrees: p.kind == .round || p.kind == .notch ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
                 skippedPositions: Array(p.skipped), alongFrom: p.alongFrom, acrossFrom: p.acrossFrom)
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
@@ -460,10 +460,10 @@ struct SheetMetalEditor: View {
 
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Holes, Slots, Windows and Hexagons").font(.headline)
+            Text("Punches and Edge Notches").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. Zero turn points a corner along the run.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. Length follows the edge and Width sets the depth.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
@@ -491,14 +491,20 @@ struct SheetMetalEditor: View {
                                         Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
                                         Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
                                         Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
+                                        Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
                                     }.labelsHidden().frame(width: 125)
                                     PunchReferences(punch: $punch)
                                     entry("Along run", $punch.along)
-                                    entry("Across sheet", $punch.across)
-                                    entry(punch.kind == .hexagon ? "Across flats" : (punch.kind == .window ? "Corner diameter" : "Punch diameter"), $punch.diameter)
-                                    if punch.kind == .window {
-                                        entry("Window length", $punch.windowLength)
-                                        entry("Window width", $punch.windowWidth)
+                                    if punch.kind == .notch {
+                                        Text(punch.acrossFrom == .near ? "Near edge" : "Far edge")
+                                        Text("—").foregroundStyle(.secondary)
+                                    } else {
+                                        entry("Across sheet", $punch.across)
+                                        entry(punch.kind == .hexagon ? "Across flats" : (punch.kind == .window ? "Corner diameter" : "Punch diameter"), $punch.diameter)
+                                    }
+                                    if punch.kind == .window || punch.kind == .notch {
+                                        entry(punch.kind == .notch ? "Notch length" : "Window length", $punch.windowLength)
+                                        entry(punch.kind == .notch ? "Notch depth" : "Window width", $punch.windowWidth)
                                     } else {
                                         if punch.kind == .round || punch.kind == .hexagon {
                                             Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
@@ -507,7 +513,7 @@ struct SheetMetalEditor: View {
                                         }
                                         Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                     }
-                                    if punch.kind == .round {
+                                    if punch.kind == .round || punch.kind == .notch {
                                         Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                     } else {
                                         entry("Punch rotation", $punch.rotation)
@@ -574,6 +580,7 @@ struct SheetMetalEditor: View {
                         Text("Ring").tag(true)
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(width: 180)
+                    .disabled(p.kind == .notch && !p.circular)
                     Spacer()
                     if (2...SheetMetalParameters.maxPunches).contains(p.count) {
                         PunchOmissions(punch: punch)
@@ -620,6 +627,7 @@ struct SheetMetalEditor: View {
                             .help("Negative pitch places columns toward the start of the run.")
                         Spacer()
                         Stepper("Rows across  \(p.rows)", value: punch.rows, in: 1...SheetMetalParameters.maxPunches)
+                            .disabled(p.kind == .notch && p.rows == 1)
                         entry("Across pitch", punch.acrossPitch).disabled(p.rows == 1)
                             .help("Negative pitch places rows toward the Y = 0 edge.")
                     }
@@ -628,7 +636,7 @@ struct SheetMetalEditor: View {
                     HStack {
                         Text("Grid angle (°)")
                         entry("Grid angle", punch.gridAngle).frame(width: 104)
-                        Text("Turn the grid around the first center. Set the punch angle separately.")
+                        Text(p.kind == .notch ? "Edge notches use one row at zero degrees." : "Turn the grid around the first center. Set the punch angle separately.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if p.rows > 1 {
@@ -755,7 +763,7 @@ extension SheetMetalParameters {
         }
         let id = CADID()
         // Continue an existing row first. Offer a round hole if there is only a short gap.
-        let preferred = previous?.kind ?? .round
+        let preferred: Punch.Kind = previous?.kind == .notch ? .round : (previous?.kind ?? .round)
         for kind in preferred == .round ? [.round] : [preferred, .round] {
             for point in candidates {
                 let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: kind == .round ? gap : diameter,

@@ -731,6 +731,14 @@ In **Sheet Metal → Punches…**, set **Shape** to **Window** and enter **0** i
 
 The flat DXF uses four lines per sharp window. The [Lyric controller](../Examples/README.md#112-lyric-pad-controller) uses one diameter parameter for all 48 openings. Change it to 8 mm to add four R4 arcs per opening while keeping each opening 15 × 15 mm.
 
+### Cut edge notches
+
+Open **Sheet Metal → Punches…**, add a punch and choose **Edge notch**. Under **From**, select **Near** (Y = 0) or **Far** (Y = sheet width). **Along** locates the center of the mouth. **Span / Length** sets the opening along that edge. **Width** sets how far it cuts into the sheet.
+
+Use **Repeat…** to create one row along the edge. Set a column count and signed pitch, leave the grid angle at zero and skip positions as needed. Keep the corners 0.01 mm from bend tangencies, adjacent cuts and the opposite edge. Length and depth each need at least 0.02 mm.
+
+On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the three cut sides. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
+
 ### Inspect the blank layout
 
 Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.

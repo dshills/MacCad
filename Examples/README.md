@@ -1393,3 +1393,13 @@ Change `duct_wall` from **1.25 to 2.75 mm**. Look at the two outlets facing you.
 | [![Seven teal return ducts arch around a finned feed tube](screenshots/116-bellatrix-arch.png)](screenshots/116-bellatrix-arch.png) | [![Seven eight-sided mouths with thicker rims around the feed](screenshots/116-bellatrix-rims.png)](screenshots/116-bellatrix-rims.png) |
 
 Change `duct_wall` from **1.5 to 4 mm**. In **Top**, inspect the clipped corners of the seven mouths. The opening across the shorter dimension narrows from 29 to 24 mm. In **Section**, cut at **Z = 48 mm**. The wall area of each duct grows from 153.21 to 375.43 mm² while its center stays 83 mm from the shaft axis.
+
+### 117 Aurora Cable Comb
+
+[Editable assembly](117%20Aurora%20Cable%20Comb.maccad) · [Blank SVG](drawings/aurora-comb.svg) · [Flat DXF](drawings/aurora-comb.dxf) · [Cut edge notches](../docs/solid-modeling.md#cut-edge-notches) · [MCP](../docs/mcp.md#cut-notches-along-a-sheet-edge)
+
+| 18 mm depth | 30 mm depth from above |
+| --- | --- |
+| [![Folded blue comb around sixteen color-coded leads](screenshots/117-aurora-comb.png)](screenshots/117-aurora-comb.png) | [![Two rows of deeper notches exposing the orange insulator](screenshots/117-aurora-deep.png)](screenshots/117-aurora-deep.png) |
+
+Change `notch_depth` from **18 to 30 mm**. All 16 notches reach farther toward the center vents while the 12 mm openings stay aligned with the cables. Open **Edge comb → Blank Layout…** and follow the outside cut around both rows. Each notch opens directly onto the sheet edge.

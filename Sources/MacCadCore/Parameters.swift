@@ -649,7 +649,7 @@ extension Feature.Parameters {
                 if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
                 if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
-                if punch.kind == .window { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
+                if punch.kind == .window || punch.kind == .notch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
             }
             return fields
         case .socketHeadFastener: return [(.amount, .length)]

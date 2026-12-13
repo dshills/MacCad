@@ -313,6 +313,49 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertTrue(row.contains(",11.547005384,10.000000000,0.000000000,30.000000000,"))
     }
 
+    @MainActor func testNotchesBreakTheOuterCutAtEachEdgeAndStayAttachedAfterResize() async throws {
+        let sheet = try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [30, 36], bendDegrees: [90], punches: [
+                .init(run: 2, along: 26, across: 0, diameter: 0, kind: .notch, windowLength: 8, windowWidth: 7,
+                      grid: .init(columns: 2, rows: 1, alongPitch: -16)),
+                .init(run: 2, along: 18, across: 0, diameter: 0, kind: .notch, windowLength: 10, windowWidth: 6,
+                      acrossFrom: .far)])
+        let history = makeHistory()
+        let (formed, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        XCTAssertEqual(formed.scene.properties.volume, 2 * (50 * sheet.flatLength - 172), accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.flat = true
+        draft.width = "60"
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Notched blank.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, 2 * (60 * sheet.flatLength - 172), accuracy: 1e-5)
+        XCTAssertEqual(flat.flatPunchCenters.map(\.y), [0, 0, 60])
+        let corners = flat.blankPerimeter
+        XCTAssertEqual(corners.count, 16)
+        let area = corners.indices.reduce(0.0) { sum, i in
+            let a = corners[i], b = corners[(i + 1) % corners.count]
+            return sum + (a.x * b.y - b.x * a.y) / 2
+        }
+        XCTAssertEqual(area, 60 * flat.flatLength - 172, accuracy: 1e-6)
+        let edges = try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities
+        XCTAssertEqual(edges.count, corners.count)
+        for (i, edge) in edges.enumerated() {
+            guard case let .line(a, b) = edge.curve else { return XCTFail("Unexpected arc in notch outline") }
+            XCTAssertLessThan(simd_distance(a, corners[i]), 1e-6)
+            XCTAssertLessThan(simd_distance(b, corners[(i + 1) % corners.count]), 1e-6)
+        }
+        let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: "<polygon").count, 2)
+        XCTAssertFalse(svg.contains("<rect"))
+        draft.punches[0].windowWidth = "55"
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+        draft.punches[0].windowWidth = "7"
+        draft.punches[0].rows = 2
+        draft.punches[0].acrossPitch = "20"
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+    }
+
     @MainActor func testSharpWindowPreservesStraightSidesAndCutsFourLinesAfterUnfolding() async throws {
         let sheet = try SheetMetalParameters(width: 68, thickness: 2, insideRadius: 3, kFactor: 0.5,
             runs: [30, 32, 30], bendDegrees: [90, 90], punches: [

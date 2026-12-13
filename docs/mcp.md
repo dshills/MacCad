@@ -1325,6 +1325,18 @@ Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) o
 {"kind":"window","run":1,"along":14,"across":14,"windowLength":15,"windowWidth":15,"diameter":"corner_dia","grid":{"columns":8,"rows":6,"alongPitch":18,"acrossPitch":18}}
 ```
 
+### Cut notches along a sheet edge
+
+Use `kind: "notch"`, `across: 0` and `diameter: 0`. Set `acrossFrom` to `near` or `far`. The opening is centered at `along`. Set its length along the edge with `windowLength` and depth into the sheet with `windowWidth`. Omit rotation. A single unrotated row can have a signed pitch and skipped columns.
+
+For the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
+
+```json
+{"run":1,"along":14,"across":0,"acrossFrom":"far","kind":"notch","diameter":0,"windowLength":12,"windowWidth":"notch_depth","grid":{"columns":8,"rows":1,"alongPitch":20}}
+```
+
+`maccad_get_sheet_metal` reports the mouth midpoint in `flatCenter`. Each far-edge Y follows the sheet width. Edit the pattern with `maccad_edit_sheet_metal` using its seed ID. Both flat exports include each notch in the perimeter.
+
 ### Reference punch edges
 
 Set `alongFrom` to `start`, `end`, `outsideStart` or `outsideEnd` and `acrossFrom` to `near` or `far` on a punch or a `punchEdits` row. The defaults are `start` and `near`. Changing a reference reinterprets the existing values and formulas for the opening and any ring center. Pitch signs and angles continue to use sheet axes.

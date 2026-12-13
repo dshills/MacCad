@@ -26,7 +26,8 @@ struct SheetBlankLayout: View {
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
+                shape = punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep"
+                    : "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
             }
@@ -100,6 +101,7 @@ struct SheetBlankLayout: View {
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
             let offset = Point2(point.x - p.x, p.y - point.y) / map.scale
+            if sheet.cutouts[i].kind == .notch && !map.rect.insetBy(dx: -6, dy: -6).contains(point) { continue }
             let distance = sheet.cutouts[i].coreDistance(fromOffset: offset) * map.scale
             let radius = sheet.cutouts[i].cornerRadius * map.scale
             if distance <= max(6, radius), distance < best {
@@ -119,7 +121,9 @@ struct SheetBlankLayout: View {
     }
 
     private func draw(_ context: inout GraphicsContext, _ map: Map) {
-        let blank = Path(map.rect)
+        var blank = Path()
+        blank.addLines(sheet.blankPerimeter.map { map.point($0) })
+        blank.closeSubpath()
         context.fill(blank, with: .color(.blue.opacity(0.19)))
         context.stroke(blank, with: .color(.white.opacity(0.88)), lineWidth: 1.3)
         var lastLabel = -Double.infinity
@@ -145,7 +149,14 @@ struct SheetBlankLayout: View {
             let p = map.point(center)
             let cut = sheet.cutouts[i]
             let ring: Path
-            if cut.kind == .hexagon {
+            if cut.kind == .notch {
+                let dx = cut.halfSpan.x * map.scale
+                let y = p.y + (center.y == 0 ? -1 : 1) * cut.halfSpan.y * map.scale
+                var notch = Path()
+                notch.addLines([CGPoint(x: p.x - dx, y: p.y), CGPoint(x: p.x - dx, y: y),
+                                CGPoint(x: p.x + dx, y: y), CGPoint(x: p.x + dx, y: p.y)])
+                ring = notch
+            } else if cut.kind == .hexagon {
                 var polygon = Path()
                 polygon.addLines(cut.hexagonOffsets.map { map.point(center + $0) })
                 polygon.closeSubpath()
@@ -158,7 +169,7 @@ struct SheetBlankLayout: View {
                     .rotated(by: -cut.rotation).translatedBy(x: -p.x, y: -p.y)
                 ring = Path(roundedRect: bounds, cornerRadius: r).applying(rotation)
             }
-            context.fill(ring, with: .color(Self.paper))
+            if cut.kind != .notch { context.fill(ring, with: .color(Self.paper)) }
             let selected = selection == .punch(i)
             context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)
             if selected {
