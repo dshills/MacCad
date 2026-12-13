@@ -134,6 +134,8 @@ final class ViewportRenderer {
             case .brushedAluminum: 1
             case .brushedTitanium: 2
             case .texturedNylon: 3
+            case .turnedAluminum, .turnedSteel, .turnedBrass: 4
+            case .cobaltMetallic, .garnetMetallic, .pearlWhite: 5
             default: 0
             }
             response = SIMD4(surface.metallic, surface.roughness, 0, detail)

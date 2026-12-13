@@ -180,15 +180,21 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 | --- | --- |
 | Steel, iron and light metals | Steel, Polished Steel, Cast Iron, Aluminum, Brushed Aluminum, Brushed Titanium |
 | Warm metals | Brass, Copper, Satin Bronze, Polished Gold |
+| Turned metals | Turned Aluminum, Turned Steel, Turned Brass |
+| Clearcoat paint | Cobalt Metallic, Garnet Metallic, Pearl White |
 | Anodized | Black, Blue, Red |
 | Ceramic and enamel | Ceramic Ivory, Racing Enamel |
 | Polymers | Plastic, Textured Nylon, Rubber |
+
+**Turned Metals** work best on discs, collars and rings with a vertical shaft. The spindle runs parallel to Z through the center of the body's bounding box. Look for circular tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Try it on the [Syrma rotor](../Examples/README.md#177-syrma-trim-rotor).
+
+**Clearcoat Paint** places a glossy transparent layer over the colored base. On the [Merak fairing](../Examples/README.md#169-merak-fairing), watch the light catch the shoulder as you orbit. The clear layer reflects the color of the lights, even over deep blue or red paint. Zoom in to see fine flakes. Lower **Softbox Reflections** to soften the effect.
 
 ![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
 
 **Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require a build after 0.5.0. [Compare finishes through MCP](mcp.md#compare-body-finishes).
 
-Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
+Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. A custom finish copies the color, metallic value and roughness. Choose the named preset to retain its machining marks or clear layer. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
 Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
 

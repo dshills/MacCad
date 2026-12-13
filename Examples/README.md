@@ -2136,6 +2136,10 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
 3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Choose **Normal** to return to the red finish with the same framing.
 
+**Try [clearcoat paint](../docs/solid-modeling.md#solid-appearance).** Select **Fairing** and change **Appearance** to **Cobalt Metallic**. Recall **Candy red** to reuse its camera. In Photo Studio choose **Preset → Gallery**, turn on ray tracing and set **Light Rotation** to **−40°**. Choose **Wide** for **Softbox Shape**, **95%** for **Softbox Size** and **45°** for **Softbox Lift**. Look for a broad reflection across the crown and a narrow streak along the shoulder. Change the finish to **Pearl White** to see the warm face shift toward blue at grazing angles.
+
+[![Merak in Cobalt Metallic reflecting a wide softbox above the intake](screenshots/169-merak-cobalt.png)](screenshots/169-merak-cobalt.png)
+
 ### 170 Ascella Draft Gauge
 
 [Editable gauge](170%20Ascella%20Draft%20Gauge.maccad) · [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) · [Tapered extrusion](../docs/solid-modeling.md#taper-an-extrusion-or-cut) · [MCP](../docs/mcp.md#inspect-draft-angles)
@@ -2226,6 +2230,12 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)
 
 [![A vented rotor with seven blue inserts and one heavier red insert on a gold-trimmed rim](screenshots/177-syrma.png)](screenshots/177-syrma.png)
+
+**Try the [turned finishes](../docs/solid-modeling.md#solid-appearance).** In the body inspector set **Web** to **Turned Steel**, **Collar** to **Turned Brass** and **Arbor** to **Turned Aluminum**. Recall **Trim station**, choose **Preset → Gallery**, enable ray tracing and set **Light Rotation** to **−24°**. Rotate the lights and watch the highlights sweep around the shaft while the circular tool marks stay in place.
+
+[![Syrma in Photo Studio with steel tool marks around the web and a bright brass collar](screenshots/177-syrma-turned.png)](screenshots/177-syrma-turned.png)
+
+**Check the balance with saved densities.**
 
 1. Open a copy and recall **Trim station**. All eight inserts have the same shape. The red one has a higher saved density.
 2. Choose **Measure → Mass Properties**, **Scope → Visible** and **Density → Saved**. With all **35** bodies visible, the rotor weighs **0.602230 kg**. Its center of mass is **0.954 mm** off the shaft axis in +X.
