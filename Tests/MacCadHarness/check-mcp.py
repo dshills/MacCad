@@ -102,7 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
-            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf",
+            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -5085,6 +5085,29 @@ def check_sheet_metal(client, scratch):
     path = scratch / "pierced.dxf"
     client.call("export_flat_dxf", **ref, revision=changed["revision"], path=str(path))
     assert path.read_text().count("CIRCLE") == 2 and path.read_text().count("CUT") == 6
+    params = dict(document=document, featureID=made["feature"]["id"], revision=changed["revision"])
+    ns = "{http://www.w3.org/2000/svg}"
+    for include_bends in (False, True):
+        svg = scratch / ("with-bends.svg" if include_bends else "cuts.svg")
+        client.call("export_flat_svg", **params, path=str(svg), includeBends=include_bends)
+        root = ElementTree.parse(svg).getroot()
+        assert root.attrib["height"] == "80.0mm" and root.attrib["width"].endswith("mm")
+        assert math.isclose(float(root.attrib["width"][:-2]), result["flatLength"])
+        groups = {g.attrib["id"]: g for g in root.findall(ns + "g")}
+        assert set(groups) == ({"CUT", "BEND_UP", "BEND_DOWN"} if include_bends else {"CUT"})
+        assert len(groups["CUT"].findall(ns + "rect")) == 1
+        circles = groups["CUT"].findall(ns + "circle")
+        assert len(circles) == 2
+        for p, node in zip(result["punches"], circles):
+            x, y = p["flatCenter"]
+            assert (float(node.attrib["cx"]), float(node.attrib["cy"])) == (x, 80 - y)
+            assert float(node.attrib["r"]) * 2 == p["diameter"]
+        if include_bends:
+            for bend in result["bends"]:
+                line = groups["BEND_" + bend["direction"].upper()].find(ns + "line")
+                assert float(line.attrib["x1"]) == float(line.attrib["x2"]) == bend["center"]
+                assert float(line.attrib["y2"]) == 80
+        client.call("export_flat_svg", **params, path=str(svg), error=True)
     feature = client.call("get_model", document=document)["manifest"]["features"][0]
     feature["parameters"]["flat"] = True
     flat = client.call("edit_feature", **ref, revision=changed["revision"], action="replace", feature=feature)
@@ -5265,4 +5288,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal and bend tables, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

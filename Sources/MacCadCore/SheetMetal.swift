@@ -191,6 +191,35 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         return try await geometry.cut(body.solid, with: tools)
     }
 
+    /// Physical millimeter units. SVG's vertical axis runs down from the top of the sheet.
+    public func flatSVG(includeBends: Bool) -> Data {
+        let length = flatLength
+        var lines = [
+            #"<svg xmlns="http://www.w3.org/2000/svg" width="\#(length)mm" height="\#(width)mm" viewBox="0 0 \#(length) \#(width)" fill="none" stroke-width="0.12">"#,
+            ##"<g id="CUT" stroke="#172133">"##,
+            #"<rect x="0" y="0" width="\#(length)" height="\#(width)"/>"#
+        ]
+        for (punch, center) in zip(roundPunches, flatPunchCenters) {
+            lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(punch.diameter / 2)"/>"#)
+        }
+        lines.append("</g>")
+        if includeBends {
+            for up in [true, false] {
+                let rows = bendStations.filter { ($0.degrees > 0) == up }
+                guard !rows.isEmpty else { continue }
+                let layer = up ? "BEND_UP" : "BEND_DOWN"
+                let ink = up ? "#0B78BC" : "#BA4A13"
+                lines.append(#"<g id="\#(layer)" stroke="\#(ink)" stroke-dasharray="2 1">"#)
+                for bend in rows {
+                    lines.append(#"<line x1="\#(bend.center)" y1="0" x2="\#(bend.center)" y2="\#(width)"/>"#)
+                }
+                lines.append("</g>")
+            }
+        }
+        lines.append("</svg>")
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
     public func flatDXF(includeBends: Bool) throws -> Data {
         let corners = [Point2.zero, Point2(flatLength, 0), Point2(flatLength, width), Point2(0, width)]
         var curves = corners.indices.map { Curve.line(corners[$0], corners[($0 + 1) % 4]) }

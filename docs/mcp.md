@@ -954,6 +954,12 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Export the developed blank as SVG
+
+Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter and punched circles. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
+
+SVG measures Y from the top. Subtract each circle’s `cy` from the sheet width to compare it with a DXF Y coordinate. See [Cygnus’s developed blank](../Examples/drawings/cygnus-blank.svg).
+
 ### Punch straight runs
 
 Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses a one-based `run`, an `along` distance measured from that straight segment’s start, an `across` distance from Y = 0 and a `diameter`. The three lengths take numbers in mm or expressions. For the bracket above with `span` set to 40 mm, try these holes.

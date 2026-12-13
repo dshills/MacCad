@@ -148,6 +148,7 @@ struct SheetMetalEditor: View {
     @State private var exportError: String?
     @State private var showsTable = false
     @State private var showsPunches = false
+    @State private var showsLayout = false
 
     var body: some View {
         Picker("Form", selection: $draft.flat) {
@@ -163,6 +164,16 @@ struct SheetMetalEditor: View {
             Button("Punches (\(draft.punches.count))…", systemImage: "circle.dashed") { showsPunches = true }
                 .popover(isPresented: $showsPunches, arrowEdge: .leading) { punchEditor }
         }
+        Button("Blank Layout…", systemImage: "rectangle.dashed") { showsLayout = true }
+            .disabled(sheet == nil)
+            .popover(isPresented: $showsLayout, arrowEdge: .leading) {
+                if let sheet {
+                    SheetBlankLayout(sheet: sheet, unit: unit) { includeBends in
+                        showsLayout = false
+                        save("Sheet Metal", extension: "svg") { sheet.flatSVG(includeBends: includeBends) }
+                    }
+                }
+            }
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }

@@ -130,6 +130,9 @@ struct MacCadMCP {
              ["featureID": string], requiring: ["featureID"], readOnly: true),
         tool("export_bend_csv", "Write a sheet’s bend table in mm and degrees to an absolute .csv path, in order from the start of the blank.",
              ["featureID": string, "revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "featureID", "path"]),
+        tool("export_flat_svg", "Write the developed sheet with millimeter dimensions. CUT includes the outline and punches. Optionally include BEND_UP and BEND_DOWN centerlines.",
+             ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
+             requiring: ["revision", "featureID", "path"]),
         tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
              requiring: ["revision", "featureID", "path"]),
@@ -377,13 +380,22 @@ struct MacCadMCP {
         case "maccad_get_sheet_metal":
             let sheet = try savedSheet(args, in: doc.part)
             return sheetTable(sheet, revision: doc.part.package.manifest.revision)
-        case "maccad_export_flat_dxf", "maccad_export_bend_csv":
+        case "maccad_export_flat_dxf", "maccad_export_flat_svg", "maccad_export_bend_csv":
             try requireRevision(args, in: doc)
             let sheet = try savedSheet(args, in: doc.part)
-            let csv = name == "maccad_export_bend_csv"
-            guard !csv || !sheet.bendDegrees.isEmpty else { throw MCPFailure("Add a bend before exporting a bend table.") }
-            let url = try args.path(extensions: [csv ? "csv" : "dxf"])
-            let data = csv ? sheet.bendCSV() : try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
+            let url: URL, data: Data
+            switch name {
+            case "maccad_export_bend_csv":
+                guard !sheet.bendDegrees.isEmpty else { throw MCPFailure("Add a bend before exporting a bend table.") }
+                url = try args.path(extensions: ["csv"])
+                data = sheet.bendCSV()
+            case "maccad_export_flat_svg":
+                url = try args.path(extensions: ["svg"])
+                data = try sheet.flatSVG(includeBends: args.optional("includeBends") ?? false)
+            default:
+                url = try args.path(extensions: ["dxf"])
+                data = try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
+            }
             let overwrite: Bool = try args.optional("overwrite") ?? false
             let revision = doc.part.package.manifest.revision
             try await withModelExportTicket(in: window) { ticket in

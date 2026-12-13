@@ -618,7 +618,7 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 
 ### 48 Cygnus Vent Bridge
 
-[Editable assembly](48%20Cygnus%20Vent%20Bridge.maccad) · [Original blank DXF](drawings/cygnus-blank.dxf) · [Round punches](../docs/solid-modeling.md#punch-holes-in-a-folded-sheet) · [Sheet punches through MCP](../docs/mcp.md#punch-straight-runs)
+[Editable assembly](48%20Cygnus%20Vent%20Bridge.maccad) · [Blank DXF](drawings/cygnus-blank.dxf) · [Full-scale SVG](drawings/cygnus-blank.svg) · [Blank Layout](../docs/solid-modeling.md#inspect-the-blank-layout) · [Round punches](../docs/solid-modeling.md#punch-holes-in-a-folded-sheet) · [Sheet punches through MCP](../docs/mcp.md#punch-straight-runs)
 
 | Original Ø8 mm vents | Enlarged Ø11 mm vents | Enlarged blank |
 | --- | --- | --- |
@@ -627,6 +627,8 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 1. On a copy, change `vent_diameter` from **8 mm** to **11 mm**. The 21 top vents and seven vents on each side open up. The four mounting holes stay at **7 mm**.
 2. Edit **Vent bridge** and choose **Punches (39)…**. The first four rows place the fasteners on runs 1 and 5. Rows on runs 2 and 4 use `wall_rise / 2` to stay halfway up each wall.
 3. Click **Done**, choose **Flat** and preview the **145.844 × 112 mm** blank. Export the outline with bend lines. The DXF has 39 circles and four bend lines. Return to **Folded** or cancel the preview.
+
+On the folded original, edit **Vent bridge** and open **Blank Layout…**. Select **Punch 22** in the middle of the blank. Its center is **X 72.922 mm, Y 56 mm**. Select **Bend 1** to read the first centerline at **18.231 mm**. Export **Cuts and Bend Lines…** from the SVG menu. The assembly stays folded.
 
 On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-sheet). Make the top center vent 4 mm larger than the others. When the shared diameter increases to 9 mm, only that vent reaches 13 mm.
 

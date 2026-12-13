@@ -450,6 +450,14 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
+### Inspect the blank layout
+
+Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.
+
+Click a hole or a bend line, or choose its number in **Inspect**. Hole coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
+
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter and round punches. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+
 ### Read a bend table
 
 Edit a Sheet Metal feature and open **Bend Table…** beneath the form selector. The table follows the current inputs and uses document units. Read rows from the start of the first straight run, the same edge as X = 0 in the flat DXF.

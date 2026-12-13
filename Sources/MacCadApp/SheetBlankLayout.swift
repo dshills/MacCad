@@ -1,0 +1,145 @@
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+
+/// Inspect the current draft without changing the sheet's folded state or replaying downstream features.
+struct SheetBlankLayout: View {
+    let sheet: SheetMetalParameters
+    let unit: LengthUnit
+    let export: (Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: Item = .blank
+
+    private enum Item: Hashable {
+        case blank, bend(Int), punch(Int)
+    }
+
+    private var summary: String {
+        switch selection {
+        case .bend(let i) where sheet.bendDegrees.indices.contains(i):
+            let bend = sheet.bendStations[i]
+            return "\(bend.direction) \(Dimensions.formatAngle(bend.degrees * .pi / 180))°   ·   Center \(length(bend.center))   ·   Allowance \(length(bend.allowance))"
+        case .punch(let i) where sheet.roundPunches.indices.contains(i):
+            let punch = sheet.roundPunches[i], center = sheet.flatPunchCenters[i]
+            return "Run \(punch.run)   ·   Ø\(length(punch.diameter))   ·   X \(length(center.x))   ·   Y \(length(center.y))"
+        default:
+            return "\(sheet.bendDegrees.count) bends   ·   \(sheet.roundPunches.count) punches   ·   Stock \(length(sheet.thickness))"
+        }
+    }
+
+    private func length(_ value: Double) -> String { unit.formatEditableLength(value) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Blank Layout").font(.headline)
+                Spacer()
+                Text("\(length(sheet.flatLength)) × \(length(sheet.width))").monospacedDigit()
+            }
+            GeometryReader { proxy in
+                let layout = Map(size: proxy.size, sheet: sheet)
+                Canvas { context, _ in draw(&context, layout) }
+                    .background(Self.paper, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .onTapGesture { point in selection = pick(point, in: layout) }
+                    .accessibilityLabel("Flat blank with origin at the lower left. Use Inspect to select a bend or punch.")
+            }.frame(height: 300)
+            HStack(spacing: 12) {
+                Picker("Inspect", selection: $selection) {
+                    Text("Blank").tag(Item.blank)
+                    ForEach(sheet.bendDegrees.indices, id: \.self) { i in Text("Bend \(i + 1)").tag(Item.bend(i)) }
+                    ForEach(sheet.roundPunches.indices, id: \.self) { i in Text("Punch \(i + 1)").tag(Item.punch(i)) }
+                }.frame(width: 158)
+                Text(summary).monospacedDigit().font(.callout).textSelection(.enabled)
+            }
+            HStack {
+                Text("Select a hole or bend line. X and Y start at the lower left.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Menu("Export SVG…") {
+                    Button("Cuts Only…") { export(false) }
+                    Button("Cuts and Bend Lines…") { export(true) }.disabled(sheet.bendDegrees.isEmpty)
+                }.fixedSize()
+                Button("Done") { dismiss() }
+            }
+        }.padding(16).frame(width: 620)
+    }
+
+    private static let paper = Color(red: 0.055, green: 0.093, blue: 0.15)
+    private static let up = Color(red: 0.27, green: 0.88, blue: 0.98)
+    private static let down = Color(red: 1, green: 0.67, blue: 0.30)
+
+    private struct Map {
+        let rect: CGRect
+        let scale: Double
+        init(size: CGSize, sheet: SheetMetalParameters) {
+            let ratio = max(0, min((size.width - 60) / sheet.flatLength, (size.height - 64) / sheet.width))
+            scale = ratio
+            let w = ratio * sheet.flatLength, h = ratio * sheet.width
+            rect = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        }
+        func point(_ p: Point2) -> CGPoint { CGPoint(x: rect.minX + scale * p.x, y: rect.maxY - scale * p.y) }
+    }
+
+    private func pick(_ point: CGPoint, in map: Map) -> Item {
+        var best = Double.infinity
+        var result = Item.blank
+        for (i, center) in sheet.flatPunchCenters.enumerated() {
+            let p = map.point(center)
+            let distance = hypot(p.x - point.x, p.y - point.y)
+            let radius = sheet.roundPunches[i].diameter * map.scale / 2
+            if distance <= max(6, radius), distance < best {
+                best = distance
+                result = .punch(i)
+            }
+        }
+        guard result == .blank, map.rect.insetBy(dx: -8, dy: -24).contains(point) else { return result }
+        for (i, center) in sheet.bendCenters.enumerated() {
+            let distance = abs(point.x - map.point(Point2(center, 0)).x)
+            if distance < min(8, best) {
+                best = distance
+                result = .bend(i)
+            }
+        }
+        return result
+    }
+
+    private func draw(_ context: inout GraphicsContext, _ map: Map) {
+        let blank = Path(map.rect)
+        context.fill(blank, with: .color(.blue.opacity(0.19)))
+        context.stroke(blank, with: .color(.white.opacity(0.88)), lineWidth: 1.3)
+        var lastLabel = -Double.infinity
+        for (i, bend) in sheet.bendStations.enumerated() {
+            let x = map.point(Point2(bend.center, 0)).x
+            let color = bend.degrees > 0 ? Self.up : Self.down
+            let selected = selection == .bend(i)
+            let band = CGRect(x: map.point(Point2(bend.start, 0)).x, y: map.rect.minY,
+                              width: map.scale * bend.allowance, height: map.rect.height)
+            context.fill(Path(band), with: .color(color.opacity(selected ? 0.52 : 0.12)))
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: map.rect.minY))
+            line.addLine(to: CGPoint(x: x, y: map.rect.maxY))
+            context.stroke(line, with: .color(selected ? .white : color), style: StrokeStyle(lineWidth: selected ? 2 : 1.2,
+                                                                                          dash: bend.degrees > 0 ? [6, 3] : [2, 3]))
+            if x - lastLabel > 31 {
+                let label = (bend.degrees > 0 ? "↑" : "↓") + String(bend.number)
+                context.draw(Text(label).font(.caption.bold()).foregroundColor(color), at: CGPoint(x: x, y: map.rect.minY - 14))
+                lastLabel = x
+            }
+        }
+        for (i, center) in sheet.flatPunchCenters.enumerated() {
+            let p = map.point(center)
+            let r = sheet.roundPunches[i].diameter * map.scale / 2
+            let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+            context.fill(ring, with: .color(Self.paper))
+            let selected = selection == .punch(i)
+            context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)
+            if selected {
+                let guide = Path(CGRect(x: map.rect.minX, y: p.y, width: p.x - map.rect.minX, height: map.rect.maxY - p.y))
+                context.stroke(guide, with: .color(.yellow.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+        context.draw(Text("0, 0").font(.caption.monospacedDigit()).foregroundColor(.white.opacity(0.8)),
+                     at: CGPoint(x: map.rect.minX, y: map.rect.maxY + 15))
+    }
+}
