@@ -28,6 +28,8 @@ For focused tests that do not present their own windows, opt into the Debug host
 MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh -only-testing:MacCadTests/SurfaceShellTests
 ```
 
+Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. To exercise the same build through MCP, use `.build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad --mcp`.
+
 The same flag keeps Debug `MacCad --mcp` document windows hidden and enables offscreen Studio and viewport PNG exports. Focus and drawing-window requests are unavailable in this mode. Use the normal host for the full suite. Some interface tests explicitly activate their own windows. Release builds ignore this flag.
 
 Tests launched from Xcode, `Scripts/test-maccad.sh`, and `Scripts/check-file-transactions.sh` put their temporary fixtures in a fresh directory under `.build/test-scratch`. The file transaction driver also puts its logs and Xcode results there. On failure, it prints the last 40 lines of each driver log before cleanup. The runner removes scratch at the end of the test run or when the test host exits. A later run removes abandoned scratch directories after 24 hours if their locks have been released. Wrap standalone probes too, and reuse `.build/scratch-module-cache` for Swift compiler modules.

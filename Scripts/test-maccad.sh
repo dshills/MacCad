@@ -42,6 +42,13 @@ if ! $focused; then
     fi
 fi
 
+derived="$PWD/.build/DerivedData"
+if $focused && [[ "${MACCAD_BACKGROUND_TESTS:-}" == 1 ]]; then
+    # Xcode temporarily removes the bundle signature while relinking. Keep
+    # background test hosts away from the app a developer can open in the Dock.
+    derived="$PWD/.build/DerivedData-Background"
+fi
+
 exec xcodebuild test -project MacCad.xcodeproj -scheme MacCad -configuration Debug \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build/DerivedData" \
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" \
     "$@"
