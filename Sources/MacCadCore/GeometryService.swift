@@ -487,12 +487,40 @@ public struct DisplayMesh: Sendable {
     }
 }
 
+/// Centroidal second moments of cut material in mm⁴. The axes are world unit vectors.
+public struct SectionMoments: Sendable {
+    public let u, v: SIMD3<Double>
+    public let uu, vv, uv: Double
+
+    private init?(u: SIMD3<Double>, v: SIMD3<Double>, uu: Double, vv: Double, uv: Double) {
+        self.u = u; self.v = v; self.uu = uu; self.vv = vv; self.uv = uv
+        guard polar.isFinite, minimum > 0 else { return nil }
+    }
+
+    fileprivate init?(_ raw: MCGSectionMoments) {
+        self.init(u: raw.u.vector, v: raw.v.vector, uu: raw.uu, vv: raw.vv, uv: raw.uv)
+    }
+
+    public var polar: Double { uu + vv }
+    public var maximum: Double { (polar + hypot(uu - vv, 2 * uv)) / 2 }
+    public var minimum: Double { (uu * vv).addingProduct(-uv, uv) / maximum }
+
+    /// Combine two coplanar cuts about their common centroid with the parallel axis theorem.
+    public func combining(_ other: Self, delta: SIMD3<Double>, reducedArea: Double) -> Self? {
+        guard u == other.u, v == other.v else { return nil }
+        let x = simd_dot(delta, u), y = simd_dot(delta, v)
+        return Self(u: u, v: v, uu: uu + other.uu + reducedArea * y * y,
+                    vv: vv + other.vv + reducedArea * x * x, uv: uv + other.uv - reducedArea * x * y)
+    }
+}
+
 public struct SectionSurface: Sendable {
     public let area: Double
     /// Length of the cut boundary including openings, if every edge could be measured.
     public let perimeter: Double?
     /// Area centroid in the coordinate system of the sectioned solid, in mm.
     public let centroid: SIMD3<Double>
+    public let moments: SectionMoments?
     public let mesh: DisplayMesh
 }
 
@@ -652,14 +680,14 @@ public final class GeometryService: Sendable {
 
     public func section(of solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>) async throws -> SectionSurface? {
         try await run {
-            var area = 0.0, perimeter = 0.0, centroid = MCGPoint()
+            var area = 0.0, perimeter = 0.0, centroid = MCGPoint(), moments = MCGSectionMoments()
             var mesh: OpaquePointer?
             let plane = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(normal))
-            try Self.check(mcg_section_mesh(solid.pointer, plane, &area, &perimeter, &centroid, &mesh))
+            try Self.check(mcg_section_mesh(solid.pointer, plane, &area, &perimeter, &centroid, &moments, &mesh))
             guard let mesh else { return nil }
             defer { mcg_release_mesh(mesh) }
             return SectionSurface(area: area, perimeter: perimeter >= 0 ? perimeter : nil, centroid: centroid.vector,
-                                  mesh: DisplayMesh(mcg_mesh_view(mesh), shape: nil))
+                                  moments: SectionMoments(moments), mesh: DisplayMesh(mcg_mesh_view(mesh), shape: nil))
         }
     }
 

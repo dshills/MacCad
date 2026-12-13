@@ -642,6 +642,18 @@ On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-shee
 
 On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 mm. Preview and apply. The five ducts draw inward while the ports stay seated. Take an XY section at Z = 42 mm. The centers move from 30 to 12 mm on either side of X = 0. Each duct keeps its 1.5 mm walls and 75 mm² of material at that section.
 
+#### Compare the two layouts at mid-height
+
+In **Views → Section**, set Z to 42 mm and expand **Second moments of area**. With no body focused, compare the original 40 mm bow and the 16 mm bow. [Read the measurements](../docs/inspection-and-exchange.md#blueprint-and-section) or [inspect them through MCP](../docs/mcp.md#measure-section-areas).
+
+| Cut at Z = 42 mm | Area (mm²) | Minimum (mm⁴) | Maximum (mm⁴) | Polar (mm⁴) |
+| --- | ---: | ---: | ---: | ---: |
+| Five ducts · original | 375 | 248,356.25 | 338,456.25 | 586,812.50 |
+| Five ducts · compact | 375 | 66,296.25 | 248,356.25 | 314,652.50 |
+| One duct · either layout | 75 | 1,071.25 | 2,891.25 | 3,962.50 |
+
+Choose one **Airway** under **Body areas**. Its section stays the same in both layouts. The combined values change because the ducts move closer to the common centroid.
+
 ### 50 Capella Acoustic Crown
 
 [Editable crown](50%20Capella%20Acoustic%20Crown.maccad) · [Polygon guide rails](../docs/solid-modeling.md#guide-a-polygon-loft) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)

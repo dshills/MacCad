@@ -3929,3 +3929,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Copy appearance
 
 - On a copy of [Mira](../../Examples/README.md#51-mira-busbar-bridge) split Strap 3 at X = 60 mm. Mirror and pattern the positive half. Verify all new records begin with Copper. Set that half to Brass and reopen. The negative half, mirror and pattern copies stay Copper. Restore a suppressed pattern row with its own saved finish.
+
+## Second moments of area
+
+- Run the section cases in `PhaseOneTests` and the MCP section checks. Verify an eccentric bore, oblique rectangle, rotated tube, circular cap and combined plate and pin. Confirm the tensor determinant and principal values and empty-cut handling.
+- Compare both [Antares layouts](../../Examples/README.md#compare-the-two-layouts-at-mid-height) on a copy at Z = 42 mm. Check the entire cut and one airway, then reopen the compact model. Confirm display values scale by 25.4⁴ between mm and inches while the MCP numbers stay in mm⁴.

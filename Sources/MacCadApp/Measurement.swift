@@ -10,6 +10,13 @@ extension LengthUnit {
     func formatArea(_ value: Double, fractionDigits: Int = 6, grouped: Bool = true, locale: Locale = .current) -> String {
         formatQuantity(value, power: 2, suffix: "²", fractionDigits: fractionDigits, grouped: grouped, locale: locale)
     }
+    func formatAreaMoment(_ value: Double, locale: Locale = .current) -> String {
+        let scaled = value / pow(multiplier, 4)
+        if scaled < 0.0001 || scaled >= 1e9 {
+            return String(format: "%.5g", locale: locale, scaled) + " " + rawValue + "⁴"
+        }
+        return formatQuantity(value, power: 4, suffix: "⁴", fractionDigits: 6, grouped: true, locale: locale)
+    }
     func formatVolume(_ value: Double, fractionDigits: Int = 3, grouped: Bool = true, locale: Locale = .current) -> String {
         formatQuantity(value, power: 3, suffix: "³", fractionDigits: fractionDigits, grouped: grouped, locale: locale)
     }

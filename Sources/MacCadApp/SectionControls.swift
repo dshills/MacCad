@@ -44,6 +44,7 @@ struct SectionControls: View {
     @State private var inputError: String?
     @State private var showsBodyAreas = false
     @State private var showsCentroid = false
+    @State private var showsMoments = false
     @FocusState private var typingOffset: Bool
 
     private var supportedOffsets: ClosedRange<Double> {
@@ -110,6 +111,7 @@ struct SectionControls: View {
                     if let center = totals.centroid {
                         centroidReadout(center, surfaces: geometry.surfaces)
                     }
+                    momentReadout(totals, surfaces: geometry.surfaces)
                     bodyAreas(geometry.surfaces)
                 }
             } else {
@@ -155,6 +157,25 @@ struct SectionControls: View {
                 .help("Show this center on the cut and include the marker in viewport PNG exports.")
         }
         .help("Center of the cut material. Select a body under Body areas to inspect its own centroid.")
+    }
+
+    private func momentReadout(_ totals: SectionTotals, surfaces: [ViewportSectionGeometry.Slice]) -> some View {
+        let selected = surfaces.first { $0.body.bodyId == focusedBody }
+        let moments = selected == nil ? totals.moments : selected?.surface.moments
+        return DisclosureGroup("Second moments of area", isExpanded: $showsMoments) {
+            if surfaces.count > 1 {
+                Text(selected.map { bodyNames.label(for: $0.body.bodyId) } ?? "All cuts · common centroid")
+                    .foregroundStyle(.secondary).lineLimit(2)
+            }
+            if let moments {
+                sectionMetric("Minimum", value: unit.formatAreaMoment(moments.minimum))
+                sectionMetric("Maximum", value: unit.formatAreaMoment(moments.maximum))
+                sectionMetric("Polar", value: unit.formatAreaMoment(moments.polar))
+            } else {
+                Text("Unavailable for this cut").foregroundStyle(.secondary)
+            }
+        }
+        .help("Principal moments about axes through the area centroid. Polar is their sum. Select a body below to isolate its cut.")
     }
 
     private func bodyAreas(_ surfaces: [ViewportSectionGeometry.Slice]) -> some View {

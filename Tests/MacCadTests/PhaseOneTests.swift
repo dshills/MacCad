@@ -856,6 +856,15 @@ final class PhaseOneTests: XCTestCase {
         let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let section = try XCTUnwrap(slice)
         XCTAssertEqual(section.area, 2_400 - 25 * .pi, accuracy: 1e-6)
+        let moments = try XCTUnwrap(section.moments)
+        let removedArea = 25 * Double.pi
+        let reducedArea = 2400 * removedArea / section.area
+        let ix = 320_000 - 625 * Double.pi / 4 - reducedArea * 64
+        let iy = 720_000 - 625 * Double.pi / 4 - reducedArea * 225
+        let gap = hypot(ix - iy, 2 * reducedArea * 120)
+        XCTAssertEqual(moments.polar, ix + iy, accuracy: 1e-5)
+        XCTAssertEqual(moments.minimum, (ix + iy - gap) / 2, accuracy: 1e-5)
+        XCTAssertEqual(moments.maximum, (ix + iy + gap) / 2, accuracy: 1e-5)
         XCTAssertEqual(try XCTUnwrap(section.perimeter), 200 + 10 * .pi, accuracy: 1e-8)
         let expected = (SIMD3<Double>(30, 20, 4) * 2400 - SIMD3<Double>(15, 12, 4) * (25 * .pi)) / section.area
         XCTAssertLessThan(simd_distance(section.centroid, expected), 1e-8)
@@ -1029,6 +1038,11 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(x, 0, 0), normal: normal)
                     let section = try XCTUnwrap(slice), mesh = section.mesh
                     XCTAssertEqual(section.area, expected, accuracy: 1e-11)
+                    let ij = try XCTUnwrap(section.moments)
+                    let along = expected * (width(5) * width(5) + width(5) * inner + inner * inner) / 3
+                    let across = expected * 64 / 12
+                    XCTAssertEqual(ij.maximum, max(along, across), accuracy: 1e-8)
+                    XCTAssertEqual(ij.minimum, min(along, across), accuracy: 1e-8)
                     let boundary = 16 * Double(pieces) + 4 * (width(5) - inner)
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), boundary, accuracy: 1e-10)
                     let mid = SIMD3(x, center.y - 4 * sin(angle), center.z + 4 * cos(angle))
@@ -1079,6 +1093,20 @@ final class PhaseOneTests: XCTestCase {
         let section = try XCTUnwrap(reopenedCut)
         XCTAssertEqual(section.area, 16 * sqrt((5 - distance) * (5 + distance)), accuracy: 1e-11)
         XCTAssertEqual(section.mesh.edges.count, 4)
+    }
+
+    func testSectionMomentsKeepPrincipalValuesOnRotatedAndObliqueCuts() async throws {
+        let box = try await geometry.box(width: 20, depth: 10, height: 40)
+        let angle = 0.32
+        let rotated = try await geometry.transform(box, by: .init(rotation: SIMD3(0, angle, 0.73)))
+        let horizontal = try await geometry.section(of: rotated, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
+        let oblique = try await geometry.section(of: box, origin: SIMD3(0, 0, 12), normal: SIMD3(-sin(angle), 0, cos(angle)))
+        let width = 20 / cos(angle)
+        for cut in [horizontal, oblique] {
+            let moments = try XCTUnwrap(cut?.moments)
+            XCTAssertEqual(moments.minimum, width * 1000 / 12, accuracy: 1e-5)
+            XCTAssertEqual(moments.maximum, 10 * width * width * width / 12, accuracy: 1e-5)
+        }
     }
 
     func testTiltedBoxSectionKeepsTinyEdgeAndCornerCaps() async throws {
@@ -1160,6 +1188,9 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(0, 0, offset), normal: normal)
                     let section = try XCTUnwrap(slice)
                     XCTAssertEqual(section.area, .pi * squareRadius, accuracy: 1e-13)
+                    let moments = try XCTUnwrap(section.moments)
+                    XCTAssertEqual(moments.polar, .pi * squareRadius * squareRadius / 2, accuracy: 1e-18)
+                    XCTAssertEqual(moments.minimum, moments.maximum, accuracy: 1e-18)
                     let mid = centerZ == 0 ? SIMD3(0, 0, offset) : SIMD3(shift.x, shift.y, offset)
                     XCTAssertLessThan(simd_distance(section.centroid, mid), 1e-9)
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), 2 * .pi * sqrt(squareRadius), accuracy: 1e-11)

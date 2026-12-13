@@ -205,13 +205,21 @@ struct SectionTotals {
     private(set) var area = 0.0
     private(set) var perimeter: Double? = 0
     private(set) var centroid: SIMD3<Double>?
+    private(set) var moments: SectionMoments?
 
     mutating func include(_ surface: SectionSurface) {
+        let previousArea = area
         area += surface.area
         if let previous = centroid {
-            centroid = previous + (surface.centroid - previous) * (surface.area / area)
+            let delta = surface.centroid - previous
+            let fraction = surface.area / area
+            if let added = surface.moments {
+                moments = moments?.combining(added, delta: delta, reducedArea: previousArea * fraction)
+            } else { moments = nil }
+            centroid = previous + delta * fraction
         } else {
             centroid = surface.centroid
+            moments = surface.moments
         }
         if let length = surface.perimeter, let prior = perimeter { perimeter = prior + length }
         else { perimeter = nil }

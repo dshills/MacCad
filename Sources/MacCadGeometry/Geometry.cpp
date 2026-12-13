@@ -1628,14 +1628,15 @@ std::unique_ptr<MCGMesh> makeSectionCap(const std::vector<MCGPoint2> &outline, c
     return mesh;
 }
 
-std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
+std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGSectionMoments &moments, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap vertices, edges;
     if (!axis || !isTiltedConvexBox(shape, axis, vertices, edges)) { return std::nullopt; }
 
     const double offset = plane.Location().Coord(axis);
-    const auto [u, v] = sectionAxes(axis);
+    const auto axes = sectionAxes(axis);
+    const int u = axes.first, v = axes.second;
     auto anchor = BRep_Tool::Pnt(TopoDS::Vertex(vertices(1)));
     for (const auto &vertex : vertices) {
         const auto p = BRep_Tool::Pnt(TopoDS::Vertex(vertex));
@@ -1679,6 +1680,25 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     center.SetCoord(u, anchor.Coord(u) + firstU / (3 * twiceArea));
     center.SetCoord(v, anchor.Coord(v) + firstV / (3 * twiceArea));
     centroid = toPoint(center);
+    // Three edge midpoints integrate quadratic moments exactly on each triangle.
+    // Subtract the local centroid before accumulating to preserve tiny remote cuts.
+    const double cu = firstU / (3 * twiceArea), cv = firstV / (3 * twiceArea);
+    const auto &x = plane.Position().XDirection(), &y = plane.Position().YDirection();
+    const auto midpoint = [&](const MCGPoint2 &p, const MCGPoint2 &q, double weight) {
+        const double du = (p.x + q.x) / 2 - cu, dv = (p.y + q.y) / 2 - cv;
+        const double dx = du * x.Coord(u) + dv * x.Coord(v);
+        const double dy = du * y.Coord(u) + dv * y.Coord(v);
+        moments.uu += weight * dy * dy;
+        moments.vv += weight * dx * dx;
+        moments.uv -= weight * dx * dy;
+    };
+    for (size_t i = 2; i < outline.size(); ++i) {
+        const auto &b = outline[i - 1], &c = outline[i];
+        const double weight = sectionTurn(a, b, c) / 6;
+        midpoint(a, b, weight);
+        midpoint(b, c, weight);
+        midpoint(c, a, weight);
+    }
     auto mesh = makeSectionCap(outline, anchor, axis, normal);
     area = twiceArea / 2;
     for (size_t i = 0; i < outline.size(); ++i) {
@@ -1689,7 +1709,7 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     return status();
 }
 
-std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
+std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGSectionMoments &moments, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1733,6 +1753,7 @@ std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_P
     center.SetCoord(axis, offset);
     auto mesh = makeSectionCap(outline, center, axis, normal, sectionRadius);
     area = kPi * squareRadius;
+    moments.uu = moments.vv = area * squareRadius / 4;
     centroid = toPoint(center);
     perimeter = kTwoPi * sectionRadius;
     out = mesh.release();
@@ -1786,7 +1807,7 @@ std::optional<gp_Pnt> tubeEndCenter(const TopoDS_Face &cap, const CylindricalTub
     return center;
 }
 
-std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
+std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGSectionMoments &moments, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1855,6 +1876,17 @@ std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, cons
     }
     centroid = toPoint(anchor.Translated(along * 0.5));
     area = std::abs(span) * width;
+    // The two strips are symmetric about the bore. Factor the difference
+    // of cubes to keep thin stock accurate near the inner wall.
+    const double second = (outerChord * outerChord + outerChord * innerChord + innerChord * innerChord) / 3;
+    const auto product = [&](const gp_Dir &a, const gp_Dir &b) {
+        return area * (along.Dot(gp_Vec(a)) * along.Dot(gp_Vec(b)) / 12
+                       + second * across.Dot(gp_Vec(a)) * across.Dot(gp_Vec(b)));
+    };
+    const auto &x = plane.Position().XDirection(), &y = plane.Position().YDirection();
+    moments.uu = product(y, y);
+    moments.vv = product(x, x);
+    moments.uv = -product(x, y);
     perimeter = 2 * (width + (innerChord == 0 ? 1 : 2) * std::abs(span));
     out = mesh.release();
     return status();
@@ -2032,18 +2064,20 @@ double sectionPerimeter(const TopoDS_Shape &regions) {
 }
 }
 
-MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGMesh **out) {
-    if (!area || !perimeter || !centroid || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
-    *area = 0; *perimeter = 0; *centroid = {}; *out = nullptr;
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGSectionMoments *moments, MCGMesh **out) {
+    if (!area || !perimeter || !centroid || !moments || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
+    *area = 0; *perimeter = 0; *centroid = {}; *moments = {}; *out = nullptr;
     const auto &n = plane.normal;
     if (!shape || !inEnvelope(plane.origin) || !isFinite(n) || std::abs(std::hypot(n.x, n.y, n.z) - 1) > 1e-8) {
         return status(MCG_INVALID_INPUT, "A solid and a valid section plane are required.");
     }
     return guarded([&] {
         const gp_Pln section(toPnt(plane.origin), gp_Dir(n.x, n.y, n.z));
-        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
-        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
-        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
+        moments->u = toPoint(section.Position().XDirection());
+        moments->v = toPoint(section.Position().YDirection());
+        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
+        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
+        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
         const auto intersection = sectionIntersection(shape->solid, section);
         if (intersection.IsNull()) { return status(); }
         const auto faces = mapShapes(intersection, TopAbs_FACE);
@@ -2053,7 +2087,9 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         const auto regions = makeCompound(faces);
         // Nonadaptive quadrature can miss the curvature of trimmed spline
         // boundaries, with different errors after a rigid rotation.
-        GProp_GProps properties(section.Location());
+        // Anchor the integration near the cut even when the plane origin is distant.
+        TopExp_Explorer vertices(regions, TopAbs_VERTEX);
+        GProp_GProps properties(vertices.More() ? BRep_Tool::Pnt(TopoDS::Vertex(vertices.Current())) : section.Location());
         BRepGProp::SurfaceProperties(regions, properties, 1e-10);
         const double sectionArea = properties.Mass();
         const auto center = toPoint(properties.CentreOfMass());
@@ -2068,6 +2104,11 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
             *area = sectionArea;
             *centroid = center;
             *perimeter = sectionPerimeter(regions);
+            const auto tensor = properties.MatrixOfInertia();
+            const auto u = section.Position().XDirection().XYZ(), v = section.Position().YDirection().XYZ();
+            moments->uu = u.Dot(tensor * u);
+            moments->vv = v.Dot(tensor * v);
+            moments->uv = u.Dot(tensor * v);
         }
         return result;
     });
