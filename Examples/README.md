@@ -2133,6 +2133,10 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
 3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Choose **Normal** to return to the red finish with the same framing.
 
+**Try [clearcoat paint](../docs/solid-modeling.md#solid-appearance).** Select **Fairing** and change **Appearance** to **Cobalt Metallic**. Recall **Candy red** to reuse its camera. In Photo Studio choose **Preset → Gallery**, turn on ray tracing and set **Light Rotation** to **−40°**. Choose **Wide** for **Softbox Shape**, **95%** for **Softbox Size** and **45°** for **Softbox Lift**. Look for a broad reflection across the crown and a narrow streak along the shoulder. Change the finish to **Pearl White** to see the warm face shift toward blue at grazing angles.
+
+[![Merak in Cobalt Metallic reflecting a wide softbox above the intake](screenshots/169-merak-cobalt.png)](screenshots/169-merak-cobalt.png)
+
 ### 170 Ascella Draft Gauge
 
 [Editable gauge](170%20Ascella%20Draft%20Gauge.maccad) · [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) · [Tapered extrusion](../docs/solid-modeling.md#taper-an-extrusion-or-cut) · [MCP](../docs/mcp.md#inspect-draft-angles)

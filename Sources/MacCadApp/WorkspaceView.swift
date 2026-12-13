@@ -2674,6 +2674,7 @@ enum BodyFinishPalette {
         Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
         Family(id: "Warm Metals", presets: [.brass, .copper, .satinBronze, .polishedGold]),
         Family(id: "Turned Metals", presets: [.turnedAluminum, .turnedSteel, .turnedBrass]),
+        Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
         Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),
         Family(id: "Polymers", presets: [.plastic, .texturedNylon, .rubber])

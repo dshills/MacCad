@@ -109,10 +109,36 @@ static float galleryPanel(float3 point, float3 ray, float3 axis, float roughness
     return exp(-0.5 * band * band - 3.0 * uv.y * uv.y) * (0.11 / width);
 }
 
-static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
+// Clear lacquer reflects the studio lights independently of the pigment.
+// Keep its sharp reflections neutral and let them dominate at glancing angles.
+static float3 clearcoat(float3 paint, float3 ray, float grazing, float3 local,
+                         constant StudioLighting &lighting, float4 visibility, float4 scene) {
+    const float key = studioSoftbox(ray, lighting.keyDirection.xyz, lighting.softboxExtents.xy,
+                                    lighting.softboxDirection, 0.045);
+    const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw,
+                                     lighting.softboxDirection, 0.045);
+    float3 coat = studioMetalRoom(ray, 0.10, lighting) * visibility.w;
+    coat += 6.0 * (key * lighting.keyTint.rgb * visibility.x + fill * lighting.fillTint.rgb * visibility.y);
+    if (lighting.gallery.w > 0.0) {
+        coat += 9.0 * galleryPanel(local, ray, lighting.fillDirection.xyz, 0.10) * lighting.fillTint.rgb * visibility.y;
+    }
+    const float fresnel = 0.045 + 0.955 * powr(grazing, 5.0);
+    return mix(paint, mix(coat, scene.rgb, scene.a), lighting.reflections * fresnel);
+}
+
+static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 response,
                              constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
                              float3 cameraRelative, float3 indirect = float3(0)) {
-    const float3 base = linearFromSRGB(saturate(color));
+    const float2 surface = response.xy;
+    float3 base = linearFromSRGB(saturate(color));
+    if (response.w == 5.0) {
+        // Face-on flakes return more light than those seen edge-on.
+        // Pearl mica shifts from warm to cool through the shoulder.
+        const float side = 1.0 - saturate(dot(normal, eye));
+        const float pearl = 1.0 - smoothstep(0.35, 0.60, surface.x);
+        const float3 edge = mix(float3(0.47), float3(0.60, 0.79, 1.07), pearl);
+        base *= mix(float3(1.0), edge, smoothstep(0.10, 0.85, side));
+    }
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
     float3 shaded = base * (lighting.ambient * visibility.w + indirect * (1.0 - 0.5 * surface.x));
     const bool gallery = lighting.gallery.w > 0;
@@ -147,6 +173,9 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 sur
             environment += polish * (fresnel * room * visibility.w - shaded * (0.94 - metalFill));
         }
         shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
+        if (response.w == 5.0) {
+            shaded = clearcoat(shaded, ray, grazing, local, lighting, visibility, reflectedScene);
+        }
     }
     return shaded;
 }
@@ -225,7 +254,7 @@ static float3 turnedReflection(float3 radiance, float3 color, float3 point, floa
     return mix(radiance, turned, weight * lighting.reflections * (1.0 - coverage));
 }
 
-static float nylonGrain(float3 coordinate) {
+static float volumeGrain(float3 coordinate) {
     const float3 footprint = fwidth(coordinate);
     const float fade = 1.0 - smoothstep(0.32, 0.95, max3(footprint.x, footprint.y, footprint.z));
     if (fade == 0.0) { return 0.0; }
@@ -311,8 +340,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         // Rotate the coarser lattice away from the principal axes and layer a
         // finer stipple over it to avoid regular rows on a flat molded face.
         const float3x3 rotation = float3x3(float3(1, 2, 2), float3(2, 1, -2), float3(-2, 2, -1));
-        const float grain = 0.70 * nylonGrain(rotation * v.color.rgb * (7.5 / 3.0))
-                          + 0.78 * nylonGrain(v.color.rgb * 22.0);
+        const float grain = 0.70 * volumeGrain(rotation * v.color.rgb * (7.5 / 3.0))
+                          + 0.78 * volumeGrain(v.color.rgb * 22.0);
         color *= 1.0 + 0.11 * grain;
         surface.y -= 0.075 * grain;
     } else if (style.response.w == 4.0) {
@@ -324,10 +353,18 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                           + 0.55 * sin(52.0 * across) * (1.0 - smoothstep(0.02, 0.06, footprint));
         color *= 1.0 + 0.098 * grain;
         surface.y -= 0.043 * grain;
+    } else if (style.response.w == 5.0) {
+        // Irregular flakes beneath the smooth coat. Fade them at distance
+        // without broadening the distinct outer reflection.
+        const float flake = 0.42 * volumeGrain(v.color.rgb * 4.0)
+                          + 0.88 * volumeGrain(v.color.rgb * 11.0);
+        color *= 1.0 + 0.16 * flake;
+        surface.y -= 0.10 * flake;
     }
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, v.cameraRelative, indirect);
+        float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
+                                         lighting, visibility, reflectedScene, v.cameraRelative, indirect);
         if (style.response.w == 4.0) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
                                         lighting, visibility, reflectedScene.a);
@@ -494,7 +531,9 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         const float3 u = normalize(cross(axis, abs(axis.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
         const float3 w = cross(axis, u);
         const uint count = lighting.reflectionSamples;
-        const float spread = style.response.y * style.response.y;
+        // Trace the outer interface of coated paint.
+        const float roughness = style.response.w == 5.0 ? 0.10 : style.response.y;
+        const float spread = roughness * roughness;
         float valid = 0;
         for (uint j = 0; j < count; ++j) {
             float3 direction = axis;
@@ -535,13 +574,13 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                         const float4 plane3 = float4(plane.xyz, plane.w + dot(plane.xyz, origin3 - origin));
                         const float4 visible3 = studioLightVisibility(scene, lighting, normal2, origin3, plane3,
                                                                       bias3, shadowPhase + 1.618, lighting.reflectedShadowSamples);
-                        nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
+                        nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response,
                                                       lighting, visible3, float4(0), point3 - relativeOrigin.xyz), 1);
                     }
                 }
                 // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
                 // Exposure and display mapping happen only at the camera.
-                bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
+                bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response, lighting,
                                                visible2, nested, point2 - relativeOrigin.xyz), 1);
             }
         }

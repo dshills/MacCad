@@ -479,6 +479,34 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
+    @MainActor func testClearcoatAddsNeutralReflectionOverColoredPaint() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        func sample(_ preset: BodyAppearancePreset, reflections: Double) async throws -> SIMD4<UInt8> {
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: preset)
+            let settings = StudioSettings(reflections: reflections)
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: CGSize(width: 96, height: 96),
+                                            studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport)).center
+        }
+        // At this scale individual pigment flakes are filtered out. Compare
+        // the clear layer to a plain finish with an identical base response.
+        let bare = BodyAppearancePreset.custom(try BodyFinish(hex: "#0E459F", metallic: 0.68, roughness: 0.38))
+        let unlit = try await sample(.cobaltMetallic, reflections: 0)
+        let control = try await sample(bare, reflections: 0)
+        XCTAssertEqual(unlit, control)
+        let coated = try await sample(.cobaltMetallic, reflections: 100)
+        let substrate = try await sample(bare, reflections: 100)
+        XCTAssertGreaterThan(Int(coated.x) - Int(substrate.x), 5)
+        XCTAssertGreaterThan(coated.z, coated.x)
+        let red = try await sample(.garnetMetallic, reflections: 100)
+        let pearl = try await sample(.pearlWhite, reflections: 100)
+        XCTAssertGreaterThan(red.x, red.z)
+        XCTAssertGreaterThan(pearl.y, max(coated.y, red.y))
+    }
+
     @MainActor func testTurnedHighlightsFollowLightAndStayCenteredOnTranslatedBody() async throws {
         let scene = try await box()
         func render(_ angle: Double, offset: SIMD3<Double> = .zero) async throws -> Raster {
@@ -592,7 +620,7 @@ final class StudioRenderTests: XCTestCase {
             }
             return (horizontal, vertical)
         }
-        for material in [BodyAppearancePreset.brushedTitanium, .texturedNylon] {
+        for material in [BodyAppearancePreset.brushedTitanium, .texturedNylon, .cobaltMetallic] {
             let distant = variation(try await capture(material, fitted), range: 40..<56)
             XCTAssertEqual(distant.horizontal + distant.vertical, 0)
             let detail = variation(try await capture(material, close), range: 16..<80)

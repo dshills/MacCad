@@ -404,6 +404,9 @@ extension BodyAppearancePreset {
         case .turnedAluminum: "Turned Aluminum"
         case .turnedSteel: "Turned Steel"
         case .turnedBrass: "Turned Brass"
+        case .cobaltMetallic: "Cobalt Metallic"
+        case .garnetMetallic: "Garnet Metallic"
+        case .pearlWhite: "Pearl White"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -434,6 +437,9 @@ extension BodyAppearancePreset {
         case .turnedAluminum: (SIMD3(0.81, 0.84, 0.87), 0.96, 0.31)
         case .turnedSteel: (SIMD3(0.49, 0.54, 0.61), 0.95, 0.23)
         case .turnedBrass: (SIMD3(0.93, 0.71, 0.38), 0.94, 0.27)
+        case .cobaltMetallic: (OpaqueSRGB(14, 69, 159).rgb, 0.68, 0.38)
+        case .garnetMetallic: (OpaqueSRGB(161, 16, 37).rgb, 0.64, 0.36)
+        case .pearlWhite: (OpaqueSRGB(230, 227, 216).rgb, 0.32, 0.42)
         case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }
     }

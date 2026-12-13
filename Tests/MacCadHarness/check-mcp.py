@@ -3271,7 +3271,8 @@ def check_body_finish_presets(client, scratch):
     doc = client.call("new_document")["id"]
     finishes = ["brushedTitanium", "satinBronze", "polishedGold", "anodizedBlack",
                 "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon",
-                "turnedAluminum", "turnedSteel", "turnedBrass"]
+                "turnedAluminum", "turnedSteel", "turnedBrass",
+                "cobaltMetallic", "garnetMetallic", "pearlWhite"]
     steps = [
         {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
         {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
