@@ -798,6 +798,8 @@ Open **Saved Views → Bench** to see the target behind the upper mirror. Recall
 | --- | --- |
 | [![Blue carriage at the foot of a four-post tower](screenshots/61-ara-start.png)](screenshots/61-ara-start.png) | [![Blue carriage passing the brass feeler with a 0.4 mm gap](screenshots/61-ara-gauge.png)](screenshots/61-ara-gauge.png) |
 
-In **Model → Assembly Motion…**, choose **Lift**, enter **106 mm** and set **Minimum gap** to **1 mm**. Run **Check Travel** with **Quick**, then **Adaptive**. Only Adaptive catches the approach near **40.084 mm**. Try **0.3 mm** instead. The full path clears. To measure the closest gap yourself, apply **44 mm** on a copy and check **Carriage** against **Brass feeler** in **Measure → Interference**. Expect **0.4 mm** and zero shared volume.
+In **Model → Assembly Motion…**, choose **Lift**, enter **106 mm** and set **Minimum gap** to **1 mm**. Run **Check Travel** with **Quick**, then **Adaptive**. Only Adaptive catches the approach near **40.084 mm**. Try **0.3 mm** instead. The full path clears.
+
+Restore **1 mm** and set **Gap against** to **Plinth**. The 106 mm move clears because the carriage moves away from the base. Choose **Brass feeler** to bring the warning back. To measure the closest gap yourself, apply **44 mm** on a copy and check **Carriage** against **Brass feeler** in **Measure → Interference**. Expect **0.4 mm** and zero shared volume.
 
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

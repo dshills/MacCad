@@ -4002,3 +4002,4 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Use [Ara](../../Examples/README.md#61-ara-clearance-tower) to check the saved 6 mm position through 106 mm. Quick misses the approach to the feeler. With a 1 mm minimum, Adaptive reports a shortfall near 40.084 mm and no overlap. Check the affected body IDs and compare the smallest sampled gap with the 0.4 mm measured at the 44 mm pose.
 - Use a 0.3 mm threshold to verify the whole path. Confirm only applying a position changes the model. Save and reopen at 44 mm and check the reverse move with a 1 mm threshold. The initial sample must already fail.
+- Repeat the 106 mm check with a 1 mm minimum against Plinth alone, then Brass feeler alone. Expect clear and below minimum respectively. Check that picking a different body removes stale results. An actual overlap with an unselected stop must still be reported.

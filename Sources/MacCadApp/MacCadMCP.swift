@@ -261,8 +261,8 @@ struct MacCadMCP {
         tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
-             ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "revision": integer],
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+             ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
@@ -1901,8 +1901,9 @@ struct MacCadMCP {
         let adaptive = try args.optional("adaptive") ?? true
         let evaluation = doc.part.evaluationID
         let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
+        let clearanceBodyID: CADID? = try args.optional("clearanceBodyID")
         let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive,
-                                                          minimumClearance: minimum)
+                                                          minimumClearance: minimum, clearanceBodyID: clearanceBodyID)
         try Task.checkCancellation()
         guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
         let results: [Object] = samples.map { sample in
@@ -1933,7 +1934,7 @@ struct MacCadMCP {
                 "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
                 "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
                 "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
-                "minimumClearanceMM": minimum,
+                "minimumClearanceMM": minimum, "clearanceBodyID": clearanceBodyID.map { $0.description as Any } ?? NSNull(),
                 "firstSampledViolation": samples.first(where: { $0.report.hasViolation }).map { $0.value as Any } ?? NSNull(),
                 "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
     }

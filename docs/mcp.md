@@ -942,6 +942,8 @@ Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved jo
 
 Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 
+Pass an active `clearanceBodyID` with a positive minimum to restrict the gap test to pairs involving that body and at least one moving part. Every moving pair still participates in volume checks. The result echoes the ID or null for all pairs. For the same Ara stroke, use the **Plinth** ID from `maccad_get_model` to verify a 1 mm gap from the base alone.
+
 Check `travelStatus` before accepting motion.
 
 | Status | Meaning |

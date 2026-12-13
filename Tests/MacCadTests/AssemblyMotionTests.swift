@@ -208,8 +208,8 @@ final class AssemblyMotionTests: XCTestCase {
         defer { document.cancelOperations() }
         let proposal = AssemblyConfiguration(joints: [try joint.withPosition(95)], drives: [])
         let before = document.part.package.manifest
-        func testGap(_ gap: Double, adaptive: Bool = true) async throws -> [AssemblyInterference.Sample] {
-            try await document.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: adaptive, minimumClearance: gap)
+        func testGap(_ gap: Double, adaptive: Bool = true, body: CADID? = nil) async throws -> [AssemblyInterference.Sample] {
+            try await document.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: adaptive, minimumClearance: gap, clearanceBodyID: body)
         }
         let placed = try XCTUnwrap(document.part.assembledBody(runner.version))
         XCTAssertEqual(placed.scene.properties.maximum.x, 20, accuracy: 1e-7)
@@ -224,6 +224,12 @@ final class AssemblyMotionTests: XCTestCase {
         let closest = try XCTUnwrap(samples.flatMap(\.report.shortfalls).min { $0.distance < $1.distance })
         XCTAssertEqual(closest.distance, 0.5, accuracy: 1e-7)
         XCTAssertEqual(Set([closest.firstBodyID, closest.secondBodyID]), [runner.id, blocker.id])
+        let baseOnly = try await testGap(1, body: base.id)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(baseOnly), .clear)
+        for id in [runner.id, blocker.id] {
+            let scoped = try await testGap(1, body: id)
+            XCTAssertEqual(scoped, samples)
+        }
         let exact = try await testGap(0.5)
         XCTAssertEqual(AssemblyInterference.travelCoverage(exact), .clear)
         XCTAssertEqual(document.part.package.manifest, before)
@@ -266,6 +272,11 @@ final class AssemblyMotionTests: XCTestCase {
             let first = try XCTUnwrap(adaptive.first { !$0.report.overlaps.isEmpty })
             XCTAssertEqual(first.value, from.position < to.position ? 17.2 : 17.5, accuracy: 0.001)
             XCTAssertEqual(first.report.collidingBodyIDs, [runner.id, blocker.id])
+            // Even when the gap only applies to the base, a collision with the hidden stop wins.
+            let scoped = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: true,
+                                                                  minimumClearance: 1, clearanceBodyID: base.id)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(scoped), .observedOverlap)
+            XCTAssertEqual(scoped.first { !$0.report.overlaps.isEmpty }?.report.collidingBodyIDs, [runner.id, blocker.id])
             XCTAssertEqual(document.part.package.manifest, before)
             XCTAssertNil(document.assemblyMotionEditorID)
         }

@@ -3013,9 +3013,13 @@ def check_joint_definitions(client, scratch):
     assert math.isclose(moved["minimumMM"][2], 11, abs_tol=1e-7)
     request = dict(motionID=jid, target=2, revision=applied["revision"])
     call("check_travel", **request, minimumClearanceMM=-1, error=True)
+    call("check_travel", **request, clearanceBodyID=arm, error=True)
+    call("check_travel", **request, minimumClearanceMM=1, clearanceBodyID=jid, error=True)
     clear = call("check_travel", **request, minimumClearanceMM=2)
     assert clear["travelStatus"] == "clear" and clear["firstSampledViolation"] is None
-    warning = call("check_travel", **request, minimumClearanceMM=3)
+    assert clear["clearanceBodyID"] is None
+    warning = call("check_travel", **request, minimumClearanceMM=3, clearanceBodyID=base)
+    assert warning["clearanceBodyID"] == base
     assert warning["travelStatus"] == "belowMinimum" and warning["firstSampledOverlap"] is None
     assert warning["minimumClearanceMM"] == 3 and 2.999 <= warning["firstSampledViolation"] < 3
     assert len(warning["samples"][-1]["shortfalls"]) == 1

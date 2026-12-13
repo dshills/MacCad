@@ -11843,12 +11843,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func checkAssemblyTravel(_ id: CADID, configuration: AssemblyConfiguration, adaptive: Bool = false,
-                             minimumClearance: Double = 0) {
+                             minimumClearance: Double = 0, clearanceBodyID: CADID? = nil) {
         guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
         assemblyMotionTravel = []
         run(previewing: true) { document in
             let samples = try await document.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive,
-                                                                   minimumClearance: minimumClearance)
+                                                                   minimumClearance: minimumClearance, clearanceBodyID: clearanceBodyID)
             try Task.checkCancellation()
             guard document.assemblyMotionEditorID == editor else { return }
             document.assemblyMotionTravel = samples
@@ -11857,13 +11857,15 @@ final class SceneDocument: ObservableObject {
 
     /// Evaluate the proposed motion against a snapshot, without changing the editor or committed pose.
     func assemblyTravelSamples(_ id: CADID, configuration: AssemblyConfiguration,
-                               adaptive: Bool, minimumClearance: Double = 0) async throws -> [AssemblyInterference.Sample] {
+                               adaptive: Bool, minimumClearance: Double = 0,
+                               clearanceBodyID: CADID? = nil) async throws -> [AssemblyInterference.Sample] {
         let before = part, service = geometry
         let baseline = assemblyMotionConfiguration
         let joints = try await capturingAssemblyClocking(configuration.joints)
         let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
         return try await AssemblyInterference.checkTravel(id, in: before, baseline: baseline,
-                                                          configuration: prepared, adaptive: adaptive, minimumClearance: minimumClearance, using: service)
+                                                          configuration: prepared, adaptive: adaptive, minimumClearance: minimumClearance,
+                                                          clearanceBodyID: clearanceBodyID, using: service)
     }
 
     func cancelAssemblyMotion() {

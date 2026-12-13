@@ -66,16 +66,34 @@ public enum AssemblyInterference {
     public static let travelSampleCount = 5
     private static let windowBudget = 24
 
+    /// A selected body narrows the distance requirement only. Every moving pair
+    /// still goes through overlap detection and interval certification.
+    struct GapRule: Sendable {
+        let minimum: Double
+        let bodyID: CADID?
+
+        func threshold(_ a: CADID, _ b: CADID) -> Double {
+            if let bodyID, bodyID != a && bodyID != b { return 0 }
+            return minimum
+        }
+    }
+
     /// Supply all native bodies at the pose, including hidden bodies. Check each pair with at least one moving body.
     /// Pass all active body IDs to check the entire assembly at its current pose.
     public static func check(bodies: [EvaluatedBody], moving: Set<CADID>, minimumClearance: Double = 0,
                              using geometry: GeometryService) async throws -> Report {
         try validateClearance(minimumClearance)
+        return try await check(bodies: bodies, moving: moving, gapRule: GapRule(minimum: minimumClearance, bodyID: nil), using: geometry)
+    }
+
+    private static func check(bodies: [EvaluatedBody], moving: Set<CADID>, gapRule: GapRule,
+                              using geometry: GeometryService) async throws -> Report {
         try Task.checkCancellation()
         guard !moving.isEmpty else { return Report() }
 
         let bodyIDs = Set(bodies.map(\.id))
         var unavailable = moving.subtracting(bodyIDs)
+        if let id = gapRule.bodyID, !bodyIDs.contains(id) { unavailable.insert(id) }
         let eligible = bodies.filter { body in
             guard hasUsableBounds(body.scene.properties) else {
                 unavailable.insert(body.id)
@@ -92,6 +110,7 @@ public enum AssemblyInterference {
             for (otherIndex, otherBody) in eligible.enumerated() where otherBody.id != movingBody.id {
                 try Task.checkCancellation()
                 if otherIndex < index && moving.contains(otherBody.id) { continue }
+                let minimumClearance = gapRule.threshold(movingBody.id, otherBody.id)
                 let a = movingBody.scene.properties, b = otherBody.scene.properties
                 guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                 guard probes < maximumPairProbes else {
@@ -145,7 +164,10 @@ public enum AssemblyInterference {
     /// Freeze all other controls and solve a single joint or screw against a fixed model.
     public static func checkTravel(_ id: CADID, in before: PartEvaluation, baseline: AssemblyConfiguration,
                                    configuration prepared: AssemblyConfiguration, adaptive: Bool, minimumClearance: Double = 0,
-                                   using service: GeometryService) async throws -> [Sample] {
+                                   clearanceBodyID: CADID? = nil, using service: GeometryService) async throws -> [Sample] {
+        if let clearanceBodyID, !before.bodies.contains(where: { $0.id == clearanceBodyID }) {
+            throw GeometryFailure(.invalidInput, "Choose an active body for the minimum gap.")
+        }
         let sampling: TravelSampling
         let axialPosition: @Sendable (Double) throws -> Double
         let start: Double, end: Double, moving: Set<CADID>, translating: Set<CADID>
@@ -181,7 +203,8 @@ public enum AssemblyInterference {
         } else {
             throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
         }
-        return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, minimumClearance: minimumClearance, using: service) { value in
+        return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling,
+                                     gapRule: GapRule(minimum: minimumClearance, bodyID: clearanceBodyID), using: service) { value in
             let sample = try configurationAt(value)
             let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
             let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
@@ -198,7 +221,8 @@ public enum AssemblyInterference {
     public static func checkTravel(from start: Double, to end: Double, moving: Set<CADID>,
                                    sampling: TravelSampling = .quick, minimumClearance: Double = 0, using geometry: GeometryService,
                                    bodiesAt: @Sendable (Double) async throws -> [EvaluatedBody]) async throws -> [Sample] {
-        try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, minimumClearance: minimumClearance, using: geometry) { value in
+        try await checkMotion(from: start, to: end, moving: moving, sampling: sampling,
+                              gapRule: GapRule(minimum: minimumClearance, bodyID: nil), using: geometry) { value in
             (try await bodiesAt(value), nil)
         }
     }
@@ -206,10 +230,13 @@ public enum AssemblyInterference {
     /// The pose provider must vary only the specified motion. A linear motion translates
     /// every moving solid. An angular motion needs a fixed pivot and axis for certification.
     static func checkMotion(from start: Double, to end: Double, moving: Set<CADID>,
-                            sampling: TravelSampling, minimumClearance: Double = 0, using geometry: GeometryService,
+                            sampling: TravelSampling, gapRule: GapRule = GapRule(minimum: 0, bodyID: nil), using geometry: GeometryService,
                             poseAt: @Sendable (Double) async throws -> ([EvaluatedBody], TravelPose?)) async throws -> [Sample] {
         try Task.checkCancellation()
-        try validateClearance(minimumClearance)
+        try validateClearance(gapRule.minimum)
+        if gapRule.bodyID != nil, gapRule.minimum == 0 {
+            throw GeometryFailure(.invalidInput, "A body-specific clearance check requires a positive minimum gap.")
+        }
         guard start.isFinite, end.isFinite, start != end else {
             throw GeometryFailure(.invalidInput, "Choose two distinct finite positions to check travel.")
         }
@@ -221,7 +248,7 @@ public enum AssemblyInterference {
             let report: Report
             do {
                 let (bodies, pose) = try await poseAt(value)
-                report = try await check(bodies: bodies, moving: moving, minimumClearance: minimumClearance, using: geometry)
+                report = try await check(bodies: bodies, moving: moving, gapRule: gapRule, using: geometry)
                 if let pose, sampling != .quick, report.isComplete, !report.hasViolation {
                     poses[value] = BoundsPose(bodies, pose, moving: moving, sampling: sampling)
                 }
@@ -256,8 +283,9 @@ public enum AssemblyInterference {
             let fixed = initial.filter { !moving.contains($0.key) }
             for id in moving {
                 guard let a = initial[id], let b = final[id] else { continue }
-                for obstacle in fixed.values {
+                for (fixedID, obstacle) in fixed {
                     try Task.checkCancellation()
+                    let minimumClearance = gapRule.threshold(id, fixedID)
                     guard let window = translationWindow(from: a, to: b, against: obstacle, margin: minimumClearance),
                           !windows.contains(window) else { continue }
                     // Prefer earlier encounters over body-ID order if the budget fills.
@@ -300,7 +328,7 @@ public enum AssemblyInterference {
             if !a.report.shortfalls.isEmpty || !b.report.shortfalls.isEmpty { return .belowMinimum }
             guard let start = poses[a.value], let end = poses[b.value] else { return .unresolved }
             return try await start.coverage(to: end, delta: b.value - a.value,
-                                            minimumClearance: minimumClearance, remaining: &remainingDistances, using: geometry)
+                                            gapRule: gapRule, remaining: &remainingDistances, using: geometry)
         }
         let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
         var pending = Array(zip(samples, samples.dropFirst()))
@@ -415,7 +443,7 @@ public enum AssemblyInterference {
                          maximum: simd_max(a.bounds.maximum, b.bounds.maximum) + pad, displacement: displacement)
         }
 
-        func coverage(to end: Self, delta: Double, minimumClearance: Double, remaining: inout Int,
+        func coverage(to end: Self, delta: Double, gapRule: GapRule, remaining: inout Int,
                       using geometry: GeometryService) async throws -> Coverage {
             guard bodies.count == end.bodies.count, axis.origin == end.axis.origin,
                   axis.direction == end.axis.direction else { return .unresolved }
@@ -426,6 +454,7 @@ public enum AssemblyInterference {
                 for (other, b) in bounds.enumerated() where a.body.motion != b.body.motion {
                     try Task.checkCancellation()
                     if other < index && b.body.motion != .fixed { continue }
+                    let minimumClearance = gapRule.threshold(a.body.version.bodyId, b.body.version.bodyId)
                     guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                     // Mesh complexity only limits work. The distance comes from
                     // the native solids, never from the display tessellation.

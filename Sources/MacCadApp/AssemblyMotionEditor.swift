@@ -177,6 +177,7 @@ struct AssemblyMotionEditor: View {
     @State private var travelRequest: TravelRequest?
     @State private var adaptiveTravel = true
     @State private var minimumGapText = "0"
+    @State private var clearanceBodyID: CADID?
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var editingText: TextInput?
 
@@ -625,13 +626,24 @@ struct AssemblyMotionEditor: View {
                     .onChange(of: minimumGapText) { travelRequest = nil }
             }
             .help("Zero checks for volume overlap. A positive value also checks for contact and smaller gaps.")
-            if minimumGap == nil {
+            if let minimumGap, minimumGap > 0 {
+                Picker("Gap against", selection: $clearanceBodyID) {
+                    Text("All moving pairs").tag(nil as CADID?)
+                    ForEach(document.part.bodies) { body in
+                        Text(bodyNames.label(for: body.id, includingVisibility: true)).tag(Optional(body.id))
+                    }
+                }
+                .disabled(document.isWorking)
+                .onChange(of: clearanceBodyID) { travelRequest = nil }
+                .help("Limit the gap requirement to pairs involving this body. All moving pairs are still checked for overlap.")
+            } else if minimumGap == nil {
                 Text("Enter a nonnegative gap.").font(.caption).foregroundStyle(style.invalid)
             }
             Button("Check Travel", systemImage: "ruler") {
                 guard let layout, let minimumGap else { return }
                 travelRequest = TravelRequest(joint: id, layout: layout)
-                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel, minimumClearance: minimumGap)
+                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel,
+                                             minimumClearance: minimumGap, clearanceBodyID: minimumGap > 0 ? clearanceBodyID : nil)
             }
             .disabled(!enabled || document.isWorking || minimumGap == nil)
             .help(enabled ? "Test for overlaps and clearance along the motion from the saved to the proposed position"
@@ -668,6 +680,7 @@ struct AssemblyMotionEditor: View {
                 let first = bodyNames.label(for: gap.firstBodyID)
                 let second = bodyNames.label(for: gap.secondBodyID)
                 LabeledContent("\(first) and \(second)", value: gap.distance == 0 ? "Contact" : amount(gap.distance, kind: .slider))
+                    .accessibilityLabel("\(first) and \(second)")
                     .font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             if !report.isComplete && report.hasViolation {
