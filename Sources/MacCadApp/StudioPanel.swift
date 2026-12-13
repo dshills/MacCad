@@ -1,4 +1,5 @@
 import SwiftUI
+import MacCadCore
 
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
@@ -31,6 +32,22 @@ struct StudioPanel: View {
                     enumPicker("Lighting", selection: $document.studioSettings.lightRig)
                     enumPicker("Finish", selection: $document.studioSettings.finish)
                     enumPicker("Backdrop", selection: $document.studioSettings.backdrop)
+                    if document.studioSettings.backdrop == .customGradient {
+                        HStack {
+                            gradientColor("Start", $document.studioSettings.gradientStart)
+                            Spacer()
+                            Button("Swap colors", systemImage: "arrow.left.arrow.right") {
+                                let first = document.studioSettings.gradientStart
+                                document.studioSettings.gradientStart = document.studioSettings.gradientEnd
+                                document.studioSettings.gradientEnd = first
+                            }.labelStyle(.iconOnly).help("Swap gradient colors")
+                            Spacer()
+                            gradientColor("End", $document.studioSettings.gradientEnd)
+                        }
+                        slider("Gradient angle", value: $document.studioSettings.gradientAngle,
+                               in: StudioSettings.gradientAngleRange, step: 1, suffix: "°", fractionalDigits: 0)
+                            .help("At 0° the colors run from top to bottom. At 90° they run from left to right.")
+                    }
                 }
                 DisclosureGroup("Light Levels") {
                     slider("Key", value: $document.studioSettings.keyIntensity,
@@ -131,6 +148,18 @@ struct StudioPanel: View {
         .controlSize(.small)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func gradientColor(_ title: String, _ value: Binding<OpaqueSRGB>) -> some View {
+        ColorPicker(title, selection: Binding(get: {
+            let rgb = value.wrappedValue.rgb
+            return Color(.sRGB, red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+        }, set: { newColor in
+            guard let color = NSColor(newColor).usingColorSpace(.sRGB) else { return }
+            func byte(_ component: CGFloat) -> UInt8 { UInt8((min(1, max(0, component)) * 255).rounded()) }
+            value.wrappedValue = OpaqueSRGB(byte(color.redComponent), byte(color.greenComponent), byte(color.blueComponent))
+        }), supportsOpacity: false)
+        .help(value.wrappedValue.hex)
     }
 
     private func composition(_ title: String, orientation: Camera.Orientation) -> some View {

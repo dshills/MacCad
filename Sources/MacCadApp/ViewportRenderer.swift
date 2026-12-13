@@ -1179,6 +1179,11 @@ final class ViewportRenderer {
         let renderEncoder = command.makeRenderCommandEncoder(descriptor: pass)
         if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = originalDepthStore }
         guard let encoder = renderEncoder else { return false }
+        // Bind the solid eye vector after the backdrop, which also uses
+        // fragment slot 2. Transparent PNGs omit the backdrop entirely.
+        if divider == nil, let gradient = studio?.gradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
+            drawBackdrop(gradient, width: colorTexture.width, height: colorTexture.height, in: encoder)
+        }
         setOrigins(on: encoder)
         setProjection(on: encoder, usesStudioLighting: studio != nil)
         if let texture = colorTexture, let divider {
@@ -1219,10 +1224,6 @@ final class ViewportRenderer {
                                        width: min(4, max(1, contourWidth)), ink: ink)
             }
         } else {
-            // The transparent PNG shares this pass with the opaque live Studio view.
-            if studio?.backdrop == .slateGradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
-                drawSlateBackdrop(height: colorTexture.height, in: encoder)
-            }
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation,
                  studio: studio, trace: trace)
             if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
@@ -1235,14 +1236,21 @@ final class ViewportRenderer {
         return true
     }
 
-    private func drawSlateBackdrop(height: Int, in encoder: MTLRenderCommandEncoder) {
-        let (top, bottom) = StudioSettings.slateGradient
-        var from = SIMD4(Float(top.red), Float(top.green), Float(top.blue), 1 / Float(height))
-        var to = SIMD4(Float(bottom.red), Float(bottom.green), Float(bottom.blue), 1)
+    private func drawBackdrop(_ gradient: StudioSettings.Gradient, width: Int, height: Int, in encoder: MTLRenderCommandEncoder) {
+        // Project the entire target onto the ramp so opposing corners
+        // reach the selected colors at any angle or aspect ratio.
+        let radians = gradient.angle * .pi / 180
+        let x = sin(radians), y = cos(radians)
+        let dx = x * Double(width), dy = y * Double(height)
+        let extent = abs(dx) + abs(dy)
+        var from = SIMD4(gradient.start.rgb, Float(x / extent))
+        var to = SIMD4(gradient.end.rgb, Float(y / extent))
+        var bias = Float(-(min(0, dx) + min(0, dy)) / extent)
         encoder.setRenderPipelineState(studioBackdropPipeline)
         encoder.setDepthStencilState(diagnosticDepth)
         encoder.setFragmentBytes(&from, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         encoder.setFragmentBytes(&to, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&bias, length: MemoryLayout<Float>.stride, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 

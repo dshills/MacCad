@@ -114,6 +114,14 @@ Choose **Views → Photo Studio** in the Solid toolbar. Use **Softbox**, **Rim H
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Set a custom gradient
+
+In **Photo Studio**, choose **Backdrop → Custom Gradient**. Pick the **Start** and **End** colors. Hover over either color to see its six-digit sRGB value. Use the arrow button to swap the two.
+
+**Gradient angle** sets the direction from start to end. At 0° the start color is at the top. At 90° it is on the left. A negative angle turns toward the left, so at −90° the start color is on the right. Save the camera in **Saved Views** to keep these settings. The gradient fills the frame without changing the lighting or reflections. **Transparent PNG** omits it.
+
+Try **Lagoon** in the [Serpens recuperator](../Examples/README.md#106-serpens-recuperator). Change the angle from 32° to −90° and look for the lighter teal on the left.
+
 ### Balance three lights
 
 Expand **Light Levels** in Photo Studio. **Key** controls the main light, **Fill** opens up shadows and **Rim** picks out edges. Each slider runs from 0% (off) to 300% of that source's level in the selected lighting rig. Turning down a source leaves the other two levels alone. Even with all three off, ambient light remains.

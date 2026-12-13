@@ -46,6 +46,9 @@ struct StudioSettings: Equatable, Sendable {
         keyIntensity = saved.keyIntensity
         fillIntensity = saved.fillIntensity
         rimIntensity = saved.rimIntensity
+        gradientStart = saved.gradientStart
+        gradientEnd = saved.gradientEnd
+        gradientAngle = saved.gradientAngle
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -55,7 +58,8 @@ struct StudioSettings: Equatable, Sendable {
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality, reflectionQuality: reflectionQuality,
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
-                  keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity)
+                  keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
+                  gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle)
     }
 
     static let intensityRange = 0.0...300.0
@@ -65,7 +69,25 @@ struct StudioSettings: Equatable, Sendable {
     static let colorBounceRange = 0.0...100.0
     static let occlusionRadiusRange = 0.0...100.0
     static let reflectionsRange = 0.0...100.0
-    static let slateGradient = (top: rgb(0x496178), bottom: rgb(0x94A8B4))
+    struct Gradient {
+        let start, end: OpaqueSRGB
+        let angle: Double
+    }
+
+    static let gradientAngleRange = -180.0...180.0
+    var gradientStart = SavedCameraView.Studio.defaultStart
+    var gradientEnd = SavedCameraView.Studio.defaultEnd
+    var gradientAngle = 0.0 {
+        didSet { gradientAngle = Self.bounded(gradientAngle, to: Self.gradientAngleRange) }
+    }
+
+    var gradient: Gradient? {
+        switch backdrop {
+        case .slateGradient: Gradient(start: OpaqueSRGB(73, 97, 120), end: OpaqueSRGB(148, 168, 180), angle: 0)
+        case .customGradient: Gradient(start: gradientStart, end: gradientEnd, angle: gradientAngle)
+        default: nil
+        }
+    }
 
     var lightRig: LightRig
     var keyIntensity = 100.0 {
@@ -137,7 +159,9 @@ struct StudioSettings: Equatable, Sendable {
         case .paper: return rgb(0xE7E9ED)
         case .sand: return rgb(0xE8DFCF)
         case .midnight: return rgb(0x171D29)
-        case .slateGradient: return slateGradient.top
+        case .slateGradient, .customGradient:
+            let start = studio?.gradient?.start ?? SavedCameraView.Studio.defaultStart
+            return MTLClearColorMake(Double(start.red) / 255, Double(start.green) / 255, Double(start.blue) / 255, 1)
         }
     }
 
@@ -250,6 +274,7 @@ extension SavedCameraView.Studio.Backdrop {
         case .sand: "Sand"
         case .midnight: "Midnight"
         case .slateGradient: "Slate Gradient"
+        case .customGradient: "Custom Gradient"
         }
     }
 }

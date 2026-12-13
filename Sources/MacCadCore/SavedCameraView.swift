@@ -8,11 +8,15 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public enum ReflectionQuality: String, Codable, CaseIterable, Sendable { case mirror, standard, fine }
         public enum ShadowQuality: String, Codable, CaseIterable, Sendable { case fast, standard, fine }
         public enum Finish: String, Codable, CaseIterable, Sendable { case original, metallic, powder }
-        public enum Backdrop: String, Codable, CaseIterable, Sendable { case theme, paper, sand, midnight, slateGradient }
+        public enum Backdrop: String, Codable, CaseIterable, Sendable { case theme, paper, sand, midnight, slateGradient, customGradient }
 
         public let lightRig: LightRig
         public let finish: Finish
         public let backdrop: Backdrop
+        public static let defaultStart = OpaqueSRGB(13, 25, 47)
+        public static let defaultEnd = OpaqueSRGB(65, 132, 151)
+        public let gradientStart, gradientEnd: OpaqueSRGB
+        public let gradientAngle: Double
         public let lightRotation: Double
         public let keyIntensity, fillIntensity, rimIntensity: Double
         public let exposure: Double
@@ -37,7 +41,14 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
                     reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
                     colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
-                    rimIntensity: Double = 100) throws {
+                    rimIntensity: Double = 100, gradientStart: OpaqueSRGB = Self.defaultStart,
+                    gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0) throws {
+            guard (-180...180).contains(gradientAngle) else {
+                throw SketchError.invalid("Choose a backdrop angle from −180° to 180°.")
+            }
+            self.gradientStart = gradientStart
+            self.gradientEnd = gradientEnd
+            self.gradientAngle = gradientAngle
             guard (1...2).contains(reflectionDepth) else {
                 throw SketchError.invalid("Choose one or two reflection bounces.")
             }
@@ -74,7 +85,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
                 "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
-                "keyIntensity", "fillIntensity", "rimIntensity"])
+                "keyIntensity", "fillIntensity", "rimIntensity", "gradientStart", "gradientEnd", "gradientAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -89,7 +100,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           colorBounce: object.getPresent("colorBounce") ?? 0,
                           keyIntensity: object.getPresent("keyIntensity") ?? 100,
                           fillIntensity: object.getPresent("fillIntensity") ?? 100,
-                          rimIntensity: object.getPresent("rimIntensity") ?? 100)
+                          rimIntensity: object.getPresent("rimIntensity") ?? 100,
+                          gradientStart: object.getPresent("gradientStart") ?? Self.defaultStart,
+                          gradientEnd: object.getPresent("gradientEnd") ?? Self.defaultEnd,
+                          gradientAngle: object.getPresent("gradientAngle") ?? 0)
         }
     }
 

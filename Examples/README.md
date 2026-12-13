@@ -1273,3 +1273,9 @@ Change `deck_width` from **200 to 240 mm** and `tool_radius` from **5 to 15 mm**
 | [![Twelve orange double bends between machined end plates](screenshots/106-serpens-extended.png)](screenshots/106-serpens-extended.png) | [![Shorter bends drawn in around the cooling fins](screenshots/106-serpens-compact.png)](screenshots/106-serpens-compact.png) |
 
 Set `reach` from **80 to 56 mm**. Both bends on each of the twelve tubes draw inward. The two end plates stay fixed. Section at **Z = 18 mm** to see the tube centers move from a 66 mm radius to 54 mm with a 1.5 mm wall.
+
+Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and-exchange.md#set-a-custom-gradient), change **Gradient angle** from **32° to −90°**. The lighter end moves to the left. The copper reflections stay in place.
+
+| Lagoon at 32° | Lagoon at −90° |
+| --- | --- |
+| [![Serpens on a diagonal blue gradient](screenshots/106-serpens-lagoon.png)](screenshots/106-serpens-lagoon.png) | [![Serpens with a horizontal gradient fading to navy at the right](screenshots/106-serpens-left.png)](screenshots/106-serpens-left.png) |

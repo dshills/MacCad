@@ -3060,19 +3060,45 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public struct BodyFinish: Hashable, Codable, Sendable {
-    /// Opaque sRGB in #RRGGBB form. Material response is independent of color.
-    public let hex: String
-    public let metallic, roughness: Double
+/// A six-digit sRGB color shared by custom materials and Studio backdrops.
+public struct OpaqueSRGB: Hashable, Codable, Sendable {
+    public let red, green, blue: UInt8
+    public init(_ red: UInt8, _ green: UInt8, _ blue: UInt8) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
 
-    public init(hex: String, metallic: Double, roughness: Double) throws {
-        guard hex.utf8.count == 7, hex.first == "#", hex.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+    public init(hex: String) throws {
+        guard hex.utf8.count == 7, hex.first == "#", hex.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let bits = UInt32(hex.dropFirst(), radix: 16) else {
             throw SketchError.invalid("Enter a color such as #E85D28.")
         }
+        self.init(UInt8(bits >> 16), UInt8((bits >> 8) & 255), UInt8(bits & 255))
+    }
+
+    public var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
+    public var rgb: SIMD3<Float> { SIMD3(Float(red), Float(green), Float(blue)) / 255 }
+    public init(from decoder: Decoder) throws { try self.init(hex: decoder.singleValueContainer().decode(String.self)) }
+    public func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(hex)
+    }
+}
+
+public struct BodyFinish: Hashable, Codable, Sendable {
+    /// Opaque sRGB in #RRGGBB form. Material response is independent of color.
+    private let color: OpaqueSRGB
+    public var hex: String { color.hex }
+    public let metallic, roughness: Double
+    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness }
+
+    public init(hex: String, metallic: Double, roughness: Double) throws {
+        let color = try OpaqueSRGB(hex: hex)
         guard (0...1).contains(metallic), (0.01...1).contains(roughness) else {
             throw SketchError.invalid("Use metallic from 0 to 1 and roughness from 0.01 to 1.")
         }
-        self.hex = hex.uppercased()
+        self.color = color
         self.metallic = metallic
         self.roughness = roughness
     }
@@ -3083,8 +3109,7 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     }
 
     public var rgb: SIMD3<Float> {
-        let bits = UInt32(hex.dropFirst(), radix: 16) ?? 0
-        return SIMD3(Float(bits >> 16), Float((bits >> 8) & 255), Float(bits & 255)) / 255
+        color.rgb
     }
 }
 

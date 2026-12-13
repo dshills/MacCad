@@ -364,12 +364,13 @@ vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {
 }
 
 fragment float4 studioBackdropFragment(float4 position [[position]],
-                                      constant float4 &topAndInverseHeight [[buffer(0)]],
-                                      constant float4 &bottom [[buffer(1)]]) {
-    const float row = saturate(position.y * topAndInverseHeight.w);
+                                      constant float4 &start [[buffer(0)]],
+                                      constant float4 &end [[buffer(1)]],
+                                      constant float &bias [[buffer(2)]]) {
+    const float amount = saturate(dot(position.xy, float2(start.w, end.w)) + bias);
     // Stable sub-pixel dithering avoids bands on the 8-bit color target.
     const float noise = fract(52.9829189 * fract(dot(position.xy, float2(0.06711056, 0.00583715))));
-    return float4(mix(topAndInverseHeight.rgb, bottom.rgb, row) + (noise - 0.5) / 255.0, 1);
+    return float4(mix(start.rgb, end.rgb, amount) + (noise - 0.5) / 255.0, 1);
 }
 
 fragment float4 blueprintContourFragment(float4 position [[position]],

@@ -399,7 +399,25 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(top.z, top.x)
         XCTAssertGreaterThan(base.z, base.x)
 
+        var custom = opaque
+        custom.backdrop = .customGradient
+        custom.gradientStart = OpaqueSRGB(255, 0, 0)
+        custom.gradientEnd = OpaqueSRGB(0, 0, 255)
+        custom.gradientAngle = 90
+        let across = try await export(custom)
+        let viewport = try await preview(custom)
+        XCTAssertEqual(across.bytes, viewport.bytes)
+        XCTAssertGreaterThan(across.pixel(atX: 0, y: across.height / 2).x, 250)
+        XCTAssertGreaterThan(across.pixel(atX: across.width - 1, y: across.height / 2).z, 250)
+        custom.gradientAngle = -90
+        let reversed = try await export(custom)
+        XCTAssertGreaterThan(reversed.pixel(atX: 0, y: 0).z, 250)
+        XCTAssertGreaterThan(reversed.pixel(atX: reversed.width - 1, y: reversed.height - 1).x, 250)
+        XCTAssertEqual(reversed.center, live.center)
+        custom.transparentPNG = true
+        let customCutout = try await export(custom)
         let cutout = try await export(transparent)
+        XCTAssertEqual(customCutout.bytes, cutout.bytes)
         XCTAssertEqual(cutout.pixel(atX: 0, y: 0), .zero)
         XCTAssertEqual(cutout.pixel(atX: 0, y: cutout.height - 1), .zero)
         XCTAssertEqual(cutout.center, live.center)

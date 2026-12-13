@@ -5622,7 +5622,13 @@ def check_studio(client, scratch, document, revision):
     state = client.call("studio", document=document, action="show", settings={"fillIntensity": 0, "rimIntensity": 240})
     state = client.call("studio", document=document, action="show", settings={"keyIntensity": 75})
     assert [state["settings"][key] for key in lights] == [75, 0, 240]
-    for bad in [{"fillIntensity": -1}, {"rimIntensity": 301}, {"keyIntensity": 450}, {"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
+    state = client.call("studio", document=document, action="show", settings={
+        "backdrop": "customGradient", "gradientStart": "#103a5b", "gradientEnd": "#ffa500"})
+    client.call("studio", document=document, action="show", settings={"gradientStart": "red"}, error=True)
+    state = client.call("studio", document=document, action="show", settings={"gradientAngle": -46})
+    assert state["settings"]["gradientStart"] == "#103A5B" and state["settings"]["gradientEnd"] == "#FFA500"
+    assert state["settings"]["gradientAngle"] == -46 and state["settings"]["backdrop"] == "customGradient"
+    for bad in [{"gradientAngle": 181}, {"fillIntensity": -1}, {"rimIntensity": 301}, {"keyIntensity": 450}, {"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
         invalid = client.request("tools/call", name="maccad_studio", arguments={
             "document": document, "action": "show", "settings": bad,
         })

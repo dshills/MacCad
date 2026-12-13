@@ -98,6 +98,10 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.keyIntensity = 35
         document.studioSettings.fillIntensity = 0
         document.studioSettings.rimIntensity = 280
+        document.studioSettings.backdrop = .customGradient
+        document.studioSettings.gradientStart = .init(21, 45, 78)
+        document.studioSettings.gradientEnd = .init(235, 164, 75)
+        document.studioSettings.gradientAngle = -64
         document.studioSettings.reflectionDepth = 2
         document.studioSettings.shadowSoftness = 165
         document.studioSettings.shadowQuality = .fine
