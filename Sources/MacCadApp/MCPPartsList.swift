@@ -5,8 +5,9 @@ import MacCadPersistence
 
 extension MacCadMCP {
     static let partsListTools = [
-        tool("parts_list", "Inspect the committed Parts List, grouped by verified design version. Includes hidden quantities, member IDs, native volumes and incomplete reasons.", readOnly: true),
-        tool("export_parts_list_csv", "Write the complete Parts List at revision to an absolute local .csv path. Set overwrite only to replace an existing file.",
+        tool("parts_list", "Inspect the committed Parts List grouped by design version. Hidden bodies count toward quantities, volumes and saved-density mass. Rows with mixed densities retain one design and omit a shared unit mass. Check missingDensityCount and totalMassKg separately from geometry completeness. Use memberIDs to inspect or set individual densities.",
+             readOnly: true),
+        tool("export_parts_list_csv", "Write the complete Parts List at revision to an absolute local .csv path. Saved densities add density, unit mass, total mass and missing count columns. Unavailable values are blank. Set overwrite only to replace an existing file.",
              ["revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "path"])
     ]
 
@@ -17,16 +18,28 @@ extension MacCadMCP {
         return PartsList.build(from: doc.part)
     }
 
+    private func partsListTotals(_ list: PartsList) -> Object {
+        ["revision": list.revision, "totalQuantity": list.totalQuantity, "hasDensities": list.hasDensities,
+         "missingDensityCount": list.missingDensityCount, "totalMassKg": list.totalMassKg.map { $0 as Any } ?? NSNull()]
+    }
+
     func partsListSummary(_ list: PartsList) -> Object {
-        let rows = list.rows.enumerated().map { index, row -> Object in
+        var report = partsListTotals(list)
+        report["complete"] = list.isComplete
+        report["incompleteReasons"] = list.incompleteReasons
+        report["hiddenQuantity"] = list.hiddenQuantity
+        report["totalVolumeMM3"] = list.totalVolumeMM3
+        report["rows"] = list.rows.enumerated().map { index, row -> Object in
             ["item": index + 1, "part": row.name, "quantity": row.quantity, "hiddenQuantity": row.hiddenQuantity,
              "unitVolumeMM3": row.unitVolumeMM3, "solidCountPerUnit": row.solidCount,
+             "densityKgM3": row.densityKgM3.map { $0 as Any } ?? NSNull(),
+             "unitMassKg": row.unitMassKg.map { $0 as Any } ?? NSNull(),
+             "totalMassKg": row.totalMassKg.map { $0 as Any } ?? NSNull(),
+             "missingDensityCount": row.missingDensityCount, "hasMixedDensities": row.hasMixedDensities,
              "sourceBodyID": row.design.bodyId.description, "sourceFeatureID": row.design.featureId.description,
              "memberIDs": row.memberIDs.map(\.description)]
         }
-        return ["revision": list.revision, "complete": list.isComplete, "incompleteReasons": list.incompleteReasons,
-                "totalQuantity": list.totalQuantity, "hiddenQuantity": list.hiddenQuantity,
-                "totalVolumeMM3": list.totalVolumeMM3, "rows": rows]
+        return report
     }
 
     func exportPartsListCSV(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
@@ -36,7 +49,10 @@ extension MacCadMCP {
         try await withModelExportTicket(in: window) { ticket in
             try await PartsListCSV.write(list, to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() })
         }
-        return ["revision": list.revision, "path": url.path, "rowCount": list.rows.count, "totalQuantity": list.totalQuantity]
+        var receipt = partsListTotals(list)
+        receipt["path"] = url.path
+        receipt["rowCount"] = list.rows.count
+        return receipt
     }
 
     func withModelExportTicket(in window: DocumentWindow, write: (ShopDrawingExportTicket) async throws -> Void) async throws {

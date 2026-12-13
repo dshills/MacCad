@@ -388,8 +388,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func showPartsList() {
         guard sceneDocument.canShowPartsList else { return }
         if let partsListPanel { partsListPanel.makeKeyAndOrderFront(nil); return }
-        let panel = makeDrawingPanel(title: "Parts List", content: PartsListPanel(document: sceneDocument),
-                                     preferredSize: NSSize(width: 746, height: 480), minimumSize: NSSize(width: 530, height: 340))
+        let content = PartsListPanel(document: sceneDocument, focusDocument: { [weak self] in self?.focusDocument() })
+        let hasDensities = sceneDocument.part.package.manifest.bodies.contains { $0.densityKgM3 != nil }
+        let panel = makeDrawingPanel(title: "Parts List", content: content,
+                                     preferredSize: NSSize(width: hasDensities ? 930 : 746, height: 480),
+                                     minimumSize: NSSize(width: 530, height: 340))
         partsListPanel = panel
         panel.makeKeyAndOrderFront(nil)
     }

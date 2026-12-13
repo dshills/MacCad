@@ -19,12 +19,18 @@ public enum PartsListCSV {
     public static func data(for list: PartsList) throws -> Data {
         guard list.isComplete else { throw Failure.incomplete }
         guard !list.rows.isEmpty else { throw Failure.empty }
-        var bytes = Data("item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id\r\n".utf8)
+        var header = "item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id"
+        if list.hasDensities { header += ",density_kg_m3,unit_mass_kg,total_mass_kg,missing_density_count" }
+        var bytes = Data((header + "\r\n").utf8)
         for (index, row) in list.rows.enumerated() {
             try Task.checkCancellation()
-            let fields = [String(index + 1), CSVField.quote(CSVField.spreadsheetText(row.name)), String(row.quantity),
+            var fields = [String(index + 1), CSVField.quote(CSVField.spreadsheetText(row.name)), String(row.quantity),
                           String(row.hiddenQuantity), String(row.unitVolumeMM3), String(row.solidCount),
                           CSVField.quote(row.design.bodyId.description), CSVField.quote(row.design.featureId.description)]
+            if list.hasDensities {
+                fields += [row.densityKgM3, row.unitMassKg, row.totalMassKg].map { $0.map { String($0) } ?? "" }
+                fields.append(String(row.missingDensityCount))
+            }
             let line = fields.joined(separator: ",") + "\r\n"
             guard line.utf8.count <= maximumBytes - bytes.count else { throw Failure.exceedsLimit }
             bytes.append(contentsOf: line.utf8)

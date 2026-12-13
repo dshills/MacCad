@@ -4,6 +4,74 @@ import XCTest
 @testable import MacCadCore
 
 final class PartsListTests: XCTestCase {
+    @MainActor func testOccurrenceDensitiesIncludeHiddenMembersWithoutSplittingDesigns() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 10)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(30, 0, 0))), inputs: [.target(stock.version)], to: history)
+        let copy = try bodyFor(link.id, in: history)
+        let (_, extrusion) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 5)
+        let other = try bodyFor(extrusion.id, in: history)
+        _ = try history.setBodyVisibility(false, for: [copy.id])
+        let legacy = PartsList.build(from: history.current)
+        XCTAssertFalse(legacy.hasDensities)
+        XCTAssertEqual(legacy.missingDensityCount, 3)
+        XCTAssertNil(legacy.totalMassKg)
+        _ = try history.setBodyDensity(1000, for: [stock.id])
+        _ = try history.setBodyDensity(2700, for: [other.id])
+        let partial = PartsList.build(from: history.current)
+        XCTAssertTrue(partial.isComplete)
+        XCTAssertTrue(partial.hasDensities)
+        XCTAssertEqual(partial.missingDensityCount, 1)
+        XCTAssertNil(partial.totalMassKg)
+        let item = try XCTUnwrap(partial.rows.first)
+        XCTAssertEqual(item.memberIDs, [stock.id, copy.id])
+        XCTAssertEqual(item.hiddenQuantity, 1)
+        XCTAssertEqual(item.missingDensityCount, 1)
+        XCTAssertFalse(item.hasMixedDensities)
+        XCTAssertNil(item.densityKgM3)
+        XCTAssertNil(item.unitMassKg)
+        XCTAssertNil(item.totalMassKg)
+        XCTAssertEqual(try XCTUnwrap(partial.rows.last?.totalMassKg), 0.0027, accuracy: 1e-12)
+
+        _ = try history.setBodyDensity(4000, for: [copy.id])
+        let mixed = PartsList.build(from: history.current)
+        XCTAssertEqual(mixed.rows.map(\.design), legacy.rows.map(\.design))
+        XCTAssertEqual(mixed.missingDensityCount, 0)
+        XCTAssertEqual(try XCTUnwrap(mixed.totalMassKg), 0.0077, accuracy: 1e-12)
+        let group = try XCTUnwrap(mixed.rows.first)
+        XCTAssertTrue(group.hasMixedDensities)
+        XCTAssertNil(group.densityKgM3)
+        XCTAssertNil(group.unitMassKg)
+        XCTAssertEqual(try XCTUnwrap(group.totalMassKg), 0.005, accuracy: 1e-12)
+        _ = try history.setBodyDensity(1000, for: [copy.id])
+        let uniform = PartsList.build(from: history.current)
+        let shared = try XCTUnwrap(uniform.rows.first)
+        XCTAssertFalse(shared.hasMixedDensities)
+        XCTAssertEqual(shared.densityKgM3, 1000)
+        XCTAssertEqual(try XCTUnwrap(shared.unitMassKg), 0.001, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(shared.totalMassKg), 0.002, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(uniform.totalMassKg), 0.0047, accuracy: 1e-12)
+    }
+
+    @MainActor func testPartsListNeverPublishesAnOverflowedOrUnderflowedMass() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(800, 800), thickness: 800)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(1000, 0, 0))), inputs: [.target(stock.version)], to: history)
+        let copy = try bodyFor(link.id, in: history)
+        _ = try history.setBodyDensity(.greatestFiniteMagnitude, for: [stock.id, copy.id])
+        let overflow = PartsList.build(from: history.current)
+        let row = try XCTUnwrap(overflow.rows.first)
+        XCTAssertTrue(try XCTUnwrap(row.unitMassKg).isFinite)
+        XCTAssertNil(row.totalMassKg)
+        XCTAssertNil(overflow.totalMassKg)
+        XCTAssertEqual(overflow.missingDensityCount, 0)
+        let (_, extrusion) = try await makeStock(in: history, origin: Point2(2000, 0), thickness: 5)
+        let other = try bodyFor(extrusion.id, in: history)
+        _ = try history.setBodyDensity(.leastNonzeroMagnitude, for: [other.id])
+        let underflow = try XCTUnwrap(PartsList.build(from: history.current).rows.last)
+        XCTAssertEqual(underflow.memberIDs, [other.id])
+        XCTAssertNil(underflow.unitMassKg)
+        XCTAssertNil(underflow.totalMassKg)
+    }
+
     @MainActor func testLinkedDesignQuantitySurvivesMoveAssemblyAndParameterEdit() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)
@@ -111,6 +179,7 @@ final class PartsListTests: XCTestCase {
     @MainActor func testUnresolvedRebuildIsIncompleteButSuppressedHoleLeavesCurrentListReady() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(12, 8), thickness: 3, geometry: service)
+        _ = try history.setBodyDensity(2700, for: [stock.id])
         let missing = "shape/" + String(repeating: "0", count: 64)
         let hole = try HoleParameters(frame: SketchFrame(.xy), center: Point2(6, 4), diameter: 2, depth: .throughAll)
         var feature = Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, missing)])
@@ -120,6 +189,8 @@ final class PartsListTests: XCTestCase {
         XCTAssertNotNil(partial.states[feature.id]?.message)
         let incomplete = PartsList.build(from: partial)
         XCTAssertFalse(incomplete.isComplete)
+        XCTAssertNil(incomplete.totalMassKg)
+        XCTAssertEqual(incomplete.missingDensityCount, 0)
         XCTAssertEqual(incomplete.rows.map(\.memberIDs), [[stock.id]])
 
         feature.enabled = false
@@ -129,6 +200,7 @@ final class PartsListTests: XCTestCase {
         XCTAssertTrue(ready.isComplete, ready.incompleteReasons.joined(separator: "\n"))
         XCTAssertEqual(ready.rows, incomplete.rows)
         XCTAssertEqual(ready.totalQuantity, 1)
+        XCTAssertEqual(try XCTUnwrap(ready.totalMassKg), 0.0007776, accuracy: 1e-12)
     }
 
     private func thickness(_ mm: Double) throws -> DocumentParameter {

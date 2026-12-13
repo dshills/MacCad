@@ -2649,11 +2649,25 @@ Try [Pulsar's locating pin](../Examples/README.md#turn-one-sleeve-into-a-locatin
 
 ## Inspect and export a parts list
 
-Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to the quantity and volume.
+Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to quantity, volume and mass.
 
 On [Pulsar Socket Bank](../Examples/README.md#29-pulsar-socket-bank), expect 26 parts across six rows. Hide **Socket barrel 6** with `maccad_set_body` and `visible: false`, then read the list again. **Socket barrel** shows `quantity: 6` and `hiddenQuantity: 1`.
 
-Check `complete` and `incompleteReasons`. To export a complete, nonempty list, send `maccad_export_parts_list_csv` the document handle, the report's `revision` and an absolute `.csv` path in `path`. An existing destination requires `overwrite: true`. The native [Parts List](shop-drawings.md#parts-list) writer protects spreadsheet cells that could be interpreted as formulas. Reading and exporting leave Undo history intact.
+To check the effect of a heavier sleeve, open a copy of [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set). Compare `maccad_parts_list` with the [original CSV](../Examples/drawings/zaniah-parts.csv). **Gauge sleeve** groups eight bodies at 2,700 kg/m³. Each weighs about 0.009619 kg, giving a row total of 0.076951 kg.
+
+Find **Sleeve 8** in the `maccad_get_model` response and use these arguments with `maccad_set_body`.
+
+```python
+sleeve = next(b for b in model["manifest"]["bodies"] if b["name"] == "Sleeve 8")
+request = dict(document=model["document"]["id"], revision=model["document"]["revision"],
+               body=sleeve["id"], densityKgM3=7800)
+```
+
+Read the list again. The eight sleeves still share one row. Its `totalMassKg` rises to about 0.095121 kg and `hasMixedDensities` becomes true. The shared `densityKgM3` and `unitMassKg` are now null. To verify that row independently, call [`maccad_measure`](#measure-with-saved-densities) with `kind: "mass"`, `useBodyDensities: true` and its `memberIDs` as `bodyIDs`.
+
+Check `complete` and `incompleteReasons` for model issues. Check `missingDensityCount` separately on both rows and the whole list. If a sleeve lacks a saved density, its row total and the overall `totalMassKg` are null. Assign the missing density and read the list again to get the total mass.
+
+To export a complete, nonempty list, send `maccad_export_parts_list_csv` the document handle, the report's `revision` and an absolute `.csv` path in `path`. An existing destination requires `overwrite: true`. When `hasDensities` is true, the CSV adds `density_kg_m3`, `unit_mass_kg`, `total_mass_kg` and `missing_density_count`. Unavailable values are blank. The native [Parts List](shop-drawings.md#parts-list) writer protects spreadsheet cells that could be interpreted as formulas. Reading and exporting leave Undo history intact.
 
 ## Review manufacturing corrections
 

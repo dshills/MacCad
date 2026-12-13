@@ -45,13 +45,44 @@ final class PartsListCSVTests: XCTestCase {
         try await PartsListCSV.write(list, to: url, replacingExisting: false)
         let data = try Data(contentsOf: url)
         XCTAssertEqual(data, try PartsListCSV.data(for: list))
-        let csv = try XCTUnwrap(String(data: data, encoding: .utf8))
-        XCTAssertTrue(csv.hasPrefix("item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id\r\n"))
+        let header = "item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id\r\n"
         let number = String(try XCTUnwrap(list.rows.first).unitVolumeMM3)
         XCTAssertEqual(Double(number) ?? 0, 288, accuracy: 1e-8)
         let expected = "1,\"'=Support, \"\"Équerre\"\"\",1,1,\(number),1,\"\(body.id.description)\",\"\(body.version.featureId.description)\"\r\n"
-        XCTAssertTrue(csv.hasSuffix(expected))
+        XCTAssertEqual(data, Data((header + expected).utf8))
         XCTAssertEqual(document.unit, .inch)
+    }
+
+    @MainActor func testMassColumnsDistinguishMixedUniformAndMissingDensities() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 10)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(30, 0, 0))), inputs: [.target(stock.version)], to: history)
+        let copy = try bodyFor(link.id, in: history)
+        _ = try history.setBodyVisibility(false, for: [copy.id])
+        func export() throws -> Data { try PartsListCSV.data(for: PartsList.build(from: history.current)) }
+        let original = try export()
+        func massFields() throws -> [String] {
+            let lines = String(decoding: try export(), as: UTF8.self).components(separatedBy: "\r\n")
+            XCTAssertEqual(lines.count, 3)
+            XCTAssertTrue(lines[0].hasSuffix(",density_kg_m3,unit_mass_kg,total_mass_kg,missing_density_count"))
+            let fields = lines[1].components(separatedBy: ",")
+            XCTAssertEqual(fields.count, 12)
+            return Array(fields.suffix(4))
+        }
+        _ = try history.setBodyDensity(2700, for: [stock.id])
+        XCTAssertEqual(try massFields(), ["", "", "", "1"])
+        _ = try history.setBodyDensity(7800, for: [copy.id])
+        let mixed = try massFields()
+        XCTAssertEqual(Array(mixed.prefix(2)), ["", ""])
+        XCTAssertEqual(try XCTUnwrap(Double(mixed[2])), 0.0105, accuracy: 1e-12)
+        XCTAssertEqual(mixed[3], "0")
+        _ = try history.setBodyDensity(2700, for: [copy.id])
+        let uniform = try massFields()
+        XCTAssertEqual(Double(uniform[0]), 2700)
+        XCTAssertEqual(try XCTUnwrap(Double(uniform[1])), 0.0027, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(Double(uniform[2])), 0.0054, accuracy: 1e-12)
+        XCTAssertEqual(uniform[3], "0")
+        _ = try history.setBodyDensity(nil, for: [stock.id, copy.id])
+        XCTAssertEqual(try export(), original)
     }
 
     @MainActor func testExportValidationAndCancellationKeepTheExistingCSV() async throws {

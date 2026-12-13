@@ -227,7 +227,7 @@ struct CommandSearch: View {
             case .saveComponentToLibrary: Spec("Save Component to Part Library", "capture active named component reusable history sketches", {
                 $0.libraryComponentCaptureChoice == nil ? "Activate a component with editable geometry" : nil
             }) { $0.requestPartLibrary(.captureComponent) }
-            case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies CSV", {
+            case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies unit mass subtotal weight densities CSV", {
                 $0.canShowPartsList ? nil : "Create or import a solid body"
             }) { $0.requestPartsList() }
             case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {

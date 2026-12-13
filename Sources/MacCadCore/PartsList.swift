@@ -13,6 +13,13 @@ public struct PartsList: Equatable, Sendable {
         public let unitVolumeMM3: Double
         public let solidCount: Int
         public let memberIDs: [CADID]
+        /// Shared values require the same saved density on every occurrence.
+        public let densityKgM3: Double?
+        public let unitMassKg: Double?
+        /// Includes hidden occurrences, even when their densities differ.
+        public let totalMassKg: Double?
+        public let missingDensityCount: Int
+        public let hasMixedDensities: Bool
 
         public var quantity: Int { memberIDs.count }
     }
@@ -27,6 +34,9 @@ public struct PartsList: Equatable, Sendable {
     public let totalQuantity: Int
     public let hiddenQuantity: Int
     public let totalVolumeMM3: Double
+    public let totalMassKg: Double?
+    public let hasDensities: Bool
+    public let missingDensityCount: Int
     public let incompleteReasons: [String]
     public var isComplete: Bool { incompleteReasons.isEmpty }
 
@@ -74,8 +84,7 @@ public struct PartsList: Equatable, Sendable {
                 rowIndices[root] = index
                 groups.append(Group(design: root, name: records[root.bodyId]?.name ?? record.name, properties: properties))
             }
-            groups[index].members.append(record.id)
-            if !record.visible { groups[index].hidden += 1 }
+            groups[index].append(record)
         }
 
         if part.active.count > maximumOccurrences {
@@ -89,11 +98,46 @@ public struct PartsList: Equatable, Sendable {
         } else if unverified > 0 {
             incomplete.append("One or more linked part designs could not be verified.")
         }
-        let rows = groups.map(\.row)
+        let assigned = ordered.reduce(0) { $0 + (density(of: $1) == nil ? 0 : 1) }
+        let missing = part.active.count - assigned
+        var rows = [Row]()
+        var totalVolume = 0.0
+        var totalMass = MassSum()
+        for group in groups {
+            let row = group.row
+            let next = totalVolume + row.unitVolumeMM3 * Double(row.quantity)
+            guard next.isFinite else {
+                incomplete.append("The combined volume is outside the supported range.")
+                break
+            }
+            rows.append(row)
+            totalVolume = next
+            totalMass.add(row.totalMassKg)
+        }
         return PartsList(documentID: manifest.documentId, revision: manifest.revision, evaluationID: part.evaluationID,
                          rows: rows, totalQuantity: rows.reduce(0) { $0 + $1.quantity },
                          hiddenQuantity: rows.reduce(0) { $0 + $1.hiddenQuantity },
-                         totalVolumeMM3: rows.reduce(0) { $0 + $1.unitVolumeMM3 * Double($1.quantity) }, incompleteReasons: incomplete)
+                         totalVolumeMM3: totalVolume,
+                         totalMassKg: incomplete.isEmpty && missing == 0 ? totalMass.value : nil,
+                         hasDensities: assigned > 0, missingDensityCount: missing, incompleteReasons: incomplete)
+    }
+
+    /// Accumulate positive contributions without treating an absent or
+    /// unrepresentable mass as a zero-weight component.
+    private struct MassSum {
+        private var sum = 0.0
+        private var correction = 0.0
+        private var valid = true
+        var value: Double? { valid && sum > 0 ? sum : nil }
+
+        mutating func add(_ mass: Double?) {
+            guard valid, let mass, mass.isFinite, mass > 0 else { valid = false; return }
+            let adjusted = mass - correction
+            let next = sum + adjusted
+            guard next.isFinite else { valid = false; return }
+            correction = (next - sum) - adjusted
+            sum = next
+        }
     }
 
     private struct Group {
@@ -102,11 +146,37 @@ public struct PartsList: Equatable, Sendable {
         let properties: SolidProperties
         var members: [CADID] = []
         var hidden = 0
+        var density: Double?
+        var mixed = false
+        var missing = 0
+        var mass = MassSum()
+
+        private func unitMass(_ density: Double) -> Double? {
+            let amount = (properties.volume / 1e9) * density
+            return amount.isFinite && amount > 0 ? amount : nil
+        }
+
+        mutating func append(_ record: BodyRecord) {
+            members.append(record.id)
+            if !record.visible { hidden += 1 }
+            guard let saved = PartsList.density(of: record) else { missing += 1; return }
+            if let density { mixed = mixed || density != saved }
+            else { density = saved }
+            mass.add(unitMass(saved))
+        }
 
         var row: Row {
-            Row(design: design, name: name, hiddenQuantity: hidden, unitVolumeMM3: properties.volume,
-                solidCount: properties.solidCount, memberIDs: members)
+            let shared = !mixed && missing == 0 ? density : nil
+            return Row(design: design, name: name, hiddenQuantity: hidden, unitVolumeMM3: properties.volume,
+                       solidCount: properties.solidCount, memberIDs: members,
+                       densityKgM3: shared, unitMassKg: shared.flatMap(unitMass), totalMassKg: missing == 0 ? mass.value : nil,
+                       missingDensityCount: missing, hasMixedDensities: mixed)
         }
+    }
+
+    private static func density(of record: BodyRecord) -> Double? {
+        guard let density = record.densityKgM3, density.isFinite, density > 0 else { return nil }
+        return density
     }
 
     private static func usable(_ properties: SolidProperties) -> Bool {

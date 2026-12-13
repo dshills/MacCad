@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
@@ -2227,3 +2228,13 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Trim station**. All eight inserts have the same shape. The red one has a higher saved density.
 2. Choose **Measure → Mass Properties**, **Scope → Visible** and **Density → Saved**. With all **35** bodies visible, the rotor weighs **0.602230 kg**. Its center of mass is **0.954 mm** off the shaft axis in +X.
 3. Under **Edit body**, choose **Trim insert**. Change **7800** to **2700 kg/m³** and choose **Save**. The rotor loses **11.049 g** and X and Y return to zero within rounding. The red finish stays in place. Use **⌘Z** to compare.
+
+### 178 Zaniah Gauge Set
+
+[Editable gauges](178%20Zaniah%20Gauge%20Set.maccad) · [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) · [MCP](../docs/mcp.md#inspect-and-export-a-parts-list) · [Original CSV](drawings/zaniah-parts.csv) · [Mixed CSV](drawings/zaniah-mixed.csv)
+
+[![Eight stepped steel gauges in linked sleeves on a black tray with a gold inlay](screenshots/178-zaniah.png)](screenshots/178-zaniah.png)
+
+1. Open a copy and recall **Gauge tray**. Choose **File → Parts List…**. The 59 bodies occupy 24 rows. Find **Gauge sleeve** and check its quantity of eight.
+2. Click **Edit Densities…** and switch **Scope** to **Visible**. With **Saved** selected, choose **Sleeve 8** under **Edit body**, enter **7800 kg/m³** and click **Save**.
+3. Return to the list. The eight sleeves now show **Mixed** and weigh **0.0951205 kg** together. The tray assembly gains **18.17 g**. Export the CSV and compare the two files above.

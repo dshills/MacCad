@@ -4631,6 +4631,7 @@ def check_parts_list(client, scratch):
     rev = report["revision"]
     assert rev == hidden["revision"] and report["complete"] and not report["incompleteReasons"]
     assert report["totalQuantity"] == 2 and report["hiddenQuantity"] == 1 and math.isclose(report["totalVolumeMM3"], 576)
+    assert not report["hasDensities"] and report["missingDensityCount"] == 2 and report["totalMassKg"] is None
     row, = report["rows"]
     assert row["memberIDs"] == [body["id"], second] and row["sourceFeatureID"] == body["featureID"]
     assert row["part"] == '=Shim, "A"' and row["quantity"] == 2 and row["hiddenQuantity"] == 1
@@ -4648,9 +4649,44 @@ def check_parts_list(client, scratch):
         item, = csv.DictReader(stream)
     assert item["part"] == "'" + row["part"] and item["quantity"] == "2" and item["hidden_quantity"] == "1"
     assert math.isclose(float(item["unit_volume_mm3"]), 288) and item["source_body_id"] == body["id"]
+    assert len(item) == 8 and "total_mass_kg" not in item
     assert client.call("get_model", document=doc)["manifest"] == before
-    client.call("history", document=doc, revision=rev, action="undo")
+    restored = client.call("history", document=doc, revision=rev, action="undo")
     assert client.call("parts_list", document=doc)["hiddenQuantity"] == 0
+
+    def weigh(revision, member, density, **changes):
+        updated = client.call("set_body", document=doc, revision=revision, body=member, densityKgM3=density, **changes)
+        report = client.call("parts_list", document=doc)
+        assert report["revision"] == updated["revision"] and report["complete"] and report["hasDensities"]
+        group, = report["rows"]
+        assert group["memberIDs"] == row["memberIDs"] and group["hiddenQuantity"] == 1
+        receipt = export(report["revision"], overwrite=True)
+        for key in ("totalMassKg", "missingDensityCount", "hasDensities"):
+            assert receipt[key] == report[key]
+        assert report["totalMassKg"] == group["totalMassKg"]
+        with path.open(newline="") as stream:
+            record, = csv.DictReader(stream)
+        assert int(record["missing_density_count"]) == group["missingDensityCount"] == report["missingDensityCount"]
+        for field, column in [("densityKgM3", "density_kg_m3"), ("unitMassKg", "unit_mass_kg"), ("totalMassKg", "total_mass_kg")]:
+            if group[field] is None:
+                assert record[column] == ""
+            else:
+                assert math.isclose(float(record[column]), group[field])
+        return report["revision"], group
+
+    rev, missing = weigh(restored["revision"], second, 2700, visible=False)
+    assert missing["missingDensityCount"] == 1 and not missing["hasMixedDensities"]
+    assert missing["unitMassKg"] is missing["densityKgM3"] is missing["totalMassKg"] is None
+    rev, uniform = weigh(rev, body["id"], 2700)
+    assert uniform["densityKgM3"] == 2700 and not uniform["hasMixedDensities"]
+    assert math.isclose(uniform["unitMassKg"], 288e-9 * 2700)
+    assert math.isclose(uniform["totalMassKg"], 576e-9 * 2700)
+    rev, mixed = weigh(rev, second, 7800)
+    assert mixed["hasMixedDensities"] and mixed["missingDensityCount"] == 0
+    assert mixed["unitMassKg"] is mixed["densityKgM3"] is None
+    assert math.isclose(mixed["totalMassKg"], 288e-9 * (2700 + 7800))
+    measured = client.call("measure", document=doc, revision=rev, kind="mass", bodyIDs=mixed["memberIDs"], useBodyDensities=True)
+    assert math.isclose(mixed["totalMassKg"], measured["massKg"])
     client.call("save_document", document=doc, path=str(scratch / "Inventory.maccad"))
     client.call("close_document", document=doc)
 

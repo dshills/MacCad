@@ -133,6 +133,16 @@ Choose **File → Parts List…**, search for **Parts List** with Command-K, or 
 
 Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
 
+### Weigh a parts list
+
+Open a copy of [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set) and choose **File → Parts List…**. Find **Gauge sleeve**. All eight sleeves share the same geometry and [saved density](inspection-and-exchange.md#measure-with-saved-densities), so you can read both **Unit Mass** and **Mass Subtotal** in kilograms.
+
+1. Click **Edit Densities…**. In **Mass Properties**, switch **Scope** to **Visible** and keep **Density** on **Saved**. Choose **Sleeve 8** under **Edit body**.
+2. Change **2700** to **7800 kg/m³** and click **Save**. Return to the parts list. **Unit Mass** now reads **Mixed**. The row still counts eight sleeves and the subtotal rises from **0.0769514 kg** to **0.0951205 kg**.
+3. Choose **Export CSV…**. Compare the result with the [mixed-density CSV](../Examples/drawings/zaniah-mixed.csv) or [repeat the edit through MCP](mcp.md#inspect-and-export-a-parts-list). Mixed rows leave the shared density and unit mass blank.
+
+The parts list includes hidden bodies. If a copy lacks a density, its row reports the missing count and the overall total stays pending. **Edit Densities…** takes you to the first missing body. With no densities assigned, the table and CSV keep their original volume-only layout.
+
 ## Export an exploded assembly drawing
 
 1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.
