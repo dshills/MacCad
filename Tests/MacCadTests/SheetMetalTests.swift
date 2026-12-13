@@ -241,6 +241,51 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(saved, flat)
     }
 
+    @MainActor func testSheetRingMovesParallelSlotsThroughFoldingAndReopen() async throws {
+        let sheet = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [15, 60], bendDegrees: [90], punches: [
+                .init(run: 2, along: 45, across: 30, diameter: 4, kind: .slotAlong, centerDistance: 6,
+                      ring: .init(count: 4, centerAlong: 30, centerAcross: 30))])
+        XCTAssertEqual(sheet.cutouts.map { $0.along.rounded() }, [45, 30, 15, 30])
+        XCTAssertEqual(sheet.cutouts.map { $0.across.rounded() }, [30, 45, 30, 15])
+        XCTAssertTrue(sheet.cutouts.allSatisfy { $0.kind == .slotAlong && $0.centerDistance == 6 })
+        let history = makeHistory()
+        let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = 2 * (60 * sheet.flatLength - 4 * (24 + 4 * Double.pi))
+        XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        XCTAssertEqual(draft.punches.count, 1)
+        draft.punches[0].centerAlong = "1 in"
+        draft.flat = true
+        let edited = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(edited.cutouts[2].along, 5.8, accuracy: 1e-7)
+        XCTAssertEqual(edited.cutouts.map(\.id), sheet.cutouts.map(\.id))
+        XCTAssertEqual(try SketchDXF.decode(edited.flatDXF(includeBends: false)).entities.count, 20)
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(edited) }
+        let reopened = try await roundTrip(history, named: "Slotted ring.maccad")
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, volume, accuracy: 1e-5)
+        guard case .sheetMetal(let saved) = reopened.package.manifest.features.first?.parameters else { return XCTFail() }
+        XCTAssertEqual(saved, edited)
+        draft.punches[0].circular = false
+        let single = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(single.cutouts.count, 1)
+        XCTAssertNil(single.cutouts[0].ring)
+    }
+
+    func testSheetRingRejectsInvalidCountsAndCopiesOutsideTheStock() throws {
+        func ring(_ count: Int, _ center: Double, grid: SheetMetalParameters.Punch.Grid? = nil) throws -> SheetMetalParameters {
+            try .init(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [60], bendDegrees: [],
+                      punches: [.init(run: 1, along: 45, across: 30, diameter: 4, grid: grid,
+                                      ring: .init(count: count, centerAlong: center, centerAcross: 30))])
+        }
+        XCTAssertThrowsError(try ring(Int.max, 30))
+        XCTAssertThrowsError(try ring(1, 30))
+        XCTAssertThrowsError(try ring(4, 45))
+        XCTAssertThrowsError(try ring(4, 20))
+        XCTAssertThrowsError(try ring(64, 30))
+        XCTAssertThrowsError(try ring(4, 30, grid: .init(columns: 2, rows: 1, alongPitch: 6)))
+    }
+
     func testGridValidatesEveryCopyAndBoundsCountsBeforeMultiplication() throws {
         typealias Punch = SheetMetalParameters.Punch
         func check(_ grid: Punch.Grid, extra: [Punch] = []) throws -> SheetMetalParameters {

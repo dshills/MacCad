@@ -1064,6 +1064,15 @@ This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Def
 
 `maccad_get_sheet_metal` returns each opening with its own ID and flat center. Grid members include `seedID` and one-based `column` and `row`. The first also includes the evaluated `grid`. For edits, pass the seed ID as `id`. Omit `grid` to keep its values and formulas. To resize, replace the whole grid including its pitches. Use `{"columns":1,"rows":1}` to keep just the first opening, or remove the seed to delete all members.
 
+For a [circular pattern](solid-modeling.md#repeat-a-punch-in-a-ring), provide `ring` in place of `grid`. The count includes the seed. The following punch makes the outer row on [Selene](../Examples/README.md#67-selene-fan-guard) with `outer_radius` set to 55 mm.
+
+```json
+{"run":3,"along":"72 mm + outer_radius","across":72,"diameter":10,
+ "ring":{"count":24,"centerAlong":72,"centerAcross":72}}
+```
+
+Each ring member has a `seedID` and a one-based `instance`. The seed includes the evaluated `ring`. Instance order follows positive rotation from along toward across. A new `ring` or `grid` replaces the entire prior pattern. Omit both to keep it. Send `"grid":{"columns":1,"rows":1}` to retain a single opening.
+
 ### Edit a saved sheet
 
 Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `featureID` and only the fields that should change. A new formula replaces the existing link on that field. A number fixes the dimension. Omitted fields retain their values or formulas.

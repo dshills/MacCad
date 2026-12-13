@@ -486,7 +486,7 @@ Both DXF options include these circles on CUT. Holes made by later operations st
 
 ### Repeat a punch in a grid
 
-Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Position the first opening. Click **Grid…** in that row. For an existing pattern the button shows its column and row counts.
+Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Position the first opening. Click **Repeat…** in that row and choose **Grid**. For an existing pattern the button shows its column and row counts.
 
 1. Increase **Columns along run** for copies along the tangent. Set the first pitch field to the center spacing. Increase **Rows across** for copies toward increasing Y. Use the second pitch field for that spacing. Both accept length parameters.
 2. The counts include the first opening. Use one row or one column for a line. Keep all openings on the same straight run. The total shown beside **Add Punch** includes copies, up to 64 across the whole sheet.
@@ -495,6 +495,14 @@ Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Posi
 **Row offset** shifts rows 2, 4, 6 and so on along the run. A positive distance moves those rows forward, and a negative one moves them back. Leave it blank to align the columns. For a staggered grille like the [Lyra amplifier](../Examples/README.md#62-lyra-amplifier), use 18 mm between columns and a 9 mm offset. If a parameter drives the column pitch, use half that parameter as the offset to keep the vents centered between neighbors.
 
 Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
+
+### Repeat a punch in a ring
+
+1. In **Sheet Metal → Punches…**, add one round hole, slot or rounded window. Set the first opening’s **Along** and **Across** positions.
+2. Choose **Repeat… → Ring**. Set **Center along** from the start of the same run and **Center across** from the sheet edge. Both accept formulas. The first opening defines the starting angle and distance from that center.
+3. Set **Openings** to the total for one full turn, including the first. Slots and windows keep their orientation. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
+
+The [Selene fan guard](../Examples/README.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
 
 ### Punch slots in a folded sheet
 

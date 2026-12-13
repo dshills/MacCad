@@ -486,7 +486,8 @@ private extension ModelInputError.Field {
             default: "Driving amount"
             }
         case .punchAlong(let id), .punchAcross(let id), .punchDiameter(let id), .punchSpan(let id),
-             .punchLength(let id), .punchWidth(let id), .punchAlongPitch(let id), .punchAcrossPitch(let id), .punchRowOffset(let id):
+             .punchLength(let id), .punchWidth(let id), .punchAlongPitch(let id), .punchAcrossPitch(let id), .punchRowOffset(let id),
+             .punchCenterAlong(let id), .punchCenterAcross(let id):
             let dimension = switch self {
             case .punchAlong: "along"
             case .punchAcross: "across"
@@ -495,6 +496,8 @@ private extension ModelInputError.Field {
             case .punchAlongPitch: "along pitch"
             case .punchAcrossPitch: "across pitch"
             case .punchRowOffset: "row offset"
+            case .punchCenterAlong: "ring center along"
+            case .punchCenterAcross: "ring center across"
             case .punchSpan: "center distance"
             default: "diameter"
             }

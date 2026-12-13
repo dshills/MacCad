@@ -35,6 +35,25 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
 
+        /// One full turn around a point on the same flat run. The authored
+        /// punch sets the radius and starting angle. Shapes stay parallel.
+        public struct Ring: Equatable, Codable, Sendable {
+            public let count: Int
+            public let centerAlong, centerAcross: Double
+
+            public init(count: Int, centerAlong: Double, centerAcross: Double) {
+                self.count = count
+                self.centerAlong = centerAlong
+                self.centerAcross = centerAcross
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross"])
+                try self.init(count: c.get("count"), centerAlong: c.get("centerAlong"), centerAcross: c.get("centerAcross"))
+            }
+        }
+
+        public let ring: Ring?
         public let grid: Grid?
         public let id: CADID
         public let run: Int
@@ -47,7 +66,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
                     kind: Kind = .round, centerDistance: Double? = nil,
-                    windowLength: Double? = nil, windowWidth: Double? = nil, grid: Grid? = nil) {
+                    windowLength: Double? = nil, windowWidth: Double? = nil, grid: Grid? = nil, ring: Ring? = nil) {
+            self.ring = ring
             self.grid = grid
             self.id = id
             self.run = run
@@ -61,11 +81,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid"])
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring"])
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
                           diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
                           centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
-                          windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"))
+                          windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"), ring: c.getPresent("ring"))
+        }
+
+        fileprivate func copy(id: CADID, along: Double, across: Double) -> Punch {
+            Punch(id: id, run: run, along: along, across: across, diameter: diameter, kind: kind,
+                  centerDistance: centerDistance, windowLength: windowLength, windowWidth: windowWidth)
         }
 
         /// Half-extents of the box swept by the corner circle. A slot reduces to a segment, a hole to a point.
@@ -118,6 +143,25 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     private static func expanded(_ seeds: [Punch]) throws -> [Punch] {
         var cuts: [Punch] = []
         for seed in seeds {
+            if let ring = seed.ring {
+                guard seed.grid == nil, (2...maxPunches).contains(ring.count), cuts.count + ring.count <= maxPunches,
+                      ring.centerAlong.isFinite, ring.centerAcross.isFinite else {
+                    throw ModelInputError("Use a ring of 2 to 64 openings or a grid. Keep the entire sheet within 64 openings.", fields: .profile)
+                }
+                let x = seed.along - ring.centerAlong, y = seed.across - ring.centerAcross
+                guard hypot(x, y) > 0 else {
+                    throw ModelInputError("Move the first punch away from the center of the ring.", fields: .profile)
+                }
+                cuts.append(seed)
+                for i in 1..<ring.count {
+                    let angle = 2 * Double.pi * Double(i) / Double(ring.count)
+                    let c = cos(angle), s = sin(angle)
+                    cuts.append(seed.copy(id: CADID.derived(from: "sheet/ring/\(seed.id)/\(i)"),
+                                          along: ring.centerAlong + x * c - y * s,
+                                          across: ring.centerAcross + x * s + y * c))
+                }
+                continue
+            }
             let columns = seed.grid?.columns ?? 1, rows = seed.grid?.rows ?? 1
             guard (1...maxPunches).contains(columns), (1...maxPunches).contains(rows),
                   cuts.count + columns * rows <= maxPunches else {
@@ -138,11 +182,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 for column in 0..<columns where row != 0 || column != 0 {
                     // Address by grid position so adding a column preserves later rows' face keys.
                     let id = CADID.derived(from: "sheet/grid/\(seed.id)/\(row)/\(column)")
-                    cuts.append(.init(id: id, run: seed.run,
-                                      along: seed.along + Double(column) * (grid.alongPitch ?? 0) + shift,
-                                      across: seed.across + Double(row) * (grid.acrossPitch ?? 0),
-                                      diameter: seed.diameter, kind: seed.kind, centerDistance: seed.centerDistance,
-                                      windowLength: seed.windowLength, windowWidth: seed.windowWidth))
+                    cuts.append(seed.copy(id: id, along: seed.along + Double(column) * (grid.alongPitch ?? 0) + shift,
+                                          across: seed.across + Double(row) * (grid.acrossPitch ?? 0)))
                 }
             }
         }

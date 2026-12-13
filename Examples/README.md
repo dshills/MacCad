@@ -852,4 +852,14 @@ Open **Model → Assembly Motion…** and set **Traverse** to **106 mm**. With *
 
 Open **Model → Assembly Motion…**. Set **Dial** to **360°**, enter **0.19 mm** for **Minimum gap**, and choose **Bezel** under **Gap against**. Run **Adaptive → Check Travel** to verify all 16 intervals. Try **0.21 mm**. The rotor falls short by 0.01 mm at the start. Preview **60°** to watch the linked needle move while the minute marks stay fixed.
 
+### 67 Selene Fan Guard
+
+[Editable assembly](67%20Selene%20Fan%20Guard.maccad) · [Circular punch patterns](../docs/solid-modeling.md#repeat-a-punch-in-a-ring) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| 55 mm outer radius | 64 mm outer radius |
+| --- | --- |
+| [![Four close vent rings over a copper impeller](screenshots/67-selene-compact.png)](screenshots/67-selene-compact.png) | [![The outer 24 vents moved outward on the blue guard](screenshots/67-selene-open.png)](screenshots/67-selene-open.png) |
+
+Change `outer_radius` from **55 mm** to **64 mm**. Only the outer 24 vents move. Edit **Air screen → Punches (64)…** and click **Ring 24**. Choose **Single** to reduce the total to 41. Choose **Ring** again to restore all 64 before leaving the editor.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

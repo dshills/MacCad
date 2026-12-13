@@ -4027,3 +4027,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Verify either a centered stationary ring or a centered rotating ring preserves clearance to a rectangular arm. Reject the symmetry shortcut with the axis displaced by 0.001 mm. Keep the thin off-axis stop regression.
 - On [Circinus](../../Examples/README.md#66-circinus-rotary-dial), check a full turn against Bezel at 0.19 and 0.21 mm. Save at 60°, reopen and verify reverse travel to zero. Check that the needle follows the rotor and the bezel remains stationary.
+
+## Circular sheet punches
+
+- On a disposable [Selene](../../Examples/README.md#67-selene-fan-guard) change `outer_radius` from 55 to 64 mm. Compare all 64 DXF and SVG centers with the flat punch table. Confirm the 24 outer holes move, all IDs survive reopening and the folded volume stays constant. Check for interference with the fan.
+- In **Punches**, switch **Ring 24** to **Single** and back. Verify the count changes from 64 to 41 and returns to 64. Replace a ring with a grid over MCP and confirm that center formulas are removed.

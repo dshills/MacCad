@@ -1835,6 +1835,21 @@ def check_punch_grids(client, scratch):
     assert len(table()) == 5
     change(dict(action="remove", id=table()[-1]["seedID"]))
     assert len(table()) == 2 and "punchAcrossPitch" not in json.dumps(call("get_model")["manifest"])
+    circle = dict(count=4, centerAlong="span + 1 mm", centerAcross="span + 2 mm")
+    change(dict(ref, ring=circle, grid=dict(columns=1, rows=1)), "failed")
+    change(dict(ref, ring=dict(circle, count=1)), "failed")
+    change(dict(ref, ring=circle))
+    ring = table()
+    assert [item["instance"] for item in ring[:4]] == [1, 2, 3, 4] and "instance" not in ring[4]
+    assert ring[0]["ring"] == dict(count=4, centerAlong=15, centerAcross=16)
+    assert [item["seedID"] for item in ring[:4]] == [key] * 4
+    assert math.isclose(ring[2]["along"], 23) and math.isclose(ring[2]["across"], 24)
+    edit("set_parameters", parameters=parameters(13))
+    assert math.isclose(table()[2]["along"], 21) and math.isclose(table()[2]["across"], 22)
+    assert [item["id"] for item in table()] == [item["id"] for item in ring]
+    change(dict(ref, grid=dict(columns=2, rows=1, alongPitch=12)))
+    assert "punchCenter" not in json.dumps(call("get_model")["manifest"])
+    assert table()[0]["id"] == key and len(table()) == 3
     call("save_document", path=str(scratch / "Grid edits.maccad"))
     call("close_document")
 
