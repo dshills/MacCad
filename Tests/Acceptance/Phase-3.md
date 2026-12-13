@@ -3987,3 +3987,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - On a copy of [Pavo](../../Examples/README.md#58-pavo-patch-bay), change `vent_pitch` from 7 to 20 mm. The slot centers move from 12.5 and 19.5 mm to 6 and 26 mm along each side run. Check all 60 IDs, 24 socket locations and 133 body IDs after reopening. The flat DXF contains 28 circles and 64 semicircles. The flat SVG contains 28 circles and 32 slotted cutouts plus the outside rectangle.
 - In the native editor choose **Single** on the second punch, a 2 × 8 array. Check 45 remaining openings, disabled pitch fields and a preview volume of 49,056.514 mm³. Cancel to restore the 47,839.522 mm³ panel.
+
+## Guided round and rounded transitions
+
+- Check the rounded-to-round regression in both section orders, including hollow replay, surviving face references, 16 rim arcs and the mid-height area and centroid. The MCP plan accepts a reversed spline and rejects a rail going to the opposite rim.
+- On a disposable [Draco](../../Examples/README.md#59-draco-bellmouth-array) copy, set `rail_bow` from 24 mm to −14 mm. The minimum clearance across all 45 pairs of ducts changes from 14.138 to 9.713 mm. Measured at Z = 42 mm, the combined section is 1,376.814 mm² in both positions and after reopening. STEP exchange of the inward position retains all 96 solids and the same section area.

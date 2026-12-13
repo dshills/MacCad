@@ -10812,6 +10812,45 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testRoundedToRoundGuideRailKeepsTangentRimAndHollowPassage() async throws {
+        let history = makeHistory()
+        let a = RoundedLoftStation(origin: Point2(-12, -8), width: 24, depth: 16, radius: 4, z: 0)
+        let b = RoundedLoftStation(origin: Point2(-6, -6), width: 12, depth: 12, radius: 6, z: 30)
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: a.origin, width: a.width, height: a.depth, radius: a.radius)
+        let inlet = Feature.sketch(draft)
+        let outlet = Feature.sketch(.circleDraft(radius: 6), offset: 30)
+        let spline = SketchEntity(.spline(start: Point2(12, 0), control1: Point2(22, 10),
+                                           control2: Point2(20, 20), end: Point2(6, 30)))
+        let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [inlet.id, outlet.id]
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append([inlet, outlet, rail, loft], to: history)
+        let solid = try firstBody(in: history)
+        assertSolid(solid.scene.properties, volume: roundedLoftVolume([a, b]), volumeAccuracy: 1e-4)
+        let exterior = Set(solid.scene.mesh.faceReferences.values)
+        XCTAssertEqual(exterior.count, 10)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Guided bellmouth.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertEqual(duct.id, solid.id)
+        assertSolid(duct.scene.properties, volume: roundedLoftVolume([a, b], wall: 1), volumeAccuracy: 1e-4)
+        XCTAssertTrue(exterior.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        for r in [3.0, 4, 5, 6] {
+            XCTAssertEqual(duct.scene.mesh.circularEdges.filter { abs($0.radius - r) < 1e-6 }.count, 4)
+        }
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, a.midpoint(to: b).area(wall: 1), accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+    }
+
     @MainActor func testRoundedGuideRailPreservesQuarterCirclesAndHollowWallsAfterReversal() async throws {
         let history = makeHistory()
         let a = RoundedLoftStation(origin: Point2(-12, -8), width: 24, depth: 16, radius: 4, z: 0)

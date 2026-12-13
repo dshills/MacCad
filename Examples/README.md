@@ -770,4 +770,14 @@ Open **Outside wall 1 → Edit Feature** and check **Outward** and the two selec
 
 Open **Patch panel → Edit Feature → Punches (60)…**. Five grids define 24 socket holes, 32 vents and four mounting holes. Click **2 × 8** on the second row to find the linked pitch. Cancel the edit. On a copy, change `vent_pitch` from **7 mm** to **20 mm**. The two rows of vents on each side move apart by 13 mm. The sockets stay in place. Inspect **Blank Layout** to see the wider spacing on both flanges.
 
+### 59 Draco Bellmouth Array
+
+[Editable assembly](59%20Draco%20Bellmouth%20Array.maccad) · [Guide a rounded rectangle to a circle](../docs/solid-modeling.md#guide-a-rounded-rectangle-to-a-circle) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Outward bow | Inward bow |
+| --- | --- |
+| [![Ten copper ducts bow outward between a blue manifold and polished rounded inlets](screenshots/59-draco-flared.png)](screenshots/59-draco-flared.png) | [![The same ten ducts curve toward the hub with both ends fixed](screenshots/59-draco-drawn.png)](screenshots/59-draco-drawn.png) |
+
+On a copy, change `rail_bow` from **24 mm** to **−14 mm**. The ten copper ducts bend inward while the round throats and rounded rectangular inlets stay put. Cut an XY section at **Z = 42 mm**. The duct centers move from an **81 mm** circle radius to **52.5 mm**. The total wall area stays at **1,376.814 mm²**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -5290,9 +5290,20 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(rounded["volumeMM3"], (36 - 3 * (4 - math.pi)) * 30, abs_tol=1e-4)
     assert math.isclose(rounded["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    steps[1].update(command="maccad_create_sketch", arguments=dict(plane="XY", shape="circle", radius=6, offset=30))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (bell,) = proof["bodies"]
+    # For a 1 mm wall, the annular area varies linearly between the two end areas.
+    assert math.isclose(bell["volumeMM3"], 15 * (36 - 3 * (4 - math.pi) + 11 * math.pi), abs_tol=1e-4)
+    assert math.isclose(bell["maximumMM"][0], 15, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    steps[2]["arguments"]["entities"][0]["start"] = [-6, 30]
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    wait_for_plan(client, document, preview, "failed")
+    steps[2]["arguments"]["entities"][0]["start"] = [6, 30]
     steps[0].update(command="maccad_create_sketch", arguments=dict(plane="XY", shape="rectangle",
                                                                      width=12, height=8, origin=[-6, -4]))
-    steps[1].update(command="maccad_create_sketch", arguments=dict(plane="XY", shape="circle", radius=6, offset=30))
     preview = client.call("preview_plan", document=document, revision=0, steps=steps)
     proof = wait_for_plan(client, document, preview, "ready")
     (adapter,) = proof["bodies"]

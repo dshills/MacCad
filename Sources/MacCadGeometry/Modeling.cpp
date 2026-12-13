@@ -2753,6 +2753,9 @@ MCGStatus roundedLoftRail(const MCGCurve &guide, MCGFrame frame, const RoundedLo
             return placeLoftRail(points, rim, a.plane.origin, b.plane.origin, axis, rail);
         }
     }
+    if (a.circular || b.circular) {
+        return status(MCG_INVALID_INPUT, "Join a straight side to the circle along its outward normal, or match a corner angle on the circle.", MCG_INPUT_PATH);
+    }
     return status(MCG_INVALID_INPUT, "Match the same straight edge fraction or corner angle on both rounded rims.", MCG_INPUT_PATH);
 }
 
@@ -2805,6 +2808,8 @@ MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, bool hasCirc
             const auto side = slot / 2;
             if (guide) {
                 if (slot % 2) { return loftTransitionWall(first.corner(side), last.corner(side), side, height, normal, &rail); }
+                // On a round rim both poles at this end coincide. The cubic
+                // side tapers to the common point between two quarter arcs.
                 return guidedLoftSide(rail, first.side(side), last.side(side), 0);
             }
             const auto &a = ascending ? first : last, &b = ascending ? last : first;
@@ -3035,8 +3040,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
-        if (guide && (sectionCount != 2 || (hasRounded && hasCircles))) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Guide two circles, aligned rectangles of the same corner type, matching polygons, or a circle and a sharp rectangle.", MCG_INPUT_PROFILE);
+        if (guide && sectionCount != 2) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use exactly two loft sections for a guide rail.", MCG_INPUT_PROFILE);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame); }

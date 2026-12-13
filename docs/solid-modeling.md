@@ -646,6 +646,12 @@ Loft between a sharp rectangle and a circle on parallel planes in either order. 
 
 Recreate a [Fornax](../Examples/README.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
 
+### Guide a rounded rectangle to a circle
+
+Use **Model → Loft** with two parallel sections in either order. For a simple guide, join the midpoint of a straight side of the rounded rectangle to the circle point facing the same direction. For a corner guide, use a point on a rounded corner and the point at the same angle on the circle. The four straight sides taper to points. Every intermediate section parallel to the ends retains four circular corner arcs.
+
+To try one [Draco](../Examples/README.md#59-draco-bellmouth-array) duct, draw a Ø18 mm circle centered at (52, 0) on XY. At Z = 84 mm center a 30 × 22 mm rounded rectangle with 6 mm corner radii at (74, 0). On XZ, draw a cubic spline from (61, 0) to (89, 84) with controls near (94.333, 28) and (103.667, 56). Select that sketch as **Guide Rail**. Set **Hollow Loft** to 2 mm. The XY section at Z = 42 mm has a 24 × 20 mm outside profile with 7.5 mm corner radii.
+
 ### Straight transitions and hollow sections
 
 For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
