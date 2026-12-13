@@ -2331,12 +2331,13 @@ private:
     bool preserveRims;
 };
 
-// A screw sweep preserves the same edge and vertex ancestry as a prism.
-// Faces are published in source order, two caps followed by one wall per
-// profile entity. Intersect wall incidence with the caps to recover the
-// start/end/lateral roles without relying on geometric tolerances.
+// A screw sweep preserves the same rim ancestry as a prism. The return
+// flank of a herringbone tooth has its own lateral identity. At the center
+// ridge, both halves contribute to the same edge or vertex.
+struct ProfileWallName { std::string source, lateral; };
+
 void tagSweptProfileIncidences(MCGShape &shape, const std::array<ShapeMap, 3> &topology,
-                               const std::vector<ProfileCurve> &walls) {
+                               const std::vector<ProfileWallName> &walls) {
     auto all = emptyContributions(topology);
     for (const auto kind : {TopAbs_EDGE, TopAbs_VERTEX}) {
         const auto first = mapShapes(shape.tags[0].shape, kind);
@@ -2346,7 +2347,8 @@ void tagSweptProfileIncidences(MCGShape &shape, const std::array<ShapeMap, 3> &t
                 const auto &part = it.Current();
                 const auto role = first.Contains(part) ? &Contributions::retained
                                 : last.Contains(part) ? &Contributions::modified : &Contributions::generated;
-                contribute(all, topology, part, walls[i].key, role);
+                const auto &name = role == &Contributions::generated ? walls[i].lateral : walls[i].source;
+                contribute(all, topology, part, name, role);
             }
         }
     }
@@ -2358,7 +2360,7 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
                              double rimTolerance = Precision::Confusion(), double volumeTolerance = 1e-6,
                              bool preserveRims = false, std::optional<size_t> cavityFace = std::nullopt,
                              bool singleFaceShells = false, bool preserveMeasuredVolume = false,
-                             const std::vector<ProfileCurve> *profileWalls = nullptr) {
+                             const std::vector<ProfileWallName> *profileWalls = nullptr) {
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the faces into one valid solid.");
     CircularRimSewing sewing(rimTolerance, preserveRims);
     ShapeMap shells;
@@ -3936,9 +3938,9 @@ std::vector<gp_XY> gearRotationPoles(double twist) {
     return poles;
 }
 
-TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double width, double twist) {
+TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double z0, double z1, double twist) {
     if (edge.kind == MCG_CIRCLE) {
-        return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, 0, width).Face();
+        return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, z0, z1).Face();
     }
     auto section = splinePoles(edge);
     int count = 4;
@@ -3964,7 +3966,7 @@ TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, d
         for (int j = 0; j < rows; ++j) {
             const auto &r = rotation[j];
             poles(i + 1, j + 1) = gp_Pnt(p.x * r.X() - p.y * r.Y(), p.y * r.X() + p.x * r.Y(),
-                                           width * j / (rows - 1));
+                                           std::fma(z1 - z0, double(j) / (rows - 1), z0));
             weights(i + 1, j + 1) = i == 1 ? weight : 1;
         }
     }
@@ -3983,7 +3985,7 @@ TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, d
             if (v > 0.25 && v < 0.75) { continue; }
             const bool end = v > 0.5;
             const double angle = edge.startAngle + (end ? twist : 0);
-            const gp_Ax2 axes(gp_Pnt(0, 0, end ? width : 0), gp_Dir(0, 0, 1), gp_Dir(std::cos(angle), std::sin(angle), 0));
+            const gp_Ax2 axes(gp_Pnt(0, 0, end ? z1 : z0), gp_Dir(0, 0, 1), gp_Dir(std::cos(angle), std::sin(angle), 0));
             if (!replaceEdgeCurve(edit, rim, new Geom_Circle(axes, edge.radius), 0, edge.sweep)) { return {}; }
         }
     }
@@ -3991,15 +3993,16 @@ TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, d
 }
 }
 
-MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist,
+MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist, int herringbone,
                            const char *startKey, const char *endKey, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A gear output is required."); }
     *out = nullptr;
     if (!curves || count < 3 || count > 60 * 16 + 1 || !startKey || !*startKey || !endKey || !*endKey) {
         return status(MCG_INVALID_INPUT, "Supply an external gear profile and both cap identifiers.", MCG_INPUT_PROFILE);
     }
+    if (herringbone != 0 && herringbone != 1) { return status(MCG_INVALID_INPUT, "Choose a valid gear tooth layout."); }
     if (!(width >= 0.1 && width <= 1000 && std::abs(twist) <= kPi / 2 + 1e-12)) {
-        return status(MCG_INVALID_INPUT, "Use a gear width of 0.1–1,000 mm and at most 90° total twist.", MCG_INPUT_AMOUNT);
+        return status(MCG_INVALID_INPUT, "Use a gear width of 0.1–1,000 mm and at most 90° twist per helix.", MCG_INPUT_AMOUNT);
     }
     return guarded([&] {
         try {
@@ -4030,7 +4033,7 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
             BRepGProp::SurfaceProperties(start, area, 1e-12);
             start.Reverse();
             gp_Trsf placement;
-            placement.SetRotation(base.Axis(), twist);
+            placement.SetRotation(base.Axis(), herringbone ? 0 : twist);
             placement.SetTranslationPart(gp_Vec(0, 0, width));
             const auto top = TopoDS::Wire(loops.front().wire.Moved(TopLoc_Location(placement)));
             BRepBuilderAPI_MakeFace end(base.Translated(gp_Vec(0, 0, width)), top, true);
@@ -4039,15 +4042,27 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
                 end.Add(TopoDS::Wire(loops[1].wire.Reversed().Moved(translationLocation(gp_Vec(0, 0, width)))));
             }
             std::vector<AnalyticBoundaryFace> faces{{start, startKey, 0}, {end.Face(), endKey, 1}};
-            faces.reserve(count + 2);
+            std::vector<ProfileWallName> names;
+            names.reserve(herringbone ? 2 * count : count);
+            faces.reserve(names.capacity() + 2);
             const auto rotation = gearRotationPoles(twist);
-            for (size_t i = 0; i < count; ++i) {
-                const auto wall = gearWall(curves[i], rotation, width, twist);
-                if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a helical gear wall."); }
-                faces.push_back({wall, subshapeKey("profile", "lateral", section[i].key)});
+            // Both halves use identical angular poles from their respective
+            // ends to the shared mid-plane. Only the tooth walls split there.
+            for (int returning = 0; returning <= herringbone; ++returning) {
+                for (size_t i = 0; i < count; ++i) {
+                    const bool bore = section[i].isFullCircle();
+                    if (returning && bore) { continue; }
+                    const double reach = herringbone && !bore ? width / 2 : width;
+                    auto wall = gearWall(curves[i], rotation, returning ? width : 0, reach, twist);
+                    if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a helical gear wall."); }
+                    if (returning) { wall.Reverse(); }
+                    const auto &key = section[i].key;
+                    names.push_back({key, returning ? key + "/return" : key});
+                    faces.push_back({wall, subshapeKey("profile", "lateral", names.back().lateral)});
+                }
             }
             return finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
-                                      tolerance, 1e-6, false, std::nullopt, false, true, &section);
+                                      tolerance, 1e-6, false, std::nullopt, false, true, &names);
         } catch (const ProfileError &error) { return error.diagnostic(); }
     });
 }

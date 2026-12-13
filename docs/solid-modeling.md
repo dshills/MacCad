@@ -303,6 +303,17 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 **Face Twist** is the rotation from end to end. It depends on face width and pitch radius, so the smaller gear turns farther over the same width. MacCad accepts helix angles up to **45°** in either direction and limits total face twist to **90°**. Reduce the angle or the width if the preview reaches that limit. Internal ring gears use straight teeth.
 
+### Make a herringbone gear
+
+[Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) pairs a brass center wheel with two steel pinions. Trace one tooth from the front rim. It turns toward the center, then returns to its starting angle at the back rim. The two halves form one solid with no center groove.
+
+1. Search for **Herringbone** with Command-K. In **Spur Gear**, choose **External**, turn on **Herringbone** and set **Helix Angle** to **28°**. The small diagram shows the direction of the tooth as if the pitch cylinder had been unrolled.
+2. Set **24 teeth**, a **2 mm** module and **26 mm** face width. **Center Twist** reads about **16.5°** and **Face Twist** is **0°**. The 90° twist limit applies to each half.
+3. For a mating pinion, use **18 teeth** and **−28°** with the same module, pressure angle and face width. Align the two center planes. Set the wheel’s **Phase** to **7.5°** and leave the pinion at **0°**. Set the shafts **42 mm** apart along X. Rotanev uses **0.14 mm** of tooth thinning on each gear.
+4. Drive the wheel with an angle named `helix` and the pinions with `-helix`. Change its sign to reverse all three chevrons. At zero the teeth run straight. The formulas and herringbone setting stay in place so you can restore the chevrons with a single edit.
+
+[Build and inspect one herringbone gear through MCP](mcp.md#make-a-herringbone-gear).
+
 ### Shift an external gear profile
 
 Use **Profile Shift** to fit a smaller pinion into a gear train or change the tooth thickness while keeping the pitch diameter fixed. A positive coefficient thickens the tooth at the pitch circle and moves both the tip and the root outward. A negative coefficient does the reverse. Internal gears keep their standard profile.

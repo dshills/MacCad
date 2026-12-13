@@ -2056,14 +2056,15 @@ public final class GeometryService: Sendable {
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
         try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.spurGearOutputKey(for: id),
-                            twist: parameters.faceTwist)
+                            twist: parameters.spanTwist, herringbone: parameters.herringbone)
     }
 
     func gearRack(_ parameters: GearRackParameters, id: CADID) async throws -> Solid {
         try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.gearRackOutputKey(for: id))
     }
 
-    private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, twist: Double = 0) async throws -> Solid {
+    private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String, twist: Double = 0,
+                           herringbone: Bool = false) async throws -> Solid {
         // A tooth-count edit changes the profile hash. Key the two end faces
         // by feature so attachments still resolve when the number of teeth changes.
         func key(_ side: String) -> String {
@@ -2076,7 +2077,7 @@ public final class GeometryService: Sendable {
                 let curves = profile.entities.compactMap(\.nativeProfileCurve)
                 return try caps.start.withCString { start in
                     try caps.end.withCString { end in
-                        try self.makeSolid { mcg_helical_gear(curves, curves.count, width, twist, start, end, $0) }
+                        try self.makeSolid { mcg_helical_gear(curves, curves.count, width, twist, herringbone ? 1 : 0, start, end, $0) }
                     }
                 }
             }

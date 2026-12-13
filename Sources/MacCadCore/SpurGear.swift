@@ -16,9 +16,10 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
     public static let helixAngleRange = (-Double.pi / 4)...(Double.pi / 4)
 
-    public static func maximumHelixAngle(pitchDiameter: Double, faceWidth: Double) -> Double {
+    public static func maximumHelixAngle(pitchDiameter: Double, faceWidth: Double, herringbone: Bool = false) -> Double {
         guard pitchDiameter.isFinite, faceWidth.isFinite, pitchDiameter > 0, faceWidth > 0 else { return 0 }
-        return min(helixAngleRange.upperBound, atan2(.pi * pitchDiameter, 4 * faceWidth))
+        let span = herringbone ? faceWidth / 2 : faceWidth
+        return min(helixAngleRange.upperBound, atan2(.pi * pitchDiameter, 4 * span))
     }
 
     public static func toothThinningRange(module: Double) -> ClosedRange<Double> {
@@ -41,8 +42,12 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public let profileShift: Double
     /// Signed tooth inclination at the pitch cylinder, relative to the gear axis.
     public let helixAngle: Double
+    /// Reverse tooth inclination at mid-width with no intervening groove.
+    public let herringbone: Bool
+    public var centerTwist: Double { faceWidth * tan(helixAngle) / pitchDiameter }
     /// Rotation in radians as the tooth advances from z = 0 to the end face.
-    public var faceTwist: Double { 2 * faceWidth * tan(helixAngle) / pitchDiameter }
+    public var faceTwist: Double { herringbone ? 0 : 2 * centerTwist }
+    var spanTwist: Double { herringbone ? centerTwist : faceTwist }
 
     public var isInternal: Bool { rimThickness != nil }
     public var basePitch: Double { .pi * module * cos(pressureAngleRadians) }
@@ -57,7 +62,8 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
 
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
                 toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil,
-                pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0, helixAngle: Double = 0) throws {
+                pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0,
+                helixAngle: Double = 0, herringbone: Bool = false) throws {
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -78,11 +84,13 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
                                               "Enter a profile shift coefficient from −0.5 to 0.5.", fields: .gearProfileShift)
         self.helixAngle = try requireInRange(helixAngle, Self.helixAngleRange,
                                             "Enter a helix angle from −45° to 45°.", fields: .gearHelix)
-        if isInternal && helixAngle != 0 {
+        self.herringbone = herringbone
+        if isInternal && (herringbone || helixAngle != 0) {
             throw ModelInputError("Choose external teeth for a helical gear.", fields: .gearHelix)
         }
-        if abs(faceTwist) > .pi / 2 + 1e-12 {
-            throw ModelInputError("Reduce the helix angle or face width to keep the total twist within 90°.",
+        if abs(spanTwist) > .pi / 2 + 1e-12 {
+            let span = herringbone ? "twist to the center" : "total twist"
+            throw ModelInputError("Reduce the helix angle or face width to keep the \(span) within 90°.",
                                   fields: .gearHelix, .amount)
         }
         if isInternal && profileShift != 0 {
@@ -127,13 +135,14 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
                                                            "toothThinning", "phase", "rimThickness", "pressureAngleRadians", "profileShift",
-                                                           "helixAngle"])
+                                                           "helixAngle", "herringbone"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
                       toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
                       rimThickness: object.getPresent("rimThickness"),
                       pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
-                      profileShift: object.getPresent("profileShift") ?? 0, helixAngle: object.getPresent("helixAngle") ?? 0)
+                      profileShift: object.getPresent("profileShift") ?? 0, helixAngle: object.getPresent("helixAngle") ?? 0,
+                      herringbone: object.getPresent("herringbone") ?? false)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -148,6 +157,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
         if profileShift != 0 { try object.encode(profileShift, forKey: "profileShift") }
         if helixAngle != 0 { try object.encode(helixAngle, forKey: "helixAngle") }
+        if herringbone { try object.encode(true, forKey: "herringbone") }
     }
 
     private struct ToothSection {

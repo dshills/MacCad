@@ -255,6 +255,7 @@ def check(client, scratch):
     check_hardware(client, scratch)
     check_spur_gear(client, scratch)
     check_helical_gears(client, scratch)
+    check_herringbone_gears(client, scratch)
     check_gear_profile_shift(client, scratch)
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
@@ -3880,6 +3881,18 @@ def check_spur_gear(client, scratch):
     client.call("close_document", document=saved["id"])
 
 
+def assert_gear_tip(call, gear, z, turn, x=0):
+    # The involute roll fixes the upper tip vertex at each rim. Check the actual B-rep there.
+    pressure = math.radians(gear["pressureAngleDegrees"])
+    radius = gear["tipDiameterMM"] / 2
+    tip = math.acos(gear["pitchDiameterMM"] * math.cos(pressure) / (2 * radius))
+    half = gear["pitchToothThicknessMM"] / gear["pitchDiameterMM"] + math.tan(pressure) - pressure - (math.tan(tip) - tip)
+    angle = math.radians(gear["phaseDegrees"]) + turn + half
+    point = [x + radius * math.cos(angle), radius * math.sin(angle), z]
+    call("get_topology", body=gear["bodyID"], kind="vertex", expectedCount=1,
+         filter=dict(nearPointMM=point, withinMM=1e-5))
+
+
 def check_helical_gears(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -3906,25 +3919,17 @@ def check_helical_gears(client, scratch):
     plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
     drive, mate = plan["results"][1:3]
     twist = 8 * math.tan(math.radians(20)) / 20
+    assert drive["phaseDegrees"] == 0 and math.isclose(mate["phaseDegrees"], 9)
     for result, sign in [(drive, 1), (mate, -1)]:
         assert math.isclose(result["helixAngleDegrees"], sign * 20)
+        assert not result["herringbone"] and math.isclose(result["centerTwistDegrees"], sign * math.degrees(twist) / 2)
         assert math.isclose(result["faceTwistDegrees"], sign * math.degrees(twist))
         assert math.isclose(result["maximumHelixAngleDegrees"], 45)
         assert result["pitchDiameterMM"] == 40 and math.isclose(result["pressureAngleDegrees"], 20)
     call("apply_plan", planId=plan["planId"])
 
-    def check_tip(result, x, phase, turn):
-        # Find the upper tip vertex on the back face from the involute roll, independently of the receipt.
-        pressure = math.radians(20)
-        tip = math.acos(20 * math.cos(pressure) / 22)
-        half = (math.pi - 0.1) / 40 + math.tan(pressure) - pressure - (math.tan(tip) - tip)
-        angle = math.radians(phase) + turn + half
-        point = [x + 22 * math.cos(angle), 22 * math.sin(angle), 8]
-        call("get_topology", body=result["bodyID"], kind="vertex", expectedCount=1,
-             filter=dict(nearPointMM=point, withinMM=1e-5))
-
-    check_tip(drive, 0, 0, twist)
-    check_tip(mate, 40, 9, -twist)
+    assert_gear_tip(call, drive, 8, twist)
+    assert_gear_tip(call, mate, 8, -twist, x=40)
     path = str(scratch / "Helical gear pair.maccad")
     call("save_document", path=path)
     call("close_document")
@@ -3936,14 +3941,64 @@ def check_helical_gears(client, scratch):
         assert math.isclose(feature["parameters"]["helixAngle"], sign * math.radians(20))
         assert len(feature["expressions"]) == 1
     straight = call("set_parameters", revision=opened["revision"], parameters=parameters(0))
-    check_tip(drive, 0, 0, 0)
-    check_tip(mate, 40, 9, 0)
+    assert_gear_tip(call, drive, 8, 0)
+    assert_gear_tip(call, mate, 8, 0, x=40)
     edited = call("spur_gear", **gear, revision=straight["revision"], replace=drive["featureID"],
                   helixAngleDegrees=-10, formulas={})
     replacement = wait_for_plan(client, doc, edited, "ready")["results"][0]
     assert replacement["bodyID"] == drive["bodyID"] and math.isclose(replacement["helixAngleDegrees"], -10)
     call("apply_plan", planId=edited["planId"])
-    check_tip(drive, 0, 0, 8 * math.tan(math.radians(-10)) / 20)
+    assert_gear_tip(call, drive, 8, 8 * math.tan(math.radians(-10)) / 20)
+    call("save_document")
+    call("close_document")
+
+
+def check_herringbone_gears(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(degrees):
+        return [dict(name="helix", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))]
+
+    gear = dict(teeth=20, module=2, faceWidth=40, boreDiameter=8, phaseDegrees=4)
+    bad = call("spur_gear", revision=0, **dict(gear, faceWidth=70, helixAngleDegrees=45, herringbone=True))
+    wait_for_plan(client, doc, bad, "failed")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(28))},
+        {"command": "maccad_spur_gear", "arguments": dict(gear, herringbone=True, formulas={"helixAngleDegrees": "helix"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    wheel = plan["results"][-1]
+    twist = gear["faceWidth"] * math.tan(math.radians(28)) / wheel["pitchDiameterMM"]
+    assert wheel["herringbone"] and wheel["faceTwistDegrees"] == 0
+    assert math.isclose(wheel["phaseDegrees"], 4) and math.isclose(wheel["helixAngleDegrees"], 28)
+    assert math.isclose(wheel["centerTwistDegrees"], math.degrees(twist))
+    assert math.isclose(wheel["maximumHelixAngleDegrees"], 45)
+    stock, = call("apply_plan", planId=plan["planId"])["bodies"]
+    assert stock["solidCount"] == 1 and stock["id"] == wheel["bodyID"]
+    for z, turn in [(0, 0), (20, twist), (40, 0)]:
+        assert_gear_tip(call, wheel, z, turn)
+    path = str(scratch / "Herringbone gear.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    assert call("get_model")["manifest"]["features"][-1]["parameters"]["herringbone"]
+    flipped = call("set_parameters", revision=opened["revision"], parameters=parameters(-28))
+    assert_gear_tip(call, wheel, 20, -twist)
+    assert_gear_tip(call, wheel, 40, 0)
+    straight = call("set_parameters", revision=flipped["revision"], parameters=parameters(0))
+    assert call("get_model")["manifest"]["features"][-1]["parameters"]["herringbone"]
+    assert_gear_tip(call, wheel, 40, 0)
+    edited = call("spur_gear", revision=straight["revision"], replace=wheel["featureID"], **gear,
+                  herringbone=False, helixAngleDegrees=-28, formulas={})
+    single = wait_for_plan(client, doc, edited, "ready")["results"][0]
+    assert single["bodyID"] == stock["id"] and not single["herringbone"]
+    assert math.isclose(single["maximumHelixAngleDegrees"], math.degrees(math.atan(math.pi / 4)))
+    assert math.isclose(single["faceTwistDegrees"], -2 * math.degrees(twist))
+    call("apply_plan", planId=edited["planId"])
+    assert_gear_tip(call, wheel, 40, -2 * twist)
     call("save_document")
     call("close_document")
 
@@ -4012,7 +4067,7 @@ def check_internal_spur_gear(client, scratch):
     ring = dict(blank, rimThickness=2)
     for bad in [dict(teeth=33), dict(boreDiameter=1), dict(formulas={"boreDiameter": "0 mm"}),
                 dict(profileShift=0.1), dict(formulas={"profileShift": "0"}),
-                dict(helixAngleDegrees=5), dict(formulas={"helixAngleDegrees": "0 deg"}),
+                dict(helixAngleDegrees=5), dict(formulas={"helixAngleDegrees": "0 deg"}), dict(herringbone=True),
                 dict(formulas={"rimThickness": "0.05 mm"})]:
         gear("failed", **dict(ring, **bad))
     gear("failed", **blank, formulas={"rimThickness": "3 mm"})
@@ -4026,6 +4081,7 @@ def check_internal_spur_gear(client, scratch):
     assert record["style"] == "internal" and record["rimThicknessMM"] == 3
     assert "profileShift" not in record and "profileShiftMM" not in record
     assert "helixAngleDegrees" not in record and "faceTwistDegrees" not in record
+    assert "herringbone" not in record and "centerTwistDegrees" not in record
     assert "boreDiameterMM" not in record and "maximumBoreDiameterMM" not in record
     assert record["pitchDiameterMM"] == 72 and record["tipDiameterMM"] == 68
     assert record["rootDiameterMM"] == 77 and record["outsideDiameterMM"] == 83

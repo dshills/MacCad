@@ -83,8 +83,10 @@ extension MacCadMCP {
                                      "maximum": phase.upperBound * 180 / .pi] as Object
         arguments["helixAngleDegrees"] = ["type": "number", "minimum": helix.lowerBound * 180 / .pi,
                                           "maximum": helix.upperBound * 180 / .pi,
-                                          "description": "External only. Positive angles turn counterclockwise as Z increases, viewed from +Z."] as Object
-        return tool("spur_gear", "Preview a spur or helical gear at the local XY origin, width along +Z. Lengths are in mm. Match transverse module and pressureAngleDegrees (14.5–25, default 20) on mating parts. For 12–60 external teeth, optional unitless profileShift (−0.5 to 0.5) changes the root and tip diameters and tooth thickness while preserving pitch diameter. Supply a valid numeric starting shift even with formulas when needed to avoid undercut, e.g. 0.4 for 12 teeth at 20°. The preview reports profileShiftMM and basePitchMM. Omit rimThickness. Optional helixAngleDegrees (−45 to 45 at the pitch circle) uses positive for right-hand, negative for left-hand, zero for straight teeth. Keep total faceTwistDegrees within ±90. Use opposite angles on parallel-axis mates. A bore must be zero or at least 0.002 mm and leave 0.1 mm radially below the roots. For an internal ring use 34–60 teeth and numeric rimThickness measured outward from the roots. Omit profileShift, helixAngleDegrees and boreDiameter. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z at the starting face. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
+                                          "description": "External only. Positive angles start counterclockwise as Z increases, viewed from +Z."] as Object
+        arguments["herringbone"] = ["type": "boolean", "default": false,
+                                    "description": "External only. Reverse the helix at mid-width and return to the original phase."] as Object
+        return tool("spur_gear", "Preview a spur, helical or herringbone gear at the local XY origin, width along +Z. Lengths are in mm. Match transverse module and pressureAngleDegrees (14.5–25, default 20) on mating parts. For 12–60 external teeth, optional unitless profileShift (−0.5 to 0.5) changes the root and tip diameters and tooth thickness while preserving pitch diameter. Supply a valid numeric starting shift even with formulas when needed to avoid undercut, e.g. 0.4 for 12 teeth at 20°. The preview reports profileShiftMM and basePitchMM. Omit rimThickness. Optional helixAngleDegrees (−45 to 45 at the pitch circle) uses positive for right-hand, negative for left-hand, zero for straight teeth. Set herringbone true for mirrored teeth joined at the center without a gap. The twist limit is ±90° over the whole face for single helices or each half for herringbone. Read centerTwistDegrees and faceTwistDegrees relative to the starting face. Use opposite angles on parallel-axis mates. A bore must be zero or at least 0.002 mm and leave 0.1 mm radially below the roots. For an internal ring use 34–60 teeth and numeric rimThickness measured outward from the roots. Omit profileShift, helixAngleDegrees, herringbone and boreDiameter. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z at the starting face. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth"])
     }
 
@@ -110,14 +112,15 @@ extension MacCadMCP {
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         let phase: Double = try args.optional("phaseDegrees") ?? 0
         let helix: Double? = try args.optional("helixAngleDegrees")
-        guard helix == nil || args.values["rimThickness"] == nil else {
-            throw MCPFailure("Omit helixAngleDegrees on an internal ring.")
+        guard args.values["rimThickness"] == nil || (helix == nil && args.values["herringbone"] == nil) else {
+            throw MCPFailure("Omit helixAngleDegrees and herringbone on an internal ring.")
         }
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
                                           rimThickness: args.optional("rimThickness"), pressureAngleRadians: gearPressureAngle(args),
-                                          profileShift: args.optional("profileShift") ?? 0, helixAngle: (helix ?? 0) * .pi / 180)
+                                          profileShift: args.optional("profileShift") ?? 0, helixAngle: (helix ?? 0) * .pi / 180,
+                                          herringbone: args.optional("herringbone") ?? false)
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 

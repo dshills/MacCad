@@ -49,7 +49,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
 | Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
-| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [herringbone gears](#make-a-herringbone-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -889,6 +889,27 @@ Read each gear's `helixAngleDegrees` at the pitch circle. Positive angles give r
 The preview reports `faceTwistDegrees`, the signed rotation from one end of the tooth to the other. Here the drive turns +8.342° and its mate turns −8.342° across 8 mm. Keep the helix within ±45° and the total twist within ±90°. The preview's `maximumHelixAngleDegrees` accounts for both limits at the current width and pitch diameter.
 
 After applying, look up each feature in `maccad_get_model`. The native `parameters.helixAngle` uses radians and defaults to zero when absent. To set a fixed angle, [replace the gear](#create-and-edit-a-spur-gear) with its full definition, a numeric `helixAngleDegrees` and the formulas you want to keep. Use `"formulas":{}` to clear all bindings.
+
+#### Make a herringbone gear
+
+Open a copy of [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 28° to −28°. Apply the ready plan. The chevrons reverse direction while the teeth at both end faces stay in place.
+
+To build a single wheel, send these steps to `maccad_preview_plan` in an empty document. Set `herringbone: true` on an external gear. The two halves meet at the center of the face width without a gap.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"helix","kind":"angle","formula":{"text":"28 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_spur_gear","arguments":{
+    "teeth":20,"module":2,"faceWidth":40,"boreDiameter":8,"phaseDegrees":4,
+    "herringbone":true,"formulas":{"helixAngleDegrees":"helix"}}}
+]
+```
+
+Here the first tooth starts at 4°. The preview reports `centerTwistDegrees` of about +30.465°, so the tooth reaches 34.465° at Z = 20 mm. It returns to 4° at Z = 40 mm, giving `faceTwistDegrees` of zero. The ±90° twist limit applies to each half separately. At a 0° helix the teeth run straight while the saved herringbone setting remains available.
+
+To switch to a [single helix](#mesh-two-helical-gears), call `maccad_spur_gear` with the saved feature ID as `replace`, the full definition including any formulas to keep, and `herringbone: false` (the default). Check `maximumHelixAngleDegrees` again. For this wheel it drops from 45° to about 38.146° because the twist now spans the full face width.
 
 #### Shift a pinion profile
 

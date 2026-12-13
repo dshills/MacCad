@@ -22,6 +22,7 @@ private extension FeatureRepeatParameters.Mode {
 private extension SpurGearParameters {
     var gearTypeLabel: String {
         if isInternal { return "Internal" }
+        if herringbone { return "Herringbone" }
         if helixAngle == 0 { return "External" }
         return helixAngle > 0 ? "Right-hand helical" : "Left-hand helical"
     }
@@ -2125,7 +2126,8 @@ struct WorkspaceView: View {
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
                 values.append(.init("Helix Angle", .angle(p.helixAngle), input: .gearHelix))
-                if p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
+                if p.herringbone { values.append(.init("Center Twist", .angle(p.centerTwist))) }
+                if p.herringbone || p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
                 values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
                 values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
             }
@@ -3528,6 +3530,58 @@ private struct NavigatorSidebarView: View {
     }
 
     private func selectionColor(_ selected: Bool) -> Color { selected && contrast != .increased ? style.linear : .primary }
+}
+
+private struct GearToothPreview: View {
+    let gear: SpurGearParameters
+    let style: WorkspaceStyle
+
+    private var hand: String {
+        if gear.helixAngle == 0 { return "Straight teeth" }
+        if !gear.herringbone { return gear.gearTypeLabel }
+        return gear.helixAngle > 0 ? "Right-hand then left-hand" : "Left-hand then right-hand"
+    }
+
+    var body: some View {
+        let herringbone = gear.herringbone
+        let slope = CGFloat(tan(gear.helixAngle))
+        let tint = style.linear
+        HStack(spacing: 8) {
+            Canvas { context, size in
+                // Unwrap the pitch cylinder with +Z up and positive rotation to the right.
+                let offset = size.height / 2 * slope
+                var teeth = Path()
+                for i in -5...5 {
+                    let x = size.width / 2 + CGFloat(i) * 11
+                    teeth.move(to: CGPoint(x: x, y: size.height))
+                    teeth.addLine(to: CGPoint(x: x + offset, y: size.height / 2))
+                    teeth.addLine(to: CGPoint(x: herringbone ? x : x + 2 * offset, y: 0))
+                }
+                context.stroke(teeth, with: .color(tint), lineWidth: 4)
+                if herringbone {
+                    var center = Path()
+                    center.move(to: CGPoint(x: 0, y: size.height / 2))
+                    center.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                    context.stroke(center, with: .color(.primary), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                }
+            }
+            .frame(width: 56, height: 36)
+            .background(tint.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hand).fontWeight(.medium)
+                if herringbone {
+                    Text("\(Dimensions.formatAngle(gear.centerTwist))° center twist · \(Dimensions.formatAngle(gear.faceTwist))° face twist")
+                } else {
+                    Text("\(Dimensions.formatAngle(gear.faceTwist))° face twist")
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption).monospacedDigit()
+        .accessibilityElement(children: .combine)
+        .help("Unwrapped pitch cylinder. Read from the bottom to the top along +Z. Positive twist is counterclockwise as seen from +Z.")
+    }
 }
 
 private struct LoftTurnPreview: View {
@@ -6369,22 +6423,27 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private func gearHelixField(_ gear: SpurGearParameters?) -> some View {
-        let limit = command.gearHelixLimit(unit: document.unit)
+        let unit = document.unit
+        let limit = command.gearHelixLimit(unit: unit)
         labeledDimension("Helix Angle (°)", label: "Helix angle", input: .gearHelix, maxWidth: 130)
-            .help("Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix turns counterclockwise from the start face to the end face.")
-        if let gear, gear.helixAngle != 0 {
-            LabeledContent(gear.gearTypeLabel) {
-                Label("\(Dimensions.formatAngle(abs(gear.faceTwist)))° face twist",
-                      systemImage: gear.faceTwist > 0 ? "arrow.counterclockwise" : "arrow.clockwise")
-                    .foregroundStyle(style.count).monospacedDigit()
-            }.font(.caption)
+            .help("Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix starts counterclockwise.")
+        Toggle("Herringbone", isOn: Binding(get: { command.herringbone }, set: { enabled in
+            document.changeCommand(livePreview: true) { $0.setHerringbone(enabled, unit: unit) }
+        })).help("Reverse the helix at the center so both end faces have the same phase.")
+        if let gear, gear.herringbone || gear.helixAngle != 0 {
+            GearToothPreview(gear: gear, style: style)
+        }
+        if command.herringbone {
+            Text("The angle sets the first half. The teeth reverse at the center and return to the starting phase.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if limit < SpurGearParameters.helixAngleRange.upperBound {
             // Rounding up would put the suggested entry outside the allowed range.
             let degrees = (limit / .pi * 180 * 10_000).rounded(.down) / 10_000
-            Text("Keep the helix within ±\(degrees.formatted())° for a face twist of at most 90°.")
+            let twist = command.herringbone ? "center" : "face"
+            Text("Keep the helix within ±\(degrees.formatted())° for a \(twist) twist of at most 90°.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
+        } else if !command.herringbone {
             Text("Use 0° for straight teeth, positive for right-hand or negative for left-hand.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

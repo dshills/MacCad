@@ -1436,6 +1436,8 @@ struct ModelCommand: Equatable {
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var internalGear = false
+    private(set) var herringbone = false
+    private var suggestedHelix: String?
     private struct RingSeed: Equatable {
         let externalTeeth, ringTeeth: String
     }
@@ -1568,11 +1570,14 @@ struct ModelCommand: Equatable {
               let module = try? dimensionValue(.gearModule, unit: unit), SpurGearParameters.moduleRange.contains(module),
               let width = try? dimensionValue(.amount, unit: unit), SpurGearParameters.faceWidthRange.contains(width)
         else { return SpurGearParameters.helixAngleRange.upperBound }
-        return SpurGearParameters.maximumHelixAngle(pitchDiameter: Double(teeth) * module, faceWidth: width)
+        return SpurGearParameters.maximumHelixAngle(pitchDiameter: Double(teeth) * module, faceWidth: width,
+                                                     herringbone: herringbone)
     }
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
+        herringbone = parameters?.herringbone ?? false
+        suggestedHelix = nil
         ringSeed = nil
         gearTeeth = String(parameters?.teeth ?? 24)
         fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
@@ -1585,6 +1590,23 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
         gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
+    }
+
+    mutating func setHerringbone(_ enabled: Bool, unit: LengthUnit) {
+        guard kind == .spurGear, !internalGear, enabled != herringbone else { return }
+        herringbone = enabled
+        if enabled {
+            // Only seed a literal zero. A driving expression can pass through straight teeth.
+            guard fields.formula(for: gearHelix, field: .gearHelix) == nil,
+                  Dimensions.isDimensionLiteral(gearHelix, kind: .angle, unit: unit),
+                  (try? dimensionValue(.gearHelix, unit: unit)) == 0 else { return }
+            let degrees = min(20, (gearHelixLimit(unit: unit) * 1800 / .pi).rounded(.down) / 10)
+            gearHelix = Self.angleText(degrees * .pi / 180)
+            suggestedHelix = gearHelix
+        } else {
+            if gearHelix == suggestedHelix { gearHelix = Self.angleText(0) }
+            suggestedHelix = nil
+        }
     }
 
     mutating func setInternalGear(_ enabled: Bool, unit: LengthUnit) {
@@ -1621,7 +1643,8 @@ struct ModelCommand: Equatable {
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
-                               helixAngle: internalGear ? 0 : dimensionValue(.gearHelix, unit: unit))
+                               helixAngle: internalGear ? 0 : dimensionValue(.gearHelix, unit: unit),
+                               herringbone: !internalGear && herringbone)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {

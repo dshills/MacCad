@@ -29,6 +29,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) links the [vertex angles](sketching.md#set-the-first-vertex-angle) of a hex driver, socket and gold inlay to one parameter. Turn the assembly and check the gap between flats.
 - [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column) winds a hollow hexagonal loft through 90°. [Change the turn between sections](solid-modeling.md#twist-a-polygon-loft) to straighten three columns together.
 - [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) pairs brass and steel gears on parallel shafts. [Set the helix angle](solid-modeling.md#mesh-two-helical-gears) to zero to compare their fit with straight teeth.
+- [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive) reverses the [chevrons on three gears](solid-modeling.md#make-a-herringbone-gear) while the teeth at both ends stay in position.
 
 ## Check a planetary drive
 

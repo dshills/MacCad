@@ -698,7 +698,8 @@ bool gearRotationPatch(const Surface &surface) {
     const auto normal = axis.Normalized();
     const auto &base = surface.Pole(1, 1);
     const double width = gp_Vec(base, surface.Pole(1, n + 1)).Dot(normal);
-    if (std::abs(width) < 0.1 - Precision::Confusion() || std::abs(width) > 1000 + Precision::Confusion()) { return false; }
+    // A herringbone flank spans half the face width, down to 0.05 mm.
+    if (std::abs(width) < 0.05 - Precision::Confusion() || std::abs(width) > 1000 + Precision::Confusion()) { return false; }
     for (int u = 1; u <= surface.NbUPoles(); ++u) {
         for (int v = 1; v <= n + 1; ++v) {
             const double z = gp_Vec(base, surface.Pole(u, v)).Dot(normal);

@@ -135,6 +135,45 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(adjusted.remaining, 0.001, accuracy: 1e-10)
     }
 
+    @MainActor func testHerringboneMirrorsTheFirstHalfAndKeepsAnAngleDriverThroughZero() throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        XCTAssertEqual(CommandSearch.Command.search("herringbone", in: doc).defaultCommand, .modeling(.spurGear))
+        var draft = ModelCommand(kind: .spurGear, amount: "")
+        draft.loadSpurGear(nil, unit: .mm)
+        draft.setHerringbone(true, unit: .mm)
+        XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).helixAngle, .pi / 9, accuracy: 1e-12)
+        draft.setHerringbone(false, unit: .mm)
+        XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).helixAngle, 0)
+
+        draft = draft.usingParameters(["lean": .init(kind: .angle, value: 0)])
+        draft.gearHelix = "lean"
+        draft.amount = "100"
+        draft.setHerringbone(true, unit: .mm)
+        let feature = try draft.feature(unit: .mm)
+        guard case .spurGear(let straight) = feature.parameters else { return XCTFail("Expected a gear.") }
+        XCTAssertTrue(straight.herringbone)
+        XCTAssertEqual(straight.helixAngle, 0)
+        var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
+        edit.loadSpurGear(straight, unit: .inch)
+        edit = edit.usingParameters(["lean": .init(kind: .angle, value: -.pi / 6)], expressions: feature.expressions)
+        XCTAssertEqual(edit.gearHelix, "lean")
+        let mirrored = try edit.resolvedSpurGear(unit: .inch)
+        XCTAssertTrue(mirrored.herringbone)
+        XCTAssertLessThan(mirrored.centerTwist, -.pi / 4)
+        XCTAssertEqual(mirrored.faceTwist, 0)
+        let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        let maximum = angle.bounds(at: mirrored.helixAngle).upperBound
+        XCTAssertEqual(maximum, atan(.pi * mirrored.pitchDiameter / (2 * mirrored.faceWidth)), accuracy: 1e-12)
+        edit.setInternalGear(true, unit: .inch)
+        XCTAssertFalse(try edit.resolvedSpurGear(unit: .inch).herringbone)
+        edit.setInternalGear(false, unit: .inch)
+        XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch), mirrored)
+        edit.setHerringbone(false, unit: .inch)
+        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch))
+        XCTAssertEqual(edit.gearHelix, "lean")
+    }
+
     @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndSuppressesItForRings() throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }

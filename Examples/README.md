@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Reverse a herringbone gear | [Change the hand on Rotanev](#182-rotanev-herringbone-drive) | [Herringbone gears](../docs/solid-modeling.md#make-a-herringbone-gear) |
 | Fit helical gears | [Straighten the Mirzam drive](#181-mirzam-helical-drive) | [Helical gears](../docs/solid-modeling.md#mesh-two-helical-gears) |
 | Twist a hollow loft | [Turn the columns on Thalassa](#180-thalassa-twist-column) | [Twist a polygon loft](../docs/solid-modeling.md#twist-a-polygon-loft) |
 | Set the angle of a hex socket | [Turn the Lesath driver](#179-lesath-index-socket) | [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) |
@@ -2287,3 +2288,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Gearbox**. The brass **Pinion** has 20 teeth. Its right-hand helix meshes with a left-hand helix on the 30-tooth steel **Wheel**.
 2. Check clearance between **Pinion** and **Wheel** in this pose. Expect about **0.124 mm** with zero overlap.
 3. In **Model → Parameters…**, change `helix` from **20 deg** to **0 deg** and choose **Preview → Apply**. Both gears straighten. Their centers stay **50 mm** apart and clearance in this pose becomes about **0.132 mm**.
+
+### 182 Rotanev Herringbone Drive
+
+[Editable drive](182%20Rotanev%20Herringbone%20Drive.maccad) · [Herringbone gears](../docs/solid-modeling.md#make-a-herringbone-gear) · [MCP](../docs/mcp.md#make-a-herringbone-gear)
+
+| First half at +28° on the center wheel | First half at −28° |
+| --- | --- |
+| [![Brass herringbone wheel meshing with two steel pinions on a garnet base](screenshots/182-rotanev.png)](screenshots/182-rotanev.png) | [![All three chevrons reversed while their end faces stay aligned](screenshots/182-rotanev-reverse.png)](screenshots/182-rotanev-reverse.png) |
+
+1. Open a copy and recall **Chevron**. Look at the front of **Center**, the brass 24-tooth wheel. Each tooth changes direction halfway across its **26 mm** width.
+2. Open **Model → Parameters…**. Change `helix` from **28 deg** to **−28 deg** and choose **Preview → Apply**. The two 18-tooth steel pinions reverse along with the wheel. The top and bottom of each tooth stay put.
+3. Measure clearance between **Center** and **West**. In both saved and reversed positions, expect approximately **0.118 mm** with zero overlap.

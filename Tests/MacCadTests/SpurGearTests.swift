@@ -6,6 +6,63 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testHerringboneLimitsEachHalfAndPersistsTheChoiceThroughZero() throws {
+        let limit = SpurGearParameters.maximumHelixAngle(pitchDiameter: 40, faceWidth: 80, herringbone: true)
+        let gear = try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit, herringbone: true)
+        XCTAssertEqual(gear.centerTwist, .pi / 2, accuracy: 1e-12)
+        XCTAssertEqual(gear.faceTwist, 0)
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit + 0.01,
+                                                    herringbone: true))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 2, faceWidth: 6, rimThickness: 10, herringbone: true))
+        let formula = FeatureExpression(field: .gearHelix, formula: try .init("hand", unit: .mm))
+        var feature = Feature.Parameters.spurGear(gear)
+        for angle in [0, -limit] {
+            let value = ParameterValue(kind: .angle, value: angle)
+            feature = try feature.resolving([formula], parameters: ["hand": value])
+            guard case .spurGear(let resolved) = feature else { return XCTFail("Lost gear") }
+            let encoded = try JSONEncoder().encode(resolved)
+            let saved = try JSONDecoder().decode(SpurGearParameters.self, from: encoded)
+            feature = .spurGear(saved)
+            XCTAssertTrue(saved.herringbone)
+            XCTAssertEqual(saved.helixAngle, angle)
+            XCTAssertEqual(saved.centerTwist, angle == 0 ? 0 : -.pi / 2, accuracy: 1e-12)
+        }
+    }
+
+    func testHerringboneGearHasMirroredTeethWithOneContinuousBoreAndNoCenterCap() async throws {
+        let id = CADID(), service = geometry
+        let gear = try SpurGearParameters(teeth: 18, module: 2, faceWidth: 24, boreDiameter: 10,
+                                          phase: 0.2, helixAngle: -0.43, herringbone: true)
+        let corner = try XCTUnwrap(gear.profile(id: id).entities.first?.curve.point(.start))
+        let solid = try await service.spurGear(gear, id: id)
+        let scene = try await service.scene(for: solid)
+        XCTAssertEqual(scene.properties.solidCount, 1)
+        XCTAssertEqual(scene.mesh.planarFaceKeys.count, 2)
+        XCTAssertEqual(scene.mesh.cylindricalFaceKeys.count, 1)
+        for z in [0.0, 6, 12, 18, 24] {
+            let mesh: DisplayMesh
+            if z == 6 || z == 18 {
+                let cut = try await service.section(of: solid, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+                let section = try XCTUnwrap(cut)
+                XCTAssertEqual(section.area, scene.properties.volume / 24, accuracy: 1e-4)
+                mesh = section.mesh
+            } else {
+                mesh = scene.mesh
+            }
+            let angle = min(z, 24 - z) * tan(-0.43) / 18
+            let expected = SIMD3(corner.x * cos(angle) - corner.y * sin(angle),
+                                 corner.y * cos(angle) + corner.x * sin(angle), z)
+            let error = mesh.vertices.map { simd_distance($0.position + mesh.origin, expected) }.min()
+            XCTAssertLessThan(try XCTUnwrap(error), 1e-4, "At height \(z)")
+        }
+        let exchange = try await roundTripSTEP(solid, geometry: service)
+        let properties = try await service.properties(of: exchange)
+        assertSolid(properties, volume: scene.properties.volume, volumeAccuracy: 0.001)
+        let printMesh = try await service.verifiedSTL(for: solid)
+        XCTAssertEqual(printMesh.volume, scene.properties.volume, accuracy: scene.properties.volume * 0.005)
+    }
+
     func testHelixUsesTransverseDimensionsAndLimitsTotalFaceTwist() throws {
         let limit = SpurGearParameters.maximumHelixAngle(pitchDiameter: 40, faceWidth: 80)
         let initial = try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80)

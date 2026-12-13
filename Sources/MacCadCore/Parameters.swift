@@ -976,7 +976,7 @@ extension Feature.Parameters {
                                                      rimThickness: p.rimThickness.map { value(.gearRim, $0) },
                                                      pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
                                                      profileShift: value(.gearProfileShift, p.profileShift),
-                                                     helixAngle: value(.gearHelix, p.helixAngle)))
+                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):
