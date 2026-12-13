@@ -1871,7 +1871,11 @@ struct LoftRail {
         if (vertexScale) {
             local += fromCenter.Normalized() * (vertexScale * halfSpanOffsets[j]);
         } else if (span != Span::radial) {
-            local += across * (fromCenter.Dot(across) > 0 ? halfSpanOffsets[j] : -halfSpanOffsets[j]);
+            // At a circular end the two corners of a shrinking flat
+            // coincide on the centerline. Use the better separated end.
+            const double u = fromCenter.Dot(across), v = gp_Vec(centers[3], b).Dot(across);
+            const double side = std::abs(u) > std::abs(v) ? u : v;
+            local += across * (side > 0 ? halfSpanOffsets[j] : -halfSpanOffsets[j]);
         }
         return gp_Pnt((local + fromCenter * (1 - t) + gp_Vec(centers[3], b) * t).XYZ());
     }
@@ -1981,7 +1985,9 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
     if (auto s = loftRailPoints(opposite, frame, axis, right); s.code != MCG_OK) { return s; }
     const gp_Vec radial(start.center, left.front());
     const auto projected = radial - axis * radial.Dot(axis);
-    const auto endpointHint = polygon ? "Join matching polygon rim points on opposite rays through each center."
+    const auto endpointHint = start.halfWidth == start.corner || end.halfWidth == end.corner
+                            ? "Join opposite straight-side midpoints to the matching ends of a circle diameter."
+                            : polygon ? "Join matching polygon rim points on opposite rays through each center."
                             : start.axes ? "Join opposite side midpoints on both rectangles along the same dimension."
                                          : "Join opposite points of both circles along the same diameter direction.";
     if (projected.Magnitude() <= Precision::Confusion()) { return status(MCG_INVALID_INPUT, endpointHint, MCG_INPUT_PATH); }
@@ -3180,8 +3186,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (guide && sectionCount != 2) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use exactly two loft sections for a guide rail.", MCG_INPUT_PROFILE);
         }
-        if (opposite && (hasRounded || hasRectangles) && hasCircles) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use two circles, matching regular polygons or two rectangles of the same corner style for paired guides.", MCG_INPUT_PATH);
+        if (opposite && hasRectangles && hasCircles) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a rounded rectangle for paired guides to a circle, or a single spline from a sharp rectangle.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }

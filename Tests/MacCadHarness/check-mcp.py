@@ -5418,6 +5418,13 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(bell["volumeMM3"], 15 * (36 - 3 * (4 - math.pi) + 11 * math.pi), abs_tol=1e-4)
     assert math.isclose(bell["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.append(dict(id="opposite", type="spline", start=[-6, 0], control1=[-6, 10], control2=[-6, 20], end=[-6, 30]))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (flared,) = proof["bodies"]
+    assert math.isclose(flared["volumeMM3"], bell["volumeMM3"] + 360, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.pop()
     steps[2]["arguments"]["entities"][0]["start"] = [-6, 30]
     preview = client.call("preview_plan", document=document, revision=0, steps=steps)
     wait_for_plan(client, document, preview, "failed")

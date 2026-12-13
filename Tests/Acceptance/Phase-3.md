@@ -4061,3 +4061,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Paired guides on regular polygon lofts
 
 - Open a copy of [Atria](../../Examples/README.md#74-atria-lantern). At Z = 54 mm, change `waist` from 5.5 to 15 mm. Check that all five sections stay centered on a 41 mm pitch radius, retain their IDs, and have no interference. Export STEP and reopen the document.
+
+## Paired guides from rounded rectangles to circles
+
+- Open a copy of [Cetus](../../Examples/README.md#75-cetus-twin-intake). Change `mid_width` from 32 to 64 mm. Both sections at Z = 48 mm gain 128 mm² of material. Confirm the two section centers remain 92 mm apart and the intakes clear one another. Export STEP and reopen.

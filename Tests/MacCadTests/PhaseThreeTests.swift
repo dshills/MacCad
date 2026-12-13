@@ -10275,6 +10275,44 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testPairedGuidesBetweenRoundedRectangleAndCircleKeepTerminalTangencies() async throws {
+        let service = geometry
+        var inlet = SketchDraft()
+        try inlet.positionedRoundedRectangle(lowerLeft: Point2(-6, -4), width: 12, height: 8, radius: 2)
+        let outlet = SketchDraft.circleDraft(radius: 6)
+        let sections = [(CADID(), inlet, SketchFrame(.xy)), (CADID(), outlet, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        func guide(_ x: Double, _ u: Double, _ v: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(x, 0), control1: Point2(u, 10), control2: Point2(v, 20), end: Point2(x, 30)))
+        }
+        let rails = SketchDraft(entities: [guide(6, 18, 18), guide(-6, -6, -6)])
+        let plane = SketchFrame(.xz)
+        for order in [sections, Array(sections.reversed())] {
+            let duct = try await service.loft(order, id: CADID(), wallThickness: 1, rail: (rails, plane))
+            let result = try await service.properties(of: duct)
+            XCTAssertEqual(result.minimum.z, 0)
+            XCTAssertEqual(result.maximum.z, 30)
+            for z in [30.0, 29.9] {
+                let tool = try await service.extrude(.circleDraft(radius: 7), frame: SketchFrame(.xy), start: z, distance: 4)
+                let stop = try XCTUnwrap(tool.first?.solid)
+                let overlap = try await service.overlapVolume(between: duct, and: stop)
+                if z == 30 { XCTAssertEqual(overlap, 0) }
+                else { XCTAssertGreaterThan(overlap, 3) }
+            }
+            // Average width 18, depth 10, corner radius 4.
+            assertSolid(result, volume: 30 * (52 - 7 * (4 - Double.pi)), volumeAccuracy: 1e-4)
+            let cut = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let slice = try XCTUnwrap(cut)
+            XCTAssertEqual(slice.area, 58 - 7 * (4 - Double.pi), accuracy: 1e-4)
+            XCTAssertEqual(slice.centroid.x, 4.5, accuracy: 1e-5)
+            XCTAssertEqual(slice.centroid.y, 0, accuracy: 1e-5)
+        }
+        // Wide at mid-height, but the straight portion goes negative just before the circle.
+        let crossing = SketchDraft(entities: [guide(6, 12, 4), guide(-6, -12, -4)])
+        try await expectGeometryFailure("Allowed two rounded corners to cross before the circular rim.") {
+            _ = try await service.loft(sections, id: CADID(), rail: (crossing, plane))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
     func testPairedRoundedDuctFollowsSpanAndTaperingCornerRadius() async throws {
         let service = geometry
         func section(_ w: Double, _ d: Double, _ r: Double) throws -> SketchDraft {

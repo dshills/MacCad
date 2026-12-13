@@ -392,11 +392,50 @@ std::optional<Bnd_Box> exactRuledCircleBounds(const TopoDS_Face &face) {
 
 std::optional<Bnd_Box> guidedCircleBounds(const TopoDS_Face &face);
 
+// AddOptimal pads the spline walls of a guided loft by Confusion(). That
+// can turn flush contact at a cap into an apparent overlap. If two planar
+// caps bound every Bezier control point, the convex hull property proves
+// the exact axial limits. Keep the numerical bounds on the other axes.
+Bnd_Box tightenBezierCapBounds(const TopoDS_Shape &solid, const Bnd_Box &bounds) {
+    if (bounds.IsVoid() || bounds.IsOpen()) { return bounds; }
+    int axis = 0, count = 0;
+    std::array<double, 2> caps{};
+    Bnd_Box hull;
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        TopLoc_Location location;
+        const auto &support = BRep_Tool::Surface(TopoDS::Face(faces.Current()), location);
+        if (const auto plane = occ::down_cast<Geom_Plane>(support); !plane.IsNull()) {
+            if (count == 2) { return bounds; }
+            const auto cap = plane->Pln().Transformed(location.Transformation());
+            const auto normal = cap.Axis().Direction();
+            if (!axis) { axis = normal.X() != 0 ? 1 : normal.Y() != 0 ? 2 : 3; }
+            if (normal.Coord(axis % 3 + 1) != 0 || normal.Coord((axis + 1) % 3 + 1) != 0) { return bounds; }
+            caps[count++] = cap.Location().Coord(axis);
+        } else if (const auto wall = occ::down_cast<Geom_BezierSurface>(support); !wall.IsNull()) {
+            for (int u = 1; u <= wall->NbUPoles(); ++u) {
+                for (int v = 1; v <= wall->NbVPoles(); ++v) {
+                    hull.Add(wall->Pole(u, v).Transformed(location.Transformation()));
+                }
+            }
+        } else { return bounds; }
+    }
+    if (count != 2 || hull.IsVoid()) { return bounds; }
+    const auto [low, high] = std::minmax(caps[0], caps[1]);
+    if (hull.CornerMin().Coord(axis) < low || hull.CornerMax().Coord(axis) > high) { return bounds; }
+    auto a = bounds.CornerMin(), b = bounds.CornerMax();
+    a.SetCoord(axis, low);
+    b.SetCoord(axis, high);
+    return Bnd_Box(a, b);
+}
+
 Bnd_Box solidGeometryBounds(const TopoDS_Shape &solid) {
     Bnd_Box bounds;
     ShapeMap exactFaces;
+    bool bezier = false;
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
         const auto &face = TopoDS::Face(faces.Current());
+        TopLoc_Location location;
+        bezier = bezier || !occ::down_cast<Geom_BezierSurface>(BRep_Tool::Surface(face, location)).IsNull();
         auto exact = exactRuledCircleBounds(face);
         if (!exact) { exact = guidedCircleBounds(face); }
         if (exact) {
@@ -411,7 +450,7 @@ Bnd_Box solidGeometryBounds(const TopoDS_Shape &solid) {
             if (!exactFaces.Contains(faces.Current())) { BRepBndLib::AddOptimal(faces.Current(), bounds, false, false); }
         }
     }
-    return bounds;
+    return bezier ? tightenBezierCapBounds(solid, bounds) : bounds;
 }
 
 bool monotoneIsoTrim(const Geom2dAdaptor_Curve &trim, bool variesU, bool increasing,

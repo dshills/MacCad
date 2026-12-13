@@ -930,4 +930,14 @@ Change `neutral` from **0.30** to **0.50**. The flat blank length grows from **2
 
 Change `waist` from **5.5 mm** to **15 mm**. The five columns bow outward between fixed collars. At **Z = 54 mm** the inside flats move from **4 mm** to **13.5 mm** from each column center. The walls stay **1.5 mm** thick.
 
+### 75 Cetus Twin Intake
+
+[Editable assembly](75%20Cetus%20Twin%20Intake.maccad) · [Paired transition guides](../docs/solid-modeling.md#control-a-rounded-transition-with-paired-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 32 mm midpoint | 64 mm midpoint |
+| --- | --- |
+| [![Twin copper tubes connecting a flat mounting plate to circular outlets](screenshots/75-cetus-narrow.png)](screenshots/75-cetus-narrow.png) | [![Wider copper tubes with unchanged flanges and outlets](screenshots/75-cetus-wide.png)](screenshots/75-cetus-wide.png) |
+
+Change `mid_width` from **32 mm** to **64 mm**. Both mirrored intakes widen while their collars stay fixed. Use **Section** at **Z = 48 mm** to see the openings grow from **28 × 37 mm** to **60 × 37 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

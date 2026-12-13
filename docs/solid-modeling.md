@@ -720,6 +720,12 @@ Use **Model → Loft** with two parallel sections in either order. For a simple 
 
 To try one [Draco](../Examples/README.md#59-draco-bellmouth-array) duct, draw a Ø18 mm circle centered at (52, 0) on XY. At Z = 84 mm center a 30 × 22 mm rounded rectangle with 6 mm corner radii at (74, 0). On XZ, draw a cubic spline from (61, 0) to (89, 84) with controls near (94.333, 28) and (103.667, 56). Select that sketch as **Guide Rail**. Set **Hollow Loft** to 2 mm. The XY section at Z = 42 mm has a 24 × 20 mm outside profile with 7.5 mm corner radii.
 
+### Control a rounded transition with paired guides
+
+Join opposite straight-side midpoints to the matching ends of a circle diameter. Draw both splines in one sketch and match the heights of their controls. The distance between the guides controls the section width or depth. The perpendicular dimension and corner radius interpolate between the ends. Leave room for the straight sides until they shrink to points at the circle.
+
+In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports have 7 mm corners. The outlet diameter is 34 mm. Halfway up, the outside depth is 41 mm and the outside corners have a 12 mm radius. Changing `mid_width` changes only the width there. Try a **64 mm** width, then inspect the inside corners at **Z = 48 mm**. Their radius stays at 10 mm.
+
 ### Straight transitions and hollow sections
 
 For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
