@@ -60,6 +60,49 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(moved.center, standard.center)
     }
 
+    @MainActor func testTracedAmbientRadiusUsesModelUnitsAndIgnoresClippedWalls() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box(), renderer = try ViewportRenderer()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        // The wall starts 2 mm to the right of the floor center.
+        let offset = SIMD3<Double>(14, 0, 9)
+        try renderer.setMeshes([scene.mesh, scene.mesh])
+        renderer.setBodyOffsets([.zero, offset])
+        var studio = StudioSettings(exposure: -1.0, transparentPNG: true, reflections: 0)
+        studio.rayTracing = true
+        func image(_ section: ViewportSection? = nil) async throws -> Raster {
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false, forPNG: true)
+            return try await Raster(renderer.captureViewport(width: 200, height: 160, camera: camera, framing: nil,
+                                                            blueprintSplit: nil, section: section, clearColor: clear,
+                                                            contourWidth: 1, studio: studio))
+        }
+        let baseline = try await image()
+        studio.showsAmbientOcclusion = true
+        studio.occlusionRadiusMM = 1
+        let near = try await image()
+        XCTAssertEqual(near.center, baseline.center)
+        studio.occlusionRadiusMM = 30
+        let far = try await image()
+        XCTAssertLessThan(far.center.y, near.center.y)
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 0, "Use only one occlusion method.")
+        let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh), .init(mesh: scene.mesh, offset: offset)],
+                                            camera: camera, viewportSize: CGSize(width: 200, height: 160), studio: studio)
+        let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        XCTAssertEqual(png.bytes, far.bytes)
+        let section = ViewportSection(axis: .x, offset: scene.properties.minimum.x + 13, keepPositive: false)
+        let clipped = try await image(section)
+        studio.showsAmbientOcclusion = false
+        let unshaded = try await image(section)
+        XCTAssertEqual(clipped.center, unshaded.center)
+        XCTAssertEqual(renderer.traceBuildCount, 1)
+        studio.showsAmbientOcclusion = true
+        studio.occlusionRadiusMM = 0
+        _ = try await image()
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 1)
+    }
+
     @MainActor func testStudioMirrorReflectsColorOfOffscreenSolid() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
         let scene = try await box()

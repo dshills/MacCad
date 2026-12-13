@@ -37,6 +37,7 @@ struct StudioLighting {
     float shadowSpread;
     uint shadowSamples;
     uint reflectionSamples;
+    float occlusionRadius;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -71,10 +72,10 @@ static float studioSoftbox(float3 ray, float3 light, float2 extent, float feathe
 }
 
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
-                             constant StudioLighting &lighting, float3 visibility, float4 reflectedScene) {
+                             constant StudioLighting &lighting, float4 visibility, float4 reflectedScene) {
     const float3 base = linearFromSRGB(saturate(color));
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
-    float3 shaded = base * lighting.ambient;
+    float3 shaded = base * lighting.ambient * visibility.w;
     shaded += visibility.x * studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
     shaded += visibility.y * studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
     shaded += visibility.z * studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
@@ -131,7 +132,7 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
 
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
-                            float3 visibility, float4 reflectedScene) {
+                            float4 visibility, float4 reflectedScene) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -179,7 +180,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
                                  constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
                                  constant StudioLighting &lighting [[buffer(3)]]) {
-    return viewportColor(v, style, section, eye, lighting, float3(1), float4(0));
+    return viewportColor(v, style, section, eye, lighting, float4(1), float4(0));
 }
 
 // One expanded triangle list for the acceleration structure and barycentric hit shading.
@@ -203,10 +204,10 @@ kernel void studioTraceVertices(const device Vertex *vertices [[buffer(0)]],
 }
 
 // Clip secondary rays at the same cut plane used to discard rasterized fragments.
-static raytracing::ray studioRay(float3 origin, float3 direction, float4 plane, float epsilon) {
+static raytracing::ray studioRay(float3 origin, float3 direction, float4 plane, float epsilon, float reach = INFINITY) {
     const float rate = dot(plane.xyz, direction);
     const float limit = rate < 0 ? max(epsilon, -plane.w / rate) : INFINITY;
-    return raytracing::ray(origin, direction, epsilon, limit);
+    return raytracing::ray(origin, direction, epsilon, min(limit, reach));
 }
 
 static float3 studioHitNormal(const device StudioTraceVertex *tri, float2 uv) {
@@ -231,7 +232,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     raytracing::intersector<raytracing::triangle_data> tracer;
     tracer.assume_geometry_type(raytracing::geometry_type::triangle);
     tracer.accept_any_intersection(true);
-    float3 visibility = 1;
+    float4 visibility = 1;
     // Rotate a low-discrepancy disk per pixel to soften penumbrae without
     // temporal accumulation. Its angular radius follows each Studio source.
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
@@ -256,6 +257,25 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
             if (hit.type == raytracing::intersection_type::triangle) { blocked += cosine; }
         }
         visibility[i] = 1.0 - blocked / max(total, 1e-6);
+    }
+    // Cosine-weighted hemisphere samples estimate the ambient term only.
+    // Direct-light shadows and specular highlights have their own visibility.
+    if (lighting.occlusionRadius > epsilon) {
+        tracer.accept_any_intersection(false);
+        const float3 u = normalize(cross(n, abs(n.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
+        const float3 w = cross(n, u);
+        float occlusion = 0;
+        constexpr uint count = 32;
+        for (uint i = 0; i < count; ++i) {
+            const float angle = phase + float(i) * 2.3999632;
+            const float t = (float(i) + 0.5) / float(count);
+            const float3 direction = sqrt(t) * (cos(angle) * u + sin(angle) * w) + sqrt(1.0 - t) * n;
+            const auto hit = tracer.intersect(studioRay(origin, direction, plane, epsilon, lighting.occlusionRadius), scene);
+            if (hit.type == raytracing::intersection_type::triangle) {
+                occlusion += 1.0 - smoothstep(0.0, lighting.occlusionRadius, hit.distance);
+            }
+        }
+        visibility.w = saturate(1.0 - occlusion / float(count));
     }
     float4 bounce = 0;
     if (lighting.reflections > 0 && style.response.x > 0) {
@@ -295,13 +315,13 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                         const float3 normal2 = studioHitNormal(tri2, hit2.triangle_barycentric_coord);
                         const SurfaceStyle last = materials[uint(tri2[0].normalAndBody.w)];
                         nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
-                                                      lighting, float3(1), float4(0)), 1);
+                                                      lighting, float4(1), float4(0)), 1);
                     }
                 }
                 // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
                 // Exposure and display mapping happen only at the camera.
                 bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
-                                               float3(1), nested), 1);
+                                               float4(1), nested), 1);
             }
         }
         // Only hits contribute scene radiance. Misses retain the analytic

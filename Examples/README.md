@@ -1030,4 +1030,14 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 Compare with [the smooth gauge](#83-sextans-limit-gauge). Set **Index wheel** to **360°** and run **Adaptive** with **Gap against → Plinth**. A **0.24 mm** minimum clears the turn. A **0.26 mm** minimum falls short because the pin runs **0.25 mm** inside the bore. The stop has a separate **0.125 mm** gap at **112.37°**.
 
+### 85 Nashira Diffuser
+
+[Editable assembly](85%20Nashira%20Diffuser.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| 1 mm radius | 45 mm radius |
+| --- | --- |
+| [![Grid of aluminum and plastic blocks with short-range shading](screenshots/85-nashira-short.png)](screenshots/85-nashira-short.png) | [![Deeper shading between tall cells at a 45 mm radius](screenshots/85-nashira-deep.png)](screenshots/85-nashira-deep.png) |
+
+On a Mac with ray tracing, recall **Short reach** in **Saved Views**. Change **Occlusion Radius** from **1 mm** to **45 mm**, or recall **Deep wells**. Look at the aluminum steps below the taller plastic blocks. More of the surrounding walls block light in the recesses.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

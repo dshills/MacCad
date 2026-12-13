@@ -130,13 +130,17 @@ Use **Reflection Quality** to control the edges of reflected parts. **Mirror** t
 
 Compare **Mirror rays** and **Finish reflections** on the [Arcturus tone bank](../Examples/README.md#81-arcturus-tone-bank). Watch the copper pipes in the two silver plates. Try Standard while positioning the camera and Fine for the final PNG.
 
-Studio rasterizes the camera view and traces direct shadows and reflections against the display triangles. The second bounce adds GPU work on reflective surfaces. The section hatch, ground shadow and ambient occlusion remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.
+Studio rasterizes the camera view and traces direct shadows and reflections against the display triangles. The second bounce adds GPU work on reflective surfaces. The section hatch and ground shadow remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.
 
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
 
 Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
+
+Enable **Ray Tracing** and **Ambient Occlusion** together to set **Occlusion Radius**. At **0 mm** Studio uses its original screen-space shading. Increase the radius to trace nearby geometry, including surfaces outside the frame. The setting uses model millimeters, so zooming leaves the reach unchanged. Studio traces 32 rays per shaded pixel and fades their effect with distance. This changes the ambient fill. Direct shadows, reflections and the ground shadow keep their own controls.
+
+In the [Nashira diffuser](../Examples/README.md#85-nashira-diffuser), recall **Short reach** and **Deep wells**. Look between the tall turquoise cells. At 1 mm the 3 mm spaces keep neighbors out of range. At 45 mm the surrounding walls darken the low cells.
 
 Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).
 

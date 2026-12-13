@@ -4097,3 +4097,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Radial clearance of drilled rings
 
 - On [Sextans Drilled Bezel](../../Examples/README.md#84-sextans-drilled-bezel), check the full turn against Plinth at 0.24 and 0.26 mm. Verify the 0.25 mm gap at the pin, then switch to Ground stop and confirm 0.125 mm at 112.37°. Repeat the stop check back to zero after reopening.
+
+## Ray-traced ambient occlusion
+
+- On a copy of [Nashira](../../Examples/README.md#85-nashira-diffuser), recall both saved views and verify 1 and 45 mm. Compare the recesses on HD exports. At 0 mm verify screen-space shading returns. A section that removes a wall must remove its contribution.

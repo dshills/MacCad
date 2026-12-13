@@ -21,6 +21,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let showsAmbientOcclusion: Bool
         public let rayTracing: Bool
         public let reflectionDepth: Int
+        public let occlusionRadiusMM: Double
         public let shadowSoftness: Double
         public let reflectionQuality: ReflectionQuality
         public let shadowQuality: ShadowQuality
@@ -32,12 +33,12 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
                     rayTracing: Bool = false, reflectionDepth: Int = 1,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
-                    reflectionQuality: ReflectionQuality = .mirror) throws {
+                    reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0) throws {
             guard (1...2).contains(reflectionDepth) else {
                 throw SketchError.invalid("Choose one or two reflection bounces.")
             }
             guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections),
-                  (0...200).contains(shadowSoftness) else {
+                  (0...200).contains(shadowSoftness), (0...100).contains(occlusionRadiusMM) else {
                 throw SketchError.invalid("The saved view has unsupported Studio lighting values.")
             }
             self.lightRig = lightRig
@@ -54,6 +55,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.shadowSoftness = shadowSoftness
             self.shadowQuality = shadowQuality
             self.reflectionQuality = reflectionQuality
+            self.occlusionRadiusMM = occlusionRadiusMM
             self.transparentPNG = transparentPNG
             self.framesForHD = framesForHD
         }
@@ -61,7 +63,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
-                "shadowSoftness", "shadowQuality", "reflectionQuality"])
+                "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -71,7 +73,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
                           shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,
-                          reflectionQuality: object.getPresent("reflectionQuality") ?? .mirror)
+                          reflectionQuality: object.getPresent("reflectionQuality") ?? .mirror,
+                          occlusionRadiusMM: object.getPresent("occlusionRadiusMM") ?? 0)
         }
     }
 

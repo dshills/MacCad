@@ -86,6 +86,13 @@ struct StudioPanel: View {
                 Toggle("Ambient Occlusion", isOn: $document.studioSettings.showsAmbientOcclusion)
                     .toggleStyle(.checkbox)
                     .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
+                if document.studioSettings.rayTracing && document.studioSettings.showsAmbientOcclusion {
+                    slider("Occlusion Radius", value: $document.studioSettings.occlusionRadiusMM,
+                           in: StudioSettings.occlusionRadiusRange, step: 1, suffix: " mm", fractionalDigits: 0)
+                        .help("At 0 mm use screen-space shading. Raise the radius to trace nearby geometry, including parts outside the frame.")
+                    Text(document.studioSettings.tracesOcclusion ? "Ray traced · 32 rays per pixel" : "Screen space · increase radius for ray tracing")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Button("Fill HD Frame", systemImage: "viewfinder") {
                     if let pose = document.studioFrame() { document.applyStudioFrame(pose) }
                 }

@@ -1142,6 +1142,7 @@ final class ViewportRenderer {
             var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
             encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
             var lighting = usesStudioLighting ? studio?.lighting ?? .init() : .init()
+            if !allowsStudioAmbientOcclusion { lighting.occlusionRadius = 0 }
             encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
         }
         func setOrigins(on encoder: MTLRenderCommandEncoder) {
@@ -1164,6 +1165,7 @@ final class ViewportRenderer {
         let solidDepth = pass.depthAttachment.texture
         let occlusion: StudioAmbientOcclusion.Frame?
         if divider == nil, allowsStudioAmbientOcclusion, studio?.showsAmbientOcclusion == true,
+           trace == nil || studio?.tracesOcclusion != true,
            let colorTexture, colorTexture.pixelFormat == .bgra8Unorm, colorTexture.sampleCount == 1,
            let solidDepth, solidDepth.pixelFormat == .depth32Float, solidDepth.sampleCount == 1,
            solidDepth.storageMode != .memoryless, solidDepth.usage.contains(.shaderRead) {
