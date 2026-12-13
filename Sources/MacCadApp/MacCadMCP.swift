@@ -1243,6 +1243,7 @@ struct MacCadMCP {
                 case .createSketchGeometry:
                     let sketch = try await sketchGeometry(args, in: part, geometry: geometry, componentID: componentID)
                     edit = nativeAppend(sketch.feature, in: part)
+                    if !sketch.profiles.isEmpty { result["profiles"] = sketch.profiles }
                     result["entityIDs"] = sketch.entityIDs.mapValues(\.description)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
                     result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)

@@ -191,6 +191,32 @@ Give each entity a unique local `id` and set `construction: true` for guides. Co
 
 Lengths use millimeters and angle constraints use degrees. Omit a dimension's `value` to seed it from the supplied geometry. Use `formula` for a scalar dimension and `xFormula` or `yFormula` for a Fix Point coordinate. MacCad checks reference compatibility and solves the sketch during Preview. The receipt maps aliases to saved IDs in `entityIDs` and `constraintIDs`. A later plan step can pass `$outline.entityIDs.bore` to Hole or pass `$outline` to Extrude.
 
+### Build dimensioned profiles
+
+Use the `profiles` array in `maccad_create_sketch_geometry` for standard profiles with native driving constraints. Each profile needs an `id` unique within the call, a `shape` and local `x` and `y` coordinates. Use numbers in millimeters and degrees or formula strings. Supply `entities: []` if the entire sketch consists of profiles. For an existing sketch, pass one profile in an `addProfile` edit to `maccad_edit_sketch_geometry`.
+
+| Shape | Location and dimensions |
+| --- | --- |
+| `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
+| `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
+| `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
+
+For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
+
+```json
+{
+  "plane":"XY",
+  "entities":[],
+  "profiles":[
+    {"id":"plate","shape":"roundedRectangle","anchor":"center","x":0,"y":0,"width":96,"height":50,"radius":6},
+    {"id":"track","shape":"slot","x":-24,"y":-5,"width":6,"centerDistance":18,"angleDegrees":30},
+    {"id":"socket","shape":"regularPolygon","x":24,"y":0,"sides":6,"inscribedDiameter":12}
+  ]
+}
+```
+
+Inspect `profiles.<id>` in the preview for `edgeIDs`, `constructionIDs` and driving `constraintIDs`. The `anchor` constraint controls X and Y. For slots, the driving radius is half the width. For polygons, it is the circumradius. Use `maccad_get_sketch` with `expectedDegreesOfFreedom: 0` to verify the solution, then extrude by 5 mm. In Corvus, changing `slot_width` updates all six cap radii.
+
 ### Edit a saved sketch
 
 Call `maccad_edit_sketch_geometry` with the current revision, a finished `sketch` ID, and an ordered `edits` list. Use the stable IDs in the sketch's native record from `maccad_get_model` or the receipts from a previous plan step. Each edit uses a `type`. Apply commits the sketch and all affected solids in one Undo step. Canceling a preview leaves the document unchanged.

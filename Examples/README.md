@@ -582,4 +582,16 @@ Continue with the link blank. Edit **Transfer link** and draw two **5 mm radius*
 
 Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the two bores. Edit **Transfer link**, choose **Project Edge → Profile** and pick the top inside rim of **Seat 1**. Choose **Add Linked Edge** and finish the sketch. Edit it again and use **Replace Edge…** on that link. Select the matching rim on **Seat 2** and accept. The 10 mm opening travels 64 mm across the blank. The volume stays at **11,459.097 mm³**.
 
+### 46 Corvus Radial Fixture
+
+[Editable fixture](46%20Corvus%20Radial%20Fixture.maccad) · [Dimensioned slots](../docs/sketching.md#sketch-a-dimensioned-slot) · [Regular polygons](../docs/sketching.md#sketch-a-regular-polygon) · [Rounded rectangles](../docs/sketching.md#sketch-a-rounded-rectangle) · [Precision profiles through MCP](../docs/mcp.md#build-dimensioned-profiles)
+
+| Stations at 34 mm | Stations at 56 mm |
+| --- | --- |
+| [![Six steel heads gathered around the brass center of Corvus](screenshots/46-corvus-inner.png)](screenshots/46-corvus-inner.png) | [![The heads and copper washers near the outer rim](screenshots/46-corvus-outer.png)](screenshots/46-corvus-outer.png) |
+
+1. Edit **Radial tracks outline**. The fully constrained sketch has six dimensioned slots, a hexagonal opening and a circular perimeter. Finish the sketch.
+2. On a copy, change `station_radius` from **34 mm** to **56 mm** and `slot_width` from **9 mm** to **11 mm** in Parameters. All six pins, washers and heads travel outward by **22 mm**.
+3. Measure clearance between **Slide pin 1** and **Radial tracks**. The gap increases from **0.5 mm** to **1.5 mm**. The blue plate’s volume falls from **72,294.301** to **69,291.328 mm³**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

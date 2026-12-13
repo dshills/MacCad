@@ -3890,3 +3890,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - In **Area centroid** check **Mark in view and PNG**. Verify alignment on the isometric cut and after **Flip Section** and **Look at Section**. Inspect the two [First Plate images](../../Examples/README.md#find-the-section-centroid-on-example-01).
 - Check a marker crossing the Blueprint divider leaves the shaded pixels unchanged. Compare viewport PNGs with no marker, all cuts and one pin. Clearing focus restores the combined cut image. Closing Section clears the option.
+
+## Local MCP precision profiles
+
+- Run `check_precision_profiles` over stdio. Reject invalid sizes, aliases, incompatible fields and missing parameters. Extrude a fully constrained rounded plate with an angled slot, add a hexagon to the same sketch and verify analytic volume, identity, Undo, Redo and driving dimensions on reopen.
+- In [Corvus](../../Examples/README.md#46-corvus-radial-fixture) verify the fully constrained 48-entity track sketch and six clearances at the inner and outer positions. Screen the 29 bodies at station radii of 34, 45 and 56 mm with slot widths of 9, 10 and 11 mm respectively. Each position has 63 pairs with overlapping bounding boxes and no positive interference.

@@ -75,10 +75,11 @@ extension MacCadMCP {
         let normal = modelingObject(["path": string, "segment": string, "position": choice(SketchPathEndpoint.allCases.map(\.rawValue)),
                                      "distance": number, "angleDegrees": number, "formula": string],
                                     requiring: ["path", "segment", "position"])
-        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane, planar face, ordered midplane face pair, angled face with straight hinge, pathNormal station on a sketch curve, or three ordered vertices (origin, +X, +Y side) from authored topology. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
+        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane, planar face, ordered midplane face pair, angled face with straight hinge, pathNormal station on a sketch curve, or three ordered vertices (origin, +X, +Y side) from authored topology. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Add optional profiles for dimensioned slots (first center x,y, width, centerDistance and axis or angleDegrees), roundedRectangle (x,y, width,height,radius and anchor) and regularPolygon (center x,y, sides and diameter or inscribedDiameter). Each profile needs an id. Dimensions accept formulas. Use entities: [] for only profiles or a projected boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
                      "support": faceSelector, "vertices": planeVertices, "offset": number, "offsetFormula": string,
                      "midplane": ["type": "array", "items": faceSelector, "minItems": 2, "maxItems": 2], "angled": angled, "pathNormal": normal,
+                     "profiles": ["type": "array", "items": precisionProfileDefinition],
                      "boundaryFace": faceSelector, "entities": ["type": "array", "items": sketchEntityDefinition],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
     }
@@ -180,13 +181,21 @@ extension MacCadMCP {
     }
 
     func sketchGeometry(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService, componentID: CADID?) async throws
-        -> (feature: Feature, entityIDs: [String: CADID], constraintIDs: [String: CADID]) {
+        -> (feature: Feature, entityIDs: [String: CADID], constraintIDs: [String: CADID], profiles: [String: Object]) {
         let placement = try await sketchPlacement(args, in: part, geometry: geometry, componentID: componentID)
         let frame = placement.frame, space = placement.space, owner = placement.owner
         let offset: Double = try args.optional("offset") ?? 0
         var draft = SketchDraft(coordinateSpace: space), expressions: [FeatureExpression] = []
         var entityIDs: [String: CADID] = [:], constraintIDs: [String: CADID] = [:]
-        guard let entities = try args.array("entities") as? [Object], !entities.isEmpty || args.values["boundaryFace"] != nil else {
+        var profiles: [String: Object] = [:]
+        if args.values["profiles"] != nil {
+            for raw in try args.array("profiles") {
+                try Task.checkCancellation()
+                guard let profile = raw as? Object else { throw MCPFailure("Each profile must be an object.") }
+                expressions += try addPrecisionProfile(Arguments(values: profile), in: part.package.manifest, to: &draft, profiles: &profiles)
+            }
+        }
+        guard let entities = try args.array("entities") as? [Object], !entities.isEmpty || !profiles.isEmpty || args.values["boundaryFace"] != nil else {
             throw MCPFailure("Supply at least one sketch entity.")
         }
         try appendSketchEntities(entities, to: &draft, entityIDs: &entityIDs)
@@ -235,7 +244,7 @@ extension MacCadMCP {
                                            pathAngle: placement.pathAngle, pathDistance: placement.pathDistance,
                                            worldProjectedEdgeIDs: worldIDs)), inputs: inputs,
                               name: try args.optional("name"), expressions: expressions, componentID: owner)
-        return (feature, entityIDs, constraintIDs)
+        return (feature, entityIDs, constraintIDs, profiles)
     }
 
     func appendSketchEntities(_ entities: [Object], to draft: inout SketchDraft, entityIDs: inout [String: CADID]) throws {
@@ -253,7 +262,7 @@ extension MacCadMCP {
         }
     }
 
-    func sketchAlias(_ args: Arguments, availableIn aliases: [String: CADID], subject: String) throws -> String {
+    func sketchAlias<Value>(_ args: Arguments, availableIn aliases: [String: Value], subject: String) throws -> String {
         let alias: String = try args.required("id")
         guard alias.wholeMatch(of: #/[A-Za-z_][A-Za-z0-9_]{0,47}/#) != nil, aliases[alias] == nil else {
             throw MCPFailure("Each sketch \(subject) needs a unique alias of up to 48 ASCII letters, digits, or underscores, beginning with a letter or underscore.")
