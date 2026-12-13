@@ -257,11 +257,23 @@ Selected Region uses lines, circles, and arcs. It keeps circular edges exact, in
 
 ## Choose an axis for Revolve
 
-1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
+1. Finish a closed profile or a [thin wall path](#revolve-a-thin-wall) and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
 2. To follow an existing solid edge, choose **Reference Edge** and select a straight edge in the profile's plane from the **Edge** menu or with **Pick Axis Edge**. **Fit Axis Choices** frames the eligible edges in the viewport. Orbit the view or use the menu if another solid covers the edge. If an upstream edit moves the edge, Revolve follows it. If the edge becomes unavailable, **Replace Reference** opens the picker for the bodies at that point in history. You can also choose an eligible edge by name.
 3. Use a negative angle to turn in the opposite direction. **Preview** and **Apply** use the same axis for New Body, Join, or Cut.
 
 When you replace a reference edge after Preview, the picker shows the input geometry. Escape restores the preview. If the replacement crosses the profile, the last valid result stays visible and **Apply** stays disabled until the inputs are valid.
+
+## Revolve a thin wall
+
+Draw the center of the wall once. MacCad offsets both sides of the path, closes the ends and turns the resulting section about your chosen axis.
+
+1. Sketch a single connected path of lines and tangent arcs, open or closed, or one circle. Mark the axis and other guides as construction geometry. Use the whole path for the wall.
+2. Search for **Thin Revolve** or choose **Model → Revolve → Cross Section → Thin Wall**. Enter the total **Wall Thickness** as a length or a named parameter. Line corners are mitered.
+3. Choose an axis and signed angle, then **New Body**, **Join** or **Cut**. Preview the result in Section. If the wall crosses the axis or closes a tight bend, reduce its thickness or move the path.
+
+For a sleeve, draw a vertical line 12 mm from **Sketch Y**. Revolve it through 360° with a 2 mm wall. The centered wall gives an inside diameter of 22 mm and an outside diameter of 26 mm. Change the wall to 4 mm to obtain diameters of 20 and 28 mm.
+
+Try [Altair Rolled Bellmouth](../Examples/README.md#139-altair-rolled-bellmouth) for a path with tangent arcs. Edit **Bellmouth** to see how one thickness controls the straight neck, flare and curled rim.
 
 ## Pattern a revolved cut or join
 

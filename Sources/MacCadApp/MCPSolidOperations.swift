@@ -39,8 +39,11 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
-    static let extrusionFields: [String: ModelInputError.Field] = patternFields.merging([
-        "thinWallThickness": .thinWallThickness, "startOffset": .startOffset, "endOffset": .endOffset,
+    static let revolveFields = patternFields.merging(["thinWallThickness": .thinWallThickness],
+                                                    uniquingKeysWith: { _, value in value })
+
+    static let extrusionFields: [String: ModelInputError.Field] = revolveFields.merging([
+        "startOffset": .startOffset, "endOffset": .endOffset,
         "reverseDepth": .reverseDistance, "draftAngle": .extrudeDraftAngle
     ], uniquingKeysWith: { _, value in value })
 
@@ -307,7 +310,7 @@ extension MacCadMCP {
             inputs.append(face.input)
         }
         return try Feature(parameters, inputs: inputs, name: args.optional("name"),
-                           expressions: bodyPatternExpressions(args, parameters: parameters),
+                           expressions: dimensionExpressions(args, parameters: parameters, fields: Self.patternFields),
                            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
     }
 
@@ -318,14 +321,15 @@ extension MacCadMCP {
         return result
     }
 
-    private func bodyPatternExpressions(_ args: Arguments, parameters: Feature.Parameters) throws -> [FeatureExpression] {
+    func dimensionExpressions(_ args: Arguments, parameters: Feature.Parameters,
+                              fields: [String: ModelInputError.Field]) throws -> [FeatureExpression] {
         let formulas: [String: String] = try args.optional("formulas") ?? [:]
         let active = Set(parameters.expressionFields.map(\.0))
         return try formulas.sorted { $0.key < $1.key }.map { name, value in
-            guard let field = Self.patternFields[name], active.contains(field) else {
-                throw MCPFailure("Pattern formula \(name) requires an enabled dimension.")
+            guard let field = fields[name], active.contains(field) else {
+                throw MCPFailure("The formula for \(name) requires an enabled dimension.")
             }
-            return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+            return .init(field: field, formula: try sketchFormula(value))
         }
     }
 
@@ -350,7 +354,7 @@ extension MacCadMCP {
             feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel, omittedPositions: omitted))
         } else { throw MCPFailure("Repair the pattern plane before editing the layout.") }
 
-        let updates = try bodyPatternExpressions(args, parameters: feature.parameters)
+        let updates = try dimensionExpressions(args, parameters: feature.parameters, fields: Self.patternFields)
         let changed = Set(updates.map(\.field))
         feature.expressions.removeAll { replacement != nil || changed.contains($0.field) }
         feature.expressions += updates

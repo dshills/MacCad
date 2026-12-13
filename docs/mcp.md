@@ -938,6 +938,23 @@ Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `ki
 
 For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
 
+#### Revolve a thin wall
+
+Set `thinWallThickness` on `maccad_revolve` to center a wall of that total width in millimeters on a single open or closed chain of lines and tangent arcs, or on one circle. Use the whole path and omit `profileCurves` and `profileRegion`. Keep the widened profile clear of the axis. Signed angles, axis choices and Join or Cut target selection work as above.
+
+Pass these steps to `maccad_preview_plan` to make an 8 mm tall sleeve with a 9 mm inner radius and an 11 mm outer radius.
+
+```json
+[
+  {"command":"maccad_create_sketch_geometry","as":"path",
+   "arguments":{"plane":"XZ","entities":[{"id":"rail","type":"line","start":[10,0],"end":[10,8]}]}},
+  {"command":"maccad_revolve",
+   "arguments":{"sketch":"$path","axis":{"type":"sketchY"},"angleDegrees":360,"thinWallThickness":2}}
+]
+```
+
+To drive thickness with a named length, define `wall` and add `"formulas":{"thinWallThickness":"wall"}` to the Revolve arguments. Changing `wall` from 2 to 4 mm moves the radii to 8 and 12 mm. Use `angleFormula` for the sweep angle. Patterned Join and Cut also accept the [Extrude pattern formula keys](#extrude-a-thin-wall-or-cut-a-slot-pattern).
+
 ### Record and reuse a workflow
 
 1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.

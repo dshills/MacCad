@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Revolve an open path | [Thicken a rolled inlet](#139-altair-rolled-bellmouth) | [Thin Revolve](../docs/solid-modeling.md#revolve-a-thin-wall) |
 | Control several radii on an edge | [Reshape both sides of a grip](#138-lyra-contour-grip) | [Add fillet stations](../docs/solid-modeling.md#vary-the-radius-at-several-stations) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
 | Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
@@ -1702,3 +1703,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. On a copy, edit **Finger contours**. The five station positions are **18%, 34%, 50%, 66% and 82%** along the 192 mm edge. **Palm contours** shapes the opposite edge.
 2. In **Model → Parameters…**, change `grip_radius` from **14 to 5 mm**. Preview and apply. All three broad curves on each edge become shallower. Both ends and the two smaller radii stay at **3 mm**.
 3. To compare the material left in the handle, inspect **Grip**. Its volume increases from about **207,875 to 213,681 mm³**.
+
+### 139 Altair Rolled Bellmouth
+
+[Editable inlet](139%20Altair%20Rolled%20Bellmouth.maccad) · [Revolve a thin wall](../docs/solid-modeling.md#revolve-a-thin-wall) · [MCP](../docs/mcp.md#revolve-a-thin-wall)
+
+| 2 mm wall | Section through the 6 mm wall |
+| --- | --- |
+| [![Copper inlet with a rolled lip on a blue flange](screenshots/139-altair.png)](screenshots/139-altair.png) | [![Section through the rolled lip, collar, outlet and mounting holes](screenshots/139-altair-section.png)](screenshots/139-altair-section.png) |
+
+1. Open a copy. Inspect **Rolled lip path**, the single open sketch that **Bellmouth** turns 360° about **Sketch Y**.
+2. In **Model → Parameters…**, change `lip_wall` from **2 to 6 mm** and apply. The inlet grows by 2 mm on each side of the sketch.
+3. Set **Section** to **Y = 0 mm**. The throat inside diameter shrinks from **46 to 42 mm**. At the straight neck, the radial clearance to **Guide collar** drops from **3 to 1 mm**.

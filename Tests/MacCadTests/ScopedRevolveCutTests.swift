@@ -7,6 +7,116 @@ import XCTest
 @testable import MacCadCore
 
 final class ScopedRevolveCutTests: XCTestCase {
+    @MainActor func testThinRevolvePreviewsSignedSleevesAndReopensAnEditedWall() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let path = try await add(Feature.sketch(.init(entities: [
+            SketchEntity(.line(Point2(12, 0), Point2(12, 30)))
+        ])), to: history)
+        func wall(_ thickness: Int) throws -> DocumentParameter {
+            .init(name: "sleeve_wall", kind: .length, formula: try .init("\(thickness) mm", unit: .mm))
+        }
+        try await setParameters([wall(2)], in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectFeature(path.id)
+        document.beginThinRevolve()
+        XCTAssertEqual(document.command?.usesThinWall, true)
+        XCTAssertEqual(document.command?.acceptsSelectedContours, false)
+        document.setRevolveAxisSource(.sketchY)
+        await document.previewCommand { $0.amount = "90 deg"; $0.thinWallThickness = "sleeve_wall" }
+        // The total wall is centered on radius 12, so the two radii are 11 and 13.
+        assertSolid(try document.firstPreviewBody().scene.properties, volume: 360 * .pi,
+                    min: SIMD3(0, 0, -13), max: SIMD3(13, 30, 0))
+        await document.changeAndAssertPreview { $0.amount = "-90 deg" }
+        let reversed = try document.firstPreviewBody()
+        assertSolid(reversed.scene.properties, volume: 360 * .pi, min: .zero, max: SIMD3(13, 30, 13))
+
+        await document.changeAndWait { $0.thinWallThickness = "25 mm" }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.inputIssue?.fields, [.axis])
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === reversed.scene.solid)
+        XCTAssertTrue(document.part.active.isEmpty)
+        await document.changeAndApply { $0.amount = "360 deg"; $0.thinWallThickness = "sleeve_wall" }
+        let turn = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(turn.inputs, [.profile(path.id)])
+        XCTAssertEqual(turn.expressions.map(\.field), [.thinWallThickness])
+        XCTAssertEqual(InlineSolidDimension.fields(of: turn.parameters).map { $0.0 }, [.amount, .thinWallThickness])
+        let sleeve = try document.firstBody()
+        assertSolid(sleeve.scene.properties, volume: 1440 * .pi, min: SIMD3(-13, 0, -13), max: SIMD3(13, 30, 13))
+        let rim = try await sleeve.planarFace(normal: SIMD3(0, 1, 0), offset: 30, geometry: service)
+        document.editFeature(turn.id)
+        XCTAssertEqual(document.command?.usesThinWall, true)
+        XCTAssertEqual(document.command?.thinWallThickness, "sleeve_wall")
+        document.cancelCommand()
+
+        history.open(try await history.prepareOpen(document.part.package))
+        try await setParameters([wall(4)], in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Thin Sleeve.maccad")
+        let saved = try XCTUnwrap(reopened.package.manifest.features.last)
+        XCTAssertEqual(saved.parameters, .revolve(.init(angle: 2 * .pi, axis: .sketchY, thinWallThickness: 4)))
+        XCTAssertEqual(saved.expressions, turn.expressions)
+        let updated = try XCTUnwrap(reopened.versions[sleeve.version])
+        assertSolid(updated.scene.properties, volume: 2880 * .pi, min: SIMD3(-14, 0, -14), max: SIMD3(14, 30, 14))
+        let (area, _) = try await service.measure(updated.scene.solid, key: rim, kind: .area)
+        XCTAssertEqual(area, 96 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor func testThinRevolvePreservesConstructionAxisAndRejectsCollapsedOrBranchedPaths() async throws {
+        let history = makeHistory()
+        let axis = SketchEntity(.line(.zero, Point2(0, 12)), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(20, 0), radius: 4))
+        let path = try await add(Feature.sketch(.init(entities: [axis, circle])), to: history)
+        let conflict = RevolveParameters(angle: 2 * .pi, axisEntityId: axis.id, profileCurveIDs: [circle.id], thinWallThickness: 2)
+        XCTAssertThrowsError(try conflict.validate()) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.profile])
+        }
+        let (torus, turn) = try await addBody(.revolve(.init(angle: 2 * .pi, axisEntityId: axis.id, thinWallThickness: 2)),
+                                             inputs: [.profile(path.id)], to: history)
+        // The section is an annulus of radii 3 and 5 traveling around radius 20.
+        assertSolid(torus.scene.properties, volume: 640 * .pi * .pi)
+        try await assertGeometryFailure("The wall must leave an opening inside the circular section.") {
+            _ = try await self.prepareFeatureEdit(turn.id, in: history) {
+                $0.parameters = .revolve(.init(angle: 2 * .pi, axisEntityId: axis.id, thinWallThickness: 8))
+            }
+        } verify: { failure in XCTAssertEqual(failure.fields, [.thinWallThickness]) }
+        let joint = Point2(12, 10)
+        let branched = try await add(Feature.sketch(.init(entities: [
+            SketchEntity(.line(Point2(12, 0), joint)), SketchEntity(.line(joint, Point2(12, 20))),
+            SketchEntity(.line(joint, Point2(16, 10)))
+        ])), to: history)
+        try await assertGeometryFailure("A branched centerline has no unambiguous wall.") {
+            try await self.append(Feature(.revolve(.init(angle: .pi, axis: .sketchY, thinWallThickness: 2)),
+                                          inputs: [.profile(branched.id)]), to: history)
+        } verify: { failure in XCTAssertEqual(failure.fields, [.profile]) }
+        XCTAssertEqual(history.current.active, [torus.id: torus.version])
+    }
+
+    @MainActor func testThinRevolveCaptureAndScopedCutsUseTheSameCenteredWall() async throws {
+        let history = makeHistory()
+        let axis = try await referenceAxis(in: history)
+        let lower = try await disk(at: 0, depth: 1, name: "Lower Disk", in: history)
+        let upper = try await disk(at: 2, depth: 2, name: "Upper Disk", in: history)
+        let hubProfile = try await add(Feature.sketch(.circleDraft(Point2(4, 0), radius: 2), offset: 5), to: history)
+        let hub = try await add(Feature.extrude(hubProfile.id, distance: 0.5), to: history)
+        let path = try await add(Feature.sketch(.init(entities: [
+            SketchEntity(.line(Point2(8, -1), Point2(8, 6)))
+        ]), on: .xz), to: history)
+        var cut = RevolveParameters(angle: axis.angle, mode: .cut, axis: .referenceEdge, thinWallThickness: 2)
+        let edge = FeatureInput.edge(axis.owner, axis.key)
+        let recipe = Feature(.revolve(cut), inputs: [.profile(path.id), edge])
+        let evaluator = PartEvaluator(geometry: geometry)
+        let targets = try await evaluator.captureIntersectedProfileCutTargets(recipe, in: history.current)
+        XCTAssertEqual(targets, [lower.version, upper.version])
+        cut.multipleTargets = true
+        let finish = try await add(.revolve(cut), inputs: [.profile(path.id)] + targets.map(FeatureInput.target) + [edge], to: history)
+        let removals = try XCTUnwrap(history.current.scopedCutRemovals[finish.id])
+        XCTAssertEqual(removals.map(\.target), targets)
+        // A quarter of the annular area between radii 3 and 5 is 4π.
+        XCTAssertEqual(try XCTUnwrap(removals.first).removedVolume, 4 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(removals.last).removedVolume, 8 * .pi, accuracy: 1e-7)
+        XCTAssertEqual(try bodyFor(hub.id, in: history).scene.properties.volume, 2 * .pi, accuracy: 1e-7)
+    }
+
     @MainActor func testTypedMCPRevolveAndHolePreviewAndApplyAsOneEdit() async throws {
         let history = makeHistory()
         let lowerProfile = try Feature.rectSketch(Point2(5, 0), Point2(20, 8), on: .xz)

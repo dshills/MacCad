@@ -612,7 +612,10 @@ extension Feature.Parameters {
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .number)]
             if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
             return fields
-        case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
+        case .revolve(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .angle)]
+            if p.thinWallThickness != nil { fields.append((.thinWallThickness, .length)) }
+            return fields + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .thread(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = p.size == nil ? [(.threadDiameter, .length), (.threadPitch, .length)] : []
@@ -925,6 +928,7 @@ extension Feature.Parameters {
                                               closesAtStation: p.closesAtStation))
         case .revolve(var p):
             p.angle = value(.amount, p.angle)
+            p.thinWallThickness = try resolveOptional(p.thinWallThickness, .thinWallThickness, validate: ExtrudeParameters.validateThinWallThickness)
             try requireInRange(abs(p.angle), ModelLimits.sweepAngle, "Enter a nonzero angle up to 360°.", fields: .amount)
             p.pattern = try p.pattern.map(resolvedPattern)
             return .revolve(p)

@@ -2081,6 +2081,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var axis: Axis
     public var profileCurveIDs: [CADID]?
     public var profileRegion: SketchRegionReference?
+    /// Total wall thickness centered on the solved path before revolution.
+    public var thinWallThickness: Double?
     public var pattern: CutPattern?
     public var multipleTargets: Bool
 
@@ -2090,16 +2092,18 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
                 profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
-                profileRegion: SketchRegionReference? = nil) {
+                profileRegion: SketchRegionReference? = nil, thinWallThickness: Double? = nil) {
         self.init(angle: angle, mode: mode, axis: .constructionLine(axisEntityId),
-                  profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets, profileRegion: profileRegion)
+                  profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets,
+                  profileRegion: profileRegion, thinWallThickness: thinWallThickness)
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axis: Axis,
                 profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
-                profileRegion: SketchRegionReference? = nil) {
+                profileRegion: SketchRegionReference? = nil, thinWallThickness: Double? = nil) {
         self.angle = angle; self.mode = mode; self.axis = axis; self.profileCurveIDs = profileCurveIDs; self.pattern = pattern
         self.multipleTargets = multipleTargets; self.profileRegion = profileRegion
+        self.thinWallThickness = thinWallThickness
     }
 
     /// Converts the directed world-space endpoints of a straight edge to the profile plane.
@@ -2140,6 +2144,12 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         guard ModelLimits.sweepAngle.contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
         try validatePattern()
+        if let thinWallThickness {
+            try ExtrudeParameters.validateThinWallThickness(thinWallThickness)
+            guard profileCurveIDs == nil, profileRegion == nil else {
+                throw ModelInputError("Use the whole sketch path for Thin Wall.", fields: .profile)
+            }
+        }
         if let profileRegion {
             guard profileCurveIDs == nil, !profileRegion.spans.contains(where: { $0.curve == axisEntityId }) else {
                 throw ModelInputError("Choose one profile region distinct from the construction axis.", fields: .profile)
@@ -2156,7 +2166,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion"])
+        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion", "thinWallThickness"])
         let axis: Axis
         if object.contains("axis") {
             guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
@@ -2169,7 +2179,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         self.init(angle: try object.get("angle"), mode: try object.get("mode"), axis: axis,
                   profileCurveIDs: try object.getPresent("profileCurveIDs"), pattern: try object.getPresent("pattern"),
-                  multipleTargets: try object.getPresent("multipleTargets") ?? false, profileRegion: try object.getPresent("profileRegion"))
+                  multipleTargets: try object.getPresent("multipleTargets") ?? false, profileRegion: try object.getPresent("profileRegion"),
+                  thinWallThickness: try object.getPresent("thinWallThickness"))
         try validate()
     }
 
@@ -2184,6 +2195,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
         try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
+        try object.encodeIfPresent(thinWallThickness, forKey: "thinWallThickness")
         try object.encodeIfPresent(pattern, forKey: "pattern")
         if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
     }

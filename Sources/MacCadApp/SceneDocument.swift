@@ -8180,6 +8180,7 @@ final class SceneDocument: ObservableObject {
         }
     }
     func beginThinExtrude() { if canBegin(.extrude) { beginCommand(.extrude); setUsesThinWall(true) } }
+    func beginThinRevolve() { if canBegin(.revolve) { beginCommand(.revolve); setUsesThinWall(true) } }
 
     func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
         authoringPart.leadScrewParameters(for: version)
@@ -9448,7 +9449,7 @@ final class SceneDocument: ObservableObject {
             if let offset = p.endOffset { draft.loadEndOffset(offset, unit: unit) }
             if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
             if let angle = p.draftAngle { draft.loadExtrudeDraftAngle(angle, unit: unit) }
-            if let t = p.thinWallThickness { draft.usesThinWall = true; draft.thinWallThickness = Dimensions.format(t, unit: unit); draft.storedThinWallThickness = t }
+            draft.loadThinWall(p.thinWallThickness, unit: unit)
             if p.extent == .toFace {
                 draft.endFace = feature.inputs.last
                 draft.requiresEndFaceCoverage = p.requiresEndFaceCoverage
@@ -9489,6 +9490,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
+            draft.loadThinWall(p.thinWallThickness, unit: unit)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil
             if p.axis == .referenceEdge, case .edge(let b, let k)? = feature.inputs.last { draft.revolveAxisEdge = .init(body: b, key: k) }
@@ -9852,12 +9854,12 @@ final class SceneDocument: ObservableObject {
     }
 
     var profileRegionOptions: [SketchRegion] {
-        guard let profile = command?.profile else { return [] }
+        guard let command, command.acceptsSelectedContours, let profile = command.profile else { return [] }
         return (try? profileRegions(for: profile).get()) ?? []
     }
 
     var profileRegionIssue: String? {
-        guard let command, command.usesProfileRegion, let profile = command.profile else { return nil }
+        guard let command, command.acceptsSelectedContours, command.usesProfileRegion, let profile = command.profile else { return nil }
         switch profileRegions(for: profile) {
         case .failure(let error): return error.localizedDescription
         case .success(let options):
@@ -9874,7 +9876,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func setSelectedProfileRegion(_ reference: SketchRegionReference?) {
-        guard command?.usesProfileRegion == true,
+        guard command?.acceptsSelectedContours == true, command?.usesProfileRegion == true,
               reference == nil || profileRegionOptions.contains(where: { $0.reference == reference }) else { return }
         if command?.sketchHandoff != nil, reference != nil {
             _ = stopModelPlacement()
@@ -9916,7 +9918,9 @@ final class SceneDocument: ObservableObject {
         changeCommand(livePreview: command?.sketchHandoff != nil) { $0.profileCurveIDs = selected.sorted() }
     }
 
-    func clearProfileContours() { if command?.profileCurveIDs != nil { changeCommand { $0.profileCurveIDs = [] } } }
+    func clearProfileContours() {
+        if command?.acceptsSelectedContours == true, command?.profileCurveIDs != nil { changeCommand { $0.profileCurveIDs = [] } }
+    }
 
     func toggleProfileContourPicking() {
         guard let ids = command?.profileCurveIDs, !fileFinalizing, confirmation == nil, !isWorking || isPreviewing else { return }
@@ -10215,7 +10219,7 @@ final class SceneDocument: ObservableObject {
         if let command, command.acceptsSweepExtent, command.usesStartOffset != enabled { changeCommand { $0.setUsesStartOffset(enabled, unit: unit) } }
     }
     func setUsesThinWall(_ enabled: Bool) {
-        if let command, command.acceptsSweepExtent, command.usesThinWall != enabled { changeCommand { $0.setUsesThinWall(enabled, unit: unit) } }
+        if let command, command.acceptsThinWall, command.usesThinWall != enabled { changeCommand { $0.setUsesThinWall(enabled, unit: unit) } }
     }
     func previewCommand() { guard let command, canPreviewCommand else { return }; automaticPreview = true; requestPreview(command) }
 

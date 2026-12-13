@@ -2266,9 +2266,10 @@ public struct PartEvaluator: Sendable {
         } catch let issue as ModelInputError {
             throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
         }
-        let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
+        let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
                                         region: parameters.profileRegion, producer: producer)
         let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch, profileID: producer, in: result)
+        let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
         let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
                                                mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
         return (solids, sketch.frame)

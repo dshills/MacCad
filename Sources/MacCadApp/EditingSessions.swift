@@ -1542,7 +1542,8 @@ struct ModelCommand: Equatable {
     }
 
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
-    var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
+    var acceptsThinWall: Bool { acceptsSweepExtent || kind == .revolve }
+    var acceptsSelectedContours: Bool { acceptsThinWall && !usesThinWall }
     enum ProfileGeometryMode: String { case whole = "Whole Sketch", contours = "Selected Contours", region = "Selected Region" }
     var sketchHandoffFaceTarget: BodyVersion? {
         if case .face(let target) = sketchHandoff { return target }
@@ -1883,10 +1884,7 @@ struct ModelCommand: Equatable {
             }
             let distance = sweepExtent == .distance ? try length(unit) : (try? length(unit)) ?? storedAmount ?? 8
             let reverse = try extrusionReverseDistance(forward: distance, unit: unit)
-            let thickness = usesThinWall ? try dimensionValue(.thinWallThickness, unit: unit) : nil
-            if let thickness, !SketchDraft.thinWallThicknessRange.contains(thickness) {
-                throw ModelInputError("Enter a wall thickness from 0.002 to 100,000 mm.", fields: .thinWallThickness)
-            }
+            let thickness = try resolvedThinWallThickness(unit: unit)
             return .extrude(.init(distance: distance, direction: direction, mode: mode, extent: sweepExtent,
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
@@ -1961,7 +1959,8 @@ struct ModelCommand: Equatable {
             let angle = try dimensionValue(.amount, unit: unit)
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
-                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion))
+                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
+                                  thinWallThickness: try resolvedThinWallThickness(unit: unit)))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {
@@ -2406,10 +2405,25 @@ struct ModelCommand: Equatable {
     mutating func dimensionWasTyped(_ field: ModelInputError.Field) { fields.type(field) }
 
     mutating func setUsesThinWall(_ enabled: Bool, unit: LengthUnit) {
+        guard acceptsThinWall else { return }
         usesThinWall = enabled
         guard enabled, storedThinWallThickness == nil, thinWallThickness.isEmpty else { return }
-        storedThinWallThickness = 2.0
-        thinWallThickness = exactDimensionText(2.0, for: .thinWallThickness, unit: unit)
+        fields.setLoaded(2, for: .thinWallThickness, unit: unit)
+    }
+
+    mutating func loadThinWall(_ thickness: Double?, unit: LengthUnit) {
+        guard let thickness else { return }
+        usesThinWall = true
+        fields.setLoaded(thickness, for: .thinWallThickness, unit: unit)
+    }
+
+    private func resolvedThinWallThickness(unit: LengthUnit) throws -> Double? {
+        guard usesThinWall else { return nil }
+        let thickness = try dimensionValue(.thinWallThickness, unit: unit)
+        guard SketchDraft.thinWallThicknessRange.contains(thickness) else {
+            throw ModelInputError("Enter a wall thickness from 0.002 to 100,000 mm.", fields: .thinWallThickness)
+        }
+        return thickness
     }
 
     mutating func setUsesStartOffset(_ enabled: Bool, unit: LengthUnit) {
@@ -2647,7 +2661,7 @@ struct ModelNumericInput {
                 self.init(field, .length, VariableFilletParameters.radiusRange)
             } else { return nil }
         case .thinWallThickness:
-            guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
+            guard command.acceptsThinWall, command.usesThinWall else { return nil }
             self.init(field, .length, SketchDraft.thinWallThicknessRange)
         case .startOffset:
             guard command.acceptsSweepExtent, command.usesStartOffset else { return nil }

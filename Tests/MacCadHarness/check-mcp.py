@@ -199,6 +199,7 @@ def check(client, scratch):
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
     check_thin_extrude(client, scratch)
+    check_thin_revolve(client, scratch)
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
@@ -438,6 +439,58 @@ def check_thin_extrude(client, scratch):
     call("close_document")
     reopened = client.call("open_document", path=dest)
     assert reopened["bodies"] == direct["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_thin_revolve(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def wall(revision, width):
+        parameter = dict(name="wall", kind="length", formula=dict(text=f"{width} mm", lengthUnit="mm"))
+        return call("set_parameters", revision=revision, parameters=[parameter])
+
+    revision = wall(0, 2)["revision"]
+    path = dict(plane="XZ", entities=[dict(id="rail", type="line", start=[10, 0], end=[10, 8])])
+    settings = dict(sketch="$path", axis=dict(type="sketchY"), angleDegrees=360,
+                    thinWallThickness=1, formulas=dict(thinWallThickness="wall"))
+
+    def stage(status="ready", **changes):
+        steps = [{"command": "maccad_create_sketch_geometry", "as": "path", "arguments": path},
+                 {"command": "maccad_revolve", "arguments": dict(settings, **changes)}]
+        return wait_for_plan(client, doc, call("preview_plan", revision=revision, steps=steps), status)
+
+    stage("failed", thinWallThickness=0, formulas={})
+    stage("failed", profileCurves=["$path.entityIDs.rail"])
+    stage("failed", formulas=dict(rows="3"))
+    plan = stage()
+    sketch, sleeve = plan["results"]
+    applied = call("apply_plan", planId=plan["planId"])
+    (tube,) = applied["bodies"]
+    assert_body_bounds(tube, [-11, -11, 0], [11, 11, 8])
+    assert math.isclose(tube["volumeMM3"], 8 * math.pi * (11**2 - 9**2))
+    widened = wall(applied["revision"], 4)
+    (thicker,) = widened["bodies"]
+    assert thicker["id"] == tube["id"] == sleeve["bodyID"]
+    assert_body_bounds(thicker, [-12, -12, 0], [12, 12, 8])
+    assert math.isclose(thicker["volumeMM3"], 8 * math.pi * (12**2 - 8**2))
+
+    # The negative half-turn cuts away the side at negative Y.
+    preview = call("revolve", revision=widened["revision"], sketch=sketch["featureID"], axis=settings["axis"],
+                   angleDegrees=-180, mode="cut", captureTargets=True, thinWallThickness=6)
+    cut = wait_for_plan(client, doc, preview, "ready")
+    assert cut["results"][0]["targetVersions"] == [dict(bodyID=tube["id"], featureID=sleeve["featureID"])]
+    (half,) = cut["bodies"]
+    assert_body_bounds(half, [-12, 0, 0], [12, 12, 8])
+    assert math.isclose(half["volumeMM3"], thicker["volumeMM3"] / 2)
+    call("cancel_plan", planId=cut["planId"])
+    dest = str(scratch / "Thin revolve.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == [thicker]
     client.call("close_document", document=reopened["id"])
 
 

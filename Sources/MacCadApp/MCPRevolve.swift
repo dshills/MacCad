@@ -13,9 +13,10 @@ extension MacCadMCP {
         let axis: Object = ["type": "object",
                             "properties": ["type": choice(RevolveAxisSource.allCases.map(\.rawValue)), "entity": string, "edge": edge],
                             "required": ["type"], "additionalProperties": false]
-        return tool("revolve", "Stage a native Revolve as a new body, Join, or Cut. Use signed degrees and a sketch or persistent straight edge axis. Supply ordered targets or capture intersecting stock. Apply or cancel the returned modeling plan.",
+        return tool("revolve", "Stage a native Revolve as a new body, Join, or Cut. Use signed degrees and a sketch or persistent straight edge axis. Use thinWallThickness in mm for a wall centered on one whole sketch path or circle. Omit profileCurves and profileRegion for a thin wall. Use angleFormula for the angle and formulas for enabled wall and pattern dimensions. Supply ordered targets or capture intersecting stock. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "sketch": string, "axis": axis,
                      "angleDegrees": ["type": "number", "minimum": -360, "maximum": 360], "angleFormula": string,
+                     "thinWallThickness": number, "formulas": modelingObject(revolveFields.mapValues { _ in string }, requiring: []),
                      "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings,
                      "captureTargets": boolean, "primaryTarget": string, "profileCurves": strings,
                      "profileRegion": object, "pattern": cutPatternSelector, "name": string],
@@ -30,15 +31,17 @@ extension MacCadMCP {
         let curveIDs: [CADID]? = try args.optional("profileCurves")
         let region: SketchRegionReference? = try args.optional("profileRegion")
         let pattern = try cutPattern(args)
-        var parameters = RevolveParameters(angle: degrees * .pi / 180, mode: mode, axis: axis,
-                                            profileCurveIDs: curveIDs, pattern: pattern, profileRegion: region)
+        var parameters = try RevolveParameters(angle: degrees * .pi / 180, mode: mode, axis: axis,
+                                              profileCurveIDs: curveIDs, pattern: pattern, profileRegion: region,
+                                              thinWallThickness: args.optional("thinWallThickness"))
         let profile = FeatureInput.profile(sketch)
         let axisInputs = axisInput.map { [$0] } ?? []
         let formula: String? = try args.optional("angleFormula")
-        let expressions: [FeatureExpression] = try formula.map {
+        var expressions: [FeatureExpression] = try formula.map {
             [.init(field: .amount, formula: try ParameterFormula($0, unit: part.package.manifest.displayLengthUnit,
                                                                 locale: Locale(identifier: "en_US_POSIX")))]
         } ?? []
+        expressions += try dimensionExpressions(args, parameters: .revolve(parameters), fields: Self.revolveFields)
         var feature = try Feature(.revolve(parameters), inputs: [profile] + axisInputs, name: args.optional("name"),
                                   expressions: expressions, componentID: part.package.manifest.componentOwner(ofFeature: sketch))
         let capture = try args.optional("captureTargets") ?? false

@@ -1282,14 +1282,7 @@ struct MacCadMCP {
                                                draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
                                                profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage)
         var expressions = try distanceExpression(args, in: part)
-        let formulas: [String: String] = try args.optional("formulas") ?? [:]
-        let active = Set(Feature.Parameters.extrude(parameters).expressionFields.map(\.0))
-        for (name, source) in formulas.sorted(by: { $0.key < $1.key }) {
-            guard let field = Self.extrusionFields[name], active.contains(field) else {
-                throw MCPFailure("The extrusion formula \(name) requires an enabled dimension.")
-            }
-            expressions.append(.init(field: field, formula: try sketchFormula(source)))
-        }
+        expressions += try dimensionExpressions(args, parameters: .extrude(parameters), fields: Self.extrusionFields)
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
                            expressions: expressions,
                            componentID: part.package.manifest.componentOwner(ofFeature: sketch))

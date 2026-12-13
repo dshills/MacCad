@@ -304,6 +304,7 @@ struct FeatureReferences {
             case (.face, .sketch) where feature.isAngledSketch: "Reference face"
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
             case (.edge, .revolve): "Axis edge"
+            case (.profile, .revolve(let p)) where p.thinWallThickness != nil: "Wall path"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.featureSource, .loft), (.featureSource, .hollowLoft), (.featureSource, .loftOnBody): "Guide rail"
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
@@ -1875,7 +1876,7 @@ struct WorkspaceView: View {
                  .init("Face Coverage", .text(e.requiresEndFaceCoverage ? "Required" : "Support Plane"))]
             }
             let dir = e.direction.title(for: e.extent)
-            let thin: [FeatureValue] = e.thinWallThickness.map { [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length($0), input: .thinWallThickness)] } ?? []
+            let thin = thinWallValues(e.thinWallThickness)
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
@@ -1885,7 +1886,7 @@ struct WorkspaceView: View {
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            return profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
+            return thinWallValues(r.thinWallThickness) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
                 + profileScopeValues(feature) + patternValues(r.pattern)
         case .repeatFeature(let repeatParameters):
@@ -2113,6 +2114,11 @@ struct WorkspaceView: View {
         [.init("Method", .text(method.rawValue)),
          .init("Reference Face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
          .init("Reference Distance", .length(distance), input: .amount)]
+    }
+
+    private func thinWallValues(_ thickness: Double?) -> [FeatureValue] {
+        guard let thickness else { return [] }
+        return [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length(thickness), input: .thinWallThickness)]
     }
 
     private func profileGeometryValues(_ ids: [CADID]?, region: SketchRegionReference?) -> [FeatureValue] {
@@ -3435,13 +3441,17 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private var profileFields: some View {
-        if command.acceptsSweepExtent && command.sketchHandoff == nil {
+        if command.acceptsThinWall && command.sketchHandoff == nil {
             Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
             if command.usesThinWall {
                 labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Thin wall thickness", input: .thinWallThickness, maxWidth: 130)
                     .help("Thickness is centered on the sketch path")
+                if command.kind == .revolve {
+                    Text("The wall grows equally on both sides of the path before it revolves. Keep the full wall on one side of the axis.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -3471,7 +3481,7 @@ private struct ModelingInspectorView: View {
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
         if command.sketchHandoff == nil && document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
-            let prompt = command.usesThinWall ? "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
+            let prompt = command.usesThinWall ? "Pick one open or closed path of lines and tangent arcs, or one circle. Line corners are mitered."
                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
                 : "Pick a profile or an amber construction axis."
             Text(prompt).font(.caption).foregroundStyle(.secondary)
