@@ -481,4 +481,10 @@ Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-model
 1. Change `throat_radius` from **15 mm** to **20 mm**. Both bores in the blue bridge grow to **Ø40 mm**. The 16 small bolt holes stay at **Ø5 mm**.
 2. Undo. Edit **Mirrored ports**, then choose **Make Independent** under **Linked Mirrors**. Finish the sketch and repeat the radius change. The left bore stays at **Ø30 mm**. Look straight down the couplings to compare the blue shoulders.
 
+#### Widen the perimeter rim
+
+[![A wider silver rim following the bridge’s two inward steps](screenshots/43-gemini-wide.png)](screenshots/43-gemini-wide.png)
+
+On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid perimeter** to see how one linked [outline offset](../docs/sketching.md#mirror-curves-and-offset-outlines) follows all 16 edges. Finish the sketch and change `rim_width` from **1.5 mm** to **3.5 mm**. The inner edge moves toward the couplings while the outer edge stays flush. Measure **6.5 mm** from **Raised rim** to either brass shoulder. [Try the offset through MCP](../docs/mcp.md#offset-a-closed-sketch-outline).
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

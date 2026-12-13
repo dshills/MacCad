@@ -1228,34 +1228,7 @@ struct MacCadMCP {
                 case .editSketchGeometry:
                     let sketch = try await sketchEdits(args, in: part, geometry: geometry)
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
-                    result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
-                    result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)
-                    if case .sketch(let parameters) = sketch.feature.parameters {
-                        let draft = parameters.draft
-                        let grids: [Object] = draft.rectangularPatterns.map { pattern in
-                            ["patternID": pattern.id.description, "type": "rectangularPattern",
-                             "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
-                        }
-                        let orbits: [Object] = draft.circularPatterns.map { pattern in
-                            ["patternID": pattern.id.description, "type": "circularPattern",
-                             "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
-                        }
-                        result["patterns"] = grids + orbits
-                        result["mirrors"] = draft.mirrorLinks.map { link -> Object in
-                            ["mirrorID": link.id.description, "axis": link.axisID.description,
-                             "sourceIDs": link.sourceIDs.map(\.description), "copyIDs": link.activeOutputIDs.map(\.description)]
-                        }
-                        result["independentMirrors"] = sketch.independentMirrors
-                    }
-                    if !sketch.deletions.isEmpty {
-                        result["deletions"] = sketch.deletions.map { deletion in
-                            ["entityIDs": deletion.entityIDs.sorted().map(\.description),
-                             "constraintIDs": deletion.constraintIDs.sorted().map(\.description),
-                             "outlineIDs": deletion.outlineIDs.sorted().map(\.description),
-                             "patternIDs": deletion.patternIDs.sorted().map(\.description),
-                             "mirrorIDs": deletion.mirrorIDs.sorted().map(\.description)]
-                        }
-                    }
+                    result = sketch.receipt
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentOwner(args, in: part, fallback: componentID))
                 case .sheetMetal:
                     let sheet = try sheetMetal(args)

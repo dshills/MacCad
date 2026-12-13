@@ -222,6 +222,20 @@ The default linked mirror follows the original curves and axis. Inspect `mirrors
 - **Detach a link.** Use `detachMirror` with `mirrorID` to keep the reflected geometry at its current dimensions. Try the two bore sizes in [Gemini](../Examples/README.md#43-gemini-port-bridge).
 - **Copy constraints at creation.** Set `linked: false` on `mirror` to create independent curves with compatible constraints and formulas. Include every curve needed by those constraints. A copied named radius still follows that parameter. Inspect `independentMirrors` for maps from original to copied entity and constraint IDs.
 
+### Offset a closed sketch outline
+
+Use `offsetOutline` in `maccad_edit_sketch_geometry`. Select one `entity` on the closed boundary. Supply a positive `distance` in mm or as a length expression. Use `outward: false` for an inset. The following step creates the inner boundary of the [Gemini rim](../Examples/README.md#widen-the-perimeter-rim) before extrusion.
+
+```json
+{"command":"maccad_edit_sketch_geometry","as":"edge","arguments":{"sketch":"$lip","edits":[{"type":"offsetOutline","entity":"$lip.entityIDs.seg0","distance":"rim_width","outward":false}]}}
+```
+
+The default link follows its source and the named dimension. Read `outlines` for the `outlineID`, direction, distance, seed entity and corresponding source and copy IDs.
+
+- Use `editOutline` with `outlineID`, `distance` and `outward` to replace the offset while retaining curve IDs. A collapsed boundary fails preview.
+- Use `detachOutline` with `outlineID` to release the copied curves. Use `removeOutline` to delete them and review the dependent geometry in `deletions`.
+- Set `linked: false` at creation to get independent copies. A circle can carry compatible radius, center and distance formulas. For independent line and arc boundaries use a distance without parameter names. See `independentOutlines` for the new curve IDs.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

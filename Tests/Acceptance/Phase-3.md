@@ -3817,3 +3817,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sketch_mirror` through stdio. Reflect a parameterized bore, change its radius, switch axes and verify rim centers and stable entity IDs. Reject invalid axes and an independent copy of linked geometry.
 - Preview removal and cancel. Detach the mirror, then make an independent copy with a named dimension. Check different radii by volume, Undo, Redo and reopen.
 - On a copy of [Gemini](../../Examples/README.md#43-gemini-port-bridge) compare linked and detached bores with a 20 mm radius setting. Confirm all 16 bolt holes retain their original diameter.
+
+## Local MCP outline offsets
+
+- Run `check_sketch_outline` through stdio. Use linked circle radii and named wall thickness, preview switching from inward to outward, verify the curve IDs and cancel. Reject a collapsed outline, negative distance and missing name.
+- Detach the wall, change the parent radius and measure the volume. Undo, remove the offset and inspect the deletion. Build an independent copy with a named distance and check volume after Undo, Redo and reopening.
+- In [Gemini](../../Examples/README.md#widen-the-perimeter-rim), widen the 16-edge rim to 3.5 mm. Expect 6.5 mm clearance to each brass shoulder and a volume of about 1,700.38 mm³ after reopening.
