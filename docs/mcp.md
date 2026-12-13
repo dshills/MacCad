@@ -1080,6 +1080,16 @@ Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](..
 
 Set `bendEdits` to `[{"bend":2,"kFactor":0.35},{"bend":3,"useDefaultKFactor":true}]` with `maccad_edit_sheet_metal`. Inspect `bends[].kFactor`, `bends[].usesDefaultKFactor` and `flatLength` with `maccad_get_sheet_metal` after applying. A radius override can coexist with a K-factor override on the same bend.
 
+### Use measured bend allowances
+
+Supply one-based `bendAllowances` in `maccad_sheet_metal` to specify developed lengths for individual bends. In [Alhena](../Examples/README.md#92-alhena-control-pod), the folded and flat features both use these settings.
+
+```json
+{"bendAllowances":[{"bend":2,"allowance":"die_allowance"},{"bend":3,"allowance":"die_allowance"}]}
+```
+
+In `maccad_edit_sheet_metal`, send `bendEdits` with one of `allowance`, `kFactor` or `useDefaultKFactor: true` per row. Each replaces the previous choice. An explicit radius remains in effect. After applying, use `maccad_get_sheet_metal` to inspect `usesAllowance`, the effective `kFactor` and `allowance` in mm. An edit that would put the neutral axis outside the stock fails validation.
+
 ### Export the developed blank as SVG
 
 Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots and windows. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.

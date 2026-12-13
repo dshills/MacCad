@@ -198,7 +198,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// Expanded openings are rebuilt on load and are never serialized separately.
     public let cutouts: [Punch]
     private enum CodingKeys: String, CodingKey {
-        case width, thickness, insideRadius, kFactor, runs, bendDegrees, flat, punches, radiusOverrides, kFactorOverrides
+        case width, thickness, insideRadius, kFactor, runs, bendDegrees, flat, punches, radiusOverrides, kFactorOverrides, allowanceOverrides
     }
 
     private static func expanded(_ seeds: [Punch]) throws -> [Punch] {
@@ -281,9 +281,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public let bendDegrees: [Double]
     private let radiusOverrides: [Double?]?
     private let kFactorOverrides: [Double?]?
+    private let allowanceOverrides: [Double?]?
+    /// Measured development between tangencies, independent of the default K-factor.
+    public var bendAllowances: [Double?] { allowanceOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     /// Only the developed blank uses K. The folded radii and runs are unchanged.
     public var bendKFactors: [Double?] { kFactorOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
-    private func factor(at index: Int) -> Double { kFactorOverrides?[index] ?? kFactor }
+    private func factor(at index: Int) -> Double {
+        guard let measured = allowanceOverrides?[index] else { return kFactorOverrides?[index] ?? kFactor }
+        let angle = abs(bendDegrees[index]) * .pi / 180
+        return min(1, max(0, (measured / angle - radius(at: index)) / thickness))
+    }
     /// One value per bend. A nil entry follows the sheet's inside radius.
     public var bendRadii: [Double?] { radiusOverrides ?? Array(repeating: nil, count: bendDegrees.count) }
     private func radius(at index: Int) -> Double { radiusOverrides?[index] ?? insideRadius }
@@ -291,7 +298,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
     public init(width: Double, thickness: Double, insideRadius: Double, kFactor: Double,
                 runs: [Double], bendDegrees: [Double], flat: Bool = false, punches: [Punch] = [],
-                bendRadii: [Double?]? = nil, bendKFactors: [Double?]? = nil) throws {
+                bendRadii: [Double?]? = nil, bendKFactors: [Double?]? = nil, bendAllowances: [Double?]? = nil) throws {
         guard (0.01...100_000).contains(width), (0.01...1000).contains(thickness),
               (0.01...10_000).contains(insideRadius) else {
             throw ModelInputError("Enter a positive sheet width, thickness and inside radius of at least 0.01 mm.", fields: .amount)
@@ -316,6 +323,24 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 throw ModelInputError("Use the default or a K-factor from 0 to 1 for each bend.", fields: .profile)
             }
         }
+        if let bendAllowances {
+            guard bendAllowances.count == bendDegrees.count else {
+                throw ModelInputError("Use one allowance or a default per bend.", fields: .profile)
+            }
+            for (i, entry) in bendAllowances.enumerated() {
+                guard let measured = entry else { continue }
+                guard bendKFactors?[i] == nil else {
+                    throw ModelInputError("Choose an allowance or a K-factor for bend \(i + 1).", fields: .profile)
+                }
+                let angle = abs(bendDegrees[i]) * .pi / 180
+                let radius = bendRadii?[i] ?? insideRadius
+                let lower = angle * radius, upper = angle * (radius + thickness)
+                guard (lower.nextDown...upper.nextUp).contains(measured) else {
+                    throw ModelInputError("Bend \(i + 1) allowance must lie between the inside and outside arc lengths (\(Dimensions.format(lower, unit: .mm)) to \(Dimensions.format(upper, unit: .mm)) mm).", fields: .profile)
+                }
+            }
+        }
+        allowanceOverrides = bendAllowances?.contains(where: { $0 != nil }) == true ? bendAllowances : nil
         kFactorOverrides = bendKFactors?.contains(where: { $0 != nil }) == true ? bendKFactors : nil
         radiusOverrides = bendRadii?.contains(where: { $0 != nil }) == true ? bendRadii : nil
         cutouts = try Self.expanded(punches)
@@ -360,15 +385,17 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches", "radiusOverrides", "kFactorOverrides"])
+        let c = try decoder.wireContainer(requiring: ["width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees", "flat", "punches", "radiusOverrides", "kFactorOverrides", "allowanceOverrides"])
         try self.init(width: c.get("width"), thickness: c.get("thickness"), insideRadius: c.get("insideRadius"),
                       kFactor: c.get("kFactor"), runs: c.get("runs"), bendDegrees: c.get("bendDegrees"), flat: c.get("flat"),
                       punches: c.getPresent("punches") ?? [], bendRadii: c.getPresent("radiusOverrides"),
-                      bendKFactors: c.getPresent("kFactorOverrides"))
+                      bendKFactors: c.getPresent("kFactorOverrides"), bendAllowances: c.getPresent("allowanceOverrides"))
     }
 
     public var allowances: [Double] {
-        bendDegrees.indices.map { abs(bendDegrees[$0]) * .pi / 180 * (radius(at: $0) + factor(at: $0) * thickness) }
+        bendDegrees.indices.map { i in
+            allowanceOverrides?[i] ?? (abs(bendDegrees[i]) * .pi / 180 * (radius(at: i) + factor(at: i) * thickness))
+        }
     }
     public var flatLength: Double { runs.reduce(0, +) + allowances.reduce(0, +) }
     /// Positions follow the developed blank from the leading edge of the first run.

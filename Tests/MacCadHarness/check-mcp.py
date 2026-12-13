@@ -2051,6 +2051,31 @@ def check_bend_radii(client, scratch):
     call("close_document")
     doc = client.call("open_document", path=str(path))["id"]
     assert table()["bends"] == revised["bends"]
+    for bad in [dict(bend=2, allowance=15), dict(bend=2, allowance=12, kFactor=0.3),
+                dict(bend=2, allowance=12, useDefaultKFactor=True)]:
+        preview("edit_sheet_metal", "failed", featureID=feature, bendEdits=[bad])
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, allowance="shoulder + 1 mm")])
+    call("apply_plan", planId=plan["planId"])
+    measured = table()["bends"][1]
+    assert measured["usesAllowance"] and not measured["usesDefaultKFactor"]
+    assert measured["allowance"] == 12 and math.isclose(measured["kFactor"], (36 / math.pi - 11) / 2)
+    assert "sheetBendKFactor" not in json.dumps(call("get_model")["manifest"])
+    edit("set_parameters", parameters=drivers(10))
+    assert table()["bends"][1]["allowance"] == 11
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, useDefaultKFactor=True)])
+    call("apply_plan", planId=plan["planId"])
+    assert table()["bends"][1]["usesDefaultKFactor"]
+    assert "sheetBendAllowance" not in json.dumps(call("get_model")["manifest"])
+    length = dict(bend=2, allowance=5)
+    edit("sheet_metal", **stock, bendAllowances=[length, length], error=True)
+    edit("sheet_metal", **stock, bendAllowances=[length], bendKFactors=[override], error=True)
+    edited = edit("sheet_metal", **stock, bendAllowances=[length])
+    feature = edited["feature"]["id"]
+    assert table()["bends"][1]["allowance"] == 5
+    call("save_document")
+    call("close_document")
+    doc = client.call("open_document", path=str(path))["id"]
+    assert table()["bends"][1]["usesAllowance"] and table()["bends"][1]["allowance"] == 5
     call("close_document")
 
 

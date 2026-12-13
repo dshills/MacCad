@@ -4125,3 +4125,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Pin clearance against rounded stops
 
 - On a copy of [Pyxis](../../Examples/README.md#91-pyxis-corner-gauge), compare a full turn at 0.12 mm and 0.13 mm against Radius stop. Confirm the 0.125 mm gap at 98.37°. Reopen at that pose, return to zero and verify the same threshold results without interference.
+
+## Measured bend allowances
+
+- In [Alhena](../../Examples/README.md#92-alhena-control-pod), change die_allowance from 5.5 to 6.5 mm. Confirm both shoulder rows in the bend CSV, 2 mm of additional stock and a 2 mm shift in the last mounting holes in DXF. Reopen the document, check the blank and folded extents, and inspect the SVG.

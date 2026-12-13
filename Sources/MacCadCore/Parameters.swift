@@ -625,6 +625,9 @@ extension Feature.Parameters {
             ]
             fields += p.runs.indices.map { (.sheetRun($0), .length) }
             fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            for (i, length) in p.bendAllowances.enumerated() where length != nil {
+                fields.append((.sheetBendAllowance(i), .length))
+            }
             for (i, factor) in p.bendKFactors.enumerated() where factor != nil {
                 fields.append((.sheetBendKFactor(i), .number))
             }
@@ -868,6 +871,9 @@ extension Feature.Parameters {
                                            }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees,
                                            skippedPositions: punch.skippedPositions)
             }
+            let allowances = p.bendAllowances.enumerated().map { i, length in
+                length.map { value(.sheetBendAllowance(i), $0) }
+            }
             let factors = p.bendKFactors.enumerated().map { i, factor in
                 factor.map { value(.sheetBendKFactor(i), $0) }
             }
@@ -877,7 +883,8 @@ extension Feature.Parameters {
             return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
                                                         insideRadius: value(.sheetRadius, p.insideRadius),
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
-                                                        bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii, bendKFactors: factors))
+                                                        bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
+                                                        bendKFactors: factors, bendAllowances: allowances))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

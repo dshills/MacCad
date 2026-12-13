@@ -1100,4 +1100,12 @@ Change **Parameters → vane_width** to **36 mm**. Move a Z section from the cir
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Radius stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **98.37°** the pin clears the 4 mm corner fillet by **0.125 mm**.
 
+### 92 Alhena Control Pod
+
+[Editable model and blank](92%20Alhena%20Control%20Pod.maccad) · [Measured allowances](../docs/solid-modeling.md#enter-measured-bend-allowances) · [MCP](../docs/mcp.md#use-measured-bend-allowances)
+
+[![Blue control pod with two dials and its punched aluminum blank](screenshots/92-alhena-pod.png)](screenshots/92-alhena-pod.png)
+
+Change **Parameters → die_allowance** from **5.5 mm** to **6.5 mm**. Open **Edit Feature → Bend Table** on **Control pod**. Bends 2 and 3 share the new length. The blank grows from **238.938 mm** to **240.938 mm** while the assembled pod stays the same size.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

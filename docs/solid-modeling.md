@@ -507,6 +507,16 @@ The bend allowance equals the absolute angle in radians times (inside radius + K
 
 Try [Electra](../Examples/README.md#73-electra-relay-bracket). Its two shoulder bends share `neutral`, while both mounting bends use the sheet default. Change `neutral` from 0.30 to 0.50 and measure the developed length before and after.
 
+### Enter measured bend allowances
+
+If you have a test coupon, subtract the lengths of both straight runs between their tangencies and the sheet ends from the original blank length. The remainder is the **bend allowance**, the developed length taken up by the bend.
+
+1. Open **Sheet Metal**. On the bend row, clear any **K** override and enter that length or a length parameter in **BA**. Leave both fields empty to follow the sheet K-factor.
+2. Inspect **Bend Table…**. The allowance stays fixed as the sheet K-factor changes. The row shows the equivalent K-factor calculated from the actual bend angle, inside radius and thickness. Keep the allowance between the inner and outer arc lengths so this value falls between 0 and 1.
+3. Use **Blank Layout…** to check the bend centers and punches downstream. The folded geometry stays fixed when only the allowance changes.
+
+In the [Alhena control pod](../Examples/README.md#92-alhena-control-pod), bends 2 and 3 use `die_allowance`. Change it from 5.5 mm to 6.5 mm. The two shoulders add 2 mm to the developed sheet. The last mounting holes move 2 mm along the blank while the display and knobs stay put on the folded part.
+
 ### Punch holes in a folded sheet
 
 Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on the developed blank. Run 1 is the first straight segment. Each bend starts the next run at its outgoing tangent. For a 20 mm first run and 60 mm width, enter run 1, **Along** 10 mm, **Across** 30 mm and **Diameter** 6 mm to center a hole on that first panel.

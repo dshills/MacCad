@@ -511,6 +511,7 @@ private extension ModelInputError.Field {
         case .sheetRadius: return "Inside bend radius"
         case .sheetKFactor: return "K-factor"
         case .sheetRun(let index): return "Straight run \(index + 1)"
+        case .sheetBendAllowance(let index): return "Bend \(index + 1) allowance"
         case .sheetBendKFactor(let index): return "Bend \(index + 1) K-factor"
         case .sheetBendRadius(let index): return "Bend \(index + 1) inside radius"
         case .sheetBend(let index): return "Bend \(index + 1) angle"
