@@ -8,6 +8,7 @@ struct SheetMetalDraft: Equatable {
         let id = UUID()
         var angle, run: String
         let degrees, length: Double
+        var savedIndex: Int?
 
         init(degrees: Double, length: Double, unit: LengthUnit) {
             self.degrees = degrees
@@ -31,39 +32,78 @@ struct SheetMetalDraft: Equatable {
         flat = source?.flat ?? false
         let runs = source?.runs ?? [20, 50, 20]
         firstRun = text(runs[0])
-        bends = zip(source?.bendDegrees ?? [90, 90], runs.dropFirst()).map {
-            Bend(degrees: $0, length: $1, unit: unit)
+        bends = zip(source?.bendDegrees ?? [90, 90], runs.dropFirst()).enumerated().map { index, pair in
+            var bend = Bend(degrees: pair.0, length: pair.1, unit: unit)
+            bend.savedIndex = index
+            return bend
+        }
+    }
+
+    typealias Field = ModelInputError.Field
+
+    mutating func restore(_ expressions: [FeatureExpression]) {
+        for expression in expressions {
+            let text = expression.formula.localized()
+            switch expression.field {
+            case .sheetWidth: width = text
+            case .sheetRadius: radius = text
+            case .sheetKFactor: kFactor = text
+            case .sheetRun(0): firstRun = text
+            case .sheetRun(let i) where i > 0 && i <= bends.count: bends[i - 1].run = text
+            case .sheetBend(let i) where bends.indices.contains(i): bends[i].angle = text
+            default: break
+            }
         }
     }
 
     func parameters(thickness: Double, unit: LengthUnit) throws -> SheetMetalParameters {
-        let factor = kFactor.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let k = Double(factor.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")) else {
-            throw ModelInputError("Enter a numeric K-factor from 0 to 1.", fields: .profile)
+        try resolve(thickness: thickness, unit: unit, fields: NumericFieldStore([:])).sheet
+    }
+
+    func resolve(thickness: Double, unit: LengthUnit, fields: NumericFieldStore) throws
+        -> (sheet: SheetMetalParameters, expressions: [FeatureExpression]) {
+        var expressions = [FeatureExpression]()
+        func read(_ text: String, _ field: Field, _ kind: ParameterKind, _ saved: Double,
+                  originalField: Field? = nil) throws -> Double {
+            // Retrieve bindings by original row, then save under the current index after deletions.
+            var store = fields
+            switch field {
+            case .sheetRun(0): break
+            case .sheetBend, .sheetRun:
+                if originalField != field { store.formulas[field] = originalField.flatMap { fields.formulas[$0] } }
+            default: break
+            }
+            let retained = store.formula(for: text, field: field)
+            let display = kind == .angle ? Dimensions.formatAngle(saved * .pi / 180)
+                : Dimensions.format(saved, unit: kind == .length ? unit : .mm)
+            if retained == nil, text == display { return saved }
+            let result = try store.evaluate(text, field: field, kind: kind, unit: unit)
+            if let retained { expressions.append(.init(field: field, formula: retained)) }
+            else if result.usesParameters {
+                expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
+            }
+            return kind == .angle ? result.value * (180 / .pi) : result.value
         }
-        // Preserve the exact saved dimensions when only the form changes, even in inches.
-        func length(_ text: String, _ saved: Double) throws -> Double {
-            if text == Dimensions.format(saved, unit: unit) { return saved }
-            return try Dimensions.length(text, unit: unit)
+        let w = try read(width, .sheetWidth, .length, original?.width ?? 60)
+        let r = try read(radius, .sheetRadius, .length, original?.insideRadius ?? 2)
+        let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
+        var runs = [try read(firstRun, .sheetRun(0), .length, original?.runs.first ?? 20)]
+        var angles = [Double]()
+        for (i, bend) in bends.enumerated() {
+            angles.append(try read(bend.angle, .sheetBend(i), .angle, bend.degrees,
+                                   originalField: bend.savedIndex.map { .sheetBend($0) }))
+            runs.append(try read(bend.run, .sheetRun(i + 1), .length, bend.length,
+                                 originalField: bend.savedIndex.map { .sheetRun($0 + 1) }))
         }
-        let angles = try bends.map { bend -> Double in
-            if bend.angle == Dimensions.formatAngle(bend.degrees * .pi / 180) { return bend.degrees }
-            return try Dimensions.angle(bend.angle) * 180 / .pi
-        }
-        let first = try length(firstRun, original?.runs.first ?? 20)
-        let savedK = original?.kFactor ?? 0.42
-        return try SheetMetalParameters(width: length(width, original?.width ?? 60), thickness: thickness,
-                                         insideRadius: length(radius, original?.insideRadius ?? 2),
-                                         kFactor: factor == Dimensions.format(savedK, unit: .mm) ? savedK : k,
-                                         runs: [first] + bends.map { try length($0.run, $0.length) },
-                                         bendDegrees: angles, flat: flat)
+        return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
+                                         runs: runs, bendDegrees: angles, flat: flat), expressions)
     }
 }
 
 struct SheetMetalEditor: View {
     @Binding var draft: SheetMetalDraft
     let unit: LengthUnit
-    let thickness: Double?
+    let sheet: SheetMetalParameters?
     @State private var exportError: String?
 
     var body: some View {
@@ -74,7 +114,7 @@ struct SheetMetalEditor: View {
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
-        Text("Measure straight runs between bend tangencies. Use a negative angle to bend the other way.")
+        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend.")
             .font(.caption).foregroundStyle(.secondary)
         LabeledContent("First run") { entry("First run", $draft.firstRun) }
         if !draft.bends.isEmpty {
@@ -97,7 +137,7 @@ struct SheetMetalEditor: View {
         Button("Add Bend", systemImage: "plus") {
             draft.bends.append(.init(degrees: 90, length: 20, unit: unit))
         }.disabled(draft.bends.count >= SheetMetalParameters.maxBends)
-        if let thickness, let sheet = try? draft.parameters(thickness: thickness, unit: unit) {
+        if let sheet {
             let blank = "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.width))"
             LabeledContent("Flat blank", value: blank).monospacedDigit()
             let centers = sheet.bendCenters.map { unit.formatEditableLength($0) }

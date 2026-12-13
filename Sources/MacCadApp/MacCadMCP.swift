@@ -17,6 +17,7 @@ struct MacCadMCP {
     static let boolean: Object = ["type": "boolean"]
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
+    static let sheetDimension: Object = ["type": ["number", "string"]]
     static let coordinates: Object = ["type": "array", "items": number]
 
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
@@ -115,9 +116,11 @@ struct MacCadMCP {
              ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
              requiring: ["revision", "opening", "thickness"]),
-        tool("sheet_metal", "Create a constant-width sheet with circular bends. Runs are tangent lengths in mm. Use one fewer signed bend angles (degrees), positive toward +Z. Returns flat blank dimensions and bend positions in mm.",
-             ["revision": integer, "name": string, "preview": boolean, "width": number, "thickness": number,
-              "insideRadius": number, "kFactor": number, "runs": coordinates, "bendDegrees": coordinates, "flat": boolean],
+        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Returns flat length, width and bend stations in mm.",
+             ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
+              "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
+              "runs": ["type": "array", "items": sheetDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
+              "bendDegrees": ["type": "array", "items": sheetDimension, "maxItems": SheetMetalParameters.maxBends]],
              requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
         tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
@@ -355,10 +358,10 @@ struct MacCadMCP {
         case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
         case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
         case "maccad_sheet_metal":
-            let sheet = try sheetMetal(args)
-            let row = try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"))
+            let (row, sheet) = try sheetMetal(args, in: doc.part)
             var result = try await append(row, args: args, in: doc)
             result["flatLength"] = sheet.flatLength
+            result["width"] = sheet.width
             result["bendCenters"] = sheet.bendCenters
             result["allowances"] = sheet.allowances
             return result
@@ -917,11 +920,29 @@ struct MacCadMCP {
         return draft
     }
 
-    private func sheetMetal(_ args: Arguments) throws -> SheetMetalParameters {
-        try SheetMetalParameters(width: args.required("width"), thickness: args.required("thickness"),
-                                 insideRadius: args.required("insideRadius"), kFactor: args.required("kFactor"),
-                                 runs: args.required("runs"), bendDegrees: args.required("bendDegrees"),
-                                 flat: args.optional("flat") ?? false)
+    private func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {
+        let manifest = part.package.manifest
+        let values = try manifest.parameterResolution().values
+        var expressions: [FeatureExpression] = []
+        func dimension(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind = .length) throws -> Double {
+            guard let raw else { throw MCPFailure("Missing sheet dimension.") }
+            guard let source = raw as? String else { return try Arguments.decode(raw) }
+            let formula = try sketchFormula(source)
+            let value = try formula.evaluate(as: kind, parameters: values, namesByID: manifest.parameterNamesByID)
+            expressions.append(.init(field: field, formula: formula))
+            return kind == .angle ? value * (180 / .pi) : value
+        }
+        let runs = try args.array("runs"), angles = try args.array("bendDegrees")
+        guard angles.count <= SheetMetalParameters.maxBends, runs.count == angles.count + 1 else {
+            throw MCPFailure("Use one more straight run than bends, with up to 16 bends.")
+        }
+        let sheet = try SheetMetalParameters(
+            width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
+            insideRadius: dimension(args.values["insideRadius"], .sheetRadius), kFactor: dimension(args.values["kFactor"], .sheetKFactor, .number),
+            runs: runs.enumerated().map { try dimension($1, .sheetRun($0)) },
+            bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
+            flat: args.optional("flat") ?? false)
+        return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
     }
 
     private func loft(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
@@ -1257,9 +1278,10 @@ struct MacCadMCP {
                     sketchValidation = sketch.validation
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentOwner(args, in: part, fallback: componentID))
                 case .sheetMetal:
-                    let sheet = try sheetMetal(args)
-                    edit = nativeAppend(try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name")), in: part)
+                    let (row, sheet) = try sheetMetal(args, in: part)
+                    edit = nativeAppend(row, in: part)
                     result["flatLength"] = sheet.flatLength
+                    result["width"] = sheet.width
                     result["bendCenters"] = sheet.bendCenters
                     result["allowances"] = sheet.allowances
                 case .loft: edit = nativeAppend(try loft(args, in: part), in: part)

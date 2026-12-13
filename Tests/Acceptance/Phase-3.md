@@ -3900,3 +3900,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_resize_rectangle`. Verify a canceled preview and a selected-edge resize preserve identities. Check the anchored bounds and volume, Undo and Redo, then reject a resize after binding the width to a named parameter.
 - On [Face-Offset Fixture](../../Examples/README.md#enlarge-the-pocket-on-example-13) verify the 21 × 26 mm pocket removes another 1,096 mm³. The base reopens at 20,048.299 mm³. The upper plate is unchanged.
+
+## Parametric sheet metal
+
+- Run `SheetMetalTests` and `check_sheet_metal`. Remove a bend after switching to inches. The surviving straight run retains its metric formula and the surviving angle keeps its sign. Check the blank after changing the drivers and after Undo. Reject a length in an angle field.
+- On a copy of [Phoenix](../../Examples/README.md#47-phoenix-folded-heat-sink) change `fin_wall` from 22 to 34 mm. Verify the 104 × 72 mm footprint, 39 mm folded height, 392.255 mm developed length and eight centerlines in each bend direction. Save, reopen and compare the two edited DXFs byte for byte.

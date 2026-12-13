@@ -619,7 +619,14 @@ extension Feature.Parameters {
             fields.append((.threadLength, .length))
             if p.usesAdvancedGeometry { fields.append((.threadStartOffset, .length)) }
             return fields
-        case .sheetMetal, .socketHeadFastener: return [(.amount, .length)]
+        case .sheetMetal(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [
+                (.amount, .length), (.sheetWidth, .length), (.sheetRadius, .length), (.sheetKFactor, .number)
+            ]
+            fields += p.runs.indices.map { (.sheetRun($0), .length) }
+            fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
+            return fields
+        case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -816,9 +823,14 @@ extension Feature.Parameters {
                                                 size: p.size, hand: p.hand,
                                                 startOffset: p.startOffset.map { value(.threadStartOffset, $0) }))
         case .sheetMetal(let p):
-            return .sheetMetal(try SheetMetalParameters(width: p.width, thickness: value(.amount, p.thickness),
-                                                        insideRadius: p.insideRadius, kFactor: p.kFactor, runs: p.runs,
-                                                        bendDegrees: p.bendDegrees, flat: p.flat))
+            let runs = p.runs.indices.map { value(.sheetRun($0), p.runs[$0]) }
+            let bends = p.bendDegrees.indices.map { index in
+                values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
+            }
+            return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
+                                                        insideRadius: value(.sheetRadius, p.insideRadius),
+                                                        kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
+                                                        bendDegrees: bends, flat: p.flat))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

@@ -604,4 +604,16 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 2. On a copy, change `station_radius` from **34 mm** to **56 mm** and `slot_width` from **9 mm** to **11 mm** in Parameters. All six pins, washers and heads travel outward by **22 mm**.
 3. Measure clearance between **Slide pin 1** and **Radial tracks**. The gap increases from **0.5 mm** to **1.5 mm**. The blue plate’s volume falls from **72,294.301** to **69,291.328 mm³**.
 
+### 47 Phoenix Folded Heat Sink
+
+[Editable heat sink](47%20Phoenix%20Folded%20Heat%20Sink.maccad) · [Sheet metal](../docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [Flat DXF through MCP](../docs/mcp.md#sheet-metal-and-flat-dxf)
+
+| 22 mm straight walls | 34 mm straight walls |
+| --- | --- |
+| [![Four low copper fins above a silver spreader and blue carrier](screenshots/47-phoenix-low.png)](screenshots/47-phoenix-low.png) | [![Four taller copper fins on the same mounting hardware](screenshots/47-phoenix-tall.png)](screenshots/47-phoenix-tall.png) |
+
+1. In History, edit **Copper fins**. A single strip bends 16 times. Its original blank measures **296.255 × 72 mm**. Cancel the editor.
+2. On a copy, change `fin_wall` from **22 mm** to **34 mm** in Parameters. The four fins grow from **27 mm** to **39 mm** above the spreader. The mounting holes and hardware stay put.
+3. Edit **Copper fins** again. The new blank measures **392.255 × 72 mm**. Each of the eight vertical walls uses 12 mm more copper. Choose **Export Flat DXF… → Outline and Bend Lines…** to see eight up bends and eight down bends.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

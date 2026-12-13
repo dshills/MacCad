@@ -5260,7 +5260,7 @@ private struct ModelingInspectorView: View {
     @ViewBuilder private var sheetMetalFields: some View {
         labeledDimension("Thickness", label: "Sheet thickness", input: .amount, maxWidth: 130)
         SheetMetalEditor(draft: field(\.sheet), unit: document.unit,
-                         thickness: try? command.dimensionValue(.amount, unit: document.unit))
+                         sheet: try? command.resolvedSheet(unit: document.unit).sheet)
     }
 
     private var leadScrewFields: some View {

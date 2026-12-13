@@ -942,7 +942,15 @@ Call `maccad_sheet_metal` with the document and revision plus the following fiel
 {"width":60,"thickness":1.5,"insideRadius":2,"kFactor":0.42,"runs":[20,50,20],"bendDegrees":[90,90],"flat":false}
 ```
 
-Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change the saved form, replace the native feature through `maccad_edit_feature`.
+Each dimension accepts a number or a formula string. Runs and angles may mix both. With length parameter `span` and angle parameter `turn`, try the following stepped bracket in a document or a plan.
+
+```json
+{"width":"2 * span","thickness":2,"insideRadius":3,"kFactor":0.4,"runs":[10,"span","span / 2"],"bendDegrees":["turn","-turn"]}
+```
+
+Changing `span` from 30 to 40 mm and `turn` from 60° to 90° produces an **81.938 × 80 mm** blank. Export again after editing to get the new bend locations. The [Phoenix example](../Examples/README.md#47-phoenix-folded-heat-sink) uses formulas for all 16 bends.
+
+Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change the saved form, replace the native feature through `maccad_edit_feature`.
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 

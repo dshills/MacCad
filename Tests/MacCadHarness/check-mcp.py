@@ -5013,6 +5013,36 @@ def check_sheet_metal(client, scratch):
     client.call("save_document", document=document, path=str(scratch / "strip.maccad"))
     client.call("close_document", document=document)
 
+    def drivers(span, angle):
+        return [dict(name=name, kind=kind, formula=dict(text=text, lengthUnit="mm"))
+                for name, kind, text in [("span", "length", f"{span} mm"), ("turn", "angle", f"{angle} deg"),
+                                         ("neutral", "number", "0.4"), ("stock", "length", "2 mm")]]
+
+    document = client.call("new_document")["id"]
+    linked = dict(width="span * 2", thickness="stock", insideRadius="stock + 1 mm",
+                  kFactor="neutral", runs=[10, "span", "span / 2"], bendDegrees=["turn", "-turn"])
+    plan = client.call("preview_plan", document=document, revision=0, steps=[
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=drivers(30, 60))},
+        {"command": "maccad_sheet_metal", "arguments": linked}])
+    proof = wait_for_plan(client, document, plan, "ready")
+    assert math.isclose(proof["results"][-1]["flatLength"], 55 + 3.8 * math.pi * 2 / 3)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    rev = client.call("set_parameters", document=document, revision=0, parameters=drivers(30, 60))["revision"]
+    client.call("sheet_metal", document=document, revision=rev, error=True, **dict(linked, bendDegrees=["span", 60]))
+    made = client.call("sheet_metal", document=document, revision=rev, **linked)
+    assert made["width"] == 60 and math.isclose(made["flatLength"], 55 + 3.8 * math.pi * 2 / 3)
+    changed = client.call("set_parameters", document=document, revision=made["revision"], parameters=drivers(40, 90))
+    assert math.isclose(changed["bodies"][0]["volumeMM3"], 160 * (70 + 4 * math.pi))
+    saved = scratch / "driven-strip.maccad"
+    client.call("save_document", document=document, path=str(saved))
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=str(saved))
+    dxf = client.call("export_flat_dxf", document=reopened["id"], revision=reopened["revision"],
+                      featureID=made["feature"]["id"], path=str(scratch / "driven-strip.dxf"), includeBends=True)
+    assert dxf["width"] == 80 and math.isclose(dxf["flatLength"], 70 + 3.8 * math.pi)
+    assert math.isclose(dxf["bendCenters"][1], 50 + 2.85 * math.pi)
+    client.call("close_document", document=reopened["id"])
+
 
 def check_assembly_travel(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "18 Meridian Screw Lift.maccad"

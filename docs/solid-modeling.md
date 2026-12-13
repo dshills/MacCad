@@ -427,11 +427,15 @@ For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset
 
 Choose **Model → Sheet Metal** to create a constant-width strip. The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.
 
-1. Set a width of 60 mm, thickness of 1.5 mm, inside radius of 2 mm and K-factor of 0.42. Thickness can reference a named length parameter.
+1. Set a width of 60 mm, thickness of 1.5 mm, inside radius of 2 mm and K-factor of 0.42.
 2. For a channel, enter a 20 mm first run, a 90° bend followed by 50 mm, and a second 90° bend followed by 20 mm. Measure each run between the tangent points where the straight part meets the curved bend. Change the second bend to −90° for a stepped bracket.
 3. Select **Flat** to preview the developed blank, then **Folded** to inspect the bends. The example blank is 98.262 × 60 mm. For each bend MacCad adds the absolute angle in radians multiplied by the inside radius plus K times thickness. K locates the neutral axis through the sheet. Use a value calibrated for your stock and tooling.
 4. Choose **Export Flat DXF…** from the editor. **Outline Only** puts the blank perimeter on the CUT layer. **Outline and Bend Lines** adds BEND_UP and BEND_DOWN centerlines. The drawing uses millimeters. Keep the bend layers out of the cutting operation.
 5. Choose **Apply** to keep the selected form. Use **Edit Feature** to change it later. Form changes can affect references on later features.
+
+You can drive every dimension with a formula. Width, thickness, inside radius and runs take lengths. Bend angles take angle parameters such as `bend_angle` or `-bend_angle`. K-factor takes a unitless number between 0 and 1. Changing K changes the blank and its bend stations while the folded dimensions stay the same.
+
+Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). All eight vertical runs share `fin_wall`. To find the bends that use a parameter, inspect its dependencies. Removing a bend also removes the run immediately after it. The remaining rows keep their formulas.
 
 The strip supports up to 16 parallel bends with a shared radius and thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 

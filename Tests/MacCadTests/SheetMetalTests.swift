@@ -25,6 +25,50 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(blank.scene.properties.maximum.z, 1.5, accuracy: 1e-6)
     }
 
+    @MainActor func testRemovingBendInInchesPreservesSurvivingMetricFormulasAndUndo() async throws {
+        let document = try makeDocument(geometry: geometry)
+        defer { document.cancelOperations() }
+        func dimensions(_ span: Int, _ angle: Int) throws -> [DocumentParameter] {
+            try [.init(name: "span", kind: .length, formula: .init("\(span) mm", unit: .mm)),
+                 .init(name: "fold", kind: .angle, formula: .init("\(angle) deg", unit: .mm)),
+                 .init(name: "neutral", kind: .number, formula: .init("0.4", unit: .mm))]
+        }
+        document.applyParameters(try dimensions(30, 80), onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        document.beginCommand(.sheetMetal)
+        await document.applyCommand {
+            $0.sheet.width = "span * 2"
+            $0.sheet.radius = "span / 10"
+            $0.sheet.kFactor = "neutral"
+            $0.sheet.firstRun = "span"
+            $0.sheet.bends[0].angle = "fold"
+            $0.sheet.bends[0].run = "span / 2"
+            $0.sheet.bends[1].angle = "-fold"
+            $0.sheet.bends[1].run = "span + 2"
+        }
+        let body = try document.firstBody()
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        document.editFeature(body.version.featureId)
+        await document.applyCommand {
+            XCTAssertEqual($0.sheet.bends[1].run, "span + 2")
+            $0.sheet.bends.removeFirst()
+            $0.sheet.flat = true
+        }
+        let feature = try XCTUnwrap(document.part.package.manifest.features.first)
+        XCTAssertEqual(feature.expressions.first { $0.field == .sheetRun(1) }?.formula.lengthUnit, .mm)
+        XCTAssertEqual(feature.expressions.first { $0.field == .sheetBend(0) }?.formula.text, "-fold")
+        XCTAssertEqual(feature.expressions.count, 6)
+        document.applyParameters(try dimensions(40, 60), onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        let blank = try document.firstBody()
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.maximum.x, 82 + 4.6 * .pi / 3, accuracy: 1e-6)
+        XCTAssertEqual(blank.scene.properties.maximum.y, 80, accuracy: 1e-6)
+        document.undo()
+        XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 3.6 * 80 * .pi / 180, accuracy: 1e-6)
+    }
+
     @MainActor func testOpposingBendsUnfoldAndKeepBodyIdentity() async throws {
         let history = makeHistory()
         let p = try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,

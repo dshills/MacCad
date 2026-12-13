@@ -1713,14 +1713,15 @@ struct ModelCommand: Equatable {
             if kind == .loft { inputs.insert(targetInput, at: 0) }
             else if kind != .sweep { inputs.append(targetInput) }
         }
-        let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves,
+        var expressions = [FeatureExpression]()
+        let parameters = try buildParameters(inputs: &inputs, expressions: &expressions, targetInput: targetInput, selectedCurves: selectedCurves,
                                              selectedRegion: selectedRegion, multipleTargets: multipleTargets,
                                              capturingProfileTargets: capturingProfileTargets, unit: unit)
-        let expressions = try buildExpressions(for: parameters, unit: unit)
+        expressions += try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
     }
 
-    private func buildParameters(inputs: inout [FeatureInput], targetInput: FeatureInput?,
+    private func buildParameters(inputs: inout [FeatureInput], expressions: inout [FeatureExpression], targetInput: FeatureInput?,
                                  selectedCurves: [CADID]?, selectedRegion: SketchRegionReference?,
                                  multipleTargets: Bool, capturingProfileTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
         switch kind {
@@ -1929,7 +1930,10 @@ struct ModelCommand: Equatable {
                                      pitch: threadSize?.pitch ?? dimensionValue(.threadPitch, unit: unit),
                                      length: dimensionValue(.threadLength, unit: unit), size: threadSize, hand: threadHand,
                                      startOffset: offset))
-        case .sheetMetal: return .sheetMetal(try sheet.parameters(thickness: dimensionValue(.amount, unit: unit), unit: unit))
+        case .sheetMetal:
+            let result = try resolvedSheet(unit: unit)
+            expressions += result.expressions
+            return .sheetMetal(result.sheet)
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -1955,6 +1959,10 @@ struct ModelCommand: Equatable {
             return .sweep(try .init(pathEntityIds: sweep.pathEntities, wallThickness: wall, mode: mode,
                                     closesAtStation: sweep.closesAtStation))
         }
+    }
+
+    func resolvedSheet(unit: LengthUnit) throws -> (sheet: SheetMetalParameters, expressions: [FeatureExpression]) {
+        try sheet.resolve(thickness: dimensionValue(.amount, unit: unit), unit: unit, fields: fields)
     }
 
     private func buildExpressions(for parameters: Feature.Parameters, unit: LengthUnit) throws -> [FeatureExpression] {
@@ -1992,6 +2000,7 @@ struct ModelCommand: Equatable {
                          namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) -> Self {
         var command = self
         let formulas = Dictionary(uniqueKeysWithValues: expressions.map { ($0.field, $0.formula) })
+        if kind == .sheetMetal { command.sheet.restore(expressions) }
         command.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
         command.hole?.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
         for expression in expressions {
