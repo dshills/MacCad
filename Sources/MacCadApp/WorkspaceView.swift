@@ -3887,7 +3887,7 @@ private struct ModelingInspectorView: View {
                 profileOptions(loftGuide: true)
             }.modelInput(.path, issue: issue, tint: style.invalid)
             if command.loftProfiles.count > 2 {
-                Text("For a guided loft, use circles. Pass one cubic spline through each rim at the same angular position.")
+                Text("Use one cubic spline through matching points on all circles or all sharp rectangles. Keep the same angle on circles or the same edge fraction on rectangles.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("Join matching rim points with a cubic spline. For two guides in one sketch, use opposite points through circle or polygon centers and side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")

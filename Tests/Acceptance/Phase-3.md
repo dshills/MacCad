@@ -4105,3 +4105,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Continuous guide through intermediate circles
 
 - On a copy of [Caelum](../../Examples/README.md#86-caelum-wind-crown), set waist to 16 mm and section at Z = 60 mm. Verify eight centers move from a radius of 80 to 72 mm, each section grows from 28π to 60π mm² and all tube IDs survive. Save, reopen, check interference and export STEP.
+
+## Four-section rectangular guide
+
+- On [Volans](../../Examples/README.md#87-volans-diverter), change neck from 12 to 36 mm. At Z = 54 mm confirm all five section centroids shift from X = 11 to −1 mm and each area increases from 128 to 224 mm². Reopen, compare duct IDs, check interference and export STEP.

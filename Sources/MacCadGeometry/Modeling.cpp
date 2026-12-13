@@ -2454,15 +2454,18 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
         }
     }
 
-    LoftRail rail{};
+    std::vector<LoftRail> rails(rectangles.size() - 1);
     if (guide) {
+        std::vector<MCGCurve> spans;
+        if (const auto split = loftGuideSpans(*guide, guideFrame, stations, spans); split.code != MCG_OK) { return split; }
         const auto axis = first.normal * (stations.back().position > 0 ? 1 : -1);
-        const auto &a = rectangles.front().corners, &b = rectangles.back().corners;
-        const auto checked = opposite
-            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, PairedGuideEnd(rectangles.front()),
-                                  PairedGuideEnd(rectangles.back()), thickness, rail)
-            : straightEdgeLoftRail(*guide, guideFrame, a, b, axis, rail);
-        if (checked.code != MCG_OK) { return checked; }
+        for (size_t i = 0; i < spans.size(); ++i) {
+            const auto &a = rectangles[i], &b = rectangles[i + 1];
+            const auto checked = opposite
+                ? readPairedLoftRails(spans[i], *opposite, guideFrame, axis, PairedGuideEnd(a), PairedGuideEnd(b), thickness, rails[i])
+                : straightEdgeLoftRail(spans[i], guideFrame, a.corners, b.corners, axis, rails[i]);
+            if (checked.code != MCG_OK) { return checked; }
+        }
     }
     std::vector<std::array<gp_Pnt, 4>> openings;
     const bool hollow = thickness > 0;
@@ -2483,6 +2486,7 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
     double volume = 0;
     for (size_t index = 1; index < rectangles.size(); ++index) {
         const auto &a = rectangles[index - 1], &b = rectangles[index];
+        const auto &rail = rails[index - 1];
         for (size_t side = 0; side < 4; ++side) {
             const auto next = (side + 1) % 4;
             const auto face = guide ? guidedLoftSide(rail, a.corners, b.corners, side)
@@ -2523,7 +2527,7 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
         for (size_t index = 2; index < outsideCount; ++index) {
             const size_t station = (index - 2) / 4, side = (index - 2) % 4, next = (side + 1) % 4;
             const auto &a = openings[station], &b = openings[station + 1];
-            auto face = guide ? guidedLoftSide(rail, a, b, side)
+            auto face = guide ? guidedLoftSide(rails[station], a, b, side)
                               : loftQuadrilateral({a[side], a[next], b[next], b[side]});
             if (face.IsNull()) {
                 return status(MCG_INVALID_SHAPE, "OCCT could not build the inner wall to this loft section.", MCG_INPUT_PROFILE, station + 2);
@@ -3302,8 +3306,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
-        if (guide && sectionCount != 2 && (opposite || hasPolygons || hasRounded || hasRectangles)) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use circles with one continuous cubic guide.", MCG_INPUT_PATH);
+        if (guide && sectionCount != 2 && (opposite || hasPolygons || hasRounded || (hasRectangles && hasCircles))) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use circles or aligned sharp rectangles with one continuous cubic guide.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }

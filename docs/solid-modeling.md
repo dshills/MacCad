@@ -739,9 +739,22 @@ Try one tube from the [Carillon flow bench](../Examples/README.md#63-carillon-fl
 
 ### Guide a rectangular loft
 
-Use a single cubic spline to route a duct between two aligned rectangles with sharp corners. The spline can run in either direction. Connect corresponding corners or the same fraction along corresponding edges, such as both right edge midpoints. Keep the two controls in order strictly between the section planes. The rectangles stay parallel and their dimensions change linearly with the spline parameter. **Hollow Loft** measures the inset in each section plane.
+Use a single cubic spline to route a duct through two to eight aligned rectangles with sharp corners. The spline can run in either direction. Connect corresponding corners or the same fraction along corresponding edges, such as both right edge midpoints. Keep the two controls in order strictly between the section planes. The rectangles stay parallel and their dimensions change linearly with the spline parameter between consecutive sections. **Hollow Loft** measures the inset in each section plane.
 
 To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
+
+### Route an S duct through four sections
+
+In [Volans](../Examples/README.md#87-volans-diverter), the right edge midpoints of four rectangles follow one cubic spline. On XZ, start at (17, 0), place the controls at (80, 36) and (−46, 72), then end at (17, 108). Make all sections 24 mm deep with centers on Y = 0.
+
+| Z (mm) | Center X (mm) | Width (mm) |
+| ---: | ---: | ---: |
+| 0 | 0 | 34 |
+| 36 | 31 − neck / 2 | neck |
+| 72 | 3 − neck / 2 | neck |
+| 108 | 0 | 34 |
+
+Choose all four sections in order and set **Guide Rail** to **Outer edge**. Use a hollow wall of 2 mm. The two intermediate center formulas keep their right edge midpoints at X = 31 and 3 mm. Change `neck` from 12 mm to 36 mm to widen both bends without disturbing the headers.
 
 ### Vary a rectangular duct with paired guides
 

@@ -5447,6 +5447,14 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(curved["volumeMM3"], 36 * 30, abs_tol=1e-4)
     assert math.isclose(curved["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    mid["arguments"] = dict(shape="rectangle", plane="XY", origin=[-5, -6], width=20, height=12, offset=15)
+    for y, expected in [(-4, "failed"), (-6, "ready")]:
+        mid["arguments"]["origin"][1] = y
+        plan = client.call("preview_plan", document=document, revision=0, steps=steps[:3] + [mid, guided])
+        result = wait_for_plan(client, document, plan, expected)
+        if expected == "ready":
+            assert math.isclose(result["bodies"][0]["volumeMM3"], 1440, abs_tol=1e-4)
+            client.call("cancel_plan", document=document, planId=result["planId"])
     for section in steps[:2]:
         section["command"] = "maccad_create_sketch_geometry"
         section["arguments"] = dict(plane="XY", offset=section["arguments"].get("offset", 0), entities=[], profiles=[

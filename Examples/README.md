@@ -1050,4 +1050,14 @@ On a Mac with ray tracing, recall **Short reach** in **Saved Views**. Change **O
 
 Edit **Parameters → waist** from **8 mm** to **16 mm**. All eight copper pipes widen halfway up while following the same outer curve. Cut a section at **Z = 60 mm**. The bore grows from 12 to 28 mm across, and the walls stay 2 mm thick.
 
+### 87 Volans Diverter
+
+[Editable assembly](87%20Volans%20Diverter.maccad) · [Guided rectangular lofts](../docs/solid-modeling.md#route-an-s-duct-through-four-sections) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 12 mm neck | 36 mm neck |
+| --- | --- |
+| [![Five narrow aluminum ducts between blue flanges](screenshots/87-volans-narrow.png)](screenshots/87-volans-narrow.png) | [![Wider aluminum S bends on the same flanges](screenshots/87-volans-wide.png)](screenshots/87-volans-wide.png) |
+
+Set **Parameters → neck** to **36 mm**. All five ducts widen at both intermediate rectangles while the end openings stay fixed. Measure a section at **Z = 54 mm**. Each inner opening grows from 8 to 32 mm wide and remains 20 mm deep.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

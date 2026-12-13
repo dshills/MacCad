@@ -10249,6 +10249,37 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
+    @MainActor func testRectangularGuideUsesEveryStationForBothWallsOnReversal() async throws {
+        let history = makeHistory()
+        let start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
+        let middle = try Feature.rectSketch(Point2(-5, -6), Point2(15, 6), offset: 15, name: "Bulge")
+        let end = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), offset: 30, name: "Outlet")
+        let rail = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
+        ]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [start.id, middle.id, end.id]
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append([start, middle, end, rail, loft], to: history)
+        let solid = try firstBody(in: history)
+        // Each half integrates (12 + 8t)(8 + 4t) between consecutive stations.
+        assertSolid(solid.scene.properties, volume: 4880, volumeAccuracy: 1e-4)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 2)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Three rectangular sections.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        assertSolid(duct.scene.properties, volume: 1440, volumeAccuracy: 1e-4)
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 7.5), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, 48, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
+    }
+
     func testPairedGuidesControlEitherRectangleSpanWithASeparateLinearTaper() async throws {
         let service = geometry
         let right = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
