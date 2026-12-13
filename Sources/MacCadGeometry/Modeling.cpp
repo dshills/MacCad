@@ -12671,7 +12671,66 @@ std::optional<SliderSweep> sliderSweep(const TopoDS_Shape &shape, const gp_Vec &
     }
     return std::nullopt;
 }
+// For a convex polyhedron the forward-facing facets move to the end
+// pose. The others remain at the start. Each edge separating these sets
+// traces one planar side of the swept solid, even for a skew translation.
+bool polyhedralSlide(const TopoDS_Shape &input, const gp_Vec &delta, MCGShape **out) {
+    const int count = mapShapes(input, TopAbs_FACE).Extent();
+    if (count < 4 || count > 32 || mapShapes(input, TopAbs_EDGE).Extent() > 90) { return false; }
+    for (TopExp_Explorer it(input, TopAbs_FACE); it.More(); it.Next()) {
+        if (BRepAdaptor_Surface(TopoDS::Face(it.Current())).GetType() != GeomAbs_Plane) { return false; }
+    }
+    // Isolate sewing from the model, including edge tolerances and p-curves.
+    BRepBuilderAPI_Copy copy(input, true, false);
+    const auto &shape = copy.Shape();
+    const auto vertices = mapShapes(shape, TopAbs_VERTEX);
+    const auto edges = mapShapes(shape, TopAbs_EDGE);
+    std::vector<int> incidence(edges.Extent() + 1), forward(edges.Extent() + 1);
+    std::vector<AnalyticBoundaryFace> skin;
+    MCGProperties stock{};
+    if (oneValidSolid(shape, stock).code != MCG_OK) { return false; }
+    double volume = stock.volume;
+    const auto shift = translationLocation(delta);
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+        const auto face = TopoDS::Face(it.Current());
+        if (!isOriented(face) || mapShapes(face, TopAbs_WIRE).Extent() != 1) { return false; }
+        const auto plane = BRepAdaptor_Surface(face).Plane();
+        auto normal = gp_Vec(plane.XAxis().Direction()).Crossed(gp_Vec(plane.YAxis().Direction()));
+        if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+        // With straight edges, these supporting half-spaces certify
+        // convexity. A notch or pocket fails at least one of them.
+        for (int i = 1; i <= vertices.Extent(); ++i) {
+            const auto vertex = BRep_Tool::Pnt(TopoDS::Vertex(vertices(i)));
+            if (gp_Vec(plane.Location(), vertex).Dot(normal) > Precision::Confusion()) { return false; }
+        }
+        const double advance = delta.Dot(normal);
+        if (std::abs(advance) > 1e-10 && std::abs(advance) <= Precision::Confusion()) { return false; }
+        const bool moves = advance > Precision::Confusion();
+        const auto boundary = mapShapes(face, TopAbs_EDGE);
+        for (int j = 1; j <= boundary.Extent(); ++j) {
+            const int edge = edges.FindIndex(boundary(j));
+            if (!edge || !straightEdgeEndpoints(TopoDS::Edge(boundary(j)), &plane)) { return false; }
+            ++incidence[edge];
+            if (moves) { ++forward[edge]; }
+        }
+        // The volume increase is the projected area times stroke.
+        if (moves) { volume += surfaceArea(face) * advance; }
+        skin.push_back({moves ? TopoDS::Face(face.Moved(shift)) : face, std::to_string(skin.size())});
+    }
+    for (int i = 1; i <= edges.Extent(); ++i) {
+        if (incidence[i] != 2) { return false; }
+        if (forward[i] != 1) { continue; }
+        const auto endpoints = straightEdgeEndpoints(TopoDS::Edge(edges(i)));
+        if (!endpoints) { return false; }
+        const auto &a = (*endpoints)[0], &b = (*endpoints)[1];
+        const auto wall = loftQuadrilateral({a, b, b.Translated(delta), a.Translated(delta)});
+        if (wall.IsNull()) { return false; }
+        skin.push_back({wall, std::to_string(skin.size())});
+    }
+    return finishAnalyticBody(skin, volume, "slider", "envelope", out).code == MCG_OK;
 }
+}
+
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "Missing slider envelope output."); }
     *out = nullptr;
@@ -12679,9 +12738,10 @@ MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape 
         return status(MCG_INVALID_INPUT, "Choose a body and a nonzero translation.");
     }
     return guarded([&] {
-        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No supported extrusion for this travel direction.");
-        const auto prism = sliderSweep(moving->solid, toVec(travel));
-        if (!prism) { return unsupported; }
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No certified envelope for this travel direction.");
+        const auto delta = toVec(travel);
+        const auto prism = sliderSweep(moving->solid, delta);
+        if (!prism) { return polyhedralSlide(moving->solid, delta, out) ? status() : unsupported; }
         BRepPrimAPI_MakePrism sweep(prism->cap, prism->length, true);
         if (!sweep.IsDone() || sweep.Shape().ShapeType() != TopAbs_SOLID) { return unsupported; }
         auto result = std::make_unique<MCGShape>();

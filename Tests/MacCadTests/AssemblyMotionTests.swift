@@ -559,7 +559,8 @@ final class AssemblyMotionTests: XCTestCase {
         let properties = try await service.properties(of: XCTUnwrap(swept))
         XCTAssertEqual(properties.volume, (16 + 480) * 3, accuracy: 1e-6)
         let skew = try await service.sliderEnvelope(of: shoe.scene.solid, travel: SIMD3(60, 60, 1))
-        XCTAssertNil(skew)
+        let diagonal = try await service.properties(of: XCTUnwrap(skew))
+        XCTAssertEqual(diagonal.volume, 1488 + 16, accuracy: 1e-6)
 
         let offset = 2 * sqrt(2.0) + 0.1
         // The short diagonal rail creates intermediate bounding-box windows.
@@ -588,6 +589,30 @@ final class AssemblyMotionTests: XCTestCase {
         let elbow = try bodyFor(block.id, in: history)
         let concave = try await service.sliderEnvelope(of: elbow.scene.solid, travel: SIMD3(60, 60, 0))
         XCTAssertNil(concave)
+    }
+
+    @MainActor func testTaperedShoeSweepsItsFullSilhouetteInEitherDirection() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let outline = try Feature.sketch(.rectangle(Point2(-10, -10), Point2(10, 10)))
+        let block = Feature(.extrude(.init(distance: 10, draftAngle: atan(0.5))), inputs: [.profile(outline.id)])
+        try await append([outline, block], to: history)
+        let shoe = try firstBody(in: history)
+        let volume = shoe.scene.properties.volume
+        // A 20 to 10 mm square frustum projects to a 150 mm² trapezoid
+        // along X and a 400 mm² square along Z.
+        for sign in [-1.0, 1.0] {
+            for (axis, area) in [(SIMD3<Double>(1, 0, 0), 150.0), (SIMD3<Double>(0, 0, 1), 400.0)] {
+                let travel = axis * (sign * 30)
+                let sweep = try await service.sliderEnvelope(of: shoe.scene.solid, travel: travel)
+                let envelope = try XCTUnwrap(sweep)
+                let swept = try await service.properties(of: envelope)
+                XCTAssertEqual(swept.volume, volume + area * 30, accuracy: 1e-5)
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis), translation: travel * 0.37)
+                let moving = try await pose.placed(shoe, using: service)
+                let inside = try await service.overlapVolume(between: moving.scene.solid, and: envelope)
+                XCTAssertEqual(inside, volume, accuracy: 1e-5)
+            }
+        }
     }
 
     @MainActor func testLongSleeveSlideProvesTheRunningGapInBothDirections() async throws {

@@ -366,13 +366,15 @@ Try [Ara](../Examples/README.md#61-ara-clearance-tower). Change **Lift** from 6 
 
 Adaptive varies one control with the rest of the draft held fixed. It checks every pair involving a moving body, including its descendants. The bounds assume rigid translation along the slider or screw axis and rotation about a fixed hinge or shaft axis. MacCad checks the solved placements against those motions. It encloses the full swept path, including the bow of a rotating arc. Where those bounds come too close, it can still verify an interval if the native solid separation exceeds the maximum combined displacement plus the requested gap.
 
-For a straight extrusion moving along its axis past a stationary part, Adaptive can extend the end profile through an entire interval and check that swept solid. The profile retains through holes. This works with planar sides parallel to travel and cylindrical walls along that axis. A stepped or tapered part needs the general motion checks.
+For a straight extrusion moving along its axis past a stationary part, Adaptive can extend the end profile through an entire interval and check that swept solid. The profile retains through holes. This works with planar sides parallel to travel and cylindrical walls along that axis.
 
 Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set to 106 mm. The shuttle slides along a 20 mm spindle inside a 20.2 mm bore. At a 0.1 mm minimum the four intervals clear. At 0.11 mm the gap already falls short in the starting position.
 
 #### Check a transverse slide
 
-A solid convex polygon with 3 to 16 straight sides can slide in any direction parallel to its end face. Adaptive joins the two end positions of the outline to form the full swept solid, then checks it against each stationary part. This works for oblique rails, even when the parts’ bounding boxes overlap. Concave outlines, holes and skew motion use the general checks for this direction.
+A solid convex polygon with 3 to 16 straight sides can slide in any direction parallel to its end face. Adaptive joins the two end positions of the outline to form the full swept solid, then checks it against each stationary part. This works for oblique rails, even when the parts’ bounding boxes overlap. Sideways motion of a concave or perforated part uses the general checks.
+
+For a tapered shoe, wedge or other convex solid with up to 32 flat faces and 90 straight edges, the slide can also run at an angle to all the faces. Adaptive takes the forward faces at the end of travel, keeps the trailing faces at the start and fills in the sides. It checks the enclosed volume against the original volume plus the projected area times travel. If it cannot verify the shape, it falls back to the general checks.
 
 On [Aludra](../Examples/README.md#114-aludra-precision-slide), the orange hexagon rides between two steel rails. Set **Traverse** to **125 mm** and check **Datum rail** at **0.125 mm**. All four intervals clear. At **0.13 mm** the shoe is already too close at the starting position.
 

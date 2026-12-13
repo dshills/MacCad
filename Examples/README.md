@@ -1384,6 +1384,12 @@ Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens
 
 In **Assembly Motion**, change **Traverse** from 25 to 125 mm. In **Check Travel**, select **Adaptive**, set **Gap against** to **Datum rail** and enter **0.125 mm** for **Minimum gap**. All four intervals clear. Increase the minimum to **0.13 mm** to see a shortfall at the first position. Apply the move, save a copy and try the return trip.
 
+Edit the **Hex shoe** extrusion and set **Draft Angle** to **16°**. The orange shoe now narrows toward the dial. Repeat the travel check in both directions. The bottom edge still sets the 0.125 mm gap, and all four intervals clear at that setting.
+
+| Tapered shoe at 25 mm | Tapered shoe at 125 mm |
+| --- | --- |
+| [![Tapered shoe beneath the brass dial at the start](screenshots/114-aludra-taper-home.png)](screenshots/114-aludra-taper-home.png) | [![Tapered shoe at the far stop](screenshots/114-aludra-taper-far.png)](screenshots/114-aludra-taper-far.png) |
+
 ### 115 Izar Radial Diffuser
 
 [Editable diffuser](115%20Izar%20Radial%20Diffuser.maccad) · [Sweep a polygonal tube](../docs/solid-modeling.md#sweep-a-polygonal-tube) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)
