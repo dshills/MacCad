@@ -256,9 +256,9 @@ struct SheetMetalDraft: Equatable {
                     ? read(p.rowOffset, .punchRowOffset(p.id), .length, p.source.grid?.rowOffset ?? 0) : nil,
                 angleDegrees: read(p.gridAngle, .punchGridAngle(p.id), .angle, p.source.grid?.angle ?? 0))
             return try SheetMetalParameters.Punch(id: p.id, run: p.run,
-                along: read(p.along, .punchAlong(p.id), .length, p.source.along),
-                across: p.kind.isNotch ? 0 : read(p.across, .punchAcross(p.id), .length, p.source.across),
-                diameter: p.kind == .vNotch ? 0 : read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
+                along: p.kind.isEndNotch ? 0 : read(p.along, .punchAlong(p.id), .length, p.source.along),
+                across: p.kind.isNotch && !p.kind.isEndNotch ? 0 : read(p.across, .punchAcross(p.id), .length, p.source.across),
+                diameter: p.kind.isVNotch ? 0 : read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
                 centerDistance: p.kind == .slotAlong || p.kind == .slotAcross
                     ? read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter) : nil,
                 windowLength: p.kind == .window || p.kind.isNotch
@@ -463,7 +463,7 @@ struct SheetMetalEditor: View {
             Text("Punches and Edge Notches").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. Length follows the edge and Width sets the depth. Match the diameter to the notch length for a U-slot. For a 90° V-notch, use a depth of half the length.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. For end notches choose the first run and Start or the last run and End. Length follows the edge and Width sets the depth. Match the diameter to the notch length for a U-slot. For a 90° V-notch, use a depth of half the length.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
@@ -493,12 +493,22 @@ struct SheetMetalEditor: View {
                                         Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
                                         Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
                                         Text("V-notch").tag(SheetMetalParameters.Punch.Kind.vNotch)
+                                        Text("End notch").tag(SheetMetalParameters.Punch.Kind.endNotch)
+                                        Text("End V-notch").tag(SheetMetalParameters.Punch.Kind.endVNotch)
                                     }.labelsHidden().frame(width: 125)
                                     PunchReferences(punch: $punch)
-                                    entry("Along run", $punch.along)
+                                    if punch.kind.isEndNotch {
+                                        Text(punch.alongFrom == .start || punch.alongFrom == .outsideStart ? "Start edge" : "End edge")
+                                    } else {
+                                        entry("Along run", $punch.along)
+                                    }
                                     if punch.kind.isNotch {
-                                        Text(punch.acrossFrom == .near ? "Near edge" : "Far edge")
-                                        if punch.kind == .vNotch {
+                                        if punch.kind.isEndNotch {
+                                            entry("Across sheet", $punch.across)
+                                        } else {
+                                            Text(punch.acrossFrom == .near ? "Near edge" : "Far edge")
+                                        }
+                                        if punch.kind.isVNotch {
                                             Text("Sharp tip").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                         } else {
                                             entry("Notch corner diameter", $punch.diameter)
@@ -628,11 +638,12 @@ struct SheetMetalEditor: View {
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Stepper("Columns along run  \(p.columns)", value: punch.columns, in: 1...SheetMetalParameters.maxPunches)
+                            .disabled(p.kind.isEndNotch && p.columns == 1)
                         entry("Along pitch", punch.alongPitch).disabled(p.columns == 1)
                             .help("Negative pitch places columns toward the start of the run.")
                         Spacer()
                         Stepper("Rows across  \(p.rows)", value: punch.rows, in: 1...SheetMetalParameters.maxPunches)
-                            .disabled(p.kind.isNotch && p.rows == 1)
+                            .disabled(p.kind.isNotch && !p.kind.isEndNotch && p.rows == 1)
                         entry("Across pitch", punch.acrossPitch).disabled(p.rows == 1)
                             .help("Negative pitch places rows toward the Y = 0 edge.")
                     }
@@ -641,7 +652,7 @@ struct SheetMetalEditor: View {
                     HStack {
                         Text("Grid angle (°)")
                         entry("Grid angle", punch.gridAngle).frame(width: 104)
-                        Text(p.kind.isNotch ? "Edge notches use one row at zero degrees." : "Turn the grid around the first center. Set the punch angle separately.")
+                        Text(p.kind.isEndNotch ? "End notches use one column at zero degrees without an offset." : p.kind.isNotch ? "Edge notches use one row at zero degrees." : "Turn the grid around the first center. Set the punch angle separately.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if p.rows > 1 {

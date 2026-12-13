@@ -1359,6 +1359,17 @@ For a V-notch set `kind: "vNotch"`, `across: 0` and `diameter: 0`. Use `windowLe
 {"run":1,"along":18,"across":0,"kind":"vNotch","diameter":0,"windowLength":14,"windowWidth":"notch_depth","grid":{"columns":11,"rows":1,"alongPitch":18}}
 ```
 
+To notch the two free ends, use `endNotch` or `endVNotch` with `along: 0`. Reference `start` on run 1 or `end` on the last run. The mouth is centered at `across`. Length runs across the sheet and width cuts toward the bend. Use a single column with a signed row pitch, zero grid angle and no stagger. For a V, use diameter zero.
+
+These two seeds form the twelve R5 slots on [Merope](../Examples/README.md#123-merope-roller-cradle). Set `notch_depth` to 15 mm on a three-run sheet 206 mm wide.
+
+```json
+[
+  {"run":1,"alongFrom":"start","along":0,"across":18,"kind":"endNotch","diameter":10,"windowLength":10,"windowWidth":"notch_depth","grid":{"columns":1,"rows":6,"acrossPitch":34}},
+  {"run":3,"alongFrom":"end","along":0,"across":18,"kind":"endNotch","diameter":10,"windowLength":10,"windowWidth":"notch_depth","grid":{"columns":1,"rows":6,"acrossPitch":34}}
+]
+```
+
 For the square version of the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
 
 ```json

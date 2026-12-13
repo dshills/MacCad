@@ -759,6 +759,14 @@ On [Regulus](../Examples/README.md#119-regulus-timing-rack), the two rows of V-n
 
 On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the straight sides and the bottom. Rounded notches retain circular arcs in both flat exports. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
 
+### Notch the free ends of a sheet
+
+Under **Sheet Metal → Punches…**, choose **End notch** or **End V-notch**. Pick the first run and **Start** or the last run and **End**. Set **Across** to the center of the opening, measured from the near or far side.
+
+**Length** spans the free edge. **Width** sets the depth toward the bend. For a U-slot, match **Diameter** to the length. Use one column and increase **Rows across** to repeat the cut. Keep the grid angle and row offset at zero. Leave at least 0.01 mm between the deepest point and the bend.
+
+On [Merope](../Examples/README.md#123-merope-roller-cradle), open **Blank Layout…** to see six semicircular slots on each end. Change `notch_depth` from 15 to 24 mm. The axles follow the bottoms of the slots, and the developed length stays the same.
+
 ### Inspect the blank layout
 
 Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.

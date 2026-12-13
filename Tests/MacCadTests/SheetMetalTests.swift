@@ -356,6 +356,45 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
     }
 
+    @MainActor func testNotchesOnBothFreeEndsFollowLegEditsAndShareOneCutPath() async throws {
+        let sheet = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [25, 40, 25], bendDegrees: [90, 90], punches: [
+                .init(run: 1, along: 0, across: 15, diameter: 8, kind: .endNotch,
+                      windowLength: 8, windowWidth: 12, grid: .init(columns: 1, rows: 2, acrossPitch: 30)),
+                .init(run: 3, along: 0, across: 18, diameter: 0, kind: .endVNotch,
+                      windowLength: 14, windowWidth: 11, alongFrom: .end, acrossFrom: .far),
+                .init(run: 2, along: 20, across: 0, diameter: 0, kind: .notch,
+                      windowLength: 10, windowWidth: 6)])
+        let history = makeHistory()
+        let (formed, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let removed = 2 * (64 + 8 * Double.pi) + 77 + 60
+        XCTAssertEqual(formed.scene.properties.volume, 2 * (60 * sheet.flatLength - removed), accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.flat = true
+        draft.width = "70"
+        draft.bends[1].run = "35"
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "End notches.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, 2 * (70 * flat.flatLength - removed), accuracy: 1e-5)
+        XCTAssertEqual(flat.flatLength, sheet.flatLength + 10, accuracy: 1e-8)
+        XCTAssertEqual(flat.flatPunchCenters[2], Point2(flat.flatLength, 52))
+        let path = flat.blankPerimeter
+        for i in path.indices {
+            let a = try XCTUnwrap(path[i].point(.end))
+            let b = try XCTUnwrap(path[(i + 1) % path.count].point(.start))
+            XCTAssertLessThan(simd_distance(a, b), 1e-8)
+        }
+        let dxf = try SketchDXF.decode(flat.flatDXF(includeBends: false))
+        XCTAssertEqual(dxf.entities.filter { $0.curve.kind == .arc }.count, 2)
+        XCTAssertEqual(dxf.entities.count, path.count)
+        draft.punches[0].run = 2
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+        draft.punches[0].run = 1
+        draft.punches[0].windowWidth = "25"
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+    }
+
     @MainActor func testVNotchesCutOnlyTheTriangleAndClearHolesBesideTheSlope() async throws {
         typealias Punch = SheetMetalParameters.Punch
         let near = Punch(run: 1, along: 14, across: 0, diameter: 0, kind: .vNotch,

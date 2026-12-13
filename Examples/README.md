@@ -1479,3 +1479,13 @@ On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Stu
 | [![The stationary probe sits just inside the right edge of the orange ring](screenshots/122-umbra-home.png)](screenshots/122-umbra-home.png) | [![The ring slides under the blue arm to the other side of the probe](screenshots/122-umbra-far.png)](screenshots/122-umbra-far.png) |
 
 In **Assembly Motion**, change **Scan** from **30 to 62 mm**. In **Check Travel**, select **Adaptive**, choose **Hollow probe** for **Gap against** and enter **0.20 mm** for **Minimum gap**. The 56 mm bore clears the probe over all four intervals. Raise the minimum to **0.21 mm** to flag the first position. Apply the move on a copy and try the return stroke.
+
+### 123 Merope Roller Cradle
+
+[Editable cradle](123%20Merope%20Roller%20Cradle.maccad) · [Notch the free ends of a sheet](../docs/solid-modeling.md#notch-the-free-ends-of-a-sheet) · [MCP](../docs/mcp.md#cut-notches-along-a-sheet-edge)
+
+| Rollers 4 mm above the rim | Rollers 5 mm below the rim |
+| --- | --- |
+| [![Six alternating amber and teal rollers in a folded carrier](screenshots/123-merope-slots.png)](screenshots/123-merope-slots.png) | [![Right view of six axles seated in the deeper U-slots](screenshots/123-merope-deep.png)](screenshots/123-merope-deep.png) |
+
+Change `notch_depth` from **15 to 24 mm**. All six axles, collars and rollers drop 9 mm. Switch to **Right** to see the axles in their seats. Export a flat DXF from **Slotted carrier** to see twelve R5 arcs along the two ends and fourteen round holes in the base.

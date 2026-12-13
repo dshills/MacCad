@@ -26,13 +26,13 @@ struct SheetBlankLayout: View {
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = punch.kind == .vNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
-                    : punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
+                shape = punch.kind.isVNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
+                    : punch.kind.isNotch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
                     : "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
             }
-            let turn = punch.rotation == 0 ? "" : "  ·  \(Dimensions.formatAngle(punch.rotation))°"
+            let turn = punch.degrees == 0 ? "" : "  ·  \(Dimensions.formatAngle(punch.rotation))°"
             return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))\(turn)"
         default:
             return "\(sheet.bendDegrees.count) bends   ·   \(sheet.cutouts.count) punches   ·   Stock \(length(sheet.thickness))"
