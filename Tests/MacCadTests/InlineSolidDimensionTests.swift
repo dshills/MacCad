@@ -6,6 +6,44 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testProfileShiftDrivesSmallPinionBoreAndStaysUnitlessWhenEditing() throws {
+        let values: [String: ParameterValue] = ["pinion_shift": .init(kind: .number, value: 0.35)]
+        var draft = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)
+        draft.loadSpurGear(nil, unit: .mm)
+        let teeth = try XCTUnwrap(ModelNumericInput(.gearTeeth, for: draft, sketchSpace: .datum))
+        XCTAssertEqual(teeth.bounds(at: 24), 12...60)
+        draft.gearTeeth = "12"
+        XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
+        draft.gearProfileShift = "pinion_shift"
+        let feature = try draft.feature(unit: .mm)
+        guard case .spurGear(let pinion) = feature.parameters else { return XCTFail("Expected a shifted pinion.") }
+        let inline = InlineSolidDimension.fields(of: feature.parameters)
+        XCTAssertEqual(inline.first { $0.0 == .gearProfileShift }?.2, 0.35)
+
+        var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
+        edit.loadSpurGear(pinion, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(edit.gearProfileShift, "pinion_shift")
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        let shift = try XCTUnwrap(ModelNumericInput(.gearProfileShift, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(shift.kind, .number)
+        XCTAssertEqual(shift.bounds(at: 0.35), -0.5...0.5)
+        _ = try shift.scrub(to: 0.4, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        let bore = try XCTUnwrap(ModelNumericInput(.gearBore, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(bore.bounds(at: 10).upperBound, 20.4, accuracy: 1e-10)
+        let shifted = try edit.feature(unit: .inch)
+        let updated = edit.usingParameters(["pinion_shift": .init(kind: .number, value: 0.4)], expressions: shifted.expressions)
+        XCTAssertEqual(try updated.resolvedSpurGear(unit: .inch).profileShift, 0.45, accuracy: 1e-12)
+
+        edit.setInternalGear(true, unit: .inch)
+        XCTAssertNil(ModelNumericInput(.gearProfileShift, for: edit, sketchSpace: .datum))
+        let ring = try edit.feature(unit: .inch)
+        XCTAssertFalse(ring.expressions.contains { $0.field == .gearProfileShift })
+        XCTAssertFalse(InlineSolidDimension.fields(of: ring.parameters).contains { $0.0 == .gearProfileShift })
+        edit.setInternalGear(false, unit: .inch)
+        XCTAssertEqual(try edit.feature(unit: .inch), shifted)
+    }
+
     func testSwitchingToRingGearFindsAValidToothCountWithoutReplacingADriver() throws {
         var draft = ModelCommand(kind: .spurGear, amount: "")
             .usingParameters(["teeth_count": .init(kind: .number, value: 32)])

@@ -61,10 +61,14 @@ struct InlineSolidDimension: Identifiable, Equatable {
             } else {
                 (.gearBore, "Bore Diameter", p.boreDiameter)
             }
-            return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
-                    (.amount, "Face Width", p.faceWidth), radial,
-                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase),
-                    (.gearPressure, "Pressure Angle", p.pressureAngleRadians)]
+            var fields: [(ModelInputError.Field, String, Double)] = [
+                (.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
+                (.amount, "Face Width", p.faceWidth), radial,
+                (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase),
+                (.gearPressure, "Pressure Angle", p.pressureAngleRadians)
+            ]
+            if !p.isInternal { fields.append((.gearProfileShift, "Profile Shift", p.profileShift)) }
+            return fields
         case .gearRack(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), (.rackBase, "Base Thickness", p.baseThickness),

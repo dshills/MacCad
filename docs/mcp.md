@@ -48,7 +48,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
-| Fit a transmission | [Internal and external gears](#create-and-edit-a-spur-gear), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire or tube | [Helical coil](#create-and-edit-a-helical-coil), [wall](#wind-a-hollow-tube), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -734,11 +734,32 @@ Call `maccad_spur_gear` with the document and current revision, or include this 
 
 Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diameter, a 43 mm root diameter and a 52 mm outside diameter. Later steps can use `$pinion.bodyID`, `$pinion.featureID` and the resolved `$pinion.pitchDiameterMM`, `$pinion.rootDiameterMM` and `$pinion.outsideDiameterMM` values.
 
-For external teeth, omit `rimThickness` and choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `style: "external"` and `maximumBoreDiameterMM`, which is 42.8 mm here.
+For external teeth, omit `rimThickness` and choose 12–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. At the default 20° pressure angle, gears with fewer than 18 teeth require a [positive profile shift](#shift-a-pinion-profile). Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `style: "external"` and `maximumBoreDiameterMM`, which is 42.8 mm here.
 
 The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` or `rimThickness` and `toothThinning` as lengths, and `phaseDegrees` and `pressureAngleDegrees` as angles. Supply numeric values for required inputs. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
+
+#### Shift a pinion profile
+
+For an external gear, `profileShift` is a unitless coefficient from −0.5 to 0.5. It defaults to zero. A positive value moves the roots and tips outward and thickens the teeth at the pitch circle. The pitch diameter stays fixed. Omit this field and its formula on an internal ring.
+
+Pass these steps to `maccad_preview_plan` in a new document to build a 12-tooth pinion. The numeric inputs must form a valid gear before the plan evaluates formulas. At 20°, a coefficient of 0.30 clears the undercut check for 12 teeth.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"pinion_shift","kind":"number","formula":{"text":"0.30","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_spur_gear","as":"pinion","arguments":{
+    "teeth":12,"module":2,"faceWidth":8,"boreDiameter":8,"toothThinning":0.05,
+    "profileShift":0.30,"formulas":{"profileShift":"pinion_shift"}}}
+]
+```
+
+Read `profileShift` for the resolved coefficient and `profileShiftMM` for its product with the module. Here the radial shift is 0.60 mm. Check `rootDiameterMM` (20.2), `pitchDiameterMM` (24) and `tipDiameterMM` (29.2). Apply the plan, then set `pinion_shift` to **0.45**. The root and tip diameters grow to 20.8 and 29.8 mm. Use `maccad_get_topology` with `kind: "edge"` and `filter: {"curve":"circle"}` to check the new radii.
+
+In [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion), change `pinion_shift` on a copy and compare the positive shift on the two pinions with the negative shift on their mating wheel. [Measure the gaps](#check-clearances-between-groups) after each change.
 
 #### Create an internal ring gear
 
@@ -772,11 +793,11 @@ Change `ring_wall` to 5 mm with `maccad_set_parameters`. The outside diameter gr
 
 Use the same module and `pressureAngleDegrees` for mating gears and racks. The default is 20°. Enter a number from 14.5 to 25 or bind `formulas.pressureAngleDegrees` to a shared angle as in the [rack and pinion example](#create-and-edit-a-gear-rack). The preview reports the resolved `pressureAngleDegrees` and `basePitchMM`, calculated as π × module × cos(pressure angle). Changing this angle reshapes the tooth flanks while keeping pitch diameter and circular pitch fixed.
 
-Smaller angles require more teeth. For tooth count `z` and pressure angle `α`, use these limits when choosing a starting size.
+Smaller angles require more teeth or more positive shift. For tooth count `z`, pressure angle `α` and external profile shift coefficient `x`, use these limits when choosing a starting size.
 
 | Profile | Tooth count | Angle constraint | Example |
 | --- | --- | --- | --- |
-| External gear | 18–60 | z × sin²(α) ≥ 2 | At 14.5°, use at least 32 teeth. |
+| External gear | 12–60 | z × sin²(α) ≥ 2 × (1 − x) | With zero shift, use at least 32 teeth at 14.5° or 18 teeth at 20°. |
 | Internal gear | 34–60 | z × (1 − cos(α)) > 2 | At 15°, use 59 or 60 teeth. At 14.5°, no supported ring fits. |
 | Rack | 2–120 | Full 14.5°–25° range | Match the pinion angle. |
 

@@ -6,10 +6,13 @@
 
 **New in 0.5.0** · [Try the 34 new models by task](../docs/whats-new.md) or jump to [the first new example](#131-vega-contour-rail). Start with [a planetary drive](#157-ankaa-planetary-drive), [a pair of tapered coils](#163-almach-twin-helix) or [a rotating dial that lifts as it turns](#132-carina-helical-dial).
 
+**After 0.5.0** · For [example 165](#165-menkent-twin-pinion) onward, [build MacCad from the same checkout](../docs/development.md#build-and-test) as the models.
+
 ## Find an example by task
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
 | Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
 | Change a part family | [Compare Atlas configurations](#25-atlas-radial-cooler) | [Skip two Libra sockets](#leave-two-sockets-empty) |
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
@@ -2043,3 +2046,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and inspect **Progressive spring**. It starts at **7 mm** pitch and finishes at **21 mm**.
 2. In **Model → Parameters…**, change `start_spacing` to **14 mm** for an even winding, then to **21 mm**. The tight turns move to the cap.
 3. The average pitch stays **14 mm**. Both end centers stay put, **84 mm** apart over **six turns**.
+
+### 165 Menkent Twin Pinion
+
+[Editable drive](165%20Menkent%20Twin%20Pinion.maccad) · [Profile shift](../docs/solid-modeling.md#shift-an-external-gear-profile) · [MCP](../docs/mcp.md#shift-a-pinion-profile)
+
+| Opposite shifts of ±0.30 | ±0.45 after a 45° turn |
+| --- | --- |
+| [![Two gold pinions driving a teal wheel on a bearing bridge](screenshots/165-menkent.png)](screenshots/165-menkent.png) | [![Top view of both gear meshes with the same shaft spacing](screenshots/165-menkent-shifted.png)](screenshots/165-menkent-shifted.png) |
+
+1. On a copy, inspect **Left pinion**. Its 12 teeth have a **24 mm** pitch diameter and a **29.2 mm** tip diameter.
+2. In **Model → Parameters…**, change `pinion_shift` from **0.30** to **0.45**. The pinion tips grow to **29.8 mm** and the 36-tooth wheel gets smaller. Each shaft stays **48 mm** from the center.
+3. Set `drive_angle` to **45°**. Both pinions turn 45° and the wheel turns 15° the other way. Use **Measure → Interference** between **Center wheel** and each pinion. Expect about **0.047 mm** of clearance at both the starting and final positions.

@@ -244,6 +244,7 @@ def check(client, scratch):
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_spur_gear(client, scratch)
+    check_gear_profile_shift(client, scratch)
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
     check_gear_pressure_angle(client, scratch)
@@ -3452,6 +3453,7 @@ def check_spur_gear(client, scratch):
     assert gear["teeth"] == 24 and gear["moduleMM"] == 2 and gear["faceWidthMM"] == 8 and gear["boreDiameterMM"] == 10, gear
     assert gear["pitchDiameterMM"] == 48 and gear["rootDiameterMM"] == 43 and gear["outsideDiameterMM"] == 52, gear
     assert math.isclose(gear["pressureAngleDegrees"], 20) and math.isclose(gear["maximumBoreDiameterMM"], 42.8)
+    assert gear["profileShift"] == gear["profileShiftMM"] == 0
     assert gear["toothThinningMM"] == gear["phaseDegrees"] == 0 and math.isclose(gear["pitchToothThicknessMM"], math.pi)
     applied = call("apply_plan", planId=plan["planId"])
     (pinion,) = applied["bodies"]
@@ -3495,6 +3497,53 @@ def check_spur_gear(client, scratch):
     client.call("close_document", document=saved["id"])
 
 
+def check_gear_profile_shift(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def shift(x):
+        return dict(name="pinion_shift", kind="number", formula=dict(text=str(x), lengthUnit="mm"))
+
+    pinion = dict(teeth=12, module=2, faceWidth=8, boreDiameter=8, toothThinning=0.05)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [shift(0.30)]}},
+        {"command": "maccad_spur_gear", "as": "pinion", "arguments": dict(
+            pinion, profileShift=0.4, formulas={"profileShift": "pinion_shift"})}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    gear = ready["results"][-1]
+    assert gear["profileShift"] == 0.3 and gear["profileShiftMM"] == 0.6
+    assert gear["pitchDiameterMM"] == 24 and math.isclose(gear["tipDiameterMM"], 29.2)
+    assert math.isclose(gear["rootDiameterMM"], 20.2)
+    assert math.isclose(gear["pitchToothThicknessMM"], math.pi + 1.2 * math.tan(math.radians(20)) - 0.05)
+    (body,) = call("apply_plan", planId=ready["planId"])["bodies"]
+    assert_body_bounds(body, [-14.6, -14.6, 0], [14.6, 14.6, 8], tolerance=1e-6)
+    path = str(scratch / "Shifted pinion.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    changed = call("set_parameters", revision=saved["revision"], parameters=[shift(0.45)])
+    (larger,) = changed["bodies"]
+    assert larger["id"] == body["id"] and larger["featureID"] == gear["featureID"]
+    edges = call("get_topology", body=body["id"], kind="edge", filter=dict(curve="circle"), limit=500)
+    assert {round(e["radiusMM"], 6) for e in edges["items"]} == {4, 10.4, 14.9}
+    # A shift below the undercut limit or one with length units must leave the saved binding intact.
+    for formula in ["0.29", "0.4 mm"]:
+        proposal = call("spur_gear", **pinion, revision=changed["revision"], replace=gear["featureID"],
+                        profileShift=0.4, formulas={"profileShift": formula})
+        wait_for_plan(client, doc, proposal, "failed")
+    proposal = call("spur_gear", revision=changed["revision"], replace=gear["featureID"],
+                    teeth=36, module=2, faceWidth=8, profileShift=-0.45, formulas={})
+    wheel = wait_for_plan(client, doc, proposal, "ready")["results"][0]
+    assert wheel["bodyID"] == body["id"] and math.isclose(wheel["profileShiftMM"], -0.9)
+    assert math.isclose(wheel["tipDiameterMM"], 74.2)
+    call("cancel_plan", planId=proposal["planId"])
+    call("save_document")
+    call("close_document")
+
+
 def check_internal_spur_gear(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -3511,6 +3560,7 @@ def check_internal_spur_gear(client, scratch):
     blank = dict(teeth=36, module=2, faceWidth=8)
     ring = dict(blank, rimThickness=2)
     for bad in [dict(teeth=33), dict(boreDiameter=1), dict(formulas={"boreDiameter": "0 mm"}),
+                dict(profileShift=0.1), dict(formulas={"profileShift": "0"}),
                 dict(formulas={"rimThickness": "0.05 mm"})]:
         gear("failed", **dict(ring, **bad))
     gear("failed", **blank, formulas={"rimThickness": "3 mm"})
@@ -3522,6 +3572,7 @@ def check_internal_spur_gear(client, scratch):
     plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
     record = plan["results"][-1]
     assert record["style"] == "internal" and record["rimThicknessMM"] == 3
+    assert "profileShift" not in record and "profileShiftMM" not in record
     assert "boreDiameterMM" not in record and "maximumBoreDiameterMM" not in record
     assert record["pitchDiameterMM"] == 72 and record["tipDiameterMM"] == 68
     assert record["rootDiameterMM"] == 77 and record["outsideDiameterMM"] == 83

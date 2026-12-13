@@ -1520,6 +1520,7 @@ struct ModelCommand: Equatable {
     var gearThinning: String { get { fields[.gearThinning] } set { fields[.gearThinning] = newValue } }
     var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
     var gearPressure: String { get { fields[.gearPressure] } set { fields[.gearPressure] = newValue } }
+    var gearProfileShift: String { get { fields[.gearProfileShift] } set { fields[.gearProfileShift] = newValue } }
     var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
     var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
 
@@ -1544,6 +1545,7 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
         fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
+        gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
     }
 
     mutating func setInternalGear(_ enabled: Bool, unit: LengthUnit) {
@@ -1577,7 +1579,9 @@ struct ModelCommand: Equatable {
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
                                phase: dimensionValue(.gearPhase, unit: unit),
                                rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil,
-                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit))
+                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
+                               profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
+                                                                              kind: .number, unit: unit).value)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3300,6 +3304,9 @@ struct ModelNumericInput {
         case .gearPressure:
             guard command.kind.usesGearDimensions else { return nil }
             self.init(field, .angle, command.gearPressureRange)
+        case .gearProfileShift:
+            guard command.kind == .spurGear, !command.internalGear else { return nil }
+            self.init(field, .number, SpurGearParameters.profileShiftRange)
         case .rackBase:
             guard command.kind == .gearRack else { return nil }
             self.init(field, .length, GearRackParameters.baseThicknessRange)
@@ -3370,7 +3377,7 @@ struct ModelNumericInput {
         case .filletMiddlePercent, .filletStationPercent: return 1
         case .coilTurns: return 0.25
         case .gearPressure: return .pi / 360
-        case .coilWall: return 0.01
+        case .coilWall, .gearProfileShift: return 0.01
         case .coilPitch, .coilEndPitch, .coilWire, .pathDistance, .gearRim: return 0.1
         default: break
         }

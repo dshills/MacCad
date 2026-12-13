@@ -2112,6 +2112,8 @@ struct WorkspaceView: View {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+                values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
+                values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
             }
             values += [
                 .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
@@ -6139,6 +6141,10 @@ private struct ModelingInspectorView: View {
                 Text("The teeth point inward. A thicker rim increases the outside diameter.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
+                labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
+                    .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
+                Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                     .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
                 Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
@@ -6161,6 +6167,8 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
                             .help("Diameter of the opening at the inward tooth tips.")
                     } else {
+                        LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
+                            .help("Radial shift at the tooth root and tip.")
                         LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
                     }
                 }.font(.caption).monospacedDigit()

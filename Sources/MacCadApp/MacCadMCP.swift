@@ -1890,6 +1890,8 @@ struct MacCadMCP {
             } else {
                 receipt["boreDiameterMM"] = gear.boreDiameter
                 receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
+                receipt["profileShift"] = gear.profileShift
+                receipt["profileShiftMM"] = gear.profileShiftDistance
             }
             receipt["pitchDiameterMM"] = gear.pitchDiameter
             receipt["basePitchMM"] = gear.basePitch

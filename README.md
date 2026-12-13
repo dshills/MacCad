@@ -2,7 +2,7 @@
 
 **Open-source parametric CAD for the Mac.** Design a planetary gearbox, check the gap between meshing teeth, and send a dimensioned drawing to the shop. Your sketches, assembly and drawing layouts live in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.5.0](docs/whats-new.md) · [Explore 164 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.5.0](docs/whats-new.md) · [Explore the editable models](Examples/README.md)
 
 [![Solstice R9 in MacCad Photo Studio. Nine finned cylinders and paired copper pipes surround a cobalt crankcase and brass cam ring.](docs/screenshots/solstice-r9.png)](docs/screenshots/solstice-r9.png)
 

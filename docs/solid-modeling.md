@@ -240,7 +240,7 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 ## Build a spur gear
 
 1. Press **Command-K** and choose **Spur Gear**. The gear starts at the component’s XY origin and grows along +Z. By default its first tooth points along +X.
-2. Choose **Teeth** (18–60) and **Module** (0.5–5 mm). The pitch diameter is the tooth count times the module. The tips add two modules to that diameter and the roots subtract 2.5 modules.
+2. Choose **Teeth** (12–60) and **Module** (0.5–5 mm). The pitch diameter is the tooth count times the module. At zero [profile shift](#shift-an-external-gear-profile), the tips add two modules to that diameter and the roots subtract 2.5 modules. At 20°, use 18 teeth or more for an unshifted gear.
 3. Enter **Face Width** and a **Bore Diameter**. Use zero for a solid center. A bore must leave at least 0.1 mm between its edge and the tooth roots. Check the calculated diameters, then preview and apply.
 4. To position a pair, use the same module and pressure angle for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
 
@@ -248,13 +248,24 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 
 The involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
 
+### Shift an external gear profile
+
+Use **Profile Shift** to fit a smaller pinion into a gear train or change the tooth thickness while keeping the pitch diameter fixed. A positive coefficient thickens the tooth at the pitch circle and moves both the tip and the root outward. A negative coefficient does the reverse. Internal gears keep their standard profile.
+
+1. Choose **Spur Gear** in Command Search. With **External** selected, enter **2 mm** for **Module** and **20°** for **Pressure Angle**. Set **Profile Shift** to **0.30**, then set **Teeth** to **12**. The same pinion at zero shift would fail the undercut check.
+2. Read **Shift Distance**. The coefficient has no units. Multiplying 0.30 by the 2 mm module gives a radial shift of 0.60 mm. The pitch diameter stays at 24 mm. Check the tip diameter of 29.2 mm and the root diameter of 20.2 mm.
+3. Pair the pinion with a 36-tooth external wheel of the same module and pressure angle. Give the wheel an equal and opposite shift. With a shared number parameter called `pinion_shift`, use `pinion_shift` on the pinion and `0 - pinion_shift` on the wheel. Start with the axes **48 mm** apart. Set the wheel phase to **5°** so a gap faces the pinion tooth.
+4. Try [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion). Use **Measure → Interference** on the wheel and each pinion after an edit. A positive gap applies to that pose. Check other positions separately.
+
+Coefficients range from −0.5 to +0.5. With tooth count `z` and pressure angle `α`, the minimum to avoid undercut is `1 − z × sin²(α) / 2`. If the tips get too narrow, reduce the positive shift or tooth thinning. A negative shift can also reduce the largest bore that fits. [Shift a pinion through MCP](mcp.md#shift-a-pinion-profile)
+
 ### Match pressure angles
 
 When pairing a **Spur Gear** with another gear or a **Gear Rack**, give both the same **Module** and **Pressure Angle**. The angle controls the slope of each rack tooth and the shape of each gear flank. Changing it leaves the pitch diameter and rack length fixed.
 
 1. In **Model → Parameters…**, add an angle named `mesh_angle`. Start at **20°**, the default for existing models.
 2. In both features enter `mesh_angle` under **Pressure Angle**. Compare **Base Pitch** in the two previews. This is the spacing between successive tooth contacts along the line of action. For a 2 mm module at 20°, expect about **5.904 mm** on both parts.
-3. Try values from **14.5° to 25°**. Smaller angles require more teeth. At 14.5° use at least **32 teeth** on an external gear. No supported ring gear fits that angle. At 15° a ring needs at least **59 teeth**.
+3. Try values from **14.5° to 25°**. Smaller angles require more teeth or a higher profile shift. At 14.5° use at least **32 teeth** on an unshifted external gear. No supported ring gear fits that angle. At 15° a ring needs at least **59 teeth**.
 4. After a change, use **Measure → Interference** to check the actual gap. Equal base pitches alone cannot confirm clearance.
 
 Try [Hadar Index Drive](../Examples/README.md#159-hadar-index-drive) or [set the angle through MCP](mcp.md#match-the-pressure-angle).

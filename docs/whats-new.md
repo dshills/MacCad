@@ -1,12 +1,18 @@
 # What’s new in MacCad 0.5.0
 
-[MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All 164 models](../Examples/README.md) · [MCP guide](mcp.md)
+[MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 The 34 new models in this release each pose a design question. Can you make a spring tighter at the top without moving its ends? Can you add twelve shoes to a conveyor without placing them one at a time? Pick a project below and compare your result with the native MacCad views.
 
 [Gear trains](#check-a-planetary-drive) · [Shaft fits](#fit-a-shaft-to-a-hub) · [Coils](#wind-a-spring-or-tube) · [Patterns](#space-parts-along-a-route) · [Sketch profiles](#steer-a-cut-with-an-angle) · [Walls and fillets](#shape-a-wall-or-a-grip) · [Workspace and motion](#try-the-050-workspace)
 
 **Before you edit**, duplicate the entire `.maccad` package in Finder. Open the copy with **File → Open**. For a named value, choose **Model → Parameters…**, change the value, then **Preview → Apply**. For a feature name, select it in the navigator and choose **Edit Feature**. Use **⌘Z** to compare the result with the original. Each project link leads to the model, its screenshots and a longer exercise.
+
+## In development after 0.5.0
+
+[Build the matching checkout](development.md#build-and-test) for these examples.
+
+- [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
 
 ## Check a planetary drive
 

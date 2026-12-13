@@ -676,9 +676,13 @@ extension Feature.Parameters {
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
                     (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length), (.gearPressure, .angle)]
         case .spurGear(let p):
-            return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                    (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
-                    (.gearPressure, .angle)]
+            var fields: [(ModelInputError.Field, ParameterKind)] = [
+                (.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
+                (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
+                (.gearPressure, .angle)
+            ]
+            if !p.isInternal { fields.append((.gearProfileShift, .number)) }
+            return fields
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
@@ -959,7 +963,8 @@ extension Feature.Parameters {
                                                      toothThinning: value(.gearThinning, p.toothThinning),
                                                      phase: value(.gearPhase, p.phase),
                                                      rimThickness: p.rimThickness.map { value(.gearRim, $0) },
-                                                     pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians)))
+                                                     pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
+                                                     profileShift: value(.gearProfileShift, p.profileShift)))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

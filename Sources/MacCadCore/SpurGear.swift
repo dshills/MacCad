@@ -1,10 +1,11 @@
 import Foundation
 import MacCadSketch
 
-/// Unshifted spur gear with full-depth teeth and a 20° default pressure angle.
+/// Spur gear with full-depth teeth and a 20° default pressure angle.
 /// External flanks below the base circle continue radially to a sharp root.
 public struct SpurGearParameters: Codable, Equatable, Sendable {
-    public static let teethRange = 18...60
+    public static let teethRange = 12...60
+    public static let profileShiftRange = -0.5...0.5
     /// The internal tooth tips must lie above the involute base circle.
     public static let internalTeethRange = 34...60
     public static let rimThicknessRange = 0.1...1000.0
@@ -30,19 +31,23 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     /// Stock outside an internal gear's root circle. Omitted for external teeth.
     public let rimThickness: Double?
     public let pressureAngleRadians: Double
+    /// Signed, dimensionless rack displacement in modules. Positive shifts move the cutter outward.
+    public let profileShift: Double
 
     public var isInternal: Bool { rimThickness != nil }
     public var basePitch: Double { .pi * module * cos(pressureAngleRadians) }
     public var pitchDiameter: Double { module * Double(teeth) }
-    public var pitchToothThickness: Double { Double.pi * module / 2 - toothThinning }
-    public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5)) }
-    public var tipDiameter: Double { module * (Double(teeth) + (isInternal ? -2 : 2)) }
+    public var profileShiftDistance: Double { module * profileShift }
+    private var thicknessAdjustment: Double { 2 * profileShiftDistance * tan(pressureAngleRadians) - toothThinning }
+    public var pitchToothThickness: Double { Double.pi * module / 2 + thicknessAdjustment }
+    public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5) + 2 * profileShift) }
+    public var tipDiameter: Double { module * (Double(teeth) + (isInternal ? -2 : 2) + 2 * profileShift) }
     public var outsideDiameter: Double { rimThickness.map { rootDiameter + 2 * $0 } ?? tipDiameter }
     public var maximumBoreDiameter: Double { isInternal ? 0 : rootDiameter - 0.2 }
 
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
                 toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil,
-                pressureAngleRadians: Double = Self.pressureAngle) throws {
+                pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0) throws {
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -59,12 +64,17 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         }
         self.pressureAngleRadians = try requireInRange(pressureAngleRadians, Self.pressureAngleRange,
                                                       "Enter a pressure angle from 14.5° to 25°.", fields: .gearPressure)
-        // A standard full-depth rack cutter would undercut a pinion when
-        // z sin²(α) < 2. Equality is the limiting unshifted tooth.
+        self.profileShift = try requireInRange(profileShift, Self.profileShiftRange,
+                                              "Enter a profile shift coefficient from −0.5 to 0.5.", fields: .gearProfileShift)
+        if isInternal && profileShift != 0 {
+            throw ModelInputError("Profile shift requires an external spur gear.", fields: .gearProfileShift)
+        }
+        // Shifting a full-depth rack cutter outward reduces its effective
+        // addendum to (1 − x) modules. Equality is the limiting tooth.
         let sine = sin(pressureAngleRadians)
-        if !isInternal && Double(teeth) * sine * sine < 2 - 8 * Double.ulpOfOne {
-            throw ModelInputError("Increase the pressure angle or add teeth to avoid undercutting the tooth roots.",
-                                  fields: .gearPressure, .gearTeeth)
+        if !isInternal && Double(teeth) * sine * sine < 2 * (1 - profileShift) - 8 * Double.ulpOfOne {
+            throw ModelInputError("Increase profile shift, increase the pressure angle or add teeth to avoid undercutting the tooth roots.",
+                                  fields: profileShift == 0 ? [.gearPressure, .gearTeeth] : [.gearProfileShift, .gearPressure, .gearTeeth])
         }
         let section = toothSection
         if isInternal && section.low <= section.base {
@@ -74,12 +84,12 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         let minimum = SketchConstraint.linearDimensionRange.lowerBound
         if section.base > section.low && section.base - section.low < minimum {
             throw ModelInputError("Adjust the pressure angle or tooth count to avoid a root extension shorter than 0.001 mm.",
-                                  fields: .gearPressure, .gearTeeth)
+                                  fields: profileShift == 0 ? [.gearPressure, .gearTeeth] : [.gearProfileShift, .gearPressure, .gearTeeth])
         }
         guard section.high * 2 * section.halfHigh >= minimum,
               section.low * (section.pitch - 2 * section.halfLow) >= minimum else {
             throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
-                                  fields: .gearPressure, .gearThinning)
+                                  fields: profileShift == 0 ? [.gearPressure, .gearThinning] : [.gearProfileShift, .gearPressure, .gearThinning])
         }
         if isInternal {
             guard boreDiameter == 0 else {
@@ -97,12 +107,13 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
-                                                           "toothThinning", "phase", "rimThickness", "pressureAngleRadians"])
+                                                           "toothThinning", "phase", "rimThickness", "pressureAngleRadians", "profileShift"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
                       toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
                       rimThickness: object.getPresent("rimThickness"),
-                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle)
+                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
+                      profileShift: object.getPresent("profileShift") ?? 0)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -115,6 +126,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         if phase != 0 { try object.encode(phase, forKey: "phase") }
         try object.encodeIfPresent(rimThickness, forKey: "rimThickness")
         if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
+        if profileShift != 0 { try object.encode(profileShift, forKey: "profileShift") }
     }
 
     private struct ToothSection {
@@ -135,7 +147,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         let first = roll(at: low), middle = tan(pressureAngleRadians), last = roll(at: high)
         // Thinning widens an internal space and narrows an external tooth.
         // Both pitch points remain exact interpolation knots.
-        let adjustment = (isInternal ? toothThinning : -toothThinning) / pitchDiameter
+        let adjustment = (isInternal ? toothThinning : thicknessAdjustment) / pitchDiameter
         let halfBase = pitch / 4 + adjustment + middle - pressureAngleRadians
         let halfLow = halfBase - (first - atan(first))
         let halfHigh = halfBase - (last - atan(last))
@@ -151,19 +163,28 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         let first = section.first, middle = section.middle, last = section.last
         let halfBase = section.halfBase, halfLow = section.halfLow, halfHigh = section.halfHigh
         let rotation = phase.remainder(dividingBy: 2 * .pi) + (isInternal ? pitch / 2 : 0)
-        // At steep pressure angles two spans below pitch may exceed the
-        // Hermite error budget. Decide at maximum module so resizing a gear
-        // preserves its edge count. Keep the existing root and pitch keys.
-        let bound = base * Self.moduleRange.upperBound / module * sqrt(9 + middle * middle)
-            * pow((middle - first) / 2, 4) / 384
-        let split = bound + InvoluteSpan.minimumHandle * 4 / 9 >= 0.001
+        // Steep pressure angles may need a third span below pitch. A small
+        // shifted pinion may need one above it too. Decide at maximum module
+        // so resizing preserves edge identities at the root, pitch and tip.
+        func needsThirdSpan(_ a: Double, _ b: Double) -> Bool {
+            let bound = base * Self.moduleRange.upperBound / module * sqrt(9 + b * b)
+                * pow((b - a) / 2, 4) / 384
+            return bound + InvoluteSpan.minimumHandle * 4 / 9 >= 0.001
+        }
+        let split = needsThirdSpan(first, middle)
         var knots = split ? [first, first + (middle - first) / 3, middle - (middle - first) / 3] : [first, (first + middle) / 2]
-        knots += [middle, (middle + last) / 2, last]
-        let roles = split ? ["0", "transition", "1", "2", "3"] : ["0", "1", "2", "3"]
+        var roles = split ? ["0", "transition", "1"] : ["0", "1"]
+        if needsThirdSpan(middle, last) {
+            knots += [middle, middle + (last - middle) / 3, last - (last - middle) / 3, last]
+            roles += ["2", "tipTransition", "3"]
+        } else {
+            knots += [middle, (middle + last) / 2, last]
+            roles += ["2", "3"]
+        }
         let flank = zip(knots, knots.dropFirst()).map { InvoluteSpan(base: base, from: $0, to: $1) }
 
         var entities: [SketchEntity] = []
-        entities.reserveCapacity(teeth * (low < base ? 12 : 10) + 1)
+        entities.reserveCapacity(teeth * (flank.count * 2 + (low < base ? 4 : 2)) + 1)
         let prefix = "org.maccad.spur-gear/\(id)/" + (isInternal ? "ring/" : "")
         func add(_ curve: Curve, _ role: String) {
             entities.append(SketchEntity(curve, id: .derived(from: prefix + role)))

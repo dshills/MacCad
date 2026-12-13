@@ -6,6 +6,51 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testNegativeProfileShiftReducesDiametersAndToothThicknessAtFixedPitch() throws {
+        let shift = FeatureExpression(field: .gearProfileShift, formula: try .init("correction", unit: .inch))
+        let raw = Feature.Parameters.spurGear(try .init(teeth: 36, module: 2, faceWidth: 4, toothThinning: 0.1))
+        let variables: [String: ParameterValue] = ["correction": .init(kind: .number, value: -0.35)]
+        guard case .spurGear(let gear) = try raw.resolving([shift], parameters: variables) else {
+            return XCTFail("Expected a spur gear.")
+        }
+        XCTAssertEqual(gear.profileShiftDistance, -0.7, accuracy: 1e-12)
+        XCTAssertEqual(gear.pitchDiameter, 72)
+        XCTAssertEqual(gear.rootDiameter, 65.6, accuracy: 1e-12)
+        XCTAssertEqual(gear.maximumBoreDiameter, 65.4, accuracy: 1e-12)
+        XCTAssertEqual(gear.outsideDiameter, 74.6, accuracy: 1e-12)
+        let thickness = Double.pi - 1.4 * tan(Double.pi / 9) - 0.1
+        XCTAssertEqual(gear.pitchToothThickness, thickness, accuracy: 1e-12)
+        let curves = try gear.profile(id: CADID()).entities.map(\.curve)
+        let knots = curves.filter { $0.kind == .spline }.compactMap { $0.point(.end) }
+        let pitchPoint = try XCTUnwrap(knots.first { abs(simd_length($0) - 36) < 1e-10 })
+        XCTAssertEqual(atan2(pitchPoint.y, pitchPoint.x), -thickness / 72, accuracy: 1e-10)
+        let record = try JSONEncoder().encode(gear)
+        XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: record), gear)
+        XCTAssertThrowsError(try raw.resolving([shift], parameters: ["correction": .init(kind: .length, value: 0.3)]))
+        let ring = Feature.Parameters.spurGear(try .init(teeth: 36, module: 2, faceWidth: 4, rimThickness: 4))
+        XCTAssertThrowsError(try ring.resolving([shift], parameters: variables))
+    }
+
+    func testProfileShiftRejectsUndercutVanishingTipsAndOversizeBore() throws {
+        func gear(_ x: Double, teeth: Int = 12, bore: Double = 0) throws -> SpurGearParameters {
+            try .init(teeth: teeth, module: 2, faceWidth: 5, boreDiameter: bore, profileShift: x)
+        }
+        let sine = sin(Double.pi / 9)
+        let limit = 1 - 6 * sine * sine
+        XCTAssertNoThrow(try gear(limit))
+        XCTAssertThrowsError(try gear(limit - 1e-6))
+        XCTAssertThrowsError(try gear(0.5, teeth: 11))
+        XCTAssertThrowsError(try gear(-0.5, teeth: 36, bore: 65))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 36, module: 2, faceWidth: 5, rimThickness: 3, profileShift: 0.1))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 12, module: 2, faceWidth: 5, toothThinning: 0.5,
+                                                    pressureAngleRadians: 25 * .pi / 180, profileShift: 0.5))
+        for invalid in [(-0.5).nextDown, 0.5.nextUp, Double.nan, .infinity] {
+            XCTAssertThrowsError(try gear(invalid, teeth: 36)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.gearProfileShift])
+            }
+        }
+    }
+
     func testSpurGearPressureAngleRejectsUndercutRingBaseAndVanishingExtensions() throws {
         func gear(_ teeth: Int, _ angle: Double, ring: Bool = false) throws -> SpurGearParameters {
             try .init(teeth: teeth, module: 1, faceWidth: 4, rimThickness: ring ? 2 : nil, pressureAngleRadians: angle)
@@ -59,8 +104,13 @@ final class SpurGearTests: XCTestCase {
     }
 
     func testSpurGearSteepPressureMaintainsSubmicronInvoluteAccuracy() throws {
-        let alpha = 25 * Double.pi / 180
-        let gear = try SpurGearParameters(teeth: 26, module: 5, faceWidth: 4, toothThinning: 1.25, pressureAngleRadians: alpha)
+        try checkInvolute(.init(teeth: 26, module: 5, faceWidth: 4, toothThinning: 1.25, pressureAngleRadians: 25 * .pi / 180))
+        // The extended tip needs an extra span in this small shifted pinion.
+        try checkInvolute(.init(teeth: 12, module: 5, faceWidth: 4, pressureAngleRadians: 16.8 * .pi / 180, profileShift: 0.5))
+    }
+
+    private func checkInvolute(_ gear: SpurGearParameters) throws {
+        let alpha = gear.pressureAngleRadians
         let curves = try gear.profile(id: CADID()).entities.map(\.curve)
         let spans = curves.drop(while: { $0.kind == .line }).prefix(while: { $0.kind == .spline })
         let base = gear.pitchDiameter / 2 * cos(alpha)
@@ -255,6 +305,7 @@ final class SpurGearTests: XCTestCase {
         let standard = try decoder.decode(SpurGearParameters.self, from: legacy)
         XCTAssertEqual(standard.pressureAngleRadians, SpurGearParameters.pressureAngle)
         XCTAssertEqual(standard.phase, 0)
+        XCTAssertEqual(standard.profileShift, 0)
         XCTAssertEqual(standard.toothThinning, 0)
         XCTAssertEqual(standard.pitchToothThickness, .pi, accuracy: 1e-12)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(standard)) as? [String: Any])
@@ -264,7 +315,7 @@ final class SpurGearTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(SpurGearParameters.self, from: encoder.encode(adjusted)), adjusted)
         XCTAssertEqual(adjusted.pitchToothThickness, .pi - 0.25, accuracy: 1e-12)
         for (field, value): (String, Any) in [("phase", NSNull()), ("toothThinning", NSNull()), ("pressureAngleRadians", NSNull()),
-                                               ("phase", 7), ("toothThinning", 0.51)] {
+                                               ("profileShift", NSNull()), ("profileShift", 0.51), ("phase", 7), ("toothThinning", 0.51)] {
             var invalid = record
             invalid[field] = value
             let data = try JSONSerialization.data(withJSONObject: invalid)
@@ -366,7 +417,8 @@ final class SpurGearTests: XCTestCase {
 
     func testSpurGearFlanksMatchTheInvoluteThroughThePitchPoint() throws {
         let alpha = Double.pi / 9
-        for teeth in SpurGearParameters.teethRange {
+        // The standard 20° zero-shift tooth avoids undercut from 18 teeth up.
+        for teeth in 18...SpurGearParameters.teethRange.upperBound {
             let gear = try SpurGearParameters(teeth: teeth, module: 5, faceWidth: 8)
             let outline = try gear.profile(id: CADID()).entities.map(\.curve)
             let pitch = gear.pitchDiameter / 2, base = pitch * cos(alpha)
@@ -418,6 +470,8 @@ final class SpurGearTests: XCTestCase {
         // At 41 teeth the root is just below the base circle. At 42 the involute
         // starts directly on the root and no radial extensions are present.
         let cases = [
+            try SpurGearParameters(teeth: 12, module: 2, faceWidth: 4, boreDiameter: 6, profileShift: 0.35),
+            try SpurGearParameters(teeth: 36, module: 2, faceWidth: 4, profileShift: -0.35),
             try SpurGearParameters(teeth: 18, module: 0.5, faceWidth: 0.1, boreDiameter: 2),
             try SpurGearParameters(teeth: 26, module: 5, faceWidth: 4, toothThinning: 1.25, pressureAngleRadians: 25 * .pi / 180),
             try SpurGearParameters(teeth: 41, module: 0.5, faceWidth: 4),
@@ -451,7 +505,8 @@ final class SpurGearTests: XCTestCase {
         let base = gear.pitchDiameter / 2 * cos(alpha)
         let root = gear.rootDiameter / 2, tip = gear.tipDiameter / 2
         let sign = gear.isInternal ? -1.0 : 1.0
-        let half = Double.pi / (2 * count) - gear.toothThinning / gear.pitchDiameter + sign * (tan(alpha) - alpha)
+        let half = (Double.pi / 2 + 2 * gear.profileShift * tan(alpha)) / count
+            - gear.toothThinning / gear.pitchDiameter + sign * (tan(alpha) - alpha)
         let lo = sqrt(max(0, pow(min(root, tip) / base, 2) - 1))
         let hi = sqrt(pow(max(root, tip) / base, 2) - 1)
         func integral(_ t: Double) -> Double { 2 * t * t * t / 3 - (1 + t * t) * atan(t) + t }
@@ -488,7 +543,7 @@ extension SpurGearTests {
         let gear = try XCTUnwrap(doc.selectedRecord)
         let body = try doc.firstBody()
         XCTAssertEqual(InlineSolidDimension.fields(of: gear.parameters).map { $0.0 },
-                       [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase, .gearPressure])
+                       [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase, .gearPressure, .gearProfileShift])
         XCTAssertEqual(Set(gear.expressions.map(\.field)), [.gearTeeth, .amount])
         doc.editFeature(gear.id)
         XCTAssertEqual(doc.command?.gearTeeth, "tooth_count")
