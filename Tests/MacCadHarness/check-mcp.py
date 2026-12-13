@@ -1847,8 +1847,24 @@ def check_punch_grids(client, scratch):
     edit("set_parameters", parameters=parameters(13))
     assert math.isclose(table()[2]["along"], 21) and math.isclose(table()[2]["across"], 22)
     assert [item["id"] for item in table()] == [item["id"] for item in ring]
+    for bad in [0, 361, -361, "span", "0 deg"]:
+        change(dict(ref, ring=dict(circle, sweepDegrees=bad)), "failed")
+    def sweep(degrees):
+        edit("set_parameters", parameters=parameters(13) + [
+            dict(name="travel", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))])
+    sweep(180)
+    change(dict(ref, ring=dict(circle, count=3, sweepDegrees="travel")))
+    for angle, xy in [(180, (21, 8)), (-180, (7, 22))]:
+        if angle < 0:
+            sweep(angle)
+        arc = table()
+        assert math.isclose(arc[0]["ring"]["sweepDegrees"], angle)
+        assert [item["id"] for item in arc[:3]] == [item["id"] for item in ring[:3]]
+        assert math.dist((arc[1]["along"], arc[1]["across"]), xy) < 1e-7
+        assert math.dist((arc[2]["along"], arc[2]["across"]), (21, 22)) < 1e-7
     change(dict(ref, grid=dict(columns=2, rows=1, alongPitch=12)))
-    assert "punchCenter" not in json.dumps(call("get_model")["manifest"])
+    manifest = json.dumps(call("get_model")["manifest"])
+    assert "punchCenter" not in manifest and "punchSweep" not in manifest
     assert table()[0]["id"] == key and len(table()) == 3
     call("save_document", path=str(scratch / "Grid edits.maccad"))
     call("close_document")

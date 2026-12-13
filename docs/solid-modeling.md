@@ -506,9 +506,13 @@ Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent 
 
 1. In **Sheet Metal → Punches…**, add one round hole, slot or rounded window. Set the first opening’s **Along** and **Across** positions.
 2. Choose **Repeat… → Ring**. Set **Center along** from the start of the same run and **Center across** from the sheet edge. Both accept formulas. The first opening defines the starting angle and distance from that center.
-3. Set **Openings** to the total for one full turn, including the first. Slots and windows keep their orientation. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
+3. Set **Openings** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows keep their orientation. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
 
 The [Selene fan guard](../Examples/README.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
+
+### Space punches along an arc
+
+In [Lacerta](../Examples/README.md#69-lacerta-monitor-console), each dial has 19 holes around a 33 mm radius. A −270° sweep gives 18 clockwise steps of 15°. Change `dial_arc` to −180° to get 10° steps. The first hole stays fixed. Set a smaller diameter or use fewer copies if adjacent holes overlap.
 
 ### Punch slots in a folded sheet
 

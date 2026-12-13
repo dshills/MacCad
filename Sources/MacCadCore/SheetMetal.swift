@@ -35,21 +35,29 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
 
-        /// One full turn around a point on the same flat run. The authored
+        /// A signed arc around a point on the same flat run. The authored
         /// punch sets the radius and starting angle. Shapes stay parallel.
         public struct Ring: Equatable, Codable, Sendable {
             public let count: Int
             public let centerAlong, centerAcross: Double
 
-            public init(count: Int, centerAlong: Double, centerAcross: Double) {
+            /// Older full rings omit the sweep. Partial arcs include both endpoints.
+            public let sweepDegrees: Double?
+            public var sweep: Double { sweepDegrees ?? 360 }
+
+            public init(count: Int, centerAlong: Double, centerAcross: Double, sweepDegrees: Double = 360) {
+                // Snap roundoff from parameter expressions at a complete turn.
+                let degrees = abs(abs(sweepDegrees) - 360) <= 1e-10 ? copysign(360, sweepDegrees) : sweepDegrees
+                self.sweepDegrees = degrees == 360 ? nil : degrees
                 self.count = count
                 self.centerAlong = centerAlong
                 self.centerAcross = centerAcross
             }
 
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross"])
-                try self.init(count: c.get("count"), centerAlong: c.get("centerAlong"), centerAcross: c.get("centerAcross"))
+                let c = try decoder.wireContainer(requiring: ["count", "centerAlong", "centerAcross", "sweepDegrees"])
+                try self.init(count: c.get("count"), centerAlong: c.get("centerAlong"), centerAcross: c.get("centerAcross"),
+                              sweepDegrees: c.getPresent("sweepDegrees") ?? 360)
             }
         }
 
@@ -148,13 +156,17 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                       ring.centerAlong.isFinite, ring.centerAcross.isFinite else {
                     throw ModelInputError("Use a ring of 2 to 64 openings or a grid. Keep the entire sheet within 64 openings.", fields: .profile)
                 }
+                guard ring.sweep != 0, abs(ring.sweep) <= 360 else {
+                    throw ModelInputError("Enter a nonzero punch sweep from −360° to 360°.", fields: .punchSweep(seed.id))
+                }
                 let x = seed.along - ring.centerAlong, y = seed.across - ring.centerAcross
                 guard hypot(x, y) > 0 else {
                     throw ModelInputError("Move the first punch away from the center of the ring.", fields: .profile)
                 }
                 cuts.append(seed)
+                let intervals = abs(ring.sweep) == 360 ? ring.count : ring.count - 1
                 for i in 1..<ring.count {
-                    let angle = 2 * Double.pi * Double(i) / Double(ring.count)
+                    let angle = (ring.sweep / 180) * Double.pi * Double(i) / Double(intervals)
                     let c = cos(angle), s = sin(angle)
                     cuts.append(seed.copy(id: CADID.derived(from: "sheet/ring/\(seed.id)/\(i)"),
                                           along: ring.centerAlong + x * c - y * s,

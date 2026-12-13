@@ -18,7 +18,7 @@ extension MacCadMCP {
                             "kind": punchKind, "centerDistance": sheetDimension,
                             "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Each bend edit can set degrees, insideRadius or useDefaultRadius true. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Edit a pattern by seedID. Omit grid and ring to retain it. Supply a replacement grid or ring. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Each bend edit can set degrees, insideRadius or useDefaultRadius true. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Edit a pattern by seedID. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
                      "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -68,7 +68,9 @@ extension MacCadMCP {
                 row["seedID"] = seedID.description
                 row["instance"] = index + 1
                 if index == 0 {
-                    row["ring"] = ["count": pattern.count, "centerAlong": pattern.centerAlong, "centerAcross": pattern.centerAcross] as Object
+                    var definition: Object = ["count": pattern.count, "centerAlong": pattern.centerAlong, "centerAcross": pattern.centerAcross]
+                    definition["sweepDegrees"] = pattern.sweepDegrees
+                    row["ring"] = definition
                 }
                 index += 1
                 if index == pattern.count { ring = nil }
@@ -92,13 +94,16 @@ extension MacCadMCP {
                 "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
     }
 
-    private func punchRing(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field) throws -> Double) throws
+    private func punchRing(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field, ParameterKind) throws -> Double) throws
         -> SheetMetalParameters.Punch.Ring {
-        guard let item = raw as? Object, item.count == 3, let x = item["centerAlong"], let y = item["centerAcross"] else {
+        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["centerAlong", "centerAcross", "count", "sweepDegrees"]),
+              let x = item["centerAlong"], let y = item["centerAcross"] else {
             throw MCPFailure("Supply count, centerAlong and centerAcross for a punch ring.")
         }
         return try .init(count: Arguments(values: item).required("count"),
-                         centerAlong: dimension(x, .punchCenterAlong(id)), centerAcross: dimension(y, .punchCenterAcross(id)))
+                         centerAlong: dimension(x, .punchCenterAlong(id), .length),
+                         centerAcross: dimension(y, .punchCenterAcross(id), .length),
+                         sweepDegrees: item["sweepDegrees"].map { try dimension($0, .punchSweep(id), .angle) } ?? 360)
     }
 
     private func punchGrid(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field) throws -> Double) throws
@@ -147,7 +152,7 @@ extension MacCadMCP {
             let id = CADID()
             guard item["grid"] == nil || item["ring"] == nil else { throw MCPFailure("Choose a grid or a ring.") }
             let ring = try item["ring"].map { raw in
-                try punchRing(raw, id: id) { try dimension($0, $1) }
+                try punchRing(raw, id: id) { try dimension($0, $1, $2) }
             }
             let grid = try item["grid"].flatMap { raw in
                 try punchGrid(raw, id: id) { try dimension($0, $1) }
@@ -242,7 +247,7 @@ extension MacCadMCP {
                     let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID),
                                                                 .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID),
                                                                 .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID),
-                                                                .punchCenterAlong(punchID), .punchCenterAcross(punchID)]
+                                                                .punchCenterAlong(punchID), .punchCenterAcross(punchID), .punchSweep(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
                     continue
                 }
@@ -276,14 +281,14 @@ extension MacCadMCP {
                 guard row.values["grid"] == nil || row.values["ring"] == nil else { throw MCPFailure("Choose a grid or a ring.") }
                 let patternFields: Set<ModelInputError.Field> = [
                     .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID),
-                    .punchCenterAlong(punchID), .punchCenterAcross(punchID)
+                    .punchCenterAlong(punchID), .punchCenterAcross(punchID), .punchSweep(punchID)
                 ]
                 expressions.removeAll { patternFields.contains($0.field) }
                 grid = try row.values["grid"].flatMap { raw in
                     try punchGrid(raw, id: punchID) { try dimension($0, $1, nil) }
                 }
                 ring = try row.values["ring"].map { raw in
-                    try punchRing(raw, id: punchID) { try dimension($0, $1, nil) }
+                    try punchRing(raw, id: punchID) { try dimension($0, $1, nil, $2) }
                 }
             }
             let punch = try SheetMetalParameters.Punch(id: punchID, run: run,

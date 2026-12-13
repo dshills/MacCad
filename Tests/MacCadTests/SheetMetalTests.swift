@@ -272,6 +272,35 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertNil(single.cutouts[0].ring)
     }
 
+    func testSignedPunchArcsIncludeEndpointsAndKeepFullRingIdentity() throws {
+        let seed = CADID()
+        func arc(_ degrees: Double) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                runs: [15, 60], bendDegrees: [90], punches: [
+                    .init(id: seed, run: 2, along: 45, across: 30, diameter: 4,
+                          ring: .init(count: 3, centerAlong: 30, centerAcross: 30, sweepDegrees: degrees))])
+        }
+        let upper = try arc(180), lower = try arc(-180)
+        XCTAssertEqual(upper.cutouts.map { $0.along.rounded() }, [45, 30, 15])
+        XCTAssertEqual(upper.cutouts.map { $0.across.rounded() }, [30, 45, 30])
+        XCTAssertEqual(lower.cutouts.map { $0.across.rounded() }, [30, 15, 30])
+        XCTAssertEqual(upper.cutouts.map(\.id), lower.cutouts.map(\.id))
+        let full = try arc(-360)
+        XCTAssertEqual(full.cutouts[1].along, 22.5, accuracy: 1e-8)
+        XCTAssertEqual(full.cutouts[2].across, 30 + 7.5 * sqrt(3), accuracy: 1e-8)
+        var draft = SheetMetalDraft(full, unit: .inch)
+        draft.punches[0].sweep = "-180"
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .inch), lower)
+        let encoded = try JSONEncoder().encode(upper)
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: encoded), upper)
+        let original = try JSONEncoder().encode(arc(360))
+        XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("sweepDegrees"))
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: original), try arc(360))
+        for bad in [0, -361, 361, 0.1, 359.99, .nan, .infinity] {
+            XCTAssertThrowsError(try arc(bad))
+        }
+    }
+
     func testSheetRingRejectsInvalidCountsAndCopiesOutsideTheStock() throws {
         func ring(_ count: Int, _ center: Double, grid: SheetMetalParameters.Punch.Grid? = nil) throws -> SheetMetalParameters {
             try .init(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [60], bendDegrees: [],

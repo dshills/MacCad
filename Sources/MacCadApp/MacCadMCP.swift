@@ -19,7 +19,8 @@ struct MacCadMCP {
     static let strings: Object = ["type": "array", "items": string]
     static let sheetDimension: Object = ["type": ["number", "string"]]
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "window"])
-    static let punchRing = modelingObject(["count": integer, "centerAlong": sheetDimension, "centerAcross": sheetDimension],
+    static let punchRing = modelingObject(["count": integer, "centerAlong": sheetDimension, "centerAcross": sheetDimension,
+                                          "sweepDegrees": sheetDimension],
                                           requiring: ["count", "centerAlong", "centerAcross"])
     static let punchGrid = modelingObject(["columns": integer, "rows": integer, "alongPitch": sheetDimension,
                                            "acrossPitch": sheetDimension, "rowOffset": sheetDimension], requiring: ["columns", "rows"])
@@ -128,7 +129,7 @@ struct MacCadMCP {
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
               "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]), "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
-        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Optional bendRadii rows override insideRadius by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Repeat with grid columns along the run and rows across it, including the first punch. Specify alongPitch and acrossPitch only for repeated axes, rowOffset for staggered rows. Alternatively set ring with count, centerAlong and centerAcross for a full turn of parallel punches. Limit 64 openings. Returns flat length, width and bend stations in mm.",
+        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Optional bendRadii rows override insideRadius by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Repeat with grid columns along the run and rows across it, including the first punch. Specify alongPitch and acrossPitch only for repeated axes, rowOffset for staggered rows. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Copies stay parallel. Limit 64 openings. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
               "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
               "bendRadii": ["type": "array", "maxItems": SheetMetalParameters.maxBends,

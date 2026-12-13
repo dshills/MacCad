@@ -29,7 +29,7 @@ struct SheetMetalDraft: Equatable {
         var alongPitch, acrossPitch, rowOffset: String
         var circular: Bool
         var instances: Int
-        var centerAlong, centerAcross: String
+        var centerAlong, centerAcross, sweep: String
         var count: Int { circular ? instances : columns * rows }
         var patternLabel: String {
             if circular { return "Ring \(instances)" }
@@ -45,6 +45,7 @@ struct SheetMetalDraft: Equatable {
             kind = source.kind
             circular = source.ring != nil
             instances = source.ring?.count ?? 4
+            sweep = Dimensions.formatAngle((source.ring?.sweep ?? 360) * .pi / 180)
             centerAlong = source.ring.map { Dimensions.format($0.centerAlong, unit: unit) } ?? ""
             centerAcross = source.ring.map { Dimensions.format($0.centerAcross, unit: unit) } ?? ""
             columns = source.grid?.columns ?? 1
@@ -101,6 +102,8 @@ struct SheetMetalDraft: Equatable {
             switch expression.field {
             case .punchAlongPitch(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].alongPitch = text }
+            case .punchSweep(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].sweep = text }
             case .punchCenterAlong(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].centerAlong = text }
             case .punchCenterAcross(let id):
@@ -183,7 +186,8 @@ struct SheetMetalDraft: Equatable {
             let ring: SheetMetalParameters.Punch.Ring? = !p.circular ? nil : try .init(
                 count: p.instances,
                 centerAlong: read(p.centerAlong, .punchCenterAlong(p.id), .length, p.source.ring?.centerAlong ?? 0),
-                centerAcross: read(p.centerAcross, .punchCenterAcross(p.id), .length, p.source.ring?.centerAcross ?? 0))
+                centerAcross: read(p.centerAcross, .punchCenterAcross(p.id), .length, p.source.ring?.centerAcross ?? 0),
+                sweepDegrees: read(p.sweep, .punchSweep(p.id), .angle, p.source.ring?.sweep ?? 360))
             let grid: SheetMetalParameters.Punch.Grid? = p.circular || p.count == 1 ? nil : try .init(
                 columns: p.columns, rows: p.rows,
                 alongPitch: p.columns > 1 ? read(p.alongPitch, .punchAlongPitch(p.id), .length, p.source.grid?.alongPitch ?? 0) : nil,
@@ -397,7 +401,7 @@ struct SheetMetalEditor: View {
                     }.disabled(p.count == 1)
                 }
                 if p.circular {
-                    Text("The first punch sets the radius and start angle. Copies stay parallel around the full circle.")
+                    Text("The first punch sets the start and radius. Copies stay parallel.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Stepper("Openings  \(p.instances)", value: punch.instances, in: 2...SheetMetalParameters.maxPunches)
@@ -406,6 +410,12 @@ struct SheetMetalEditor: View {
                         entry("Center along", punch.centerAlong)
                         Text("Center across")
                         entry("Center across", punch.centerAcross)
+                    }
+                    HStack {
+                        Text("Sweep (°)")
+                        entry("Punch sweep", punch.sweep).frame(width: 104)
+                        Text("Use 360° for a ring. Shorter arcs include both ends. Negative angles run clockwise.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
                     Text("Counts include the first opening. Set pitch from center to center, in \(unit.rawValue) or by parameter.")

@@ -872,4 +872,14 @@ Change `outer_radius` from **55 mm** to **64 mm**. Only the outer 24 vents move.
 
 Set **Section** to **Y = 0 mm**. The two empty rectangles belong to the same ring-shaped cavity. Change `skin` from **2 mm** to **5 mm**. Each opening in the cut shrinks from **42 × 28 mm** to **36 × 22 mm**. The outside diameter stays at **136 mm** and the center bore stays at **44 mm**.
 
+### 69 Lacerta Monitor Console
+
+[Editable assembly](69%20Lacerta%20Monitor%20Console.maccad) · [Punch arcs](../docs/solid-modeling.md#space-punches-along-an-arc) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| 270° scales | 180° scales |
+| --- | --- |
+| [![Three knurled dials with broad brass scales](screenshots/69-lacerta-wide.png)](screenshots/69-lacerta-wide.png) | [![The same dials with shorter semicircular scales](screenshots/69-lacerta-half.png)](screenshots/69-lacerta-half.png) |
+
+Change `dial_arc` from **−270°** to **−180°**. Each scale keeps 19 holes and its first hole stays fixed. Open **Control deck → Blank Layout…** to see the three new semicircles alongside the unchanged shaft and mounting holes.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

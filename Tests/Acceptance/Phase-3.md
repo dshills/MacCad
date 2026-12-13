@@ -4037,3 +4037,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Open a disposable [Delphinus](../../Examples/README.md#68-delphinus-float-gauge) and inspect **Sealed float**. Check that the editor shows **Sealed cavity** and no opening picker. Change `skin` from 2 to 5 mm. At Y = 0, the float chamber alone should cut 592 then 1,360 mm² of material. Save and reopen the edit.
 - On a fresh 20 × 14 × 8 mm block try a sealed 2 mm outward offset. Expect 24 × 18 × 12 mm overall and the original block as a cavity. An inward wall of 5 mm must fail without modifying the block.
+
+## Signed punch arcs
+
+- On a disposable [Lacerta](../../Examples/README.md#69-lacerta-monitor-console), change `dial_arc` from −270° to −180°. Confirm the three 19-hole scales change from 15° to 10° spacing. Compare all 64 punch IDs and DXF/SVG centers before and after reopening. Confirm material volume stays constant and the deck clears the encoders.

@@ -630,7 +630,8 @@ extension Feature.Parameters {
             }
             for punch in p.punchSeeds {
                 if punch.ring != nil {
-                    fields += [(.punchCenterAlong(punch.id), .length), (.punchCenterAcross(punch.id), .length)]
+                    fields += [(.punchCenterAlong(punch.id), .length), (.punchCenterAcross(punch.id), .length),
+                               (.punchSweep(punch.id), .angle)]
                 }
                 if punch.grid?.alongPitch != nil { fields.append((.punchAlongPitch(punch.id), .length)) }
                 if punch.grid?.rowOffset != nil { fields.append((.punchRowOffset(punch.id), .length)) }
@@ -857,7 +858,8 @@ extension Feature.Parameters {
                                            }, ring: punch.ring.map { ring in
                                                .init(count: ring.count,
                                                      centerAlong: value(.punchCenterAlong(punch.id), ring.centerAlong),
-                                                     centerAcross: value(.punchCenterAcross(punch.id), ring.centerAcross))
+                                                     centerAcross: value(.punchCenterAcross(punch.id), ring.centerAcross),
+                                                     sweepDegrees: values[.punchSweep(punch.id)].map { $0 * (180 / .pi) } ?? ring.sweep)
                                            })
             }
             let radii = p.bendRadii.enumerated().map { i, radius in
