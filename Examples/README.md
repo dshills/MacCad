@@ -1513,3 +1513,13 @@ Change `skin` from **2 to 5 mm**. Set **Section** to **Y = 0 mm**. In **Measure 
 | [![Small reflected lights along the rim of the dome](screenshots/124-polaris-edge.png)](screenshots/124-polaris-edge.png) | [![Two broad reflections across the upper surface of the same dome](screenshots/124-polaris-crown.png)](screenshots/124-polaris-crown.png) |
 
 Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspection-and-exchange.md#photo-studio), raise **Softbox Lift** from **0° to 85°** and **Softbox Size** from **65% to 135%**. Compare with **Crown highlights**. The camera and light directions match in both views.
+
+### 125 Alcyone Jet Crown
+
+[Editable jet crown](125%20Alcyone%20Jet%20Crown.maccad) · [Stretch a pointed hexagon with two guides](../docs/solid-modeling.md#stretch-a-pointed-hexagon-with-two-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Flare 12 mm | Flare −8 mm |
+| --- | --- |
+| [![Twelve curved copper ducts swell between blue port rings](screenshots/125-alcyone-wide.png)](screenshots/125-alcyone-wide.png) | [![The paired rails pull the middle of each duct inward](screenshots/125-alcyone-narrow.png)](screenshots/125-alcyone-narrow.png) |
+
+Change `flare` from **12 to −8 mm**. At **Z = 40 mm**, the distance between the tips of each hexagon shrinks from **58 to 28 mm**. The two end plates and their ports stay fixed. In **Section**, check that each duct’s wall area falls from **177 to 87 mm²**.

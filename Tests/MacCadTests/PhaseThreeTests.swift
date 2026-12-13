@@ -11129,6 +11129,37 @@ final class PhaseThreeTests: XCTestCase {
         assertSolid(reverse.scene.properties, volume: factor * 2 * (18 + 16), volumeAccuracy: 1e-6)
     }
 
+    func testPairedRailsStretchOnlyTheFlatsOfPointedHexagons() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        let corners = [Point2(10, 0), Point2(6, 3), Point2(-6, 3), Point2(-10, 0), Point2(-6, -3), Point2(6, -3)]
+        let top = plane.offsetAlongNormal(by: 30)
+        let sections = [(CADID(), SketchDraft.polygon(corners), plane),
+                        (CADID(), SketchDraft.polygon(Array(corners.reversed())), top)]
+        func guides(_ width: Double) -> (SketchDraft, SketchFrame) {
+            let right = SketchEntity(.spline(start: Point2(10, 0), control1: Point2(width + 4, 10),
+                                             control2: Point2(width + 4, 20), end: Point2(10, 30)))
+            let left = SketchEntity(.spline(start: Point2(-10, 30), control1: Point2(4 - width, 20),
+                                            control2: Point2(4 - width, 10), end: Point2(-10, 0)))
+            return (SketchDraft(entities: [left, right]), SketchFrame(.xz))
+        }
+        // Each end is a 3-4-5 triangle. The 1 mm inset moves the tips
+        // inward by 5/3 and leaves an area of 56 inside the 96 mm² cap.
+        for hollow in [false, true] {
+            let solid = try await service.loft(sections, id: CADID(), wallThickness: hollow ? 1 : nil, rail: guides(18))
+            let properties = try await service.properties(of: solid)
+            XCTAssertEqual(properties.volume, hollow ? 1680 : 4320, accuracy: 1e-4)
+            let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let middle = try XCTUnwrap(slice)
+            XCTAssertEqual(middle.area, hollow ? 64 : 168, accuracy: 1e-4)
+            XCTAssertEqual(middle.centroid.x, 3, accuracy: 1e-4)
+        }
+        // At mid-height the outside half-width is 4.15. The outer
+        // flats still exist but the two inset tips consume them.
+        try await expectGeometryFailure("The inner flats collapsed between stations.") {
+            _ = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: guides(2.2))
+        } verify: { error in XCTAssertEqual(error.fields, [.path]) }
+    }
+
     func testPairedRailsKeepClippedCornersAndRejectAnInteriorPinch() async throws {
         let service = geometry
         let profile = SketchDraft.polygon([Point2(10, -5), Point2(10, 5), Point2(7, 8), Point2(-7, 8),

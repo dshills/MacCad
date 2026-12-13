@@ -994,9 +994,17 @@ In [Mensa](../Examples/README.md#89-mensa-prism-bank), both end hexagons have a 
 
 ### Vary the width of a clipped rectangle
 
-Draw eight lines for each rectangle, clipping all four corners by the same distance at 45°. Keep the sides parallel to their matches. The cuts can change size from one section to the next. Draw two splines in one sketch through opposite straight-side midpoints, with each pair of controls at the same height. Pick that sketch under **Guide Rail**. The rails set the width and center. The depth and corner cuts interpolate between the sections. Leave enough space for a flat between the inside corners, including at the narrowest point between sketches.
+Draw eight lines for each rectangle. Give all four corner cuts the same horizontal and vertical setbacks. A 6 × 3 mm clip works as well as a 4 × 4 mm clip. Keep the sides parallel to their matches. The cuts can change size from one section to the next. Draw two splines in one sketch through opposite straight-side midpoints, with each pair of controls at the same height. Pick that sketch under **Guide Rail**. The rails set the width and center. The depth and corner cuts interpolate between the sections. Leave enough space for a flat between the inside corners, including at the narrowest point between sketches.
 
 In [Nereid](../Examples/README.md#118-nereid-jet-bank), the inlet measures 20 × 24 mm with 4 mm cuts. The mouth measures 32 × 32 mm with 6 mm cuts. At Z = 48 mm, set `waist` to 52 mm. The outside section measures 52 × 28 mm with 5 mm cuts and a 2 mm wall. A loft made entirely of regular octagons follows the regular polygon rule below.
+
+### Stretch a pointed hexagon with two guides
+
+Use two to eight convex sections with 6 to 16 sides. Make each outline symmetric about the line between the two guide endpoints and about its perpendicular bisector. Leave straight flats parallel to that line at the top and bottom. Keep the corresponding sides parallel from section to section. For a pointed hexagon, connect opposite tips. For flat ends, use the two flat midpoints. For regular polygons, see the next section.
+
+The two guides move the ends of each section independently. Only the two flats between the ends stretch. The slopes and offsets at each end still follow the sections. For a hollow loft, leave enough room for both inside flats, including at the narrowest point between stations.
+
+In [Alcyone](../Examples/README.md#125-alcyone-jet-crown), cut at **Z = 40 mm**. Set `flare` to **−8 mm**. Each opening narrows along its radial axis and keeps the same 12 mm outside depth.
 
 ### Shape a polygon with two guides
 
