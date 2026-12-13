@@ -2059,8 +2059,11 @@ struct WorkspaceView: View {
                     .init("Module", .length(p.module), input: .gearModule),
                     .init("Face Width", .length(p.faceWidth), input: .amount),
                     .init("Bore Diameter", .length(p.boreDiameter), input: .gearBore),
+                    .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
+                    .init("Phase", .angle(p.phase), input: .gearPhase),
                     .init("Pressure Angle", .angle(SpurGearParameters.pressureAngle)),
                     .init("Pitch Diameter", .length(p.pitchDiameter)),
+                    .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
                     .init("Outside Diameter", .length(p.outsideDiameter)),
                     .init("Root Diameter", .length(p.rootDiameter))]
         case .sheetMetal(let p):
@@ -5629,17 +5632,24 @@ private struct ModelingInspectorView: View {
             labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                 .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
             Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+            labeledDimension("Tooth Thinning (\(unit.rawValue))", label: "Tooth thinning", input: .gearThinning, maxWidth: 130)
+                .help("Remove up to 25% of the module. The thinning of both gears adds to the pair’s backlash.")
+            labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
+                .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
+            Text("Thinning removes this much arc from each tooth at the pitch circle. Phase sets the first tooth’s angle from +X.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             Group {
                 LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(SpurGearParameters.pressureAngle))°")
                 if let blank {
                     LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
+                    LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
                     LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
                     LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
                     LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
                 }
             }.font(.caption).monospacedDigit()
-            Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z, with the first tooth pointing along +X.")
+            Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

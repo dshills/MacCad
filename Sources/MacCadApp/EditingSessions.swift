@@ -46,7 +46,7 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore: true
+             .gearModule, .gearBore, .gearThinning, .gearPhase: true
         default: false
         }
     }
@@ -1369,19 +1369,25 @@ struct ModelCommand: Equatable {
     var gearTeeth: String { get { fields[.gearTeeth] } set { fields[.gearTeeth] = newValue } }
     var gearModule: String { get { fields[.gearModule] } set { fields[.gearModule] = newValue } }
     var gearBore: String { get { fields[.gearBore] } set { fields[.gearBore] = newValue } }
+    var gearThinning: String { get { fields[.gearThinning] } set { fields[.gearThinning] = newValue } }
+    var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         gearTeeth = String(parameters?.teeth ?? 24)
         fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
         fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
         fields.setLoaded(parameters?.boreDiameter ?? 10, for: .gearBore, unit: unit)
+        fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
+        fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
     }
 
     func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
         try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
                                module: dimensionValue(.gearModule, unit: unit),
                                faceWidth: dimensionValue(.amount, unit: unit),
-                               boreDiameter: includeBore ? dimensionValue(.gearBore, unit: unit) : 0)
+                               boreDiameter: includeBore ? dimensionValue(.gearBore, unit: unit) : 0,
+                               toothThinning: dimensionValue(.gearThinning, unit: unit),
+                               phase: dimensionValue(.gearPhase, unit: unit))
     }
 
     mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
@@ -2614,7 +2620,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -2759,6 +2765,15 @@ struct ModelNumericInput {
             guard command.kind == .spurGear else { return nil }
             let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
             self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearThinning:
+            guard command.kind == .spurGear else { return nil }
+            let module = try? command.dimensionValue(.gearModule, unit: unit)
+            let range = SpurGearParameters.moduleRange
+            let valid = module.flatMap { range.contains($0) ? $0 : nil } ?? range.upperBound
+            self.init(field, .length, SpurGearParameters.toothThinningRange(module: valid))
+        case .gearPhase:
+            guard command.kind == .spurGear else { return nil }
+            self.init(field, .angle, SpurGearParameters.phaseRange)
         case .nutClearance:
             guard command.kind == .matchingNut else { return nil }
             self.init(field, .length, MatchingNutParameters.clearanceRange)
@@ -2816,7 +2831,7 @@ struct ModelNumericInput {
         case .filletMiddlePercent, .filletStationPercent: return 1
         default: break
         }
-        if field == .nutClearance { return 0.01 }
+        if field == .nutClearance || field == .gearThinning { return 0.01 }
         if field == .threadPitch || field == .fitClearance || field == .gearModule { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
     }

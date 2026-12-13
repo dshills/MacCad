@@ -8,18 +8,30 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let moduleRange = 0.5...5.0
     public static let faceWidthRange = 0.1...1000.0
     public static let pressureAngle: Double = 20 * .pi / 180
+    public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
+
+    public static func toothThinningRange(module: Double) -> ClosedRange<Double> {
+        guard module.isFinite, module > 0 else { return 0...0 }
+        return 0...(module / 4)
+    }
 
     public let teeth: Int
     public let module: Double
     public let faceWidth: Double
     public let boreDiameter: Double
+    /// Total pitch-circle arc length removed per tooth, shared equally by the two flanks.
+    public let toothThinning: Double
+    /// Signed rotation of the first tooth from sketch +X, in radians.
+    public let phase: Double
 
     public var pitchDiameter: Double { module * Double(teeth) }
+    public var pitchToothThickness: Double { Double.pi * module / 2 - toothThinning }
     public var rootDiameter: Double { module * (Double(teeth) - 2.5) }
     public var outsideDiameter: Double { module * (Double(teeth) + 2) }
     public var maximumBoreDiameter: Double { rootDiameter - 0.2 }
 
-    public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0) throws {
+    public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
+                toothThinning: Double = 0, phase: Double = 0) throws {
         guard Self.teethRange.contains(teeth) else {
             throw ModelInputError("Choose 18 to 60 teeth.", fields: .gearTeeth)
         }
@@ -27,6 +39,9 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         self.module = try requireInRange(module, Self.moduleRange, "Enter a module from 0.5 to 5 mm.", fields: .gearModule)
         self.faceWidth = try requireInRange(faceWidth, Self.faceWidthRange, "Enter a face width from 0.1 to 1,000 mm.", fields: .amount)
         self.boreDiameter = boreDiameter
+        self.toothThinning = try requireInRange(toothThinning, Self.toothThinningRange(module: module),
+                                               "Enter tooth thinning from zero to one quarter of the module.", fields: .gearThinning)
+        self.phase = try requireInRange(phase, Self.phaseRange, "Enter a phase from −360° to 360°.", fields: .gearPhase)
         guard boreDiameter == 0 || Curve.supportedRadiusRange.contains(boreDiameter / 2) else {
             throw ModelInputError("Enter a bore diameter of at least 0.002 mm, or zero for a solid gear.", fields: .gearBore)
         }
@@ -36,23 +51,35 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter"])
+        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter", "toothThinning", "phase"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
-                      faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"))
+                      faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
+                      toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0)
     }
 
-    /// Walk the tooth tips counterclockwise, starting with a tooth centered on sketch +X.
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(teeth, forKey: "teeth")
+        try object.encode(module, forKey: "module")
+        try object.encode(faceWidth, forKey: "faceWidth")
+        try object.encode(boreDiameter, forKey: "boreDiameter")
+        if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
+        if phase != 0 { try object.encode(phase, forKey: "phase") }
+    }
+
+    /// Walk the tooth tips counterclockwise, starting with the tooth centered at the phase angle.
     func profile(id: CADID) throws -> SketchDraft {
         let pitch = 2 * Double.pi / Double(teeth)
+        let rotation = phase.remainder(dividingBy: 2 * .pi)
         let root = rootDiameter / 2, tip = outsideDiameter / 2
         let base = pitchDiameter / 2 * cos(Self.pressureAngle)
         func roll(at radius: Double) -> Double {
             sqrt(max(0, (radius - base) * (radius + base))) / base
         }
         let first = roll(at: root), middle = tan(Self.pressureAngle), last = roll(at: tip)
-        // Half of each circular pitch is tooth material. The two pitch points
-        // are interpolation knots, so their spacing is independent of the fit.
-        let halfBase = pitch / 4 + middle - Self.pressureAngle
+        // Rotate each flank by half the pitch-circle thinning divided by the
+        // pitch radius. The pitch points are exact interpolation knots.
+        let halfBase = pitch / 4 - toothThinning / pitchDiameter + middle - Self.pressureAngle
         let halfRoot = halfBase - (first - atan(first))
         let halfTip = halfBase - (last - atan(last))
         let knots = [first, (first + middle) / 2, middle, (middle + last) / 2, last]
@@ -65,7 +92,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         }
         for tooth in 0..<teeth {
             try Task.checkCancellation()
-            let center = Double(tooth) * pitch
+            let center = Double(tooth) * pitch + rotation
             let lower = Point2(cos(center - halfBase), sin(center - halfBase))
             let upper = Point2(cos(center + halfBase), sin(center + halfBase))
             if root < base { add(.line(root * lower, base * lower), "\(tooth)/lower/root") }

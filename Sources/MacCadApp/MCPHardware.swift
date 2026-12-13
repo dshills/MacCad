@@ -17,26 +17,34 @@ extension MacCadMCP {
     }
 
     private static let gearFields: [String: ModelInputError.Field] = [
-        "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore
+        "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
+        "toothThinning": .gearThinning, "phaseDegrees": .gearPhase
     ]
 
     static var spurGearTool: Tool {
         let teeth = SpurGearParameters.teethRange
         let module = SpurGearParameters.moduleRange
         let width = SpurGearParameters.faceWidthRange
-        return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, first tooth on +X and face width along +Z. Use mm for module, faceWidth and boreDiameter. A zero or omitted bore gives a solid center. A bore must be at least 0.002 mm and leave 0.1 mm radially below the roots. Supply replace with an enabled gear feature ID and the full definition to edit. Resend formulas to keep them, or send an empty formulas object to clear them. The nominal profile uses fitted involute flanks, simple roots and no backlash allowance.",
+        let thinning = SpurGearParameters.toothThinningRange(module: module.upperBound)
+        let phase = SpurGearParameters.phaseRange
+        return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, width along +Z. Use mm for module, faceWidth and boreDiameter. A zero or omitted bore gives a solid center. A bore must be at least 0.002 mm and leave 0.1 mm radially below the roots. Optional toothThinning reduces total tooth thickness at pitch in mm by up to one quarter of the module. Optional phaseDegrees turns the first tooth counterclockwise from +X about +Z. Both default to zero. Supply replace with an enabled gear feature ID and the full definition to edit. Resend formulas to keep them, or send an empty formulas object to clear them.",
                     ["revision": integer, "name": string, "componentID": string, "replace": string,
                      "teeth": ["type": "integer", "minimum": teeth.lowerBound, "maximum": teeth.upperBound] as Object,
                      "module": ["type": "number", "minimum": module.lowerBound, "maximum": module.upperBound] as Object,
                      "faceWidth": ["type": "number", "minimum": width.lowerBound, "maximum": width.upperBound] as Object,
                      "boreDiameter": ["type": "number", "minimum": 0] as Object,
+                     "toothThinning": ["type": "number", "minimum": thinning.lowerBound, "maximum": thinning.upperBound] as Object,
+                     "phaseDegrees": ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
+                                      "maximum": phase.upperBound * 180 / .pi] as Object,
                      "formulas": modelingObject(gearFields.mapValues { _ in string }, requiring: [])],
                     requiring: ["revision", "teeth", "module", "faceWidth"])
     }
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        let phase: Double = try args.optional("phaseDegrees") ?? 0
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
-                                          faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0)
+                                          faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
+                                          toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180)
         var feature: Feature
         if let id: CADID = try args.optional("replace") {
             guard args.values["componentID"] == nil, let prior = part.package.manifest.features.first(where: { $0.id == id }),

@@ -6,6 +6,90 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testSpurGearThinningAndPhaseKeepLegacyRecordsAndRejectInvalidValues() throws {
+        let legacy = Data(#"{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10}"#.utf8)
+        let decoder = JSONDecoder(), encoder = JSONEncoder()
+        let standard = try decoder.decode(SpurGearParameters.self, from: legacy)
+        XCTAssertEqual(standard.phase, 0)
+        XCTAssertEqual(standard.toothThinning, 0)
+        XCTAssertEqual(standard.pitchToothThickness, .pi, accuracy: 1e-12)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(standard)) as? [String: Any])
+        XCTAssertEqual(Set(record.keys), ["teeth", "module", "faceWidth", "boreDiameter"])
+        let adjusted = try SpurGearParameters(teeth: 24, module: 2, faceWidth: 8, boreDiameter: 10,
+                                              toothThinning: 0.25, phase: -.pi / 3)
+        XCTAssertEqual(try decoder.decode(SpurGearParameters.self, from: encoder.encode(adjusted)), adjusted)
+        XCTAssertEqual(adjusted.pitchToothThickness, .pi - 0.25, accuracy: 1e-12)
+        for (field, value): (String, Any) in [("phase", NSNull()), ("toothThinning", NSNull()),
+                                               ("phase", 7), ("toothThinning", 0.51)] {
+            var invalid = record
+            invalid[field] = value
+            let data = try JSONSerialization.data(withJSONObject: invalid)
+            XCTAssertThrowsError(try decoder.decode(SpurGearParameters.self, from: data))
+        }
+        for thinning in [-0.01, 0.125.nextUp, Double.nan] {
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 18, module: 0.5, faceWidth: 1, toothThinning: thinning)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.gearThinning])
+            }
+        }
+        for phase in [(-2 * Double.pi).nextDown, (2 * Double.pi).nextUp, Double.infinity] {
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 18, module: 0.5, faceWidth: 1, phase: phase)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.gearPhase])
+            }
+        }
+    }
+
+    func testSpurGearMaximumThinningKeepsBothPitchPointsCenteredOnPhase() throws {
+        let id = CADID()
+        let cases: [(Int, Double, Double)] = [(18, 0.5, -0.32), (41, 5, .pi), (42, 0.5, -.pi), (60, 5, 1.72)]
+        for (teeth, module, phase) in cases {
+            let thinning = module * 0.25
+            let standard = try SpurGearParameters(teeth: teeth, module: module, faceWidth: 4)
+            let gear = try SpurGearParameters(teeth: teeth, module: module, faceWidth: 4,
+                                              toothThinning: thinning, phase: phase)
+            let profile = try gear.profile(id: id).entities
+            XCTAssertEqual(profile.map(\.id), try standard.profile(id: id).entities.map(\.id))
+            let radius = standard.pitchDiameter / 2
+            let halfThickness = (Double.pi * module / 2 - thinning) / 2
+            let flank = profile.filter { $0.curve.kind == .spline }
+            guard flank.count == 8 * teeth else { return XCTFail("Expected two complete flanks per tooth.") }
+            let pitchPoints = [try XCTUnwrap(flank[1].curve.point(.end)), try XCTUnwrap(flank[6].curve.point(.start))]
+            for (point, side) in zip(pitchPoints, [-1.0, 1.0]) {
+                let angle = phase + side * halfThickness / radius
+                assertDistance(point, radius * Point2(cos(angle), sin(angle)), accuracy: 1e-10)
+            }
+            for i in profile.indices {
+                let curve = profile[i].curve
+                if case .arc(_, let r, _, let sweep) = curve { XCTAssertGreaterThan(r * sweep, 0.001) }
+                let next = profile[(i + 1) % profile.count].curve
+                assertDistance(try XCTUnwrap(curve.point(.end)), try XCTUnwrap(next.point(.start)), accuracy: 1e-10)
+            }
+        }
+        let baseline = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 1).profile(id: id)
+        for phase in [-2 * Double.pi, 2 * Double.pi] {
+            let turned = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 1, phase: phase)
+            XCTAssertEqual(try turned.profile(id: id).entities, baseline.entities)
+        }
+    }
+
+    func testSpurGearThinningRemovesAnExactAngularStripFromEachTooth() async throws {
+        let service = geometry
+        func solid(_ gear: SpurGearParameters) async throws -> SolidProperties {
+            let parts = try await service.extrude(gear.profile(id: CADID()), frame: SketchFrame(.xy), distance: gear.faceWidth)
+            XCTAssertEqual(parts.count, 1)
+            return try await service.properties(of: XCTUnwrap(parts.first?.solid))
+        }
+        let standard = try SpurGearParameters(teeth: 18, module: 2, faceWidth: 4, boreDiameter: 8)
+        let adjusted = try SpurGearParameters(teeth: 18, module: 2, faceWidth: 4, boreDiameter: 8,
+                                              toothThinning: 0.5, phase: .pi / 18)
+        let before = try await solid(standard), after = try await solid(adjusted)
+        let root = standard.rootDiameter / 2, tip = standard.outsideDiameter / 2
+        // At every radius, each flank rotates inward by thinning / pitch diameter.
+        let strip = (tip * tip - root * root) * adjusted.toothThinning / adjusted.pitchDiameter
+        XCTAssertEqual(before.volume - after.volume, strip * Double(standard.teeth) * standard.faceWidth, accuracy: 1e-4)
+        XCTAssertEqual(before.maximum.x, tip, accuracy: 1e-5)
+        XCTAssertLessThan(after.maximum.x, tip - 0.01, "A half-pitch rotation places a gap on +X.")
+    }
+
     func testSpurGearDimensionsAndWireValidation() throws {
         let gear = try SpurGearParameters(teeth: 24, module: 2, faceWidth: 8, boreDiameter: 10)
         XCTAssertEqual(gear.pitchDiameter, 48)
@@ -155,7 +239,7 @@ extension SpurGearTests {
         await doc.changeAndApply { $0.gearBore = "10" }
         let gear = try XCTUnwrap(doc.selectedRecord)
         let body = try doc.firstBody()
-        XCTAssertEqual(InlineSolidDimension.fields(of: gear.parameters).map { $0.0 }, [.gearTeeth, .gearModule, .amount, .gearBore])
+        XCTAssertEqual(InlineSolidDimension.fields(of: gear.parameters).map { $0.0 }, [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase])
         XCTAssertEqual(Set(gear.expressions.map(\.field)), [.gearTeeth, .amount])
         doc.editFeature(gear.id)
         XCTAssertEqual(doc.command?.gearTeeth, "tooth_count")
@@ -193,5 +277,25 @@ extension SpurGearTests {
         let bored = try firstBody(in: destination)
         XCTAssertEqual(bored.id, saved.id)
         XCTAssertEqual(body.scene.properties.volume - bored.scene.properties.volume, 36 * .pi, accuracy: 1e-4)
+    }
+}
+
+extension SpurGearTests {
+    func testSpurGearFitExpressionsUseTheResolvedModuleAndPreserveUnboundPhase() throws {
+        let raw = Feature.Parameters.spurGear(try .init(teeth: 20, module: 1, faceWidth: 9, phase: 0.4))
+        let size = FeatureExpression(field: .gearModule, formula: try .init("size", unit: .mm))
+        let fit = FeatureExpression(field: .gearThinning, formula: try .init("0.45 mm", unit: .mm))
+        let clock = FeatureExpression(field: .gearPhase, formula: try .init("10 deg - 2 * input", unit: .mm))
+        let vars: [String: ParameterValue] = ["size": .init(kind: .length, value: 2), "input": .init(kind: .angle, value: .pi / 6)]
+        guard case .spurGear(let wheel) = try raw.resolving([fit, size], parameters: vars),
+              case .spurGear(let pinion) = try raw.resolving([clock, size, fit], parameters: vars)
+        else { return XCTFail("Gear definition changed kind") }
+        XCTAssertEqual(wheel.phase, 0.4)
+        XCTAssertEqual(pinion.phase, -50 * .pi / 180, accuracy: 1e-12)
+        XCTAssertEqual(pinion.pitchToothThickness, .pi - 0.45, accuracy: 1e-12)
+        XCTAssertThrowsError(try raw.resolving([fit], parameters: vars)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.gearThinning])
+        }
+        XCTAssertThrowsError(try raw.resolving([clock], parameters: ["input": .init(kind: .length, value: 1)]))
     }
 }

@@ -9,7 +9,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist, fitClearance
         case threadDiameter, threadPitch, threadLength, threadStartOffset, leadStarts, nutClearance
         case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, endOffset, reverseDistance, extrudeDraftAngle
-        case gearTeeth, gearModule, gearBore
+        case gearTeeth, gearModule, gearBore, gearThinning, gearPhase
         case filletMiddleRadius, filletMiddlePercent, filletStationRadius(Int), filletStationPercent(Int)
 
         // Station zero keeps the field identifiers used by single-station documents.

@@ -1826,6 +1826,9 @@ struct MacCadMCP {
             receipt["boreDiameterMM"] = gear.boreDiameter
             receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
             receipt["pitchDiameterMM"] = gear.pitchDiameter
+            receipt["pitchToothThicknessMM"] = gear.pitchToothThickness
+            receipt["toothThinningMM"] = gear.toothThinning
+            receipt["phaseDegrees"] = gear.phase * 180 / .pi
             receipt["rootDiameterMM"] = gear.rootDiameter
             receipt["outsideDiameterMM"] = gear.outsideDiameter
             receipt["pressureAngleDegrees"] = SpurGearParameters.pressureAngle * 180 / .pi

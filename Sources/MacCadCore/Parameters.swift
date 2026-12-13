@@ -655,7 +655,9 @@ extension Feature.Parameters {
                 if punch.kind == .window || punch.kind.isNotch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
             }
             return fields
-        case .spurGear: return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length), (.gearBore, .length)]
+        case .spurGear:
+            return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
+                    (.gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle)]
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
@@ -910,7 +912,9 @@ extension Feature.Parameters {
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),
-                                                     faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter)))
+                                                     faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter),
+                                                     toothThinning: value(.gearThinning, p.toothThinning),
+                                                     phase: value(.gearPhase, p.phase)))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

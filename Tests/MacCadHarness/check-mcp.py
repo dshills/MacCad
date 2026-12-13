@@ -2799,8 +2799,13 @@ def check_spur_gear(client, scratch):
         return wait_for_plan(client, doc, call(tool, revision=revision, **args), status)
 
     solid = dict(teeth=24, module=2, faceWidth=8)
-    for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"})):
+    for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"}),
+                    dict(toothThinning=0.51), dict(formulas={"phaseDegrees": "-361 deg"})):
         preview("spur_gear", "failed", **dict(solid, **invalid))
+
+    invalid_angle = client.request("tools/call", name="maccad_spur_gear", arguments=dict(
+        solid, document=doc, revision=call("get_model")["document"]["revision"], phaseDegrees=-361))
+    assert invalid_angle["error"]["code"] == -32602, invalid_angle
 
     def shaft(diameter):
         return dict(name="shaft_diameter", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))
@@ -2816,6 +2821,7 @@ def check_spur_gear(client, scratch):
     assert gear["teeth"] == 24 and gear["moduleMM"] == 2 and gear["faceWidthMM"] == 8 and gear["boreDiameterMM"] == 10, gear
     assert gear["pitchDiameterMM"] == 48 and gear["rootDiameterMM"] == 43 and gear["outsideDiameterMM"] == 52, gear
     assert math.isclose(gear["pressureAngleDegrees"], 20) and math.isclose(gear["maximumBoreDiameterMM"], 42.8)
+    assert gear["toothThinningMM"] == gear["phaseDegrees"] == 0 and math.isclose(gear["pitchToothThicknessMM"], math.pi)
     applied = call("apply_plan", planId=plan["planId"])
     (pinion,) = applied["bodies"]
     assert pinion["id"] == gear["bodyID"] and pinion["solidCount"] == 1
@@ -2826,6 +2832,19 @@ def check_spur_gear(client, scratch):
     (opened,) = changed["bodies"]
     assert opened["id"] == pinion["id"]
     assert math.isclose(pinion["volumeMM3"] - opened["volumeMM3"], 8 * math.pi * (6**2 - 5**2), abs_tol=1e-5)
+
+    fit = preview("spur_gear", replace=gear["featureID"], boreDiameter=12, toothThinning=0.05, phaseDegrees=0,
+                  formulas={"toothThinning": "0.1 mm", "phaseDegrees": "-7.5 deg"}, **solid)
+    dimensions = fit["results"][0]
+    assert math.isclose(dimensions["toothThinningMM"], 0.1) and math.isclose(dimensions["phaseDegrees"], -7.5)
+    assert math.isclose(dimensions["pitchToothThicknessMM"], math.pi - 0.1)
+    (thinned,) = fit["bodies"]
+    # Half a tooth pitch puts a gap on +X. Thinning removes a 0.1/24 radian sector from each tooth.
+    assert thinned["id"] == opened["id"] and thinned["maximumMM"][0] < 26
+    removed = 24 * 8 * (26**2 - 21.5**2) / 2 * (0.1 / 24)
+    assert math.isclose(opened["volumeMM3"] - thinned["volumeMM3"], removed, abs_tol=1e-4)
+    call("cancel_plan", planId=fit["planId"])
+
     # Converting to a solid gear requires explicitly clearing the saved bindings.
     preview("spur_gear", "failed", replace=gear["featureID"], **solid)
     proposal = preview("spur_gear", replace=gear["featureID"], formulas={}, **solid)

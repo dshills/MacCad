@@ -225,14 +225,22 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 
 ## Build a spur gear
 
-1. Press **Command-K** and choose **Spur Gear**. The gear starts at the component’s XY origin and grows along +Z. Its first tooth points along +X.
+1. Press **Command-K** and choose **Spur Gear**. The gear starts at the component’s XY origin and grows along +Z. By default its first tooth points along +X.
 2. Choose **Teeth** (18–60) and **Module** (0.5–5 mm). The pitch diameter is the tooth count times the module. The tips add two modules to that diameter and the roots subtract 2.5 modules.
 3. Enter **Face Width** and a **Bore Diameter**. Use zero for a solid center. A bore must leave at least 0.1 mm between its edge and the tooth roots. Check the calculated diameters, then preview and apply.
 4. To position a pair, use the same module for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
 
 [Mizar Spur Drive](../Examples/README.md#142-mizar-spur-drive) places two module 2 mm gears 52.2 mm apart, with the 32-tooth wheel turned 5.625°. Both widths use the same named parameter. Open the [MCP walkthrough](mcp.md#create-and-edit-a-spur-gear) to automate a gear.
 
-The 20° involute flanks use fitted curves with sharp roots. The nominal profile includes no backlash allowance or root fillets. Check clearance through the required travel before relying on a fit.
+The 20° involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
+
+### Set tooth clearance and phase
+
+**Tooth Thinning** removes a length along the pitch circle, half from each flank. The limit is one quarter of the module. At the nominal center distance the two gears’ reductions add to give their nominal circumferential backlash. The shortest distance between surfaces in one pose is a different measurement.
+
+**Phase** rotates the teeth by up to one turn either way about +Z. At 0° the first tooth points along +X. For a pair of external gears, multiply the driver’s angle change by the driver’s tooth count divided by the other gear’s tooth count and reverse the sign. Include the starting alignment in the formula.
+
+In [Procyon Satellite Gears](../Examples/README.md#143-procyon-satellite-gears), the 36-tooth sun uses `sun_angle`. Each 18-tooth satellite uses `10 deg - 2 * sun_angle`. A circular Hole pattern on each gear uses the same expression for its seed angle so the pockets follow the teeth. These parameter edits rebuild a pose. They do not check collisions between poses.
 
 ## Build a lead screw and matching nut
 

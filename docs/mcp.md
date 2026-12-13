@@ -564,11 +564,28 @@ Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diamete
 
 Choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `maximumBoreDiameterMM`, which is 42.8 mm here.
 
-The `formulas` object accepts `teeth` as a unitless whole number and `module`, `faceWidth` and `boreDiameter` as lengths. Keep numeric inputs alongside formulas. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
+The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` and `toothThinning` as lengths, and `phaseDegrees` as an angle. Keep numeric inputs alongside formulas. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
 
-The nominal 20° profile uses fitted involute flanks and simple roots. It includes no backlash allowance. Verify tooth clearance, root geometry and tolerances independently before manufacture.
+#### Fit two spur gears
+
+Use `toothThinning` to reduce the total tooth thickness along the pitch circle in millimeters. Both flanks share the reduction equally. The range is zero to one quarter of the module. Set `phaseDegrees` from −360° to +360° to turn the first tooth from +X. Positive angles turn counterclockwise about +Z. Both settings default to zero.
+
+In a new document, pass these steps to `maccad_preview_plan`. Two identical 24-tooth gears sit 48 mm apart. The second gear turns half a tooth pitch (7.5°) so its gap faces the first gear's tooth.
+
+```json
+[
+  {"command":"maccad_spur_gear","as":"drive",
+   "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"toothThinning":0.1}},
+  {"command":"maccad_spur_gear","as":"mate",
+   "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"toothThinning":0.1,"phaseDegrees":7.5}},
+  {"command":"maccad_move_body","arguments":{"body":"$mate.bodyID","translationMM":[48,0,0]}},
+  {"command":"maccad_check_clearances","arguments":{"bodyIDs":["$drive.bodyID","$mate.bodyID"]}}
+]
+```
+
+Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`. Here the pitch thickness is π − 0.1 ≈ 3.0416 mm per tooth. The two reductions give 0.2 mm of nominal circumferential backlash at the pitch circles. The [clearance check](#check-clearances-between-groups) measures the closest gap in this pose. The 20° model uses fitted involute flanks and simple roots. Verify tooth clearance through rotation, root geometry and tolerances independently before manufacture.
 
 ### Match fasteners and holes
 

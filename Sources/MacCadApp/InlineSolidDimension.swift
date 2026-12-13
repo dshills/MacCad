@@ -45,7 +45,8 @@ struct InlineSolidDimension: Identifiable, Equatable {
         case .fillet(let radius): return [(.amount, "Radius", radius)]
         case .spurGear(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
-                    (.amount, "Face Width", p.faceWidth), (.gearBore, "Bore Diameter", p.boreDiameter)]
+                    (.amount, "Face Width", p.faceWidth), (.gearBore, "Bore Diameter", p.boreDiameter),
+                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase)]
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
             for (index, station) in p.stations.enumerated() {

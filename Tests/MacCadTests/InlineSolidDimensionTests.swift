@@ -6,6 +6,33 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testSpurGearDraftRestoresToothThinningAndPhaseAcrossUnits() throws {
+        let values: [String: ParameterValue] = ["pair_play": .init(kind: .length, value: 0.2),
+                                                 "clocking": .init(kind: .angle, value: -.pi / 12)]
+        var draft = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)
+        draft.loadSpurGear(nil, unit: .mm)
+        draft.gearThinning = "pair_play / 2"
+        draft.gearPhase = "clocking"
+        let feature = try draft.feature(unit: .mm)
+        guard case .spurGear(let gear) = feature.parameters else { return XCTFail("Expected a spur gear.") }
+        let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
+        XCTAssertEqual(try XCTUnwrap(inline[.gearThinning]), 0.1, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(inline[.gearPhase]), -.pi / 12, accuracy: 1e-12)
+
+        var reopened = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
+        reopened.loadSpurGear(gear, unit: .inch)
+        XCTAssertEqual(try reopened.resolvedSpurGear(unit: .inch), gear)
+        reopened = reopened.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(reopened.gearThinning, "pair_play / 2")
+        XCTAssertEqual(reopened.gearPhase, "clocking")
+        XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        reopened.gearModule = "1 mm"
+        let thinning = try XCTUnwrap(ModelNumericInput(.gearThinning, for: reopened, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(thinning.bounds(at: 0.1), 0...0.25)
+        reopened.gearPhase = "-45"
+        XCTAssertEqual(try reopened.resolvedSpurGear(unit: .inch).phase, -.pi / 4, accuracy: 1e-12)
+    }
+
     @MainActor func testSharedParameterAndFeatureFormulaPreviewRebuildDependentSolids() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)

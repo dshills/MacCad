@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Adjust gear clearance | [Turn three satellites together](#143-procyon-satellite-gears) | [Tooth Thinning and Phase](../docs/solid-modeling.md#set-tooth-clearance-and-phase) |
 | Model a spur gear | [Widen a meshing pair](#142-mizar-spur-drive) | [Spur Gear](../docs/solid-modeling.md#build-a-spur-gear) |
 | Center a partial turn | [Widen six curved shoes](#141-deneb-segmented-chuck) | [Symmetric Revolve](../docs/solid-modeling.md#center-a-revolve-on-the-sketch) |
 | Keep both fits fixed | [Change six concentric tube pairs](#140-elara-heat-exchanger) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-path-gets-material) |
@@ -1754,3 +1755,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and edit **Input pinion**. Compare its 20 teeth and 40 mm pitch diameter with the 32 teeth and 64 mm pitch diameter of **Output wheel**.
 2. In **Model → Parameters…**, change `face_width` from **8 to 14 mm**. Both gears grow toward the collars. The two rings of counterbored holes follow the top faces.
 3. Check the clearance between the gears. The nearest tooth gap stays about **0.069 mm** in this position. The example shows a fixed pose.
+
+### 143 Procyon Satellite Gears
+
+[Editable gear set](143%20Procyon%20Satellite%20Gears.maccad) · [Tooth clearance and phase](../docs/solid-modeling.md#set-tooth-clearance-and-phase) · [MCP](../docs/mcp.md#fit-two-spur-gears)
+
+| Sun at 0° | Sun at 15° |
+| --- | --- |
+| [![Three teal satellite gears around a bronze central gear](screenshots/143-procyon.png)](screenshots/143-procyon.png) | [![Central pockets turn counterclockwise and the three smaller patterns turn clockwise](screenshots/143-procyon-turned.png)](screenshots/143-procyon-turned.png) |
+
+1. Open a copy and look down from **Top**. Find the six pockets in the central gear and the three in each satellite.
+2. In **Model → Parameters…**, change `sun_angle` from **0° to 15°** and `flank_trim` from **0.1 to 0.45 mm**. Preview and apply together.
+3. The sun advances 15°. Each satellite turns 30° clockwise about its fixed shaft. Check the sun against each satellite. The closest gaps grow from **0.094 to 0.423 mm** in these two poses.
