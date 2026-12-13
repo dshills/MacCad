@@ -550,4 +550,10 @@ On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid p
 2. Under **Missing Closing Edge**, choose **Preview** and then **Add Missing Closing Edge**. The new straight edge measures **64 mm**. Finish the sketch.
 3. Extrude the closed profile **6 mm** as a **New Body** and apply **Brass**. The link blank spans both seats. Its volume is **11,930.336 mm³**.
 
+#### Bore both ends of the link
+
+[![Finished brass link with two aligned bearing bores](screenshots/45-argo-bores.png)](screenshots/45-argo-bores.png)
+
+Continue with the link blank. Edit **Transfer link** and draw two **5 mm radius** circles at **(−32, 0)** and **(32, 0) mm**. [Constrain](../docs/sketching.md#select-constrain-and-edit-geometry) each circle concentric with its end arc. Give the circles **Equal Radius** and dimension just the left radius. Finish the sketch to reveal two openings aligned with the copper seats. Change that radius to **6 mm**. Both bores grow to **12 mm** across, leaving a visible copper lip inside each one. [Add the bores through MCP](../docs/mcp.md#add-geometry-to-a-saved-sketch).
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -288,6 +288,27 @@ For [Argo Transfer Link](../Examples/README.md#45-argo-transfer-link), pass the 
 
 Review `closingEdge.startMM` and `closingEdge.endMM`. In Argo these are (−32, −12) and (32, −12) in either order. The receipt gives the new line's `entityID` and both coincident `constraintIDs`. To extrude in the same preview, name the edit step `fixed` and use `"sketch":"$fixed"` with `"distance":6` in the following `maccad_extrude` step. Apply or cancel both changes together.
 
+### Add geometry to a saved sketch
+
+Use `addGeometry` in `maccad_edit_sketch_geometry` to add points, lines, circles, arcs or splines to the existing sketch. Each entry in `geometry` uses the same fields as an entity in `maccad_create_sketch_geometry`, including optional `construction`. Give each new entity a unique alias. Later `addConstraint` edits in this call can mix these aliases with persistent IDs from the original sketch.
+
+After [closing and extruding the Argo link](../Examples/README.md#45-argo-transfer-link), read the two arc IDs from **Transfer link** with `maccad_get_model`. Replace the placeholders in this `edits` array. Identify each arc by its center.
+
+```json
+[
+  {"type":"addGeometry","geometry":[
+    {"id":"left","type":"circle","center":[-32,0],"radius":5},
+    {"id":"right","type":"circle","center":[32,0],"radius":5}
+  ]},
+  {"type":"addConstraint","definition":{"id":"leftAxis","type":"concentric","references":[{"entity":"left","role":"entity"},{"entity":"<left arc>","role":"entity"}]}},
+  {"type":"addConstraint","definition":{"id":"rightAxis","type":"concentric","references":[{"entity":"right","role":"entity"},{"entity":"<right arc>","role":"entity"}]}},
+  {"type":"addConstraint","definition":{"id":"pair","type":"equalRadius","references":[{"entity":"left","role":"entity"},{"entity":"right","role":"entity"}]}},
+  {"type":"addConstraint","definition":{"id":"size","type":"radius","references":[{"entity":"left","role":"entity"}]}}
+]
+```
+
+The preview maps aliases to persistent IDs in `entityIDs` and `constraintIDs`. Check the rebuilt link volume of **10,987.858 mm³**. After Apply, use the returned `constraintIDs.size` in a `setDimension` edit with `field` set to `scalar` and `value` set to 6. Both bores enlarge together and the volume falls to **10,573.168 mm³**. [See the result](../Examples/README.md#bore-both-ends-of-the-link).
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

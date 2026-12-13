@@ -60,13 +60,16 @@ extension MacCadMCP {
         return sketch
     }
 
-    static var sketchGeometryTool: Tool {
+    static var sketchEntityDefinition: Object {
         let point: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
-        let entity = modelingObject([
+        return modelingObject([
             "id": string, "type": choice(sketchEntityFields.keys.map(\.rawValue).sorted()), "construction": boolean,
             "position": point, "start": point, "end": point, "center": point, "radius": number,
             "startAngleDegrees": number, "sweepDegrees": number, "control1": point, "control2": point
         ], requiring: ["id", "type"])
+    }
+
+    static var sketchGeometryTool: Tool {
         let angled = modelingObject(["face": faceSelector, "hinge": sketchSubshape, "angleDegrees": number,
                                      "angleFormula": string], requiring: ["face", "hinge", "angleDegrees"])
         let normal = modelingObject(["path": string, "segment": string, "position": choice(SketchPathEndpoint.allCases.map(\.rawValue)),
@@ -76,7 +79,7 @@ extension MacCadMCP {
                     ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
                      "support": faceSelector, "vertices": planeVertices, "offset": number, "offsetFormula": string,
                      "midplane": ["type": "array", "items": faceSelector, "minItems": 2, "maxItems": 2], "angled": angled, "pathNormal": normal,
-                     "boundaryFace": faceSelector, "entities": ["type": "array", "items": entity],
+                     "boundaryFace": faceSelector, "entities": ["type": "array", "items": sketchEntityDefinition],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
     }
 
@@ -186,18 +189,7 @@ extension MacCadMCP {
         guard let entities = try args.array("entities") as? [Object], !entities.isEmpty || args.values["boundaryFace"] != nil else {
             throw MCPFailure("Supply at least one sketch entity.")
         }
-        for entry in entities {
-            try Task.checkCancellation()
-            let entity = Arguments(values: entry)
-            let alias = try sketchAlias(entity, availableIn: entityIDs, subject: "entity")
-            let curve = try sketchCurve(entity, alias: alias)
-            guard curve.isValid(in: space) else {
-                throw MCPFailure("Sketch entity \(alias) is outside the supported geometry range or has degenerate dimensions.")
-            }
-            let stored = SketchEntity(curve, construction: try entity.optional("construction") ?? false)
-            entityIDs[alias] = stored.id
-            draft.entities.append(stored)
-        }
+        try appendSketchEntities(entities, to: &draft, entityIDs: &entityIDs)
         for entry in (args.values["constraints"] == nil ? [] : try args.array("constraints")) {
             try Task.checkCancellation()
             guard let value = entry as? Object else { throw MCPFailure("Each constraint must be an object.") }
@@ -244,6 +236,21 @@ extension MacCadMCP {
                                            worldProjectedEdgeIDs: worldIDs)), inputs: inputs,
                               name: try args.optional("name"), expressions: expressions, componentID: owner)
         return (feature, entityIDs, constraintIDs)
+    }
+
+    func appendSketchEntities(_ entities: [Object], to draft: inout SketchDraft, entityIDs: inout [String: CADID]) throws {
+        for entry in entities {
+            try Task.checkCancellation()
+            let entity = Arguments(values: entry)
+            let alias = try sketchAlias(entity, availableIn: entityIDs, subject: "entity")
+            let curve = try sketchCurve(entity, alias: alias)
+            guard curve.isValid(in: draft.coordinateSpace) else {
+                throw MCPFailure("Sketch entity \(alias) is outside the supported geometry range or has degenerate dimensions.")
+            }
+            let stored = SketchEntity(curve, construction: try entity.optional("construction") ?? false)
+            entityIDs[alias] = stored.id
+            draft.entities.append(stored)
+        }
     }
 
     func sketchAlias(_ args: Arguments, availableIn aliases: [String: CADID], subject: String) throws -> String {

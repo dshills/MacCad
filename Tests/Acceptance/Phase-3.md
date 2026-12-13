@@ -3863,3 +3863,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_closing_edge` over stdio. Reject an extra profile line and an already closed chain. Check the proposed endpoints and cancellation. Apply with an extrusion, then verify Undo, Redo and both coincident constraints after reopening.
 - On a copy of [Argo Transfer Link](../../Examples/README.md#45-argo-transfer-link), close the 64 mm gap between the arc ends. Check a 6 mm extrusion measures 11,930.336 mm³ after reopening.
+
+## Local MCP add geometry
+
+- Run `check_add_geometry` over stdio. Reject duplicate aliases, an invalid radius, an unresolved alias and a missing parameter. Cancel a preview before adding a bore constrained to the original circle. Check body identity, Undo, Redo and reopened geometry after moving the ring 60 mm and enlarging the bore.
+- On a copy of [Argo Transfer Link](../../Examples/README.md#bore-both-ends-of-the-link), add two aligned 10 mm bores and enlarge both with one driving radius. Verify a final volume of 10,573.168 mm³ after reopening.

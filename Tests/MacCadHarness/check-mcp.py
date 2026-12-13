@@ -209,6 +209,7 @@ def check(client, scratch):
     check_sketch_corners(client, scratch)
     check_sketch_spans(client, scratch)
     check_closing_edge(client, scratch)
+    check_add_geometry(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -1263,6 +1264,67 @@ def check_closing_edge(client, scratch):
     sketch = call("get_model")["manifest"]["features"][0]["parameters"]
     assert fixed["entityID"] in {e["id"] for e in sketch["entities"]}
     assert set(fixed["constraintIDs"]) == {r["id"] for r in sketch["constraints"]}
+    call("close_document")
+
+
+def check_add_geometry(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    outline = dict(plane="XY", entities=[dict(id="rim", type="circle", center=[0, 0], radius=20)],
+                   constraints=[dict(id="location", type="fixPoint", references=[dict(entity="rim", role="center")]),
+                                dict(id="size", type="radius", references=[dict(entity="rim", role="entity")])])
+    creation = preview("preview_plan", steps=[
+        {"command": "maccad_create_sketch_geometry", "as": "disc", "arguments": outline},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$disc", distance=5)}])
+    sketch = creation["results"][0]
+    shape = sketch["featureID"]
+    initial = call("apply_plan", planId=creation["planId"])
+    original = call("get_model")
+    bore = dict(type="circle", id="bore", center=[0, 0], radius=6)
+    add = dict(type="addGeometry", geometry=[bore, dict(id="datum", type="point", position=[2, 3], construction=True)])
+    align = dict(type="addConstraint", definition=dict(id="align", type="concentric", references=[
+        dict(entity=sketch["entityIDs"]["rim"], role="entity"), dict(entity="bore", role="entity")]))
+    size = dict(type="addConstraint", definition=dict(id="radius", type="radius", formula="12 mm / 2",
+                                                       references=[dict(entity="bore", role="entity")]))
+    for edits in ([add, add], [dict(add, geometry=[dict(bore, radius=-1)])],
+                  [align], [add, dict(size, definition=dict(size["definition"], formula="unknown_length"))]):
+        preview("edit_sketch_geometry", "failed", sketch=shape, edits=edits)
+    args = dict(sketch=shape, edits=[add, align, size])
+    trial = preview("edit_sketch_geometry", **args)
+    call("cancel_plan", planId=trial["planId"])
+    assert call("get_model") == original
+    ready = preview("edit_sketch_geometry", **args)
+    result = ready["results"][0]
+    assert set(result["entityIDs"]) == {"bore", "datum"}
+    assert set(result["constraintIDs"]) == {"align", "radius"}
+    ring = call("apply_plan", planId=ready["planId"])["bodies"]
+    assert len(ring) == 1 and ring[0]["id"] == initial["bodies"][0]["id"]
+    assert math.isclose(ring[0]["volumeMM3"], 5 * math.pi * (400 - 36))
+    assert edit("history", action="undo")["bodies"] == initial["bodies"]
+    assert edit("history", action="redo")["bodies"] == ring
+    moved = preview("edit_sketch_geometry", sketch=shape, edits=[
+        dict(type="setDimension", constraint=sketch["constraintIDs"]["location"], field="x", value=60),
+        dict(type="setDimension", constraint=result["constraintIDs"]["radius"], field="scalar", value=8)])
+    shifted = call("apply_plan", planId=moved["planId"])["bodies"]
+    assert len(shifted) == 1 and math.isclose(shifted[0]["minimumMM"][0], 40, abs_tol=1e-5)
+    assert math.isclose(shifted[0]["volumeMM3"], 5 * math.pi * (400 - 64))
+    path = str(scratch / "Concentric ring.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    doc = reopened["id"]
+    assert reopened["bodies"] == shifted
+    params = call("get_model")["manifest"]["features"][0]["parameters"]
+    assert {e["id"] for e in params["entities"]} == set(result["entityIDs"].values()) | {sketch["entityIDs"]["rim"]}
     call("close_document")
 
 
@@ -4796,4 +4858,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
