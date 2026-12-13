@@ -194,6 +194,21 @@ Absolute dimensions use millimeters or degrees. A literal replaces the formula o
 
 Use `maccad_plan_status` to review the downstream geometry before Apply. Invalid relations and broken downstream features fail the preview at the edit that caused them. The sketch keeps its feature ID and support. A new constraint's local alias maps to its saved ID in `constraintIDs`.
 
+### Repeat curves in a saved sketch
+
+Use `maccad_edit_sketch_geometry` to add a linked pattern. Select whole source curves. Counts include the original. Each layout field accepts a number or a formula string. Lengths are in millimeters and sweeps are in degrees. For a full turn, MacCad spaces the copies evenly. On a partial turn, the last copy sits at the end of the sweep.
+
+These edits reproduce [Carina](../Examples/README.md#42-carina-index-dial) on two separate sketches. Create the named parameters first. Use the aliases returned by your sketch creation steps.
+
+```json
+[
+  {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$slots","edits":[{"type":"circularPattern","entities":["$slots.entityIDs.l0","$slots.entityIDs.l1","$slots.entityIDs.l2","$slots.entityIDs.l3"],"layout":{"instances":"divisions","centerX":0,"centerY":0,"sweep":360}}]}},
+  {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$ports","edits":[{"type":"rectangularPattern","entities":["$ports.entityIDs.port"],"layout":{"columns":6,"rows":6,"columnSpacing":"grid_pitch","rowSpacing":"grid_pitch"}}]}}
+]
+```
+
+Inspect `patterns` in the result. Each pattern includes `patternID`, `type`, `sourceIDs` and ordered `copyIDs`. To change a layout, use its `patternID` in place of `entities` and supply the complete layout of the same type. Resend any formulas you want to keep. Use `detachPattern` with `patternID` to keep the curves as independent geometry, or `removePattern` to keep only the sources. Review the rebuilt solids before Apply.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

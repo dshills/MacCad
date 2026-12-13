@@ -3805,3 +3805,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_move_bodies` through stdio. Move two blocks about a shared offset pivot and leave the third in place. Check bounds and receipt order. Cancel and verify the model is unchanged. Reject duplicate, stale and invalid moves.
 - Compare one placement in a staged plan. Apply, Undo, Redo and reopen. In `check_fitted_parts`, verify that both ends of a following fit are restricted.
 - In [Rigel](../../Examples/README.md#move-the-sleeve-and-cap-together), rotate the bushing and cap 60° and lift both 30 mm. Verify 11.003 mm flange clearance, contact with the cap and no interference.
+
+## Local MCP sketch patterns
+
+- Run `check_sketch_patterns` through stdio. Mix rectangular and circular patterns in one sketch, extrude and verify volume. Change a named count, resize a grid, compare stable copy identities and cancel. Reject a mismatched ID, nonintegral counts, extra fields, zero pitch and generated sources.
+- Detach the orbit, change its former count and remove the grid. Verify volumes after Undo, Redo and reopening.
+- On a copy of [Carina](../../Examples/README.md#42-carina-index-dial), verify the 748.8 mm³ reduction in brass and the centered 20 mm grid span after reopening.

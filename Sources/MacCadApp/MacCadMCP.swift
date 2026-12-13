@@ -1230,6 +1230,18 @@ struct MacCadMCP {
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
                     result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)
+                    if case .sketch(let parameters) = sketch.feature.parameters {
+                        let draft = parameters.draft
+                        let grids: [Object] = draft.rectangularPatterns.map { pattern in
+                            ["patternID": pattern.id.description, "type": "rectangularPattern",
+                             "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
+                        }
+                        let orbits: [Object] = draft.circularPatterns.map { pattern in
+                            ["patternID": pattern.id.description, "type": "circularPattern",
+                             "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
+                        }
+                        result["patterns"] = grids + orbits
+                    }
                     if !sketch.deletions.isEmpty {
                         result["deletions"] = sketch.deletions.map { deletion in
                             ["entityIDs": deletion.entityIDs.sorted().map(\.description),

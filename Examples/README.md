@@ -456,4 +456,16 @@ Right-click **Radial slots** and choose **Compare Before and After…**. The cut
 
 Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-modeling.md#move-bodies-together) and select **Flanged bushing** and **Indicator cap**. Rotate **60°** around world Z at the origin and translate **+30 mm** in Z. Apply the move. The cap stays seated and the flange stays put. The vertical gap is 11 mm. The closest edges are **11.003 mm** apart because of the 0.25 mm radial clearance. Undo once to reseat the pair. [Repeat through MCP](../docs/mcp.md#move-bodies-together).
 
+### 42 Carina Index Dial
+
+[Editable model](42%20Carina%20Index%20Dial.maccad) · [Sketch patterns](../docs/sketching.md#repeat-curves-in-a-sketch) · [Pattern edits through MCP](../docs/mcp.md#repeat-curves-in-a-saved-sketch)
+
+| 48 divisions · 5 mm pitch | 60 divisions · 4 mm pitch |
+| --- | --- |
+| [![Carina brass index dial and six by six sensor mask](screenshots/42-carina-dial.png)](screenshots/42-carina-dial.png) | [![Finer divisions and a tighter centered grid](screenshots/42-carina-fine.png)](screenshots/42-carina-fine.png) |
+
+1. Edit **Index windows** to see how four lines drive a full circular sketch pattern. In **Reader apertures**, one circle drives the rectangular grid. Each sketch cuts through its own plate.
+2. In **Parameters**, change `divisions` from **48** to **60** and `grid_pitch` from **5 mm** to **4 mm**. The brass disc loses another **748.8 mm³**. The 36 holes stay centered because the first hole’s X and Y coordinates both use `-2.5 * grid_pitch`.
+3. Measure the center spacing between the first and last holes in one row. It drops from **25 mm** to **20 mm**. Undo once to recover the wider spacing and 48 slots.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

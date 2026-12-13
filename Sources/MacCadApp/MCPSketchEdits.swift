@@ -6,6 +6,7 @@ extension MacCadMCP {
     private enum SavedSketchEdit: String, CaseIterable, Decodable {
         case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
         case projectFaceBoundary, replaceFaceBoundary, detachProjections
+        case rectangularPattern, circularPattern, detachPattern, removePattern
 
         var fields: Set<String> {
             switch self {
@@ -14,6 +15,8 @@ extension MacCadMCP {
             case .addConstraint: ["definition"]
             case .removeConstraint: ["constraint"]
             case .deleteEntities, .detachProjections: ["entities"]
+            case .rectangularPattern, .circularPattern: ["entities", "patternID", "layout"]
+            case .detachPattern, .removePattern: ["patternID"]
             case .projectFaceBoundary: ["face", "construction"]
             case .replaceFaceBoundary: ["face", "entities"]
             }
@@ -25,13 +28,16 @@ extension MacCadMCP {
     }
 
     static var sketchEditsTool: Tool {
+        let dimension: Object = ["type": ["number", "string"]]
+        let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { ($0.rawValue, dimension) })
         let edit = modelingObject([
+            "patternID": string, "layout": modelingObject(fields, requiring: []),
             "type": choice(SavedSketchEdit.allCases.map(\.rawValue)), "constraint": string,
             "field": choice(SavedSketchDimension.allCases.map(\.rawValue)), "value": number, "formula": string,
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. Apply or cancel the returned native modeling plan.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Apply or cancel the returned native modeling plan.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
@@ -62,6 +68,8 @@ extension MacCadMCP {
                     throw MCPFailure("Unexpected fields for \(type.rawValue).")
                 }
                 switch type {
+                case .rectangularPattern, .circularPattern, .detachPattern, .removePattern:
+                    draft = try editingPattern(type, change, draft: draft, manifest: part.package.manifest, formulas: &formulas)
                 case .setDimension:
                     let index = try editableConstraint(change, in: draft, projected: projected)
                     try setSketchDimension(change, on: &draft.constraints[index], formulas: &formulas)
@@ -132,6 +140,63 @@ extension MacCadMCP {
                                            usesPlacedFaceSupport: parameters.usesPlacedFaceSupport))
         feature.expressions = savedSketchExpressions(formulas, for: feature)
         return (feature, aliases.filter { remainingConstraints.contains($0.value) }, baseline, deletions)
+    }
+
+    private func editingPattern(_ type: SavedSketchEdit, _ args: Arguments, draft: SketchDraft,
+                                manifest: PartManifest, formulas: inout [SketchDimensionField: ParameterFormula]) throws -> SketchDraft {
+        let prior: CADID? = try args.optional("patternID")
+        let id = prior ?? CADID()
+        let grid = draft.rectangularPatterns.first { $0.id == id }
+        let orbit = draft.circularPatterns.first { $0.id == id }
+        if type == .detachPattern || type == .removePattern {
+            guard grid != nil || orbit != nil else { throw MCPFailure("Choose a current patternID in this sketch.") }
+            for field in SketchPatternDimension.allCases { formulas[.pattern(id, field)] = nil }
+            if type == .removePattern {
+                return try draft.settingSketchPatterns(rectangular: draft.rectangularPatterns.filter { $0.id != id },
+                                                       circular: draft.circularPatterns.filter { $0.id != id }, validatingPlacement: false)
+            }
+            var detached = draft
+            if grid != nil { detached.makeRectangularPatternIndependent(id) }
+            else { detached.makeCircularPatternIndependent(id) }
+            return detached
+        }
+        let rectangular = type == .rectangularPattern
+        let sources: [CADID]
+        if prior != nil {
+            guard args.values["entities"] == nil, let existing = rectangular ? grid?.sourceIDs : orbit?.sourceIDs else {
+                throw MCPFailure("Replace a pattern of the same kind by ID and omit entities.")
+            }
+            sources = existing
+        } else {
+            sources = try args.required("entities")
+        }
+        let fields = rectangular ? SketchPatternDimension.rectangularFields : SketchPatternDimension.circularFields
+        let layout = Arguments(values: try args.object("layout"))
+        guard Set(layout.values.keys) == Set(fields.map(\.rawValue)) else {
+            throw MCPFailure("Supply the complete layout with \(fields.map(\.rawValue).joined(separator: ", ")).")
+        }
+        let parameters = try manifest.parameterResolution().values
+        func value(_ field: SketchPatternDimension) throws -> Double {
+            let key = SketchDimensionField.pattern(id, field)
+            if let source = layout.values[field.rawValue] as? String {
+                let formula = try sketchFormula(source)
+                formulas[key] = formula
+                return try formula.evaluate(as: field.parameterKind, parameters: parameters, namesByID: manifest.parameterNamesByID)
+            }
+            formulas[key] = nil
+            let number: Double = try layout.required(field.rawValue)
+            return field == .sweep ? number * (.pi / 180) : number
+        }
+        func count(_ field: SketchPatternDimension) throws -> Int {
+            guard let count = Int(exactly: try value(field)) else { throw MCPFailure("Use whole numbers for sketch pattern counts.") }
+            return count
+        }
+        if rectangular {
+            return try draft.settingRectangularPattern(.init(id: id, sourceIDs: sources, columns: count(.columns), rows: count(.rows),
+                columnSpacing: value(.columnSpacing), rowSpacing: value(.rowSpacing)))
+        }
+        return try draft.settingCircularPattern(.init(id: id, sourceIDs: sources, count: count(.instances),
+            center: Point2(value(.centerX), value(.centerY)), sweep: value(.sweep)))
     }
 
     private func linkedEntities(_ args: Arguments, in projected: Set<CADID>) throws -> Set<CADID> {
