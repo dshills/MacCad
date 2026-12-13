@@ -1449,3 +1449,13 @@ Change `waist` from **16 to 52 mm**. The ten ducts widen around the center bridg
 | [![A red sight rides over a graduated rule between two rows of triangular edge cuts](screenshots/119-regulus-teeth.png)](screenshots/119-regulus-teeth.png) | [![Top view of the deeper staggered V-notches exposing the orange isolator](screenshots/119-regulus-deep.png)](screenshots/119-regulus-deep.png) |
 
 Change `notch_depth` from **7 to 16 mm** and choose **Top**. All 21 V-notches grow deeper while their mouths stay 14 mm wide. In **Timing rack → Blank Layout…**, select a notch to check the included angle. The linked SVG and DXF show the original 90° cuts.
+
+### 120 Zosma Return Coupling
+
+[Editable coupling](120%20Zosma%20Return%20Coupling.maccad) · [Open a curved elbow](../docs/solid-modeling.md#open-a-curved-elbow) · [MCP](../docs/mcp.md#open-an-elbow-with-shell)
+
+| 2 mm sleeve | 5 mm sleeve from above |
+| --- | --- |
+| [![The orange elbow and two eight-bolt flanges on the Zosma coupling](screenshots/120-zosma-elbow.png)](screenshots/120-zosma-elbow.png) | [![Top view of the thicker sleeve between two dark blue flange assemblies](screenshots/120-zosma-jacket.png)](screenshots/120-zosma-jacket.png) |
+
+Change `jacket` from **2 to 5 mm**. In **Measure → Wall Thickness**, click the orange curve halfway between the collars. The wall reads 5 mm. Open **Section** at **Z = 0 mm** to check that the 16 mm bore still runs through both fittings.

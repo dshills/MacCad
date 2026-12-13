@@ -152,7 +152,7 @@
 struct MCGMesh {
     MCGPoint origin{};
     std::vector<MCGVertex> vertices;
-    std::vector<uint32_t> indices, faceKeys, planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys;
+    std::vector<uint32_t> indices, faceKeys, planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, toroidalFaceKeys;
     std::vector<uint32_t> filletFaceKeys, chamferFaceKeys, edgeDisplayIndices;
     std::vector<uint32_t> taperWallFaceKeys;
     std::vector<MCGPoint> edgePoints, corners;
@@ -1448,6 +1448,7 @@ static MCGStatus tessellateDisplay(const MCGShape &shape, const IMeshTools_Param
             gp_Pln plane;
             if (type == GeomAbs_Cylinder) { mesh->cylindricalFaceKeys.push_back(key); }
             else if (type == GeomAbs_Cone) { mesh->conicalFaceKeys.push_back(key); }
+            else if (type == GeomAbs_Torus) { mesh->toroidalFaceKeys.push_back(key); }
             else if (supportPlaneFromAdaptor(face, surface, type, plane)) { mesh->planarFaceKeys.push_back(key); }
             return status();
         }, limit);
@@ -1602,6 +1603,7 @@ MCGMeshView mcg_mesh_view(const MCGMesh *mesh) {
         mesh->faceKeys.data(), mesh->planarFaceKeys.data(), mesh->planarFaceKeys.size(),
         mesh->cylindricalFaceKeys.data(), mesh->cylindricalFaceKeys.size(),
         mesh->conicalFaceKeys.data(), mesh->conicalFaceKeys.size(),
+        mesh->toroidalFaceKeys.data(), mesh->toroidalFaceKeys.size(),
         mesh->filletFaceKeys.data(), mesh->filletFaceKeys.size(),
         mesh->chamferFaceKeys.data(), mesh->chamferFaceKeys.size(),
         mesh->taperWallFaceKeys.data(), mesh->taperWallFaceKeys.size(),

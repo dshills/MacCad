@@ -794,6 +794,12 @@ On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"
 
 On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
+### Open an elbow with Shell
+
+For a single hollow circular bend under 180°, query `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"torus"}`. Before shelling there are two toroidal faces. Use the outer face selector as the sole `opening` of `maccad_shell` with `method: "offset"` to retain the bore. Use the inside face to retain the outside curve. The method `outward` builds beyond the retained surfaces.
+
+In [Zosma](../Examples/README.md#120-zosma-return-coupling), query **Return** after shelling. Four toroidal faces remain, including two short collar bands. Call `maccad_measure_geometry` with `mode: "wallThickness"`, one face selection and `pointMM: [38.183766, 15.816234, 10]`. The two long faces each return 2 mm. A collar ends before that point and reports a trim edge. Set `jacket` to 5 mm, refresh the selectors and repeat with Z = 13 mm. Expect 5 mm.
+
 ### Shell a closed solid
 
 For a sealed cavity, supply a body ID in `maccad_shell` and omit `opening`, `additionalOpenings` and `floorThickness`. Use `sealedInward` to keep the outside size or `sealedOutward` to preserve the inside fit. This plan step assumes a previous solid named `blank` and a length parameter named `skin`.

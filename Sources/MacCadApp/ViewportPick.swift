@@ -311,8 +311,7 @@ enum ViewportPick {
             switch self {
             case .planarFace: mesh.planarFaceKeys.contains(ordinal)
             case .cylindricalFace: mesh.cylindricalFaceKeys.contains(ordinal)
-            case .wallThicknessFace: mesh.planarFaceKeys.contains(ordinal) || mesh.cylindricalFaceKeys.contains(ordinal)
-                || mesh.conicalFaceKeys.contains(ordinal)
+            case .wallThicknessFace: mesh.planarFaceKeys.contains(ordinal) || mesh.isRoundWall(ordinal)
             default: true
             }
         }

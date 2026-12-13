@@ -11,6 +11,7 @@
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeTorus.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
@@ -8905,7 +8906,7 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
     if ((!openingKeys && count) || count > 16) {
-        return status(MCG_INVALID_INPUT, "Pick up to sixteen planar, cylindrical or conical opening faces.", MCG_INPUT_SUPPORT);
+        return status(MCG_INVALID_INPUT, "Pick up to sixteen planes, cylinders or cones, or one torus on an elbow.", MCG_INPUT_SUPPORT);
     }
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
     return guarded([&] {
@@ -8924,10 +8925,15 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
             const char *key = openingKeys[i];
             const auto *opening = key && *key ? resolve(&stock, TopAbs_FACE, key) : nullptr;
             gp_Pln plane;
-            if (!opening || (!supportPlane(TopoDS::Face(*opening), plane)
-                             && BRepAdaptor_Surface(TopoDS::Face(*opening)).GetType() != GeomAbs_Cylinder
-                             && BRepAdaptor_Surface(TopoDS::Face(*opening)).GetType() != GeomAbs_Cone)) {
-                return status(MCG_REFERENCE_ERROR, "Choose a persistent planar, cylindrical or conical opening face.", MCG_INPUT_SUPPORT);
+            const auto supported = [&] {
+                if (!opening) { return false; }
+                const auto face = TopoDS::Face(*opening);
+                if (supportPlane(face, plane)) { return true; }
+                const auto type = BRepAdaptor_Surface(face).GetType();
+                return type == GeomAbs_Cylinder || type == GeomAbs_Cone || (count == 1 && type == GeomAbs_Torus);
+            };
+            if (!supported()) {
+                return status(MCG_REFERENCE_ERROR, "Choose persistent planes, cylinders or cones, or one torus on an elbow.", MCG_INPUT_SUPPORT);
             }
             for (const auto &prior : remove) {
                 if (opening->IsSame(prior)) {
@@ -12131,8 +12137,130 @@ std::optional<SpoolWall> spoolWall(const TopoDS_Face &face) {
     return SpoolWall{base, axis, position.XDirection(), length, std::abs(first), (std::abs(last) - std::abs(first)) / length};
 }
 
+// A hollow circular bend has two concentric tori and two radial caps.
+// Offsetting their periodic seams together can inflate edge tolerances.
+// Instead build the shifted annulus, clip it at both offset cap planes,
+// then subtract the smaller volume from the larger one.
+MCGStatus elbowShell(const MCGShape &stock, const TopoDS_Face &opening, double distance,
+                     const char *seed, MCGShape **out) {
+    const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a hollow circular bend with two radial end faces and a turn under 180 degrees.", MCG_INPUT_SUPPORT);
+    const auto invalid = status(MCG_INVALID_SHAPE, "Reduce the wall thickness to leave the elbow open between both collars.", MCG_INPUT_AMOUNT);
+    const auto original = mapShapes(stock.solid, TopAbs_FACE);
+    if (original.Extent() != 4) { return unsupported; }
+    const auto torus = BRepAdaptor_Surface(opening).Torus();
+    const auto center = torus.Location();
+    const auto axis = torus.Axis().Direction();
+    const double major = torus.MajorRadius(), mouth = torus.MinorRadius();
+    double retained = 0;
+    std::string tubeKey;
+    std::vector<std::pair<gp_Dir, std::string>> ends;
+    for (const auto &tag : preferredTags(stock)) {
+        if (tag.shape.ShapeType() != TopAbs_FACE || opening.IsSame(tag.shape)) { continue; }
+        // Persistent references need not carry the solid's outward orientation.
+        const auto index = original.FindIndex(tag.shape);
+        if (!index) { return unsupported; }
+        const auto face = TopoDS::Face(original(index));
+        const BRepAdaptor_Surface surface(face);
+        gp_Pln plane;
+        if (supportPlane(face, plane)) {
+            const auto n = plane.Axis().Direction();
+            if (std::abs(n.Dot(axis)) > 1e-10 || plane.Distance(center) > tolerance
+                || shapeCount(face, TopAbs_WIRE) != 2) { return unsupported; }
+            ends.emplace_back(n, tag.key);
+        } else if (surface.GetType() == GeomAbs_Torus) {
+            const auto other = surface.Torus();
+            if (other.Location().Distance(center) > tolerance || !other.Axis().Direction().IsParallel(axis, 1e-10)
+                || std::abs(other.MajorRadius() - major) > tolerance) { return unsupported; }
+            retained = other.MinorRadius();
+            tubeKey = tag.key;
+        } else { return unsupported; }
+    }
+    if (!retained || ends.size() != 2) { return unsupported; }
+    const double turn = kPi - ends[0].first.Angle(ends[1].first);
+    const gp_Vec bisector = gp_Vec(ends[0].first) + gp_Vec(ends[1].first);
+    MCGProperties before{};
+    const double volume = kPi * std::abs(mouth * mouth - retained * retained) * major * turn;
+    if (turn <= 1e-8 || turn >= kPi - 1e-8 || oneValidSolid(stock.solid, before).code != MCG_OK
+        || std::abs(before.volume - volume) > std::max(1e-6, volume * 1e-7)) { return unsupported; }
+    const double moved = retained + (retained > mouth ? distance : -distance);
+    const auto low = std::min(mouth, moved), high = std::max(mouth, moved);
+    if (low <= tolerance || (mouth - moved) * (mouth - retained) <= 0
+        || (major - high) * std::sin(turn / 2) <= std::abs(distance) + tolerance) { return invalid; }
+
+    const gp_Ax2 frame(center, axis, gp_Dir(bisector));
+    BRepAlgoAPI_Cut ring;
+    if (!runBoolean(ring, BRepPrimAPI_MakeTorus(frame, major, high).Shape(),
+                    BRepPrimAPI_MakeTorus(frame, major, low).Shape()) || ring.HasWarnings()) { return invalid; }
+    auto offset = ring.Shape();
+    const double size = 3 * major;
+    for (const auto &end : ends) {
+        const auto &normal = end.first;
+        const gp_Ax2 basis(center, normal, axis);
+        const auto corner = center.Translated(gp_Vec(normal) * distance
+            - (gp_Vec(basis.XDirection()) + gp_Vec(basis.YDirection())) * size);
+        const auto tool = BRepPrimAPI_MakeBox(gp_Ax2(corner, normal, axis), 2 * size, 2 * size, size).Shape();
+        BRepAlgoAPI_Cut clip;
+        if (!runBoolean(clip, offset, tool) || clip.HasWarnings()) { return invalid; }
+        offset = clip.Shape();
+    }
+    MCGProperties shifted{}, after{};
+    if (oneValidSolid(offset, shifted).code != MCG_OK) { return invalid; }
+    BRepAlgoAPI_Cut hollow;
+    const bool outward = distance > 0;
+    if (!runBoolean(hollow, outward ? offset : stock.solid, outward ? stock.solid : offset)
+        || hollow.HasWarnings() || oneValidSolid(hollow.Shape(), after).code != MCG_OK) { return invalid; }
+    const double expected = outward ? shifted.volume - before.volume : before.volume - shifted.volume;
+    if (expected <= 0 || std::abs(after.volume - expected) > std::max(1e-5, expected * 1e-6)) { return invalid; }
+    auto result = makeResultShape(soleSolid(hollow.Shape()), stock.bodyKey);
+    const auto topology = maps(result->solid);
+    const auto &faces = topology[MCG_FACE];
+    if (shapeCount(result->solid, TopAbs_SHELL) != 1 || faces.Extent() != 8) { return invalid; }
+    for (TopExp_Explorer it(result->solid, TopAbs_EDGE); it.More(); it.Next()) {
+        if (BRep_Tool::Tolerance(TopoDS::Edge(it.Current())) > tolerance) { return invalid; }
+    }
+    const auto opposite = [&](const std::string &key) { return subshapeKey("history", "shell-offset", {seed, key}); };
+    Strings used;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto face = TopoDS::Face(faces(i));
+        const BRepAdaptor_Surface surface(face);
+        std::string label;
+        gp_Pln plane;
+        if (supportPlane(face, plane)) {
+            for (const auto &[n, key] : ends) {
+                if (plane.Axis().Direction().IsParallel(n, 1e-10)) {
+                    label = plane.Distance(center) < tolerance ? key : opposite(key);
+                }
+            }
+        } else if (surface.GetType() == GeomAbs_Torus) {
+            const auto radius = surface.Torus().MinorRadius();
+            if (std::abs(radius - retained) < tolerance) { label = tubeKey; }
+            else if (std::abs(radius - moved) < tolerance) { label = opposite(tubeKey); }
+            else if (std::abs(radius - mouth) < tolerance) {
+                // The original opening leaves a narrow band at each end.
+                for (const auto &[n, key] : ends) {
+                    const gp_Pln cap(center, n);
+                    for (TopExp_Explorer it(face, TopAbs_VERTEX); it.More(); it.Next()) {
+                        if (cap.Distance(BRep_Tool::Pnt(TopoDS::Vertex(it.Current()))) <= tolerance) {
+                            label = subshapeKey("history", "shell-flange", {seed, key});
+                        }
+                    }
+                }
+            }
+        }
+        if (label.empty() || !used.insert(label).second) { return invalid; }
+        result->tags.push_back({face, label, static_cast<uint32_t>(i)});
+    }
+    tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, "shell-edge", 0, 8, 2);
+    tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, "shell-vertex", 8, result->tags.size(), 2);
+    *out = result.release();
+    return status();
+}
+
 std::optional<MCGStatus> annularShell(const MCGShape &stock, const TopoDS_Face &opening,
                                       double distance, const char *seed, MCGShape **out) {
+    if (BRepAdaptor_Surface(opening).GetType() == GeomAbs_Torus) {
+        return elbowShell(stock, opening, distance, seed, out);
+    }
     const auto open = spoolWall(opening);
     if (!open) { return std::nullopt; }
     const int count = shapeCount(stock.solid, TopAbs_FACE);
@@ -13402,43 +13530,53 @@ MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t me
                 const auto unitRadial = radial.Normalized();
                 entry = foot.Translated(cylinder.Radius() * unitRadial);
                 inward = gp_Dir((cylinder.Direct() == (face.Orientation() == TopAbs_FORWARD)) ? -unitRadial : unitRadial);
-            } else if (surface.GetType() == GeomAbs_Cone) {
-                const auto cone = surface.Cone();
-                if (gp_Lin(cone.Axis()).Distance(gp_Pnt()) <= Precision::Confusion()) {
-                    return status(MCG_INVALID_INPUT, "Pick a point on the conical wall away from its axis.", MCG_INPUT_SUPPORT);
+            } else if (surface.GetType() == GeomAbs_Cone || surface.GetType() == GeomAbs_Torus) {
+                const bool toroidal = surface.GetType() == GeomAbs_Torus;
+                const auto axis = toroidal ? surface.Torus().Axis() : surface.Cone().Axis();
+                const double radial = gp_Lin(axis).Distance(gp_Pnt());
+                if (radial <= Precision::Confusion()) {
+                    return status(MCG_INVALID_INPUT, "Pick a point away from the axis of revolution.", MCG_INPUT_SUPPORT);
+                }
+                if (toroidal && std::abs(radial - surface.Torus().MajorRadius()) <= Precision::Confusion()
+                    && std::abs(gp_Vec(axis.Location(), gp_Pnt()).Dot(gp_Vec(axis.Direction()))) <= Precision::Confusion()) {
+                    return status(MCG_INVALID_INPUT, "Pick a point away from the tube centerline.", MCG_INPUT_SUPPORT);
                 }
                 const auto picked = BRepBuilderAPI_MakeVertex(gp_Pnt()).Vertex();
                 const BRepExtrema_DistShapeShape closest(picked, face, Precision::Confusion());
                 if (!closest.IsDone() || closest.NbSolution() == 0) {
-                    return status(MCG_KERNEL_ERROR, "OCCT could not project the point to the conical face.", MCG_INPUT_SUPPORT);
+                    return status(MCG_KERNEL_ERROR, "OCCT could not project the point to the curved face.", MCG_INPUT_SUPPORT);
                 }
                 entry = closest.PointOnShape2(1);
                 for (int index = 2; index <= closest.NbSolution(); ++index) {
                     if (entry.Distance(closest.PointOnShape2(index)) > Precision::Confusion()) {
-                        return status(MCG_INVALID_INPUT, "Pick a point with a unique projection onto the conical wall.", MCG_INPUT_SUPPORT);
+                        return status(MCG_INVALID_INPUT, "Pick a point with a unique projection onto the curved wall.", MCG_INPUT_SUPPORT);
                     }
                 }
-                // The cone normal has an axial component and changes sign on the inner wall.
+                // Evaluate both surface derivatives at the projected entry.
+                // The inward direction reverses between tube and bore.
                 double u, v;
-                ElSLib::Parameters(cone, entry, u, v);
+                if (toroidal) { ElSLib::Parameters(surface.Torus(), entry, u, v); }
+                else { ElSLib::Parameters(surface.Cone(), entry, u, v); }
                 gp_Pnt surfacePoint;
                 gp_Vec du, dv;
                 surface.D1(u, v, surfacePoint, du, dv);
                 const auto normal = du.Crossed(dv);
                 if (normal.Magnitude() <= Precision::Confusion() || surfacePoint.Distance(entry) > tolerance) {
-                    return status(MCG_INVALID_INPUT, "Pick a point on the conical wall away from its apex.", MCG_INPUT_SUPPORT);
+                    return status(MCG_INVALID_INPUT, "Pick a smooth point on the curved wall.", MCG_INPUT_SUPPORT);
                 }
                 inward = gp_Dir(face.Orientation() == TopAbs_FORWARD ? -normal : normal);
             } else {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar, cylindrical, or conical face.", MCG_INPUT_SUPPORT);
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar, cylindrical, conical, or toroidal face.", MCG_INPUT_SUPPORT);
             }
         }
 
-        const BRepClass_FaceClassifier onFace(face, entry, tolerance);
-        if (onFace.State() != TopAbs_IN) {
-            const bool periodicSeam = onFace.State() == TopAbs_ON && !onFace.Edge().Edge().IsNull()
-                && BRep_Tool::IsClosed(onFace.Edge().Edge(), face);
-            if (!periodicSeam) { return status(MCG_INVALID_INPUT, "Pick inside the face, away from a trim edge.", MCG_INPUT_SUPPORT); }
+        const auto inFace = [](const TopoDS_Face &wall, const gp_Pnt &point) {
+            const BRepClass_FaceClassifier test(wall, point, tolerance);
+            return test.State() == TopAbs_IN || (test.State() == TopAbs_ON && !test.Edge().Edge().IsNull()
+                                                   && BRep_Tool::IsClosed(test.Edge().Edge(), wall));
+        };
+        if (!inFace(face, entry)) {
+            return status(MCG_INVALID_INPUT, "Pick inside the face, away from a trim edge.", MCG_INPUT_SUPPORT);
         }
 
         Bnd_Box bounds;

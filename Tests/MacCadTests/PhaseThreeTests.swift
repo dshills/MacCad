@@ -6968,6 +6968,57 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
     }
 
+    @MainActor func testElbowOpensTheTorusAndMeasuresTheWallInBothDirections() async throws {
+        let history = makeHistory(), section = sweepSection(radius: 8)
+        let bend = SketchEntity(.arc(center: Point2(0, 30), radius: 30, startAngle: -.pi / 2, sweep: .pi / 2))
+        let path = sweepPath([bend])
+        let parameters = try SweepParameters(pathEntityIds: [bend.id], wallThickness: 4)
+        let sweep = Feature(.sweep(parameters), inputs: [.profile(section.id), .profile(path.id)])
+        try await append([section, path, sweep], to: history)
+        let tube = try firstBody(in: history)
+        let mesh = tube.scene.mesh
+        let center = SIMD3<Double>(30 / sqrt(2.0), 30 - 30 / sqrt(2.0), 0)
+        let top = center + SIMD3(0, 0, 8)
+        let keys = mesh.toroidalFaceKeys.compactMap { mesh.faceReferences[$0] }
+        XCTAssertEqual(keys.count, 2)
+        var outside: String?
+        for key in keys {
+            let wall = try await geometry.wallThickness(of: tube.scene.solid, faceKey: key, at: top)
+            XCTAssertEqual(wall.distance, 4, accuracy: 1e-6)
+            if wall.firstPoint.z > 6 { outside = key }
+            XCTAssertEqual(wall.firstPoint.z + wall.secondPoint.z, 12, accuracy: 1e-6)
+        }
+        let skin = try XCTUnwrap(outside)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.select(.init(kind: .face, version: tube.version, key: skin), additive: false, generation: doc.viewportGeneration)
+        doc.beginCommand(.shell)
+        XCTAssertTrue(doc.command?.offsetShell == true)
+        XCTAssertTrue(doc.shellOpeningLabel(skin, on: tube.version).hasPrefix("Torus"))
+        await doc.applyCommand { $0.amount = "1" }
+        let result = try await openDocument(copyOf: doc.part.package)
+        defer { result.cancelOperations() }
+        let elbow = try result.firstBody()
+        XCTAssertLessThan(elbow.scene.properties.volume, tube.scene.properties.volume)
+        let bore = try XCTUnwrap(keys.first { $0 != skin })
+        let span = try await geometry.wallThickness(of: elbow.scene.solid, faceKey: bore, at: center + SIMD3(0, 0, 4))
+        XCTAssertEqual(span.distance, 1, accuracy: 1e-6)
+        let meshAfter = elbow.scene.mesh
+        XCTAssertEqual(meshAfter.toroidalFaceKeys.compactMap { meshAfter.faceReferences[$0] }.count, 4)
+        // Excessive seam tolerances can leave the volume looking right
+        // while making a coincident flange contact impossible to verify.
+        let plates = try await geometry.extrude(.circleDraft(.zero, radius: 8), frame: SketchFrame(.yz),
+                                                 start: -2, distance: 2)
+        let overlap = try await geometry.overlapVolume(between: elbow.scene.solid, and: XCTUnwrap(plates.first?.solid))
+        XCTAssertEqual(overlap, 0, accuracy: 1e-8)
+        let outsideWall = try await geometry.shell(tube.scene.solid, opening: bore, frame: nil,
+                                                   thickness: 1, method: .outward, id: CADID())
+        let outsideSpan = try await geometry.wallThickness(of: outsideWall, faceKey: skin, at: top)
+        XCTAssertEqual(outsideSpan.distance, 1, accuracy: 1e-6)
+        let intrusion = try await geometry.overlapVolume(between: outsideWall, and: tube.scene.solid)
+        XCTAssertEqual(intrusion, 0, accuracy: 1e-8)
+    }
+
     @MainActor func testShellOpensTaperedFlangesAndOffsetsRetainedConeNormally() async throws {
         let history = makeHistory()
         let sketch = Feature.sketch(.circleDraft(Point2(7, 4), radius: 24))

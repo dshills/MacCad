@@ -108,6 +108,8 @@ typedef struct {
     size_t cylindricalFaceCount;
     const uint32_t *conicalFaceKeys;
     size_t conicalFaceCount;
+    const uint32_t *toroidalFaceKeys;
+    size_t toroidalFaceCount;
     const uint32_t *filletFaceKeys;
     size_t filletFaceCount;
     const uint32_t *chamferFaceKeys;
@@ -585,7 +587,7 @@ MCGStatus mcg_vertex_face_distance(const MCGShape *vertexBody, const char *verte
 MCGStatus mcg_vertex_edge_distance(const MCGShape *vertexBody, const char *vertexKey, uint32_t vertexOrdinal,
                                    const MCGShape *edgeBody, const char *edgeKey, uint32_t edgeOrdinal,
                                    MCGFaceDistance *out);
-// Measures the material from a point on a planar, cylindrical, or conical face along the inward normal.
+// Measures the material from a point on a planar, cylindrical, conical, or toroidal face along the inward normal.
 // The witnesses are the exact entry and first material exit, in world coordinates.
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out);

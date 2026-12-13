@@ -513,7 +513,7 @@ Use a single draft angle with 3 to 16 sides. Both ends must retain the same set 
 
 ### Shell a solid with General Offset
 
-Choose **Model → Shell → Method → General Offset** for solids with a planar, cylindrical or conical opening. Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes persistent planes, cylinders and cones. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
+Choose **Model → Shell → Method → General Offset** for solids with a planar, cylindrical, conical or [toroidal opening](#open-a-curved-elbow). Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes persistent planes, cylinders, cones and toroidal faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
 
@@ -530,6 +530,14 @@ Try [Eridanus](../Examples/README.md#93-eridanus-bobbin-rack). The first bobbin 
 Select the conical face of a tapered ring and choose **Model → Shell**. MacCad selects **General Offset** and lists the opening as **Cone** with a face number. Choose **Inward** to leave two tapered flanges and a connecting sleeve. To keep the tapered outside instead, choose the bore as the opening. The thickness of a retained cone is measured perpendicular to the slope.
 
 Try [Indus](../Examples/README.md#96-indus-tension-rollers). Each roller starts at Ø64 mm and tapers to Ø40 mm over 48 mm. The Ø20 mm bore stays straight. With **Outward**, each flange extends along the existing taper. Leave room for the smaller end to clear the hub and the pin.
+
+### Open a curved elbow
+
+Make a hollow sweep of a circle along a single circular arc that turns less than 180°. Select the curved outside face and choose **Model → Shell**. Under **General Offset**, the curved face appears as **Torus** followed by its face number. Use this opening alone, with no other removed faces. The bend needs two flat ends perpendicular to its centerline.
+
+- Open the outside to leave a sleeve around the bore with a collar at each end. Open the bore to keep the outside curve instead.
+- Choose **Inward** to remove material from the original wall. Choose **Outward** to grow a jacket around the retained surfaces. Leave room between the collars and keep the bend radius larger than the tube radius.
+- In [Zosma](../Examples/README.md#120-zosma-return-coupling), the tube starts with a 16 mm bore and a 32 mm outside diameter. The outer opening leaves a 2 mm wall. Set `jacket` to 5 mm and section at **Z = 0 mm**. The bore stays fixed and the middle of the elbow grows from 20 to 26 mm across.
 
 ### Make a sealed cavity
 
