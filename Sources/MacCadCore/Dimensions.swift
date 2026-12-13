@@ -9,6 +9,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist, fitClearance
         case threadDiameter, threadPitch, threadLength, threadStartOffset, leadStarts, nutClearance
         case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, endOffset, reverseDistance, reverseAngle, extrudeDraftAngle
+        case coilDiameter, coilWire, coilPitch, coilTurns, coilPhase
         case gearTeeth, gearModule, gearBore, gearThinning, gearPhase, rackBase, rackTravel
         case filletMiddleRadius, filletMiddlePercent, filletStationRadius(Int), filletStationPercent(Int)
 

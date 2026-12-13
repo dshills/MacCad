@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Wind a helical coil | [Change the pitch of two press springs](#149-capella-spring-press) | [Helical Coil](../docs/solid-modeling.md#wind-a-helical-coil) |
 | Sketch D shafts and bores | [Fit two shaft profiles to their sockets](#148-aldebaran-twin-coupler) | [Dimensioned D Shaft](../docs/sketching.md#sketch-a-d-shaft-or-matching-bore) |
 | Sketch curved adjustment slots | [Lengthen twelve timing tracks](#147-algol-timing-plate) | [Dimensioned Arc Slot](../docs/sketching.md#sketch-a-dimensioned-arc-slot) |
 | Place a wall on a sweep | [Resize three nested return pipes](#146-aries-return-bend) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-sweep-section-grows) |
@@ -1832,3 +1833,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Both drives start with a 28 mm diameter. The left drive has one flat and the right drive has two.
 2. In **Model → Parameters…**, change `flat_offset` from **11 mm to 6 mm**. The left shaft now measures 20 mm from the flat to the opposite rim. The right shaft measures 12 mm across the flats.
 3. Hide the drives to see the matching bores in the pilots and flanges. Each bore follows the deeper flats and keeps the `fit_gap` clearance of 0.25 mm.
+
+### 149 Capella Spring Press
+
+[Editable spring press](149%20Capella%20Spring%20Press.maccad) · [Helical Coil](../docs/solid-modeling.md#wind-a-helical-coil) · [MCP](../docs/mcp.md#create-and-edit-a-helical-coil)
+
+| Pitch 10 mm | Pitch 6.5 mm |
+| --- | --- |
+| [![Two oppositely wound springs beside a raised press punch](screenshots/149-capella.png)](screenshots/149-capella.png) | [![Lower crosshead with shorter springs and a narrow gap above the die](screenshots/149-capella-low.png)](screenshots/149-capella-low.png) |
+
+1. Open a copy and choose **Front**. Each spring winds six times around its guide post. The punch starts 23 mm above the die.
+2. In **Model → Parameters…**, change `winding_pitch` from **10 mm to 6.5 mm**. Both springs shorten by 21 mm and the crosshead drops with them.
+3. Measure between **Punch** and **Die insert**. The gap is now **2 mm**. Edit **Left spring** to see how the 32 mm mean diameter, 5 mm wire and six turns determine the coil dimensions.

@@ -1826,7 +1826,7 @@ public final class GeometryService: Sendable {
             return try await thread(solid, wall: wall, start: start, nominalDiameter: parameters.nominalDiameter,
                                     pitch: parameters.pitch, length: parameters.length, id: id)
         }
-        return try await runLeadHardware(id: id) { seed, cancellation, output in
+        return try await runHardware(id: id) { seed, cancellation, output in
             wall.withCString { wallKey in
                 start.withCString { rimKey in
                     mcg_thread_with_options(solid.pointer, wallKey, rimKey, Self.threadOptions(parameters), seed,
@@ -1882,8 +1882,16 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func helicalCoil(_ coil: HelicalCoilParameters, id: CADID) async throws -> Solid {
+        try await runHardware(id: id) { seed, cancellation, output in
+            mcg_make_helical_coil_cancellable(coil.meanDiameter, coil.wireDiameter, coil.pitch, coil.turns,
+                                              coil.hand == .left ? 1 : 0, coil.phase, seed,
+                                              WorkerCancellation.nativeCheck, cancellation, output)
+        }
+    }
+
     func leadScrew(_ screw: LeadScrewParameters, id: CADID) async throws -> Solid {
-        try await runLeadHardware(id: id) { seed, cancellation, output in
+        try await runHardware(id: id) { seed, cancellation, output in
             mcg_make_lead_screw_cancellable(screw.nominalDiameter, screw.pitch, screw.length, Int32(screw.starts),
                                             screw.hand == .left ? 1 : 0, screw.family == .acme ? 1 : 0, seed,
                                             WorkerCancellation.nativeCheck, cancellation, output)
@@ -1891,7 +1899,7 @@ public final class GeometryService: Sendable {
     }
 
     func matchingNut(_ nut: MatchingNutParameters, for shaft: Solid, screw: LeadScrewParameters, id: CADID) async throws -> Solid {
-        try await runLeadHardware(id: id) { seed, cancellation, output in
+        try await runHardware(id: id) { seed, cancellation, output in
             mcg_make_matching_nut_cancellable(shaft.pointer, screw.nominalDiameter, screw.pitch, screw.length, nut.length,
                                               nut.radialClearance, Int32(screw.starts), screw.hand == .left ? 1 : 0,
                                               screw.family == .acme ? 1 : 0, seed, WorkerCancellation.nativeCheck,
@@ -1899,7 +1907,7 @@ public final class GeometryService: Sendable {
         }
     }
 
-    private func runLeadHardware(id: CADID, _ build: @escaping @Sendable (
+    private func runHardware(id: CADID, _ build: @escaping @Sendable (
         UnsafePointer<CChar>, UnsafeRawPointer, UnsafeMutablePointer<OpaquePointer?>
     ) -> MCGStatus) async throws -> Solid {
         try await runCancellable { cancellation in

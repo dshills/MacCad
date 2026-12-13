@@ -26,6 +26,27 @@ extension MacCadMCP {
         "toothThinning": .gearThinning, "travel": .rackTravel
     ]
 
+    private static let coilFields: [String: ModelInputError.Field] = [
+        "meanDiameter": .coilDiameter, "wireDiameter": .coilWire, "pitch": .coilPitch,
+        "turns": .coilTurns, "phaseDegrees": .coilPhase
+    ]
+
+    static var helicalCoilTool: Tool {
+        func range(_ limits: ClosedRange<Double>) -> Object {
+            ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+        }
+        let phase = HelicalCoilParameters.phaseRange
+        return tool("helical_coil", "Preview round wire wound about +Z. Use mm for meanDiameter at the wire centerline, wireDiameter and pitch per turn. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Both ends are normal to the wire path. Use formulas for numeric fields. To edit, supply the saved coil feature ID as replace and resend its full definition, including formulas to retain or an empty formulas object to clear them.",
+                    ["revision": integer, "name": string, "componentID": string, "replace": string,
+                     "meanDiameter": range(HelicalCoilParameters.meanDiameterRange),
+                     "wireDiameter": range(HelicalCoilParameters.wireDiameterRange),
+                     "pitch": range(HelicalCoilParameters.pitchRange), "turns": range(HelicalCoilParameters.turnsRange),
+                     "hand": choice(LeadScrewHand.allCases.map(\.rawValue)),
+                     "phaseDegrees": range((phase.lowerBound * 180 / .pi)...(phase.upperBound * 180 / .pi)),
+                     "formulas": modelingObject(coilFields.mapValues { _ in string }, requiring: [])],
+                    requiring: ["revision", "meanDiameter", "wireDiameter", "pitch", "turns"])
+    }
+
     private static func gearArguments(teeth: ClosedRange<Int>, module: ClosedRange<Double>, width: ClosedRange<Double>,
                                       fields: [String: ModelInputError.Field]) -> Object {
         let thinning = SpurGearParameters.toothThinningRange(module: module.upperBound)
@@ -63,18 +84,26 @@ extension MacCadMCP {
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180)
-        return try gearFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
+        return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 
     func gearRack(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         let rack = try GearRackParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), baseThickness: args.required("baseThickness"),
                                           toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0)
-        return try gearFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
+        return try hardwareFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
     }
 
-    private func gearFeature(_ parameters: Feature.Parameters, fields: [String: ModelInputError.Field],
-                             args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+    func helicalCoil(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        let phase: Double = try args.optional("phaseDegrees") ?? 0
+        let coil = try HelicalCoilParameters(meanDiameter: args.required("meanDiameter"), wireDiameter: args.required("wireDiameter"),
+                                             pitch: args.required("pitch"), turns: args.required("turns"),
+                                             hand: args.optional("hand") ?? .right, phase: phase * .pi / 180)
+        return try hardwareFeature(.helicalCoil(coil), fields: Self.coilFields, args: args, in: part, componentID: componentID)
+    }
+
+    private func hardwareFeature(_ parameters: Feature.Parameters, fields: [String: ModelInputError.Field],
+                                 args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         var feature: Feature
         if let id: CADID = try args.optional("replace") {
             guard args.values["componentID"] == nil, let prior = part.package.manifest.features.first(where: { $0.id == id }),
@@ -82,7 +111,7 @@ extension MacCadMCP {
                 throw MCPFailure("Choose an enabled feature and omit componentID during replacement.")
             }
             switch (prior.parameters, parameters) {
-            case (.spurGear, .spurGear), (.gearRack, .gearRack): break
+            case (.spurGear, .spurGear), (.gearRack, .gearRack), (.helicalCoil, .helicalCoil): break
             default: throw MCPFailure("Choose a saved \(parameters.title) feature to edit.")
             }
             guard prior.expressions.isEmpty || args.values["formulas"] != nil else {

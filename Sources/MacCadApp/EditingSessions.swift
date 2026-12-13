@@ -46,7 +46,8 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore, .gearThinning, .gearPhase, .rackBase, .rackTravel: true
+             .gearModule, .gearBore, .gearThinning, .gearPhase, .rackBase, .rackTravel,
+             .coilDiameter, .coilWire, .coilPitch, .coilPhase: true
         default: false
         }
     }
@@ -1187,6 +1188,7 @@ struct ModelCommand: Equatable {
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
         case spurGear = "Spur Gear", gearRack = "Gear Rack"
+        case helicalCoil = "Helical Coil"
         case sheetMetal = "Sheet Metal"
         case fastenerBlank = "Socket Head Fastener Blank"
 
@@ -1374,6 +1376,7 @@ struct ModelCommand: Equatable {
     var usesThreadEntryRelief: Bool { threadReliefRequired || hasThreadStartOffset }
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
+    var coilHand = LeadScrewHand.right
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
@@ -1495,6 +1498,33 @@ struct ModelCommand: Equatable {
                                baseThickness: dimensionValue(.rackBase, unit: unit),
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
                                travel: dimensionValue(.rackTravel, unit: unit))
+    }
+
+    var coilDiameter: String { get { fields[.coilDiameter] } set { fields[.coilDiameter] = newValue } }
+    var coilWire: String { get { fields[.coilWire] } set { fields[.coilWire] = newValue } }
+    var coilPitch: String { get { fields[.coilPitch] } set { fields[.coilPitch] = newValue } }
+    var coilTurns: String { get { fields[.coilTurns] } set { fields[.coilTurns] = newValue } }
+    var coilPhase: String { get { fields[.coilPhase] } set { fields[.coilPhase] = newValue } }
+
+    mutating func loadHelicalCoil(_ parameters: HelicalCoilParameters?, unit: LengthUnit) {
+        fields.setLoaded(parameters?.meanDiameter ?? 24, for: .coilDiameter, unit: unit)
+        fields.setLoaded(parameters?.wireDiameter ?? 3, for: .coilWire, unit: unit)
+        fields.setLoaded(parameters?.pitch ?? 6, for: .coilPitch, unit: unit)
+        coilTurns = Self.numberText(parameters?.turns ?? 6)
+        coilHand = parameters?.hand ?? .right
+        fields.setLoaded(parameters?.phase ?? 0, for: .coilPhase, ofAngle: true, unit: unit)
+    }
+
+    func coilTurnCount(unit: LengthUnit) throws -> Double {
+        try fields.evaluate(coilTurns, field: .coilTurns, kind: .number, unit: unit).value
+    }
+
+    func resolvedHelicalCoil(unit: LengthUnit) throws -> HelicalCoilParameters {
+        try HelicalCoilParameters(meanDiameter: dimensionValue(.coilDiameter, unit: unit),
+                                  wireDiameter: dimensionValue(.coilWire, unit: unit),
+                                  pitch: dimensionValue(.coilPitch, unit: unit),
+                                  turns: coilTurnCount(unit: unit), hand: coilHand,
+                                  phase: dimensionValue(.coilPhase, unit: unit))
     }
 
     mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
@@ -1764,7 +1794,7 @@ struct ModelCommand: Equatable {
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
-        kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && !kind.usesGearDimensions
+        kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && !kind.usesGearDimensions && kind != .helicalCoil
             && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
@@ -2256,6 +2286,8 @@ struct ModelCommand: Equatable {
             return .spurGear(try resolvedSpurGear(unit: unit))
         case .gearRack:
             return .gearRack(try resolvedGearRack(unit: unit))
+        case .helicalCoil:
+            return .helicalCoil(try resolvedHelicalCoil(unit: unit))
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -2291,11 +2323,12 @@ struct ModelCommand: Equatable {
         var expressions: [FeatureExpression] = []
         for (field, type) in parameters.expressionFields {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum, unit: unit)?.text(in: self) else { continue }
+            let preserveArithmetic = kind == .repeatFeature || kind.usesGearDimensions || kind == .helicalCoil
+                || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle))
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
             } else if fields.linksParameter(text, field: field, kind: type, unit: unit)
-                        || (kind == .repeatFeature || kind.usesGearDimensions || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle)))
-                        && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
+                        || preserveArithmetic && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
                 expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
             }
         }
@@ -2809,7 +2842,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -2858,6 +2891,34 @@ struct ModelNumericInput {
 
     init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm,
           sweepSection: SweepWallSection? = nil) {
+        if command.kind == .helicalCoil {
+            typealias Coil = HelicalCoilParameters
+            func valid(_ value: Double?, in range: ClosedRange<Double>) -> Double? {
+                value.flatMap { range.contains($0) ? $0 : nil }
+            }
+            switch field {
+            case .coilDiameter:
+                let wire = valid(try? command.dimensionValue(.coilWire, unit: unit), in: Coil.wireDiameterRange)
+                let range = Coil.meanDiameterRange
+                self.init(field, .length, max(range.lowerBound, 2 * (wire ?? 0))...range.upperBound)
+            case .coilWire:
+                let mean = valid(try? command.dimensionValue(.coilDiameter, unit: unit), in: Coil.meanDiameterRange)
+                let range = Coil.wireDiameterRange
+                self.init(field, .length, range.lowerBound...min(range.upperBound, (mean ?? .infinity) / 2))
+            case .coilPitch:
+                let turns = valid(try? command.coilTurnCount(unit: unit), in: Coil.turnsRange) ?? Coil.turnsRange.lowerBound
+                let range = Coil.pitchRange
+                self.init(field, .length, range.lowerBound...min(range.upperBound, Coil.maximumRise / turns))
+            case .coilTurns:
+                let pitch = valid(try? command.dimensionValue(.coilPitch, unit: unit), in: Coil.pitchRange) ?? Coil.pitchRange.lowerBound
+                let range = Coil.turnsRange
+                self.init(field, .number, range.lowerBound...min(range.upperBound, Coil.maximumRise / pitch))
+            case .coilPhase:
+                self.init(field, .angle, Coil.phaseRange)
+            default: return nil
+            }
+            return
+        }
         let length = 0.001...100_000.0, diameter = 0.002...100_000.0, sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
         let patternLimit = switch command.kind {
@@ -3040,6 +3101,8 @@ struct ModelNumericInput {
     var step: Double {
         switch field {
         case .filletMiddlePercent, .filletStationPercent: return 1
+        case .coilTurns: return 0.25
+        case .coilPitch, .coilWire: return 0.1
         default: break
         }
         if field == .nutClearance || field == .gearThinning { return 0.01 }

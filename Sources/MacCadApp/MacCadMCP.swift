@@ -121,7 +121,8 @@ struct MacCadMCP {
         traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, manufacturingChecksTool,
-        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool, spurGearTool, gearRackTool,
+        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
+        spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
         inspectSketchTool,
@@ -409,6 +410,7 @@ struct MacCadMCP {
         case "maccad_socket_head_fastener": return try previewSingleStep(.fastener, args, in: doc)
         case "maccad_spur_gear": return try previewSingleStep(.spurGear, args, in: doc)
         case "maccad_gear_rack": return try previewSingleStep(.gearRack, args, in: doc)
+        case "maccad_helical_coil": return try previewSingleStep(.helicalCoil, args, in: doc)
         case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch": return try inspectSketch(args, in: doc.part)
@@ -1643,7 +1645,7 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear, .gearRack,
+                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil,
                      .bodyMirror, .draftFaces, .sweep, .alignBody:
                     let feature: Feature
                     switch step.command {
@@ -1657,6 +1659,7 @@ struct MacCadMCP {
                     case .fastener: feature = try fastener(args, in: part, componentID: componentID)
                     case .spurGear: feature = try spurGear(args, in: part, componentID: componentID)
                     case .gearRack: feature = try gearRack(args, in: part, componentID: componentID)
+                    case .helicalCoil: feature = try helicalCoil(args, in: part, componentID: componentID)
                     case .thread: feature = try threadFeature(args, in: part)
                     case .fittedPart: feature = try fittedPart(args, in: part)
                     default: feature = try featureRepeat(args, in: part)
@@ -1847,6 +1850,19 @@ struct MacCadMCP {
             receipt["lengthMM"] = rack.length
             receipt["overallHeightMM"] = rack.overallHeight
             receipt["pressureAngleDegrees"] = GearRackParameters.pressureAngle * 180 / .pi
+        }
+        if command == .helicalCoil, let editedFeature, case .helicalCoil(let coil) = editedFeature.parameters {
+            receipt["meanDiameterMM"] = coil.meanDiameter
+            receipt["wireDiameterMM"] = coil.wireDiameter
+            receipt["pitchMM"] = coil.pitch
+            receipt["turns"] = coil.turns
+            receipt["hand"] = coil.hand.rawValue
+            receipt["phaseDegrees"] = coil.phase * 180 / .pi
+            receipt["riseMM"] = coil.rise
+            receipt["wireLengthMM"] = coil.wireLength
+            receipt["innerDiameterMM"] = coil.innerDiameter
+            receipt["outerDiameterMM"] = coil.outerDiameter
+            receipt["overallHeightMM"] = coil.overallHeight
         }
         if command == .sweep, let editedFeature, case .sweep(let route) = editedFeature.parameters {
             receipt["segments"] = route.pathEntityIds.map(\.description)

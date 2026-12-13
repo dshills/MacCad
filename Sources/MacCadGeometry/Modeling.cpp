@@ -2214,6 +2214,26 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
     return rail.checkHeights(axis);
 }
 
+// Publish exact circular edges on the two V boundaries of a closed-U
+// rational surface so downstream sketches can reference each complete rim.
+TopoDS_Face circularRimWall(const occ::handle<Geom_Surface> &surface, const occ::handle<Geom_Circle> &startRim,
+                           const occ::handle<Geom_Circle> &endRim) {
+    double u0, u1, v0, v1;
+    surface->Bounds(u0, u1, v0, v1);
+    const auto face = BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, Precision::Confusion()).Face();
+    BRep_Builder builder;
+    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto edge = TopoDS::Edge(edges.Current());
+        if (BRep_Tool::IsClosed(edge, face)) { continue; }
+        double p0, p1;
+        const auto trim = BRep_Tool::CurveOnSurface(edge, face, p0, p1);
+        if (!replaceEdgeCurve(builder, edge, trim->Value((p0 + p1) / 2).Y() < (v0 + v1) / 2 ? startRim : endRim, 0, kTwoPi)) {
+            return {};
+        }
+    }
+    return face;
+}
+
 TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double firstRadius, double lastRadius,
                              const LoftRail *rail = nullptr) {
     // Keep the surface poles and derivatives local. A short loft far from the
@@ -2243,20 +2263,8 @@ TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double fi
         ruled.Perform(Precision::PConfusion());
         surface = ruled.Surface();
     }
-    double u0, u1, v0, v1;
-    surface->Bounds(u0, u1, v0, v1);
-    const auto face = BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, Precision::Confusion()).Face();
-    BRep_Builder builder;
-    for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
-        const auto edge = TopoDS::Edge(edges.Current());
-        if (BRep_Tool::IsClosed(edge, face)) { continue; }
-        double p0, p1;
-        const auto trim = BRep_Tool::CurveOnSurface(edge, face, p0, p1);
-        if (!replaceEdgeCurve(builder, edge, trim->Value((p0 + p1) / 2).Y() < (v0 + v1) / 2 ? startRim : endRim, 0, kTwoPi)) {
-            return {};
-        }
-    }
-    return TopoDS::Face(face.Moved(placement));
+    const auto face = circularRimWall(surface, startRim, endRim);
+    return face.IsNull() ? TopoDS_Face{} : TopoDS::Face(face.Moved(placement));
 }
 
 void tagAnalyticIncidences(MCGShape &shape, const ShapeMap &topology, TopAbs_ShapeEnum kind,
@@ -2317,7 +2325,7 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
                              const std::string &operation, const char *seed, MCGShape **out,
                              double rimTolerance = Precision::Confusion(), double volumeTolerance = 1e-6,
                              bool preserveRims = false, std::optional<size_t> cavityFace = std::nullopt,
-                             bool singleFaceShells = false) {
+                             bool singleFaceShells = false, bool preserveMeasuredVolume = false) {
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the faces into one valid solid.");
     CircularRimSewing sewing(rimTolerance, preserveRims);
     ShapeMap shells;
@@ -2370,6 +2378,7 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
     const auto &finalFaces = topology[MCG_FACE];
     if (static_cast<size_t>(finalFaces.Extent()) != faces.size()) { return invalid; }
     auto result = makeResultShape(solid, operation + "/" + seed);
+    if (preserveMeasuredVolume) { result->rigidVolume = measured.volume; }
     std::set<int> used;
     Strings keys;
     for (const auto &source : faces) {
@@ -7878,6 +7887,105 @@ MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter
             *radius = BRepAdaptor_Curve(TopoDS::Edge(edges(ordinal))).Circle().Radius();
         }
         return status();
+    });
+}
+
+MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiameter, double pitch, double turns,
+                                           int32_t leftHand, double phase, const char *seed, MCGShouldCancel shouldCancel,
+                                           const void *context, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A helical coil feature seed is required."); }
+    if (!(meanDiameter >= 2 && meanDiameter <= 500 && wireDiameter >= 0.2 && wireDiameter <= 50
+          && wireDiameter <= meanDiameter / 2 && pitch >= 0.25 && pitch <= 500 && turns >= 0.25 && turns <= 40
+          && pitch * turns <= 10000 && std::abs(phase) <= kTwoPi && (leftHand == 0 || leftHand == 1))) {
+        return status(MCG_INVALID_INPUT, "The helical coil dimensions, hand or phase are invalid.", MCG_INPUT_AMOUNT);
+    }
+    const double radius = meanDiameter / 2, wire = wireDiameter / 2, rise = pitch / kTwoPi;
+    const double angle = turns * kTwoPi, hand = leftHand ? -1 : 1, speed = std::hypot(radius, rise);
+    if (turns > 0.75 && pitch < 2 * wireDiameter) {
+        // The minimum separation can occur just before a full turn. Locate
+        // the stationary point of squared distance, clipped to the actual arc.
+        double low = 1.5 * kPi, high = std::min(angle, kTwoPi);
+        for (int i = 0; i < 48; ++i) {
+            const double t = (low + high) / 2;
+            if (radius * radius * std::sin(t) + rise * rise * t < 0) { low = t; } else { high = t; }
+        }
+        if (std::hypot(meanDiameter * std::sin(high / 2), rise * high) < wireDiameter + 0.001) {
+            return status(MCG_INVALID_INPUT, "Increase the pitch or reduce the wire diameter to separate adjacent turns.", MCG_INPUT_AMOUNT);
+        }
+    }
+    const auto cancelled = [&] { return shouldCancel && shouldCancel(context); };
+    const auto stopped = status(MCG_CANCELLED, "Helical coil generation was canceled.");
+    return guarded([&] {
+        if (cancelled()) { return stopped; }
+        const auto frame = [&](double t) {
+            const double a = phase + hand * t, x = std::cos(a), y = std::sin(a);
+            const gp_Dir tangent(-hand * radius * y, hand * radius * x, rise);
+            return gp_Ax2(gp_Pnt(radius * x, radius * y, rise * t), tangent, gp_Dir(x, y, 0));
+        };
+        const auto first = frame(0), last = frame(angle);
+        const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1), first.XDirection()), radius);
+        const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
+        const double span = std::hypot(1.0, rise) * angle;
+        auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, span);
+        const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not construct the helical centerline.");
+        if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-9, GeomAbs_C2, 14, 512)) { return invalid; }
+        double start, end;
+        const auto spine = occ::down_cast<Geom_BSplineCurve>(BRep_Tool::Curve(path.Edge(), start, end));
+        if (spine.IsNull() || spine->IsPeriodic() || spine->IsRational()) { return invalid; }
+        const int checks = static_cast<int>(std::ceil(turns * 16));
+        for (int i = 0; i <= checks; ++i) {
+            if (cancelled()) { return stopped; }
+            const double t = double(i) / checks;
+            if (spine->Value(start + (end - start) * t).Distance(frame(angle * t).Location()) > Precision::Confusion()) {
+                return invalid;
+            }
+        }
+
+        // In the plane normal to the tangent, X is radial and Y is
+        // (rise * azimuthal - hand * radius * Z) / speed. Each section
+        // pole thus follows an affine image of the same helix. Transport
+        // the exact rational circle without fitting a rotating pipe frame.
+        const occ::handle<Geom_Circle> section = new Geom_Circle(gp_Circ(gp_Ax2(gp_Pnt(), gp_Dir(0, 0, 1),
+                                                                                 gp_Dir(1, 0, 0)), wire));
+        const auto rim = GeomConvert::CurveToBSplineCurve(section, Convert_QuasiAngular);
+        NCollection_Array2<gp_Pnt> poles(1, rim->NbPoles(), 1, spine->NbPoles());
+        NCollection_Array2<double> weights(1, rim->NbPoles(), 1, spine->NbPoles());
+        for (int u = 1; u <= rim->NbPoles(); ++u) {
+            if (cancelled()) { return stopped; }
+            const auto &point = rim->Pole(u);
+            const double along = 1 + point.X() / radius, across = point.Y() * rise / (speed * radius);
+            const double z = -hand * radius * point.Y() / speed;
+            for (int v = 1; v <= spine->NbPoles(); ++v) {
+                const auto &p = spine->Pole(v);
+                poles(u, v) = gp_Pnt(along * p.X() - across * p.Y(), along * p.Y() + across * p.X(), p.Z() + z);
+                weights(u, v) = rim->Weight(u);
+            }
+        }
+        const occ::handle<Geom_Surface> surface = new Geom_BSplineSurface(
+            poles, weights, rim->Knots(), spine->Knots(), rim->Multiplicities(), spine->Multiplicities(),
+            rim->Degree(), spine->Degree(), rim->IsPeriodic(), false);
+        const auto wall = circularRimWall(surface, new Geom_Circle(gp_Circ(first, wire)), new Geom_Circle(gp_Circ(last, wire)));
+        if (cancelled()) { return stopped; }
+        if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "OCCT could not close the helical wire rims."); }
+        auto near = roundSectionCap(first, wire);
+        near.Reverse();
+        const std::vector<AnalyticBoundaryFace> faces{
+            {near, subshapeKey("helical-coil", "start-cap", seed), 0},
+            {roundSectionCap(last, wire), subshapeKey("helical-coil", "end-cap", seed), 1},
+            {wall, subshapeKey("helical-coil", "wire", seed)}
+        };
+        const double volume = kPi * wire * wire * speed * angle;
+        MCGShape *built = nullptr;
+        // Keep the independent OCCT measurement after checking it against
+        // the wire volume. Avoid another integration of every helical span.
+        const auto check = finishAnalyticBody(faces, volume, "helical-coil", seed, &built, tolerance, 1e-6,
+                                              false, std::nullopt, false, true);
+        std::unique_ptr<MCGShape> result(built);
+        if (cancelled()) { return stopped; }
+        if (check.code == MCG_OK) { *out = result.release(); }
+        return check;
     });
 }
 

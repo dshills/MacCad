@@ -643,6 +643,32 @@ Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseTh
 
 To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
 
+### Create and edit a helical coil
+
+Call `maccad_helical_coil` with the document and revision, or pass this step to `maccad_preview_plan`. It winds 2 mm round wire around the Z axis for 3¼ turns. The first end is centered at [10, 0, 0] mm. The last end is centered at [0, 10, 16.25] mm.
+
+```json
+{"command":"maccad_helical_coil","as":"coil",
+ "arguments":{"meanDiameter":20,"wireDiameter":2,"pitch":5,"turns":3.25,"hand":"right","phaseDegrees":0}}
+```
+
+The **mean diameter** runs through the center of the wire. This coil has an 18 mm inner diameter and a 22 mm outer diameter. Each turn advances 5 mm along +Z. Both ends are cut perpendicular to the wire path, so `overallHeightMM` (about 18.244 mm) includes more than `riseMM` (16.25 mm). The centerline length `wireLengthMM` is about 204.849 mm.
+
+| Argument | Accepted values |
+| --- | --- |
+| `meanDiameter` | 2–500 mm |
+| `wireDiameter` | 0.2–50 mm, at most half the mean diameter |
+| `pitch` | 0.25–500 mm per turn |
+| `turns` | 0.25–40, including fractions |
+| `hand` | `right` (default) winds counterclockwise viewed from +Z as the wire rises. `left` winds clockwise. |
+| `phaseDegrees` | −360° to +360° from +X, positive counterclockwise. Defaults to zero. |
+
+Keep the rise within 10,000 mm and leave clearance between adjacent turns. A pitch just above the wire diameter can still allow contact. Review the preview before applying.
+
+Use `formulas` for any numeric field. For example, define the unitless parameter `winding` and add `"formulas":{"turns":"winding"}` to the arguments. Changing `winding` from 3.25 to 3.5 moves the last center to [−10, 0, 17.5] mm. Use lengths for the two diameters and pitch, and an angle for `phaseDegrees`.
+
+To edit in place, pass the saved coil feature ID as `replace`, omit `componentID` and send the complete definition. Resend the formulas you want to keep or clear them with `"formulas":{}`. The feature and body IDs stay the same.
+
 ### Match fasteners and holes
 
 Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.

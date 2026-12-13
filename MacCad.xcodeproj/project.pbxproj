@@ -41,6 +41,7 @@
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
 		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		DE17A1610300000000000002 /* GearRack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000001 /* GearRack.swift */; };
+		DE17A1610700000000000002 /* HelicalCoil.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000001 /* HelicalCoil.swift */; };
 		C0F160010000000000000002 /* ModelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000001 /* ModelConfiguration.swift */; };
 		C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000003 /* ConfigurationComparison.swift */; };
 		F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000003 /* FittedPartPlacement.swift */; };
@@ -141,6 +142,7 @@
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
 		DE17A1610200000000000004 /* SpurGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000003 /* SpurGearTests.swift */; };
 		DE17A1610300000000000004 /* GearRackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000003 /* GearRackTests.swift */; };
+		DE17A1610700000000000004 /* HelicalCoilTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610700000000000003 /* HelicalCoilTests.swift */; };
 		DE17A1610400000000000004 /* SweepWallPlacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610400000000000003 /* SweepWallPlacementTests.swift */; };
 		DE17A1610500000000000004 /* ArcSlotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610500000000000003 /* ArcSlotTests.swift */; };
 		DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610600000000000003 /* ShaftProfileTests.swift */; };
@@ -361,6 +363,7 @@
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000001 /* GearRack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRack.swift; sourceTree = "<group>"; };
+		DE17A1610700000000000001 /* HelicalCoil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoil.swift; sourceTree = "<group>"; };
 		C0F160010000000000000001 /* ModelConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfiguration.swift; sourceTree = "<group>"; };
 		C0F160010000000000000003 /* ConfigurationComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationComparison.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
@@ -499,6 +502,7 @@
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000003 /* SpurGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGearTests.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000003 /* GearRackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRackTests.swift; sourceTree = "<group>"; };
+		DE17A1610700000000000003 /* HelicalCoilTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelicalCoilTests.swift; sourceTree = "<group>"; };
 		DE17A1610400000000000003 /* SweepWallPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SweepWallPlacementTests.swift; sourceTree = "<group>"; };
 		DE17A1610500000000000003 /* ArcSlotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSlotTests.swift; sourceTree = "<group>"; };
 		DE17A1610600000000000003 /* ShaftProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaftProfileTests.swift; sourceTree = "<group>"; };
@@ -659,6 +663,7 @@
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
 				DE17A1610200000000000003 /* SpurGearTests.swift */,
 				DE17A1610300000000000003 /* GearRackTests.swift */,
+				DE17A1610700000000000003 /* HelicalCoilTests.swift */,
 				DE17A1610400000000000003 /* SweepWallPlacementTests.swift */,
 				DE17A1610500000000000003 /* ArcSlotTests.swift */,
 				DE17A1610600000000000003 /* ShaftProfileTests.swift */,
@@ -804,6 +809,7 @@
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
 				DE17A1610200000000000001 /* SpurGear.swift */,
 				DE17A1610300000000000001 /* GearRack.swift */,
+				DE17A1610700000000000001 /* HelicalCoil.swift */,
 				C0F160010000000000000001 /* ModelConfiguration.swift */,
 				C0F160010000000000000003 /* ConfigurationComparison.swift */,
 				F110A7101C23400000000003 /* FittedPartPlacement.swift */,
@@ -1386,6 +1392,7 @@
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
 				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				DE17A1610300000000000002 /* GearRack.swift in Sources */,
+				DE17A1610700000000000002 /* HelicalCoil.swift in Sources */,
 				C0F160010000000000000002 /* ModelConfiguration.swift in Sources */,
 				C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */,
 				F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */,
@@ -1411,6 +1418,7 @@
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
 				DE17A1610200000000000004 /* SpurGearTests.swift in Sources */,
 				DE17A1610300000000000004 /* GearRackTests.swift in Sources */,
+				DE17A1610700000000000004 /* HelicalCoilTests.swift in Sources */,
 				DE17A1610400000000000004 /* SweepWallPlacementTests.swift in Sources */,
 				DE17A1610500000000000004 /* ArcSlotTests.swift in Sources */,
 				DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */,

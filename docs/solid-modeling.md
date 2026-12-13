@@ -253,6 +253,16 @@ Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and 20° p
 
 The rack has straight flanks and sharp roots. A parameter edit sets one position. Check for collisions at the positions you need. See the [MCP example](mcp.md#create-and-edit-a-gear-rack) for the same setup with one rack.
 
+## Wind a helical coil
+
+1. Press **Command-K** and choose **Helical Coil**. The coil winds around the component’s Z axis. The center of the first end lies in the XY plane.
+2. Enter **Mean Diameter** at the wire centerline and **Wire Diameter** for the round section. A 32 mm mean diameter and 5 mm wire produce a 27 mm inside diameter and a 37 mm outside diameter.
+3. Set **Pitch** to the axial distance per turn. **Turns** accepts fractional values from 0.25 through 40. For example, 6 turns at 10 mm give a **Rise** of 60 mm between the end centers. **Overall Height** includes the wire beyond those centers. **Wire Length** follows the centerline.
+4. Choose **Hand** and **Phase**. Viewed from +Z, a right-hand coil travels counterclockwise as it rises. Phase rotates the starting point counterclockwise from +X. Set phase to 90° to start on +Y.
+5. Choose **Preview**, then **Apply**. Use **Edit Feature** to change a dimension or bind it to a parameter. Keep the wire at most half the mean diameter. If adjacent turns would touch, increase pitch or decrease wire diameter. A pitch just above the wire diameter can still put the sloping turns in contact.
+
+The ends are cut perpendicular to the wire. The tool models a constant-pitch solid with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
+
 ## Build a lead screw and matching nut
 
 1. Choose **Model → Lead Screw** or search for **Lead Screw** with Command-K. Choose **Trapezoidal** (30°) or **Acme** (29°), one to four starts, and right or left hand. Enter the shaft diameter, pitch, and length. The lead shown in the inspector is the pitch times the number of starts.

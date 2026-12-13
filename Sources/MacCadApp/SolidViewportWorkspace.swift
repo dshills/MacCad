@@ -2727,6 +2727,7 @@ extension Feature.Parameters {
         case .leadScrew: "screw"
         case .spurGear: "gearshape"
         case .gearRack: "arrow.left.and.right"
+        case .helicalCoil: "tornado"
         case .matchingNut: "nut"
         case .sheetMetal: "angle"
         case .socketHeadFastener: "screw.fill"

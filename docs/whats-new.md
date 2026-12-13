@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 148 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 149 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Wind a helical coil
+
+[Helical Coil](solid-modeling.md#wind-a-helical-coil) creates solid round wire with editable pitch, fractional turns, winding direction and starting angle. Open [Capella Spring Press](../Examples/README.md#149-capella-spring-press) to move a crosshead by 21 mm while two opposite-hand springs change pitch together.
 
 ## Make matching D shafts and bores
 

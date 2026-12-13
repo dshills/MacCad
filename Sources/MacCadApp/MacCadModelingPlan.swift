@@ -33,6 +33,7 @@ struct MacCadModelingPlan {
         case fastener = "maccad_socket_head_fastener"
         case spurGear = "maccad_spur_gear"
         case gearRack = "maccad_gear_rack"
+        case helicalCoil = "maccad_helical_coil"
         case getDraftWalls = "maccad_get_draft_walls"
         case sweep = "maccad_sweep"
         case draftFaces = "maccad_draft_faces"
@@ -120,6 +121,7 @@ struct MacCadModelingPlan {
             case .fastener: "Socket Head Fastener Blank"
             case .spurGear: "Spur Gear"
             case .gearRack: "Gear Rack"
+            case .helicalCoil: "Helical Coil"
             case .getDraftWalls: "Find Draft Walls"
             case .sweep: "Sweep"
             case .draftFaces: "Draft Faces"
@@ -233,7 +235,8 @@ struct MacCadModelingPlan {
                 case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
                      .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
                      .alignBody, .bodyMirror, .bodyPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
-                     .fittedPart, .thread, .fastener, .spurGear, .gearRack, .draftFaces, .sweep, .sheetMetal, .leadScrew, .matchingNut:
+                     .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil, .draftFaces, .sweep, .sheetMetal,
+                     .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
                 case .getTopology, .getPlanarFace, .getSketch, .getSketchRegions, .getThreadRims, .getDraftWalls:
                     guard object["continueBodyHistory"] == nil else { throw MCPFailure("Discovery cannot continue body history.") }

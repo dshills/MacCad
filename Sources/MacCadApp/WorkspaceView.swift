@@ -2100,6 +2100,18 @@ struct WorkspaceView: View {
                     .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
                     .init("Rack Length", .length(p.length)),
                     .init("Overall Height", .length(p.overallHeight))]
+        case .helicalCoil(let p):
+            return [.init("Mean Diameter", .length(p.meanDiameter), input: .coilDiameter),
+                    .init("Wire Diameter", .length(p.wireDiameter), input: .coilWire),
+                    .init("Pitch", .length(p.pitch), input: .coilPitch),
+                    .init("Turns", .number(p.turns), input: .coilTurns),
+                    .init("Hand", .text(p.hand.title)),
+                    .init("Phase", .angle(p.phase), input: .coilPhase),
+                    .init("Inner Diameter", .length(p.innerDiameter)),
+                    .init("Outer Diameter", .length(p.outerDiameter)),
+                    .init("Rise", .length(p.rise)),
+                    .init("Overall Height", .length(p.overallHeight)),
+                    .init("Wire Length", .length(p.wireLength))]
         case .sheetMetal(let p):
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
@@ -3386,6 +3398,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .leadScrew { leadScrewFields }
                         else if command.kind == .spurGear { spurGearFields }
                         else if command.kind == .gearRack { gearRackFields }
+                        else if command.kind == .helicalCoil { helicalCoilFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
@@ -5729,6 +5742,46 @@ private struct ModelingInspectorView: View {
     private var toothThinningField: some View {
         labeledDimension("Tooth Thinning (\(document.unit.rawValue))", label: "Tooth thinning", input: .gearThinning, maxWidth: 130)
             .help("Remove up to 25% of the module from each tooth at the pitch line. Thinning on both parts adds to the pair’s backlash.")
+    }
+
+    private var helicalCoilFields: some View {
+        let unit = document.unit
+        let winding = command.coilHand == .right ? "counterclockwise" : "clockwise"
+        let coil = Result { try command.resolvedHelicalCoil(unit: unit) }
+        return VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Mean Diameter (\(unit.rawValue))", label: "Coil mean diameter", input: .coilDiameter, maxWidth: 130)
+                .help("Diameter measured through the center of the wire.")
+            labeledDimension("Wire Diameter (\(unit.rawValue))", label: "Wire diameter", input: .coilWire, maxWidth: 130)
+                .help("Use round wire up to half the mean diameter.")
+            labeledDimension("Pitch (\(unit.rawValue))", label: "Coil pitch", input: .coilPitch, maxWidth: 130)
+                .help("Rise per turn along +Z. Leave space between adjacent turns.")
+            labeledDimension("Turns", label: "Coil turns", input: .coilTurns, maxWidth: 130)
+                .help("Use 0.25 to 40 turns. Fractional turns set the end position.")
+            Picker("Hand", selection: field(\.coilHand)) {
+                ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented)
+            labeledDimension("Phase (°)", label: "Coil phase", input: .coilPhase, maxWidth: 130)
+                .help("Start angle measured counterclockwise from +X, from −360° to 360°.")
+            Text("Viewed from +Z, the wire winds \(winding) as it rises. The first end is centered at Z = 0. Both cuts are perpendicular to the wire.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            switch coil {
+            case .success(let p):
+                Group {
+                    LabeledContent("Inner Diameter", value: unit.formatEditableLength(p.innerDiameter))
+                    LabeledContent("Outer Diameter", value: unit.formatEditableLength(p.outerDiameter))
+                    LabeledContent("Rise", value: unit.formatEditableLength(p.rise))
+                        .help("Axial distance between the centers of the end faces.")
+                    LabeledContent("Overall Height", value: unit.formatEditableLength(p.overallHeight))
+                    LabeledContent("Wire Length", value: unit.formatEditableLength(p.wireLength))
+                        .help("Length along the wire centerline.")
+                }.font(.caption).monospacedDigit()
+            case .failure(let error):
+                if document.inputIssue == nil {
+                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
+                }
+            }
+        }
     }
 
     private var gearRackFields: some View {

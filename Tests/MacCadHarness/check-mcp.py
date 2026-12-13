@@ -95,7 +95,7 @@ def check(client, scratch):
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_get_draft_walls", "maccad_draft_faces",
-            "maccad_sweep", "maccad_spur_gear", "maccad_gear_rack",
+            "maccad_sweep", "maccad_spur_gear", "maccad_gear_rack", "maccad_helical_coil",
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
             "maccad_list_parameters", "maccad_edit_parameter",
@@ -238,6 +238,7 @@ def check(client, scratch):
     check_hardware(client, scratch)
     check_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
+    check_helical_coil(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -3154,6 +3155,67 @@ def check_gear_rack(client, scratch):
     assert saved["bodies"] == [moved]
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["type"] == "gearRack" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 6
+    client.call("close_document", document=saved["id"])
+
+
+def check_helical_coil(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(status="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        return wait_for_plan(client, doc, call("helical_coil", revision=revision, **args), status)
+
+    def turns(value):
+        return dict(name="winding", kind="number", formula=dict(text=str(value), lengthUnit="mm"))
+
+    coil = dict(meanDiameter=20, wireDiameter=2, pitch=5, turns=1.25)
+    for bad in [dict(wireDiameter=11, pitch=30), dict(pitch=2), dict(pitch=400, turns=30),
+                dict(formulas={"turns": "0.1"})]:
+        preview("failed", **dict(coil, **bad))
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [turns(1.25)]}},
+        {"command": "maccad_helical_coil", "as": "coil", "arguments": {
+            "meanDiameter": 16, "wireDiameter": 1, "pitch": 4, "turns": 1,
+            "formulas": {"meanDiameter": "20 mm", "wireDiameter": "2 mm", "pitch": "5 mm",
+                         "turns": "winding", "phaseDegrees": "90 deg"}}}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    per_turn = math.hypot(20 * math.pi, 5)
+    axial = 20 * math.pi / per_turn
+    assert record["turns"] == 1.25 and record["hand"] == "right" and math.isclose(record["phaseDegrees"], 90)
+    assert record["outerDiameterMM"] == 22 and record["innerDiameterMM"] == 18 and record["riseMM"] == 6.25
+    assert math.isclose(record["wireLengthMM"], 1.25 * per_turn)
+    assert math.isclose(record["overallHeightMM"], 6.25 + 2 * axial)
+    applied = call("apply_plan", planId=plan["planId"])
+    (body,) = applied["bodies"]
+    assert body["id"] == record["bodyID"] and body["solidCount"] == 1
+    assert math.isclose(body["volumeMM3"], math.pi * 1.25 * per_turn, rel_tol=2e-4), body
+
+    # Both quarter turns start on +Y. Their end centers land on opposite sides of X.
+    changed = call("set_parameters", revision=applied["revision"], parameters=[turns(0.25)])
+    (right,) = changed["bodies"]
+    across = 5 / per_turn
+    assert_body_bounds(right, [-11, -across, -axial], [across, 11, 1.25 + axial], tolerance=0.002)
+    replacement = dict(coil, turns=0.25, hand="left", phaseDegrees=90, replace=record["featureID"])
+    preview("failed", **replacement)
+    edit = preview(**replacement, formulas={})
+    assert edit["results"][0]["hand"] == "left"
+    accepted = call("apply_plan", planId=edit["planId"])
+    (left,) = accepted["bodies"]
+    assert left["id"] == right["id"] == body["id"] and left["featureID"] == record["featureID"]
+    assert_body_bounds(left, [-across, -across, -axial], [11, 11, 1.25 + axial], tolerance=0.002)
+    assert math.isclose(left["volumeMM3"], math.pi * 0.25 * per_turn, rel_tol=2e-4), left
+    assert call("history", revision=accepted["revision"], action="undo")["bodies"] == [right]
+    path = str(scratch / "Helical coil.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == [right]
+    feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
+    assert feature["type"] == "helicalCoil" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 5
     client.call("close_document", document=saved["id"])
 
 
