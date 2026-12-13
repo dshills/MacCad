@@ -152,7 +152,7 @@ struct MacCadMCP {
               "linkFloor": boolean, "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]),
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. Choose enclosure for a planar opening in analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. Choose enclosure for a planar opening in analytic stock, including a convex prism with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,

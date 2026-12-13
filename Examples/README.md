@@ -1315,3 +1315,13 @@ Choose **Front** and change `tube_wall` from 1.25 to 3 mm. The opening in each t
 | [![Twelve tapered orange jaws around a steel spindle](screenshots/109-spica-narrow.png)](screenshots/109-spica-narrow.png) | [![Top view of flared trapezoidal jaws with narrow gaps](screenshots/109-spica-flare.png)](screenshots/109-spica-flare.png) |
 
 Choose **Top** and change `pull` from 9° to −4°. All twelve jaws flare at the top, narrowing the gaps between them. The base outlines and screw centers stay in place. At Z = 10 mm the section area of one jaw grows from 1,064.09 to 1,404.97 mm².
+
+### 110 Apis Honeycomb Cassette
+
+[Editable cassette](110%20Apis%20Honeycomb%20Cassette.maccad) · [Give a polygonal enclosure a separate floor](../docs/solid-modeling.md#give-a-polygonal-enclosure-a-separate-floor) · [MCP](../docs/mcp.md#give-a-polygonal-cell-a-separate-floor)
+
+| Deep cells · 1.5 mm walls | Shallow cells · 4 mm walls |
+| --- | --- |
+| [![Nineteen hexagonal bins mounted in a circular tray](screenshots/110-apis-deep.png)](screenshots/110-apis-deep.png) | [![Top view of the thicker rims and raised floors](screenshots/110-apis-shallow.png)](screenshots/110-apis-shallow.png) |
+
+Change `sole` from 3 to 18 mm. All 19 floors rise by 15 mm. Change `web` from 1.5 to 4 mm to shrink the openings from 31 to 26 mm across the flats. Slice at Z = 10 mm to see solid floors, then move up to Z = 25 mm to see open cells.

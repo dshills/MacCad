@@ -724,6 +724,14 @@ Call `maccad_shell` with the document, revision and the following fields to offs
 
 Both tools accept lengths in millimeters. A direct call with `preview: true` returns the evaluated bodies without changing the document. Repeat with `preview: false` to apply. Both also work in a modeling plan, where the plan handles review and application.
 
+### Give a polygonal cell a separate floor
+
+With a 3–16 sided convex prism as `$cell`, choose the start or end cap and bind the wall and floor separately. For [Apis](../Examples/README.md#110-apis-honeycomb-cassette), define length parameters `web` and `sole` first.
+
+```json
+{"command":"maccad_shell","arguments":{"opening":{"body":"$cell.bodyID","cap":"end"},"method":"enclosure","thickness":1.5,"floorThickness":3,"formulas":{"thickness":"web","floorThickness":"sole"}}}
+```
+
 ### Edit an existing shell
 
 Call `maccad_edit_shell` with the current `document`, `revision` and Shell `featureID`. Supply only the settings you want to change. The original stock and output keep their identities.

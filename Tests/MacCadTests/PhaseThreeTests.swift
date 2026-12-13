@@ -7120,6 +7120,47 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testConvexPrismShellUsesNormalThicknessAndIndependentFloorOnEitherCap() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let sketch = Feature.sketch(.polygon([.zero, Point2(16, 0), Point2(0, 12)]))
+        try await append([sketch, .extrude(sketch.id, distance: 14)], to: history)
+        let stock = try firstBody(in: history)
+        let openings = history.current.shellOpenings(for: stock.version)
+        let shell = Feature(.shell(try .init(thickness: 1, floorThickness: 4)),
+                            inputs: [.target(stock.version), .face(stock.version, try XCTUnwrap(openings.end))])
+        try await append(shell, to: history)
+        let hollow = try firstBody(in: history)
+        let up = SIMD3<Double>(0, 0, 1)
+        let floor = try await hollow.planarFace(normal: up, offset: 4, geometry: service)
+        // Triangle inradius 4. The two insets leave similar triangles of area 54 and 24.
+        assertSolid(hollow.scene.properties, volume: 96 * 14 - 54 * 10)
+        let keys = Set(hollow.scene.mesh.faceReferences.values)
+        try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 2, floorThickness: 5)) }
+        let replay = try await roundTrip(history, named: "Triangular socket.maccad")
+        let changed = try firstBody(in: replay)
+        assertSolid(changed.scene.properties, volume: 96 * 14 - 24 * 9)
+        XCTAssertEqual(Set(changed.scene.mesh.faceReferences.values), keys)
+        let moved = try await service.plane(ofFace: floor, on: changed.scene.solid)
+        XCTAssertEqual(moved.origin.z, 5, accuracy: 1e-7)
+        let directory = try temporaryFolder(), url = directory.appendingPathComponent("Triangle.step")
+        try await service.writeSTEP(stock.scene.solid, to: url)
+        let document = SceneDocument(geometry: service, recoveryRoot: directory)
+        defer { document.cancelOperations() }
+        await document.openSTEP(url).value
+        let imported = try XCTUnwrap(document.part.bodies.first?.scene.solid, document.error ?? "")
+        let choices = try await service.shellFaceOpenings(of: imported)
+        XCTAssertEqual(choices.count, 2)
+        let lower = try XCTUnwrap(choices.first { $0.normal.z < -0.99 })
+        let mesh = try await service.mesh(for: imported)
+        let opening = try XCTUnwrap(mesh.faceReferences[lower.ordinal])
+        let reverse = try await service.shell(imported, opening: opening, frame: nil, thickness: 1, floorThickness: 6, id: CADID())
+        let properties = try await service.properties(of: reverse)
+        assertSolid(properties, volume: 96 * 14 - 54 * 8)
+        try await assertGeometryFailure("The triangle closed at its inradius.") {
+            _ = try await service.shell(imported, opening: opening, frame: nil, thickness: 4, id: CADID())
+        } verify: { XCTAssertEqual($0.fields, [.amount]) }
+    }
+
     @MainActor func testShellIndependentFloorKeepsBothCapOrientationsThroughNamedEditsAndReopen() async throws {
         let service = geometry, height = 12.0
         let expressions = [FeatureExpression(field: .amount, formula: try ParameterFormula("wall", unit: .mm)),
