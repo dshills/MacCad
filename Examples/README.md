@@ -676,4 +676,14 @@ On a copy, change `arch_height` from 36 to 18 mm in **Model → Parameters…**.
 
 Try [appearance inheritance](../docs/solid-modeling.md#solid-appearance) on another copy. Split **Strap 3** on the YZ plane with a 60 mm offset and keep both halves. Both start in copper. Select one half and change **Appearance** to **Brass**. Reopen the saved copy to see the two independent finishes.
 
+### 52 Lynx Instrument Tray
+
+[Editable tray](52%20Lynx%20Instrument%20Tray.maccad) · [Original DXF](drawings/lynx-blank.dxf) · [Original SVG](drawings/lynx-blank.svg) · [Slotted punches](../docs/solid-modeling.md#punch-slots-in-a-folded-sheet) · [MCP](../docs/mcp.md#punch-straight-runs)
+
+| Original · 48 mm floor slots | Extended · 74 mm floor slots | Extended blank |
+| --- | --- | --- |
+| [![Blue tray with short slots in its floor](screenshots/52-lynx-standard.png)](screenshots/52-lynx-standard.png) | [![Longer openings between the copper runners](screenshots/52-lynx-long.png)](screenshots/52-lynx-long.png) | [![Flat sheet showing both slot directions and six mounting holes](screenshots/52-lynx-blank.png)](screenshots/52-lynx-blank.png) |
+
+On a copy, open **Slotted cradle → Edit Feature → Blank Layout…**. Select punch 7 for a 5 × 26 mm side vent and punch 25 for an 8 × 48 mm floor slot. Close the layout and cancel the edit. In **Model → Parameters…** change `floor_span` from 40 to 66 mm. The ten floor slots lengthen to 74 mm overall. The eighteen side vents and six mounting holes stay put. To inspect the blank on its own, isolate the tray before switching to **Flat**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -452,13 +452,21 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
+### Punch slots in a folded sheet
+
+Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot parallel to the straight run or **Slot across** for one parallel to the bend lines. **Along** and **Across** locate the midpoint of the entire opening. **Diameter** is the width and **Center dist.** is the distance between the semicircular ends’ centers. Both accept length parameters. To make an 8 × 48 mm opening, enter 8 and 40 mm.
+
+- Keep center distance at least 0.02 mm. Both rounded ends and the straight sides must clear every edge, bend and neighboring punch by at least 0.01 mm.
+- **Add Punch** tries to continue the previous slot with its current dimensions. Switch a row to **Round** to remove its slot length.
+- The [Lynx tray](../Examples/README.md#52-lynx-instrument-tray) uses both directions. Its DXF contains two straight lines and two semicircular arcs per slot on CUT. The SVG represents the same outline with a rounded rectangle.
+
 ### Inspect the blank layout
 
 Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.
 
-Click a hole or a bend line, or choose its number in **Inspect**. Hole coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
+Click a hole, slot or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
 
-Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter and round punches. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter, round holes and slots. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
 
 ### Read a bend table
 

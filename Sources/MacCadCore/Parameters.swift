@@ -625,8 +625,9 @@ extension Feature.Parameters {
             ]
             fields += p.runs.indices.map { (.sheetRun($0), .length) }
             fields += p.bendDegrees.indices.map { (.sheetBend($0), .angle) }
-            for punch in p.roundPunches {
+            for punch in p.cutouts {
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
+                if punch.kind != .round { fields.append((.punchSpan(punch.id), .length)) }
             }
             return fields
         case .socketHeadFastener: return [(.amount, .length)]
@@ -830,11 +831,12 @@ extension Feature.Parameters {
             let bends = p.bendDegrees.indices.map { index in
                 values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
             }
-            let punches = p.roundPunches.map { punch in
+            let punches = p.cutouts.map { punch in
                 SheetMetalParameters.Punch(id: punch.id, run: punch.run,
                                            along: value(.punchAlong(punch.id), punch.along),
                                            across: value(.punchAcross(punch.id), punch.across),
-                                           diameter: value(.punchDiameter(punch.id), punch.diameter))
+                                           diameter: value(.punchDiameter(punch.id), punch.diameter), kind: punch.kind,
+                                           centerDistance: punch.centerDistance.map { value(.punchSpan(punch.id), $0) })
             }
             return .sheetMetal(try SheetMetalParameters(width: value(.sheetWidth, p.width), thickness: value(.amount, p.thickness),
                                                         insideRadius: value(.sheetRadius, p.insideRadius),

@@ -19,11 +19,12 @@ struct SheetBlankLayout: View {
         case .bend(let i) where sheet.bendDegrees.indices.contains(i):
             let bend = sheet.bendStations[i]
             return "\(bend.direction) \(Dimensions.formatAngle(bend.degrees * .pi / 180))°   ·   Center \(length(bend.center))   ·   Allowance \(length(bend.allowance))"
-        case .punch(let i) where sheet.roundPunches.indices.contains(i):
-            let punch = sheet.roundPunches[i], center = sheet.flatPunchCenters[i]
-            return "Run \(punch.run)   ·   Ø\(length(punch.diameter))   ·   X \(length(center.x))   ·   Y \(length(center.y))"
+        case .punch(let i) where sheet.cutouts.indices.contains(i):
+            let punch = sheet.cutouts[i], center = sheet.flatPunchCenters[i]
+            let shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
+            return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))"
         default:
-            return "\(sheet.bendDegrees.count) bends   ·   \(sheet.roundPunches.count) punches   ·   Stock \(length(sheet.thickness))"
+            return "\(sheet.bendDegrees.count) bends   ·   \(sheet.cutouts.count) punches   ·   Stock \(length(sheet.thickness))"
         }
     }
 
@@ -48,12 +49,12 @@ struct SheetBlankLayout: View {
                 Picker("Inspect", selection: $selection) {
                     Text("Blank").tag(Item.blank)
                     ForEach(sheet.bendDegrees.indices, id: \.self) { i in Text("Bend \(i + 1)").tag(Item.bend(i)) }
-                    ForEach(sheet.roundPunches.indices, id: \.self) { i in Text("Punch \(i + 1)").tag(Item.punch(i)) }
+                    ForEach(sheet.cutouts.indices, id: \.self) { i in Text("Punch \(i + 1)").tag(Item.punch(i)) }
                 }.frame(width: 158)
                 Text(summary).monospacedDigit().font(.callout).textSelection(.enabled)
             }
             HStack {
-                Text("Select a hole or bend line. X and Y start at the lower left.")
+                Text("Select a hole, slot or bend line. X and Y start at the lower left.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Menu("Export SVG…") {
@@ -86,8 +87,9 @@ struct SheetBlankLayout: View {
         var result = Item.blank
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
-            let distance = hypot(p.x - point.x, p.y - point.y)
-            let radius = sheet.roundPunches[i].diameter * map.scale / 2
+            let half = sheet.cutouts[i].halfSpan * map.scale
+            let distance = hypot(max(0, abs(p.x - point.x) - half.x), max(0, abs(p.y - point.y) - half.y))
+            let radius = sheet.cutouts[i].diameter * map.scale / 2
             if distance <= max(6, radius), distance < best {
                 best = distance
                 result = .punch(i)
@@ -129,8 +131,10 @@ struct SheetBlankLayout: View {
         }
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
-            let r = sheet.roundPunches[i].diameter * map.scale / 2
-            let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+            let r = sheet.cutouts[i].diameter * map.scale / 2
+            let span = sheet.cutouts[i].halfSpan * map.scale
+            let bounds = CGRect(x: p.x - r - span.x, y: p.y - r - span.y, width: 2 * (r + span.x), height: 2 * (r + span.y))
+            let ring = Path(roundedRect: bounds, cornerRadius: r)
             context.fill(ring, with: .color(Self.paper))
             let selected = selection == .punch(i)
             context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)

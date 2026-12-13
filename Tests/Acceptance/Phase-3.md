@@ -3934,3 +3934,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run the section cases in `PhaseOneTests` and the MCP section checks. Verify an eccentric bore, oblique rectangle, rotated tube, circular cap and combined plate and pin. Confirm the tensor determinant and principal values and empty-cut handling.
 - Compare both [Antares layouts](../../Examples/README.md#compare-the-two-layouts-at-mid-height) on a copy at Z = 42 mm. Check the entire cut and one airway, then reopen the compact model. Confirm display values scale by 25.4⁴ between mm and inches while the MCP numbers stay in mm⁴.
+
+## Sheet slots
+
+- Run `SheetMetalTests` and `check_sheet_metal`. Reject intersecting spans, end overruns and a center distance on a round punch. Verify a slot along a return and another across a side, DXF endpoints, upright and flat volumes, named length edits, undo, reopen and removal of a span formula on conversion to round.
+- Open [Lynx](../../Examples/README.md#52-lynx-instrument-tray) on a copy. In Blank Layout inspect punches 7 and 25. Change `floor_span` from 40 to 66 mm. Verify ten 8 × 74 mm openings, eighteen 5 × 26 mm openings and six Ø7 mm holes. Folded volume decreases by 4,160 mm³. Compare DXF and SVG outlines before and after unfolding, then reopen and compare again.

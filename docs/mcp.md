@@ -958,7 +958,7 @@ For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad
 
 ### Export the developed blank as SVG
 
-Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter and punched circles. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
+Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
 
 SVG measures Y from the top. Subtract each circle’s `cy` from the sheet width to compare it with a DXF Y coordinate. See [Cygnus’s developed blank](../Examples/drawings/cygnus-blank.svg).
 
@@ -971,6 +971,14 @@ Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses 
 ```
 
 Inspect `punches` with `maccad_get_sheet_metal`. Each entry includes its persistent ID, evaluated dimensions and `flatCenter` as [X, Y] in millimeters. The exported CUT circles use those centers whether the solid is folded or flat. See the [Cygnus example](../Examples/README.md#48-cygnus-vent-bridge).
+
+For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDistance` between end centers. The existing `diameter` sets the width. Coordinates locate the midpoint. In the [Lynx tray](../Examples/README.md#52-lynx-instrument-tray), punch 25 uses the following definition.
+
+```json
+{"run":3,"along":6,"across":50,"diameter":"vent_width","kind":"slotAcross","centerDistance":"floor_span"}
+```
+
+For a saved slot, update just `centerDistance` by ID with `maccad_edit_sheet_metal`. Changing its `kind` to `round` removes the span formula and keeps the diameter, center and ID. Omit `centerDistance` for round holes.
 
 ### Edit a saved sheet
 

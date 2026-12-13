@@ -18,8 +18,10 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let sheetDimension: Object = ["type": ["number", "string"]]
+    static let punchKind = choice(["round", "slotAlong", "slotAcross"])
     static let sheetPunch = modelingObject(["run": integer, "along": sheetDimension, "across": sheetDimension,
-                                            "diameter": sheetDimension], requiring: ["run", "along", "across", "diameter"])
+                                            "diameter": sheetDimension, "kind": punchKind, "centerDistance": sheetDimension],
+                                           requiring: ["run", "along", "across", "diameter"])
     static let coordinates: Object = ["type": "array", "items": number]
 
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
@@ -118,7 +120,7 @@ struct MacCadMCP {
              ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
              requiring: ["revision", "opening", "thickness"]),
-        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Punches use one-based run, along from its start, across from Y=0 and diameter. Returns flat length, width and bend stations in mm.",
+        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
               "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
               "punches": ["type": "array", "items": sheetPunch, "maxItems": SheetMetalParameters.maxPunches],

@@ -112,6 +112,69 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    @MainActor func testSheetSlotsKeepTangentEndsOnFoldedRunsAndInFlatExports() async throws {
+        let history = makeHistory()
+        let sheet = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [30, 16, 30], bendDegrees: [90, 90], punches: [
+                .init(run: 2, along: 8, across: 20, diameter: 4, kind: .slotAcross, centerDistance: 18),
+                .init(run: 3, along: 15, across: 12, diameter: 6, kind: .slotAlong, centerDistance: 14)])
+        let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = (sheet.flatLength * 40 - 4 * 18 - 6 * 14 - 13 * Double.pi) * 2
+        XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+        let mesh = body.scene.mesh
+        let rims = mesh.circularEdges.map { mesh.worldPoint($0.center) }
+        for center in [SIMD3<Double>(35, 11, 13), SIMD3(33, 29, 13), SIMD3(22, 12, 26), SIMD3(8, 12, 24)] {
+            XCTAssertTrue(rims.contains { simd_distance($0, center) < 1e-6 })
+        }
+        let curves = try SketchDXF.decode(sheet.flatDXF(includeBends: false)).entities.map(\.curve)
+        XCTAssertEqual(curves.count, 12)
+        let arcs = curves.compactMap { curve -> Point2? in
+            guard case .arc(let center, _, _, let sweep) = curve else { return nil }
+            XCTAssertEqual(abs(sweep), .pi, accuracy: 1e-8)
+            return center
+        }
+        XCTAssertEqual(arcs.count, 4)
+        let centers = sheet.flatPunchCenters
+        for (i, cut) in sheet.cutouts.enumerated() {
+            for sign in [-1.0, 1.0] {
+                let end = centers[i] + sign * cut.halfSpan
+                XCTAssertTrue(arcs.contains { simd_distance($0, end) < 1e-6 })
+            }
+        }
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(flat.cutouts, sheet.cutouts)
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
+        let reopened = try await roundTrip(history, named: "Slotted bridge.maccad")
+        let blank = try firstBody(in: reopened)
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
+    }
+
+    func testSheetSlotsRejectCrossingSpansAndBendOverrunsButAllowStaggeredEnds() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        func check(_ cuts: [Punch]) throws {
+            _ = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                          runs: [40, 16], bendDegrees: [90], punches: cuts)
+        }
+        let x = Punch(run: 1, along: 14, across: 12, diameter: 4, kind: .slotAlong, centerDistance: 20)
+        let y = Punch(run: 1, along: 22, across: 20, diameter: 4, kind: .slotAcross, centerDistance: 20)
+        let stock = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                             runs: [40, 16], bendDegrees: [90], punches: [y])
+        let next = stock.suggestedPunch()
+        XCTAssertEqual(next.kind, .slotAcross)
+        XCTAssertEqual(next.centerDistance, y.centerDistance)
+        XCTAssertEqual(next.along, 30)
+        XCTAssertNoThrow(try check([y, next]))
+        XCTAssertThrowsError(try check([x, y]))
+        XCTAssertThrowsError(try check([x, .init(run: 1, along: 24, across: 15, diameter: 2)]))
+        XCTAssertNoThrow(try check([x, .init(run: 1, along: 27, across: 15, diameter: 4)]))
+        XCTAssertThrowsError(try check([.init(run: 1, along: 28, across: 10, diameter: 4, kind: .slotAlong, centerDistance: 20)]))
+        XCTAssertThrowsError(try check([.init(run: 1, along: 10, across: 10, diameter: 4, kind: .slotAcross)]))
+        XCTAssertThrowsError(try check([.init(run: 1, along: 10, across: 10, diameter: 4, centerDistance: 5)]))
+    }
+
     @MainActor func testPunchFollowsReturnFlangeWithoutPiercingOtherSkin() async throws {
         let history = makeHistory()
         let p = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,

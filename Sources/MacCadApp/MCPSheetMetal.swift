@@ -13,9 +13,10 @@ extension MacCadMCP {
         let bends = rows(["bend": index, "degrees": sheetDimension], requiring: ["bend", "degrees"],
                          limit: SheetMetalParameters.maxBends)
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
-                            "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension],
+                            "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension,
+                            "kind": punchKind, "centerDistance": sheetDimension],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Choose slotAlong or slotAcross with centerDistance, or round to remove the slot. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
                      "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -45,9 +46,11 @@ extension MacCadMCP {
             ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
              "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
         }
-        let holes: [Object] = zip(sheet.roundPunches, sheet.flatPunchCenters).map { punch, center in
-            ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
-             "diameter": punch.diameter, "flatCenter": [center.x, center.y]]
+        let holes: [Object] = zip(sheet.cutouts, sheet.flatPunchCenters).map { punch, center in
+            var row: Object = ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
+                               "diameter": punch.diameter, "kind": punch.kind.rawValue, "flatCenter": [center.x, center.y]]
+            if let span = punch.centerDistance { row["centerDistance"] = span }
+            return row
         }
         return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius, "punches": holes,
                 "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
@@ -68,13 +71,15 @@ extension MacCadMCP {
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
-            guard let item = raw as? Object, Set(item.keys) == ["run", "along", "across", "diameter"] else {
+            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance"]) == ["run", "along", "across", "diameter"] else {
                 throw MCPFailure("Each punch needs run, along, across and diameter.")
             }
             let id = CADID()
             return try .init(id: id, run: Arguments(values: item).required("run"),
                              along: dimension(item["along"], .punchAlong(id)), across: dimension(item["across"], .punchAcross(id)),
-                             diameter: dimension(item["diameter"], .punchDiameter(id)))
+                             diameter: dimension(item["diameter"], .punchDiameter(id)),
+                             kind: Arguments(values: item).optional("kind") ?? .round,
+                             centerDistance: item["centerDistance"].map { try dimension($0, .punchSpan(id)) })
         }
         let sheet = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
@@ -110,7 +115,7 @@ extension MacCadMCP {
             }
         }
 
-        var runs = original.runs, angles = original.bendDegrees, punches = original.roundPunches
+        var runs = original.runs, angles = original.bendDegrees, punches = original.cutouts
         var seenRuns = Set<Int>(), seenBends = Set<Int>(), seenPunches = Set<CADID>()
         for row in try changes("runEdits") {
             let n: Int = try row.required("run")
@@ -142,7 +147,7 @@ extension MacCadMCP {
                 if action == "remove" {
                     guard row.values.count == 2 else { throw MCPFailure("Remove a punch with just action and id.") }
                     punches.remove(at: i)
-                    let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID)]
+                    let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID), .punchSpan(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
                     continue
                 }
@@ -150,10 +155,19 @@ extension MacCadMCP {
                 prior = punches[i]
             }
             guard let run = try row.optional("run") ?? prior?.run else { throw MCPFailure("Choose a run for the new punch.") }
+            let kind: SheetMetalParameters.Punch.Kind = try row.optional("kind") ?? prior?.kind ?? .round
+            let span: Double?
+            if kind == .round {
+                guard row.values["centerDistance"] == nil else { throw MCPFailure("Only slots take a centerDistance.") }
+                expressions.removeAll { $0.field == .punchSpan(punchID) }
+                span = nil
+            } else {
+                span = try dimension(row.values["centerDistance"], .punchSpan(punchID), prior?.centerDistance)
+            }
             let punch = try SheetMetalParameters.Punch(id: punchID, run: run,
                 along: dimension(row.values["along"], .punchAlong(punchID), prior?.along),
                 across: dimension(row.values["across"], .punchAcross(punchID), prior?.across),
-                diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter))
+                diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter), kind: kind, centerDistance: span)
             if let i = punches.firstIndex(where: { $0.id == punchID }) { punches[i] = punch }
             else { punches.append(punch) }
         }

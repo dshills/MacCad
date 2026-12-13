@@ -5115,6 +5115,8 @@ def check_sheet_metal(client, scratch):
                dict(run=2, along="span / 2", across=15, diameter=5)]
     client.call("sheet_metal", document=document, revision=rev, error=True,
                 punches=[dict(punches[0], along=2)], **linked)
+    client.call("sheet_metal", document=document, revision=rev, error=True,
+                punches=[dict(punches[0], kind="slotAlong", centerDistance=6)], **linked)
     made = client.call("sheet_metal", document=document, revision=rev, punches=punches, **linked)
     ref = dict(document=document, featureID=made["feature"]["id"])
     table = client.call("get_sheet_metal", **ref)
@@ -5169,8 +5171,8 @@ def check_sheet_metal(client, scratch):
     assert client.call("get_sheet_metal", **ref) == original
     changes = dict(flat=False, runEdits=[dict(run=3, length="span / 2 + 2 mm")],
                    bendEdits=[dict(bend=2, degrees="-turn / 2")], kFactor=0.5,
-                   punchEdits=[dict(action="remove", id=first), dict(action="update", id=second, across=25),
-                               dict(action="add", run=3, along=8, across=30, diameter="stock + 1 mm")])
+                   punchEdits=[dict(action="remove", id=first), dict(action="update", id=second, across=25, kind="slotAlong", centerDistance="span / 2"),
+                               dict(action="add", run=3, along=8, across=30, diameter="stock + 1 mm", kind="slotAcross", centerDistance=12)])
     plan = client.call("edit_sheet_metal", **ref, revision=rev, **changes)
     preview = wait_for_plan(client, document, plan, "ready")["results"][0]
     assert preview["runs"] == [10, 40, 22] and not preview["flat"] and preview["bends"][1]["degrees"] == -45
@@ -5191,12 +5193,22 @@ def check_sheet_metal(client, scratch):
     staged = wait_for_plan(client, document, plan, "ready")["results"][-1]
     assert staged["flat"] and staged["runs"] == [10, 36, 20] and staged["width"] == 72
     assert math.isclose(staged["bends"][1]["degrees"], -35) and staged["punches"][0]["along"] == 18
+    assert [(p["kind"], p["centerDistance"]) for p in staged["punches"]] == [("slotAlong", 18), ("slotAcross", 12)]
     client.call("apply_plan", document=document, planId=plan["planId"])
     client.call("save_document", document=document, path=str(scratch / "pierced.maccad"))
     client.call("close_document", document=document)
     reopened = client.call("open_document", path=str(scratch / "pierced.maccad"))
     again = client.call("get_sheet_metal", document=reopened["id"], featureID=ref["featureID"])
     assert again["punches"] == staged["punches"] and again["runs"] == staged["runs"] and again["flat"]
+    ref["document"] = reopened["id"]
+    plan = client.call("edit_sheet_metal", **ref, revision=again["revision"],
+                       punchEdits=[dict(action="update", id=second, kind="round")])
+    wait_for_plan(client, reopened["id"], plan, "ready")
+    client.call("apply_plan", document=reopened["id"], planId=plan["planId"])
+    restored = client.call("get_sheet_metal", **ref)["punches"][0]
+    assert restored["id"] == second and restored["kind"] == "round" and "centerDistance" not in restored
+    assert "punchSpan" not in json.dumps(client.call("get_model", document=reopened["id"])["manifest"])
+    client.call("save_document", document=reopened["id"])
     client.call("close_document", document=reopened["id"])
 
 

@@ -7,28 +7,67 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public static let maxBends = 16
     public static let maxPunches = 64
 
-    /// A round cut on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
+    /// A round hole or straight slot on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
+        public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross }
         public let id: CADID
         public let run: Int
         public let along, across, diameter: Double
+        private let shape: Kind?
+        public var kind: Kind { shape ?? .round }
+        public let centerDistance: Double?
 
-        public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double) {
+        public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
+                    kind: Kind = .round, centerDistance: Double? = nil) {
             self.id = id
             self.run = run
             self.along = along
             self.across = across
             self.diameter = diameter
+            self.shape = kind == .round ? nil : kind
+            self.centerDistance = centerDistance
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter"])
-            try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"), diameter: c.get("diameter"))
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance"])
+            try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
+                          diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
+                          centerDistance: c.getPresent("centerDistance"))
+        }
+
+        /// Half of the centerline, excluding both semicircular ends.
+        public var halfSpan: Point2 {
+            switch kind {
+            case .round: .zero
+            case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
+            case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
+            }
+        }
+
+        public func edgeGap(to other: Punch) -> Double {
+            // The closest points on two axis-aligned segments may be inside both segments.
+            let span = halfSpan + other.halfSpan
+            let dx = max(0, abs(along - other.along) - span.x)
+            let dy = max(0, abs(across - other.across) - span.y)
+            return hypot(dx, dy) - (diameter + other.diameter) / 2
+        }
+
+        func boundary(at center: Point2) -> [Curve] {
+            let r = diameter / 2
+            guard kind != .round else { return [.circle(center: center, radius: r)] }
+            let a = center - halfSpan, b = center + halfSpan
+            let normal = kind == .slotAlong ? Point2(0, r) : Point2(-r, 0)
+            let start = kind == .slotAlong ? -Double.pi / 2 : 0
+            return [.line(a - normal, b - normal),
+                    .arc(center: b, radius: r, startAngle: start, sweep: .pi),
+                    .line(b + normal, a + normal),
+                    .arc(center: a, radius: r, startAngle: start + .pi, sweep: .pi)]
         }
     }
 
     private let punches: [Punch]?
-    public var roundPunches: [Punch] { punches ?? [] }
+    public var cutouts: [Punch] { punches ?? [] }
+    public var roundPunches: [Punch] { cutouts.filter { $0.kind == .round } }
     public let width, thickness, insideRadius, kFactor: Double
     public let runs: [Double]
     public let bendDegrees: [Double]
@@ -54,14 +93,18 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             throw ModelInputError("Use up to 64 distinct sheet punches.", fields: .profile)
         }
         for (i, punch) in punches.enumerated() {
+            guard punch.kind == .round ? punch.centerDistance == nil : (punch.centerDistance ?? 0) >= 0.02 else {
+                throw ModelInputError("Use a center distance of at least 0.02 mm for slots only.", fields: .profile)
+            }
             let margin = punch.diameter / 2 + 0.01
+            let x = margin + punch.halfSpan.x, y = margin + punch.halfSpan.y
             guard (1...runs.count).contains(punch.run), punch.diameter >= 0.02,
-                  punch.along >= margin, punch.along <= runs[punch.run - 1] - margin,
-                  punch.across >= margin, punch.across <= width - margin else {
+                  punch.along >= x, punch.along <= runs[punch.run - 1] - x,
+                  punch.across >= y, punch.across <= width - y else {
                 throw ModelInputError("Punch \(i + 1) needs a diameter of at least 0.02 mm and 0.01 mm clearance to edges and bend tangencies.", fields: .profile)
             }
             for other in punches.prefix(i) where other.run == punch.run {
-                guard hypot(punch.along - other.along, punch.across - other.across) >= margin + other.diameter / 2 else {
+                guard punch.edgeGap(to: other) >= 0.01 - 1e-10 else {
                     throw ModelInputError("Punch \(i + 1) needs 0.01 mm clearance from other punches on run \(punch.run).", fields: .profile)
                 }
             }
@@ -163,7 +206,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
     public var flatPunchCenters: [Point2] {
         let starts = [0.0] + bendStations.map(\.end)
-        return roundPunches.map { Point2(starts[$0.run - 1] + $0.along, $0.across) }
+        return cutouts.map { Point2(starts[$0.run - 1] + $0.along, $0.across) }
     }
 
     func makeSolid(id: CADID, using geometry: GeometryService) async throws -> Solid {
@@ -172,17 +215,19 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         guard parts.count == 1, let body = parts.first else {
             throw GeometryFailure(.invalidInput, "The sheet must form one continuous strip.", fields: .profile)
         }
-        guard !roundPunches.isEmpty else { return body.solid }
+        guard !cutouts.isEmpty else { return body.solid }
 
-        let centers = flat ? flatPunchCenters : roundPunches.map { Point2($0.along, $0.across) }
+        let centers = flat ? flatPunchCenters : cutouts.map { Point2($0.along, $0.across) }
         var tools = [Solid]()
-        for (punch, center) in zip(roundPunches, centers) {
+        for (punch, center) in zip(cutouts, centers) {
             try Task.checkCancellation()
             let frame = layout.frames[flat ? 0 : punch.run - 1]
-            let circle = SketchEntity(.circle(center: center, radius: punch.diameter / 2),
-                                      id: .derived(from: "sheet/\(id)/punch/\(punch.id)"))
+            let key = "sheet/\(id)/punch/\(punch.id)"
+            let entities = punch.boundary(at: center).enumerated().map { index, curve in
+                SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/slot/\(index)"))
+            }
             // Stop at the two skins so a close return flange cannot be punched through as well.
-            let solids = try await geometry.extrude(SketchDraft(entities: [circle]), frame: frame, distance: thickness)
+            let solids = try await geometry.extrude(SketchDraft(entities: entities), frame: frame, distance: thickness)
             guard solids.count == 1, let tool = solids.first else {
                 throw GeometryFailure(.invalidInput, "Check the punch on run \(punch.run).", fields: .profile)
             }
@@ -199,8 +244,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             ##"<g id="CUT" stroke="#172133">"##,
             #"<rect x="0" y="0" width="\#(length)" height="\#(width)"/>"#
         ]
-        for (punch, center) in zip(roundPunches, flatPunchCenters) {
-            lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(punch.diameter / 2)"/>"#)
+        for (punch, center) in zip(cutouts, flatPunchCenters) {
+            let radius = punch.diameter / 2
+            if punch.kind == .round {
+                lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(radius)"/>"#)
+            } else {
+                let half = punch.halfSpan + Point2(repeating: radius)
+                lines.append(#"<rect x="\#(center.x - half.x)" y="\#(width - center.y - half.y)" width="\#(2 * half.x)" height="\#(2 * half.y)" rx="\#(radius)" ry="\#(radius)"/>"#)
+            }
         }
         lines.append("</g>")
         if includeBends {
@@ -224,9 +275,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         let corners = [Point2.zero, Point2(flatLength, 0), Point2(flatLength, width), Point2(0, width)]
         var curves = corners.indices.map { Curve.line(corners[$0], corners[($0 + 1) % 4]) }
         var layers = Array(repeating: SketchDXF.Layer.cut, count: 4)
-        for (punch, center) in zip(roundPunches, flatPunchCenters) {
-            curves.append(.circle(center: center, radius: punch.diameter / 2))
-            layers.append(.cut)
+        for (punch, center) in zip(cutouts, flatPunchCenters) {
+            let outline = punch.boundary(at: center)
+            curves += outline
+            layers += Array(repeating: .cut, count: outline.count)
         }
         if includeBends {
             for (x, degrees) in zip(bendCenters, bendDegrees) {
