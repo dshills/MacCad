@@ -35,13 +35,14 @@ struct StudioSettings: Equatable, Sendable {
                   showsAmbientOcclusion: saved.showsAmbientOcclusion, reflections: saved.reflections)
         framesForHD = saved.framesForHD
         rayTracing = saved.rayTracing
+        reflectionDepth = saved.reflectionDepth
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
         try .init(lightRig: lightRig, finish: finish, backdrop: backdrop, lightRotation: lightRotation,
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
-                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing)
+                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth)
     }
 
     static let lightRotationRange = -180.0...180.0
@@ -64,6 +65,7 @@ struct StudioSettings: Equatable, Sendable {
     var transparentPNG: Bool
     var framesForHD = false
     var rayTracing = false
+    var reflectionDepth = 1
     static let rayTracingSupported = MTLCreateSystemDefaultDevice()?.supportsRaytracingFromRender == true
 
     static func hdFrame(in size: CGSize) -> CGSize {
@@ -122,6 +124,7 @@ struct StudioSettings: Equatable, Sendable {
         var ambient: Float = 0
         var enabled: Float = 0
         var reflections: Float = 0
+        var reflectionDepth: UInt32 = 1
     }
 
     var lighting: Lighting {
@@ -134,7 +137,8 @@ struct StudioSettings: Equatable, Sendable {
         func tint(_ light: Source) -> SIMD4<Float> { SIMD4(light.tint * (scale * light.energy), 0) }
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key), fillTint: tint(fill), rimTint: tint(rim),
-                        exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100))
+                        exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
+                        reflectionDepth: reflectionDepth == 2 ? 2 : 1)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

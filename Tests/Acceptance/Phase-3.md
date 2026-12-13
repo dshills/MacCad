@@ -3992,3 +3992,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Check the rounded-to-round regression in both section orders, including hollow replay, surviving face references, 16 rim arcs and the mid-height area and centroid. The MCP plan accepts a reversed spline and rejects a rail going to the opposite rim.
 - On a disposable [Draco](../../Examples/README.md#59-draco-bellmouth-array) copy, set `rail_bow` from 24 mm to −14 mm. The minimum clearance across all 45 pairs of ducts changes from 14.138 to 9.713 mm. Measured at Z = 42 mm, the combined section is 1,376.814 mm² in both positions and after reopening. STEP exchange of the inward position retains all 96 solids and the same section area.
+
+## Two reflection bounces
+
+- With two parallel polished plates, change a third solid from red to green. The center pixel responds only at depth 2. Clipping the colored solid restores the single-bounce pixel.
+- Open a copy of [Iris](../../Examples/README.md#60-iris-reflection-bench) and recall each of the three cameras. Verify the two front poses differ only in reflection depth. Export HD PNGs. Confirm four reflected rings at depth 2 and none at depth 1. Recalling and capturing leave the model revision unchanged.

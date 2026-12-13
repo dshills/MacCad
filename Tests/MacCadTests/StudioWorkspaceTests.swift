@@ -95,6 +95,7 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertEqual(document.studioSettings, StudioSettings.Preset.showcase.settings)
         document.studioSettings = StudioSettings.Preset.workshop.settings
         document.studioSettings.lightRotation = -70
+        document.studioSettings.reflectionDepth = 2
         document.studioSettings.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings.framesForHD = true
         document.composeStudio(.front)

@@ -71,6 +71,36 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(noRed, noGreen)
     }
 
+    @MainActor func testSecondReflectionSeesOnlyUnclippedColorBeyondTheUpperMirror() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = SIMD2(-.pi / 2, .pi / 4)
+        let lift = SIMD3<Double>(0, 0, 4.5)
+        camera.fit(minimum: scene.properties.minimum + lift, maximum: scene.properties.maximum + lift)
+        var studio = StudioSettings(reflections: 100)
+        studio.rayTracing = true
+        func sample(_ color: SIMD3<Float>, clip: Bool = false) async throws -> SIMD4<UInt8> {
+            // The central ray hits the floor, then the underside of a parallel
+            // polished plate 37.5 mm above it, then returns to the floor level.
+            let bodies = [ViewportPNG.Body(mesh: scene.mesh, preset: .polishedSteel),
+                          .init(mesh: scene.mesh, preset: .polishedSteel, offset: SIMD3(0, 42, 46.5)),
+                          .init(mesh: scene.mesh, color: color, offset: SIMD3(0, 75, 0))]
+            let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: CGSize(width: 200, height: 160),
+                                                section: clip ? .init(axis: .y, offset: 60, keepPositive: false) : nil, studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let red = SIMD3<Float>(1, 0, 0), green = SIMD3<Float>(0, 1, 0)
+        let one = try await sample(red), oneGreen = try await sample(green)
+        XCTAssertEqual(one, oneGreen)
+        studio.reflectionDepth = 2
+        let two = try await sample(red), twoGreen = try await sample(green)
+        XCTAssertGreaterThan(Int(two.x) - Int(twoGreen.x), 8)
+        XCTAssertGreaterThan(Int(twoGreen.y) - Int(two.y), 8)
+        let clipped = try await sample(red, clip: true)
+        XCTAssertEqual(clipped, one)
+    }
+
     @MainActor func testStudioLiveRenderPathMatchesPNGAndRestoresLegacyPixels() async throws {
         let scene = try await box()
         var camera = Camera()

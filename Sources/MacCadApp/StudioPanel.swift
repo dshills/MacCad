@@ -50,6 +50,14 @@ struct StudioPanel: View {
                     .toggleStyle(.checkbox)
                     .disabled(!StudioSettings.rayTracingSupported)
                     .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
+                if document.studioSettings.rayTracing {
+                    Picker("Reflections", selection: $document.studioSettings.reflectionDepth) {
+                        Text("1 Bounce").tag(1)
+                        Text("2 Bounces").tag(2)
+                    }.pickerStyle(.segmented)
+                        .disabled(document.studioSettings.reflections == 0)
+                        .help("Two bounces show reflections inside polished reflections and use more GPU time.")
+                }
                 if !StudioSettings.rayTracingSupported {
                     Text("This Mac requires standard lighting.").font(.caption).foregroundStyle(.secondary)
                 }

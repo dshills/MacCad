@@ -5193,10 +5193,15 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["backdrop"] == "slateGradient" and state["settings"]["showsAmbientOcclusion"]
     assert state["settings"]["exposure"] == -0.2 and state["settings"]["reflections"] == 62
     assert state["settings"]["framesForHD"]
-    assert not state["settings"]["rayTracing"]
+    assert not state["settings"]["rayTracing"] and state["settings"]["reflectionDepth"] == 1
+    invalid = client.request("tools/call", name="maccad_studio", arguments={
+        "document": document, "action": "show", "settings": {"reflectionDepth": 3},
+    })
+    assert invalid["error"]["code"] == -32602
     if state["rayTracingSupported"]:
-        state = client.call("studio", document=document, action="show", settings={"rayTracing": True})
+        state = client.call("studio", document=document, action="show", settings={"rayTracing": True, "reflectionDepth": 2})
         assert state["settings"]["rayTracing"] and state["settings"]["framesForHD"]
+        assert state["settings"]["reflectionDepth"] == 2
     else:
         client.call("studio", document=document, action="show", settings={"rayTracing": True}, error=True)
     assert client.call("export_image", **export)["revision"] == revision
@@ -5206,7 +5211,7 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() == data
     precision = client.call("studio", document=document, action="show", preset="precision")
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
-    assert not precision["settings"]["rayTracing"]
+    assert not precision["settings"]["rayTracing"] and precision["settings"]["reflectionDepth"] == 1
     client.call("export_image", overwrite=True, **export)
     assert path.read_bytes() != data
     assert not client.call("studio", document=document, action="model")["active"]

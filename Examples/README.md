@@ -780,4 +780,14 @@ Open **Patch panel → Edit Feature → Punches (60)…**. Five grids define 24 
 
 On a copy, change `rail_bow` from **24 mm** to **−14 mm**. The ten copper ducts bend inward while the round throats and rounded rectangular inlets stay put. Cut an XY section at **Z = 42 mm**. The duct centers move from an **81 mm** circle radius to **52.5 mm**. The total wall area stays at **1,376.814 mm²**.
 
+### 60 Iris Reflection Bench
+
+[Editable assembly](60%20Iris%20Reflection%20Bench.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [Isometric setup](screenshots/60-iris-bench.png)
+
+| One bounce | Two bounces |
+| --- | --- |
+| [![Front view with a plain lower mirror](screenshots/60-iris-one.png)](screenshots/60-iris-one.png) | [![Four colored rings reflected through both steel mirrors](screenshots/60-iris-two.png)](screenshots/60-iris-two.png) |
+
+Open **Saved Views → Bench** to see the target behind the upper mirror. Recall **One bounce**, then **Two bounces**. The camera stays fixed. The lower mirror now shows all four target rings via the upper mirror. In **Photo Studio**, switch back to **1 Bounce** to hide the rings again. This exercise requires Metal ray tracing from render shaders.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
