@@ -711,7 +711,23 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 2. On XZ, draw a single cubic spline from (6, 0) to (6, 30) with control points (18, 10) and (18, 20). Finish the sketch. Construction geometry can remain.
 3. Choose **Model → Loft**. Pick the two circles for the sections and the spline sketch for **Guide Rail**. Turn on **Hollow Loft** with a 1 mm wall for a curved duct. At mid-height the center shifts 9 mm to the right. Edit the spline controls to change that bend.
 
-With a single guide, use two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+With a single guide, use two to eight circular sections on parallel planes. The radii may differ. The spline must meet every outer rim in the same radial direction, with its controls ordered strictly between the first and last planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly in the spline parameter between each pair of sections. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+
+### Guide a loft through several circles
+
+Use **Add Section** in **Model → Loft** to insert a circle before the last one. Select one continuous cubic under **Guide Rail**. The spline needs to pass through every rim, including the intermediate ones. MacCad finds each crossing at the actual plane height. The guide stays smooth, but the opposite side can change slope where two tapers meet.
+
+In the [Caelum wind crown](../Examples/README.md#86-caelum-wind-crown), the guide joins (64, 0) and (64, 120) on XZ with controls at (96, 40) and (96, 80). Five parallel circles touch that spline on their right side. Dimensions below are in millimeters. Each center has Y = 0.
+
+| Z | Center X | Radius | Right edge X |
+| ---: | ---: | ---: | ---: |
+| 0 | 52 | 12 | 64 |
+| 30 | 67 | 15 | 82 |
+| 60 | 88 − waist | waist | 88 |
+| 90 | 67 | 15 | 82 |
+| 120 | 52 | 12 | 64 |
+
+Set **Hollow Loft** to a 2 mm wall. Change `waist` from 8 to 16 mm. At Z = 60 mm the bore grows from 12 to 28 mm across. The center moves 8 mm toward the axis and the right edge stays at X = 88 mm.
 
 ### Vary a round loft with paired guides
 

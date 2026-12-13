@@ -1040,4 +1040,14 @@ Compare with [the smooth gauge](#83-sextans-limit-gauge). Set **Index wheel** to
 
 On a Mac with ray tracing, recall **Short reach** in **Saved Views**. Change **Occlusion Radius** from **1 mm** to **45 mm**, or recall **Deep wells**. Look at the aluminum steps below the taller plastic blocks. More of the surrounding walls block light in the recesses.
 
+### 86 Caelum Wind Crown
+
+[Editable assembly](86%20Caelum%20Wind%20Crown.maccad) · [Multi-section loft](../docs/solid-modeling.md#guide-a-loft-through-several-circles) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 8 mm waist radius | 16 mm waist radius |
+| --- | --- |
+| [![Eight copper ducts with narrow waists on two blue decks](screenshots/86-caelum-narrow.png)](screenshots/86-caelum-narrow.png) | [![The same five-section ducts with wider centers](screenshots/86-caelum-wide.png)](screenshots/86-caelum-wide.png) |
+
+Edit **Parameters → waist** from **8 mm** to **16 mm**. All eight copper pipes widen halfway up while following the same outer curve. Cut a section at **Z = 60 mm**. The bore grows from 12 to 28 mm across, and the walls stay 2 mm thick.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

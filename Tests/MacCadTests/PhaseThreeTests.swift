@@ -10363,6 +10363,57 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testOneGuidePassesAnIntermediateCircularRimAtNonlinearHeight() async throws {
+        let history = makeHistory()
+        let start = Feature.sketch(.circleDraft(radius: 6))
+        // At t = 1/2 this spline passes (15, 13.5), not (15, 15).
+        let middle = Feature.sketch(.circleDraft(Point2(5, 0), radius: 10), offset: 13.5)
+        let end = Feature.sketch(.circleDraft(radius: 6), offset: 30)
+        let guide = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 30), control1: Point2(18, 20), control2: Point2(18, 6), end: Point2(6, 0)))
+        ]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [start.id, middle.id, end.id]
+        command.loftGuide = guide.id
+        let loft = try command.feature(unit: .mm)
+        try await append([start, middle, end, guide, loft], to: history)
+        let solid = try firstBody(in: history)
+        // Integrate πr² dz with piecewise linear r(t) = 6 + 8 min(t, 1-t).
+        assertSolid(solid.scene.properties, volume: .pi * 2007.2, volumeAccuracy: 1e-4)
+        XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 2)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Three rims.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        assertSolid(duct.scene.properties, volume: .pi * 456, volumeAccuracy: 1e-4)
+    }
+
+    func testEightGuidedCirclesRequireEveryRimToMeetTheRail() async throws {
+        let service = geometry
+        var sections: [(CADID, SketchDraft, SketchFrame)] = []
+        for i in 0..<8 {
+            let x = Double(3 * i * (7 - i))
+            let circle = SketchDraft.circleDraft(Point2(x, 0), radius: 8)
+            sections.append((CADID(), circle, SketchFrame(.xy).offsetAlongNormal(by: Double(i * 12))))
+        }
+        let rail = SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(8, 0), control1: Point2(57, 28), control2: Point2(57, 56), end: Point2(8, 84)))
+        ])
+        let solid = try await service.loft(sections, id: CADID(), rail: (rail, SketchFrame(.xz)))
+        let properties = try await service.properties(of: solid)
+        assertSolid(properties, volume: .pi * 64 * 84, volumeAccuracy: 1e-4)
+        XCTAssertEqual(properties.maximum.x, 44.75, accuracy: 1e-4)
+        sections[3].1 = .circleDraft(Point2(36.01, 0), radius: 8)
+        let invalid = sections
+        try await expectGeometryFailure("Accepted a disconnected middle rim.") {
+            _ = try await service.loft(invalid, id: CADID(), rail: (rail, SketchFrame(.xz)))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
     @MainActor func testGuideRailLoftFollowsSplineAndReplaysThroughReversal() async throws {
         let history = makeHistory()
         let start = Feature.sketch(.circleDraft(radius: 6))

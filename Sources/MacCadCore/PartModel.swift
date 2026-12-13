@@ -2819,8 +2819,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
             return id
         }
-        if let rail, profiles.count != 2 || seen.contains(rail) {
-            throw GeometryFailure(.invalidInput, "Choose two compatible profiles and a separate guide sketch.", fields: .path)
+        if let rail, seen.contains(rail) {
+            throw GeometryFailure(.invalidInput, "Choose a guide sketch separate from the loft sections.", fields: .path)
         }
         return (profiles, target, rail)
     }

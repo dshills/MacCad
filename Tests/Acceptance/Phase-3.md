@@ -4101,3 +4101,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Ray-traced ambient occlusion
 
 - On a copy of [Nashira](../../Examples/README.md#85-nashira-diffuser), recall both saved views and verify 1 and 45 mm. Compare the recesses on HD exports. At 0 mm verify screen-space shading returns. A section that removes a wall must remove its contribution.
+
+## Continuous guide through intermediate circles
+
+- On a copy of [Caelum](../../Examples/README.md#86-caelum-wind-crown), set waist to 16 mm and section at Z = 60 mm. Verify eight centers move from a radius of 80 to 72 mm, each section grows from 28π to 60π mm² and all tube IDs survive. Save, reopen, check interference and export STEP.

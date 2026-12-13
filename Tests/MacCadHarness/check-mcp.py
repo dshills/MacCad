@@ -5414,6 +5414,13 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(duct["volumeMM3"], math.pi * 11 * 30, abs_tol=1e-4), duct
     assert math.isclose(duct["maximumMM"][0], 15, abs_tol=1e-4), duct
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    mid = {"command": "maccad_create_sketch", "as": "mid",
+           "arguments": {"shape": "circle", "plane": "XY", "origin": [5, 0], "radius": 10, "offset": 15}}
+    guided = {"command": "maccad_loft", "arguments": {"sections": ["$a", "$mid", "$b"], "guideRail": "$rail", "wallThickness": 1}}
+    plan = client.call("preview_plan", document=document, revision=0, steps=steps[:3] + [mid, guided])
+    middle = wait_for_plan(client, document, plan, "ready")
+    assert math.isclose(middle["bodies"][0]["volumeMM3"], math.pi * 450, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=plan["planId"])
     rails = steps[2]["arguments"]["entities"]
     rails.append(dict(id="opposite", type="spline", start=[-6, 30], control1=[-6, 20], control2=[-6, 10], end=[-6, 0]))
     preview = client.call("preview_plan", document=document, revision=0, steps=steps)

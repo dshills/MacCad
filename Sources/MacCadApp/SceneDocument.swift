@@ -9954,7 +9954,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func addLoftSection() {
-        guard let command, command.kind == .loft, command.loftGuide == nil, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
+        guard let command, command.kind == .loft, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
         changeCommand { let index = $0.loftProfiles.count - 1; $0.loftProfiles.insert(nil, at: index); $0.loftSectionIndex = index }
     }
 

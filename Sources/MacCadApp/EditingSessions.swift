@@ -1695,8 +1695,8 @@ struct ModelCommand: Equatable {
             }
             inputs = sections.map(FeatureInput.profile)
             if let loftGuide {
-                guard sections.count == 2, !sections.contains(loftGuide) else {
-                    throw ModelInputError("Choose two sections and a separate guide sketch.", fields: .path)
+                guard !sections.contains(loftGuide) else {
+                    throw ModelInputError("Choose a guide sketch separate from the loft sections.", fields: .path)
                 }
                 inputs.append(.featureSource(loftGuide))
             }

@@ -3882,11 +3882,14 @@ private struct ModelingInspectorView: View {
             if command.accepts(.target) { bodyRoleField(.target) }
             Text("Use parallel planes. Align regular polygons with the same side count, or combine circles and aligned rectangles with a common corner style.")
                 .font(.caption).foregroundStyle(.secondary)
-            if command.loftProfiles.count == 2 {
-                Picker("Guide Rail", selection: field(\.loftGuide)) {
-                    Text("None").tag(nil as CADID?)
-                    profileOptions(loftGuide: true)
-                }.modelInput(.path, issue: issue, tint: style.invalid)
+            Picker("Guide Rail", selection: field(\.loftGuide)) {
+                Text("None").tag(nil as CADID?)
+                profileOptions(loftGuide: true)
+            }.modelInput(.path, issue: issue, tint: style.invalid)
+            if command.loftProfiles.count > 2 {
+                Text("For a guided loft, use circles. Pass one cubic spline through each rim at the same angular position.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
                 Text("Join matching rim points with a cubic spline. For two guides in one sketch, use opposite points through circle or polygon centers and side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -3925,7 +3928,7 @@ private struct ModelingInspectorView: View {
             }
             HStack {
                 Button("Add Section", systemImage: "plus", action: document.addLoftSection)
-                    .disabled(command.loftGuide != nil || command.loftProfiles.count >= Feature.loftSectionCount.upperBound)
+                    .disabled(command.loftProfiles.count >= Feature.loftSectionCount.upperBound)
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing)
             }
