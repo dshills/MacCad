@@ -26,6 +26,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
 - [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) uses [saved densities](inspection-and-exchange.md#measure-with-saved-densities) to calculate a mixed-material assembly’s center of mass. Change a single insert and keep its finish.
 - [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set) shows how one heavier sleeve changes the [parts list and CSV](shop-drawings.md#weigh-a-parts-list) while the eight linked sleeves stay on one row.
+- [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) links the [vertex angles](sketching.md#set-the-first-vertex-angle) of a hex driver, socket and gold inlay to one parameter. Turn the assembly and check the gap between flats.
 
 ## Check a planetary drive
 

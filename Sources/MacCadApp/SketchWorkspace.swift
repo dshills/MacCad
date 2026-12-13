@@ -693,11 +693,12 @@ final class SketchTools: ObservableObject {
 
     enum PrecisionInput: Hashable {
         case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
+        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
 
         var panel: Self {
             switch self {
             case .angledRectangle: .dimensionedRectangle
+            case .angledPolygon: .regularPolygon
             case .angledRoundedRectangle: .roundedRectangle
             default: self
             }
@@ -3235,6 +3236,28 @@ struct Paper {
 }
 
 extension SceneDocument {
+    enum PolygonDirection {
+        case preset(SketchDraft.PolygonOrientation), vertexAngle(SketchDimensionInput)
+    }
+
+    func addRegularPolygon(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                            radius: SketchDimensionInput, sides: Int, direction: PolygonDirection) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let center = Point2(centerX.value, centerY.value)
+            let dims: SketchDraft.PolygonDimensions
+            switch direction {
+            case .preset(let orientation):
+                dims = try draft.positionedRegularPolygon(center: center, radius: radius.value, sides: sides, orientation: orientation)
+            case .vertexAngle(let angle):
+                dims = try draft.positionedRegularPolygon(center: center, radius: radius.value, sides: sides, angle: angle.value)
+                if let id = dims.angle { formulas[.scalar(id)] = angle.formula }
+            }
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+        }
+    }
+
     func addDimensionedRectangle(anchorX: SketchDimensionInput, anchorY: SketchDimensionInput,
                                  placement: SketchDraft.RectanglePlacement, width: SketchDimensionInput,
                                  height: SketchDimensionInput, angle: SketchDimensionInput? = nil) {
@@ -3382,8 +3405,11 @@ struct SketchInspector: View {
         case shaftX, shaftY, shaftDiameter, shaftOffset
         case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset
         case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth
-        case polygonX, polygonY, polygonDiameter
+        case polygonX, polygonY, polygonDiameter, polygonAngle
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
+    }
+    private enum PolygonOrientation: String, CaseIterable {
+        case flatBottom = "Flat Bottom", vertexRight = "Vertex Right", vertexAngle = "Vertex Angle"
     }
     private enum PolygonSize: String, CaseIterable {
         case inscribed = "Inscribed diameter", circumscribed = "Circumscribed diameter"
@@ -3428,7 +3454,8 @@ struct SketchInspector: View {
             guard shaftDouble else { return shaftFlat }
             return shaftFlat == .top || shaftFlat == .bottom ? .top : .right
         }
-        var polygonSides = 6, polygonOrientation = SketchDraft.PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
+        var polygonSides = 6, polygonOrientation = PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
+        var polygonAngle = "15"
         var polygonX = "0", polygonY = "0", polygonDiameter: String
         var roundedPlacement: SketchDraft.RectanglePlacement
         var roundedAngled = false, roundedAngle = "30"
@@ -3540,7 +3567,10 @@ struct SketchInspector: View {
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
                     case .dimensionedKeyway: keywayInputsExpanded = true; field = .keywayX
                     case .dimensionedSplinedShaft: splinedInputsExpanded = true; field = .splinedX
-                    case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
+                    case .regularPolygon, .angledPolygon:
+                        polygonInputsExpanded = true
+                        if request.input == .angledPolygon { inputs.polygonOrientation = .vertexAngle }
+                        field = request.input == .angledPolygon ? .polygonAngle : .polygonX
                     case .roundedRectangle, .angledRoundedRectangle:
                         roundedInputsExpanded = true
                         inputs.roundedAngled = request.input == .angledRoundedRectangle
@@ -3795,22 +3825,7 @@ struct SketchInspector: View {
             shaftInputs
             keywayInputs
             splinedShaftInputs
-            DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
-                let diameterLabel = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
-                VStack(alignment: .leading, spacing: 7) {
-                    Picker("Sides", selection: $inputs.polygonSides) {
-                        ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
-                    }
-                    enumPicker("Orientation", selection: $inputs.polygonOrientation)
-                    enumPicker("Size by", selection: $inputs.polygonSize)
-                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                        precisionRow("Center X", label: "Polygon center X", value: $inputs.polygonX, input: .polygonX)
-                        precisionRow("Center Y", label: "Polygon center Y", value: $inputs.polygonY, input: .polygonY)
-                        precisionRow(diameterLabel, label: "Polygon \(diameterLabel.lowercased())", value: $inputs.polygonDiameter, input: .polygonDiameter)
-                    }
-                    Button("Add Regular Polygon", action: positionedRegularPolygon)
-                }
-            }.id(SketchTools.PrecisionInput.regularPolygon).onSubmit(positionedRegularPolygon)
+            polygonInputs
             roundedRectangleInputs
         }
     }
@@ -4355,6 +4370,90 @@ struct SketchInspector: View {
         }
     }
 
+    private var polygonInputs: some View {
+        DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
+            let acrossFlats = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2)
+            let diameterLabel = acrossFlats ? "Across flats" : "Diameter"
+            VStack(alignment: .leading, spacing: 7) {
+                Picker("Sides", selection: $inputs.polygonSides) {
+                    ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
+                }
+                enumPicker("Orientation", selection: $inputs.polygonOrientation)
+                    .onChange(of: inputs.polygonOrientation) { _, _ in
+                        if inputIssue?.field == .polygonAngle { inputIssue = nil }
+                    }
+                enumPicker("Size by", selection: $inputs.polygonSize)
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("Center X", label: "Polygon center X", value: $inputs.polygonX, input: .polygonX)
+                    precisionRow("Center Y", label: "Polygon center Y", value: $inputs.polygonY, input: .polygonY)
+                    precisionRow(diameterLabel, label: "Polygon \(diameterLabel.lowercased())", value: $inputs.polygonDiameter, input: .polygonDiameter)
+                    if inputs.polygonOrientation == .vertexAngle {
+                        precisionRow("Vertex angle (°)", label: "Polygon first vertex angle", value: $inputs.polygonAngle, input: .polygonAngle)
+                            .help("Measure counterclockwise from +X. Choose Vertex Right for 0°.")
+                    }
+                }
+                if polygonInputsExpanded && inputs.polygonOrientation == .vertexAngle { polygonAnglePreview }
+                Button("Add Regular Polygon", action: positionedRegularPolygon).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.regularPolygon).onSubmit(positionedRegularPolygon)
+    }
+
+    @ViewBuilder private var polygonAnglePreview: some View {
+        switch Result(catching: { try polygonGeometry() }) {
+        case .success(let shape):
+            if case .vertexAngle(let angle) = shape.direction {
+                let radius = shape.radius.value
+                let side = 2 * radius * sin(.pi / Double(inputs.polygonSides))
+                HStack(spacing: 10) {
+                    polygonDiagram(sides: inputs.polygonSides, angle: angle.value)
+                        .frame(width: 88, height: 88).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
+                        LabeledContent("Vertex radius", value: document.unit.formatEditableLength(radius))
+                        LabeledContent("Side length", value: document.unit.formatEditableLength(side))
+                    }.font(.caption).monospacedDigit()
+                }
+                Text("The highlighted vertex turns counterclockwise from +X. Choose Vertex Right for 0°.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case .failure(let error):
+            if inputIssue == nil || inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func polygonDiagram(sides: Int, angle: Double) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        return Canvas { context, size in
+            let radius = Double(min(size.width, size.height)) / 2 - 6
+            guard radius > 0 else { return }
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: 1, y: -1)
+            let vertices = (0..<sides).map { index in
+                let bearing = angle + 2 * .pi * Double(index) / Double(sides)
+                return CGPoint(x: radius * cos(bearing), y: radius * sin(bearing))
+            }
+            var boundary = Path()
+            boundary.addLines(vertices)
+            boundary.closeSubpath()
+            context.fill(boundary, with: .color(ink.opacity(0.14)))
+            context.stroke(boundary, with: .color(ink), lineWidth: 1.4)
+            var axis = Path()
+            axis.move(to: .zero)
+            axis.addLine(to: CGPoint(x: radius + 5, y: 0))
+            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            var bearing = Path()
+            bearing.addRelativeArc(center: .zero, radius: radius * 0.4, startAngle: .radians(0), delta: .radians(angle))
+            bearing.move(to: .zero)
+            bearing.addLine(to: vertices[0])
+            context.stroke(bearing, with: .color(highlight), lineWidth: 1.7)
+            let tip = vertices[0]
+            context.fill(Path(ellipseIn: CGRect(x: tip.x - 3, y: tip.y - 3, width: 6, height: 6)), with: .color(highlight))
+        }
+    }
+
     private func rectangleDirectionPicker(_ name: String, angled: Binding<Bool>) -> some View {
         Picker("\(name) orientation", selection: angled) {
             Text("Axis Aligned").tag(false)
@@ -4508,6 +4607,12 @@ struct SketchInspector: View {
             labels[rectangle.width] = "\(name) width"
             labels[rectangle.height] = "\(name) height"
             if let angle = rectangle.angle { labels[angle] = "\(name) width angle" }
+        }
+        for (index, polygon) in session.draft.angledRegularPolygons().enumerated() {
+            let name = "Polygon \(index + 1)"
+            labels[polygon.anchor] = "\(name) center"
+            labels[polygon.radius] = "\(name) vertex radius"
+            if let angle = polygon.angle { labels[angle] = "\(name) vertex angle" }
         }
         for (index, spline) in session.draft.dimensionedSplinedShafts().enumerated() {
             let name = "Spline \(index + 1)"
@@ -4981,23 +5086,28 @@ struct SketchInspector: View {
         }
     }
 
+    private func polygonGeometry() throws -> (radius: SketchDimensionInput, direction: SceneDocument.PolygonDirection) {
+        let divisor = inputs.polygonSize.diameterFactor(sides: inputs.polygonSides), r = Curve.supportedRadiusRange
+        let diameter = try length(inputs.polygonDiameter, field: .polygonDiameter, label: "polygon diameter",
+                                  range: (divisor * r.lowerBound)...(divisor * r.upperBound))
+        let direction: SceneDocument.PolygonDirection
+        switch inputs.polygonOrientation {
+        case .flatBottom: direction = .preset(.flatBottom)
+        case .vertexRight: direction = .preset(.vertexRight)
+        case .vertexAngle: direction = .vertexAngle(try precisionAngle(inputs.polygonAngle, field: .polygonAngle))
+        }
+        return (try diameter.divided(by: divisor), direction)
+    }
+
     private func positionedRegularPolygon() {
+        guard !document.isSolvingSketchDraft else { return }
         attempt {
-            let space = session.draft.coordinateSpace, limit = space.coordinateLimit
+            let limit = session.draft.coordinateSpace.coordinateLimit
             let x = try length(inputs.polygonX, field: .polygonX, label: "center X", range: -limit...limit)
             let y = try length(inputs.polygonY, field: .polygonY, label: "center Y", range: -limit...limit)
-            let divisor = inputs.polygonSize.diameterFactor(sides: inputs.polygonSides), r = Curve.supportedRadiusRange
-            let diameter = try length(inputs.polygonDiameter, field: .polygonDiameter, label: "polygon diameter",
-                                      range: (divisor * r.lowerBound)...(divisor * r.upperBound))
-            let radius = try diameter.divided(by: divisor)
-            var addition = SketchDraft(coordinateSpace: space)
-            let dims = try addition.positionedRegularPolygon(center: Point2(x.value, y.value), radius: radius.value,
-                                                             sides: inputs.polygonSides, orientation: inputs.polygonOrientation)
-            appendDraft(addition) { formulas in
-                formulas[.coordinate(dims.anchor, 0)] = x.formula; formulas[.coordinate(dims.anchor, 1)] = y.formula
-                formulas[.scalar(dims.radius)] = radius.formula
-            }
-            tools.replaceSelection(dims.edgeIDs.map { SketchRef($0, .entity) })
+            let shape = try polygonGeometry()
+            document.addRegularPolygon(centerX: x, centerY: y, radius: shape.radius, sides: inputs.polygonSides,
+                                       direction: shape.direction)
         }
     }
 

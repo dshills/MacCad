@@ -203,7 +203,7 @@ extension MacCadMCP {
             }
             if let bearing, let angleID { bind("angle", angleID, bearing) }
         case "regularPolygon":
-            try checkFields(["sides", "orientation", "diameter", "inscribedDiameter"])
+            try checkFields(["sides", "orientation", "angleDegrees", "diameter", "inscribedDiameter"])
             let sides: Int = try args.required("sides")
             guard SketchDraft.polygonSideRange.contains(sides) else { throw MCPFailure("Choose 3 to 16 polygon sides.") }
             let flats = args.values["inscribedDiameter"] != nil
@@ -211,10 +211,18 @@ extension MacCadMCP {
                 throw MCPFailure("Supply only one polygon size, diameter or inscribedDiameter.")
             }
             let radius = try dimension(flats ? "inscribedDiameter" : "diameter").divided(by: flats ? 2 * cos(.pi / Double(sides)) : 2)
-            let orientation: String = try args.optional("orientation") ?? "flatBottom"
-            guard ["vertexRight", "flatBottom"].contains(orientation) else { throw MCPFailure("Choose flatBottom or vertexRight.") }
-            let dimensions = try draft.positionedRegularPolygon(center: origin, radius: radius.value, sides: sides,
+            let dimensions: SketchDraft.PolygonDimensions
+            if args.values["angleDegrees"] != nil {
+                guard args.values["orientation"] == nil else { throw MCPFailure("Choose either orientation or angleDegrees for the polygon.") }
+                let angle = try dimension("angleDegrees", .angle)
+                dimensions = try draft.positionedRegularPolygon(center: origin, radius: radius.value, sides: sides, angle: angle.value)
+                if let id = dimensions.angle { bind("angle", id, angle) }
+            } else {
+                let orientation: String = try args.optional("orientation") ?? "flatBottom"
+                guard ["vertexRight", "flatBottom"].contains(orientation) else { throw MCPFailure("Choose flatBottom or vertexRight.") }
+                dimensions = try draft.positionedRegularPolygon(center: origin, radius: radius.value, sides: sides,
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
+            }
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
         default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")

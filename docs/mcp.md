@@ -282,7 +282,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. |
-| `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
+| [`regularPolygon`](#clock-a-regular-polygon) | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Choose a fixed `orientation` or drive the first vertex with `angleDegrees`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
 
@@ -311,6 +311,33 @@ To make the center window and two bores from [Norma](../Examples/README.md#77-no
 ```
 
 Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints returned by `maccad_get_sketch` using the IDs from the original receipt. The window width becomes 42 mm, and each bore radius becomes 18 mm. In the complete example, the bushings and frame follow the same parameter.
+
+#### Clock a regular polygon
+
+On a copy of [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket), use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 15° to 45°. Apply the ready plan. The hex socket turns 30° about its center and keeps the same distance across the flats.
+
+To build a smaller dial, send these steps to `maccad_preview_plan` in an empty document. The opening measures 12 mm across the flats.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"clocking","kind":"angle","formula":{"text":"15 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"dial","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"rim","shape":"circle","x":3,"y":-4,"radius":16},
+      {"id":"hex","shape":"regularPolygon","x":3,"y":-4,"sides":6,
+       "inscribedDiameter":12,"angleDegrees":"clocking"}
+    ]}},
+  {"command":"maccad_get_sketch","arguments":{
+    "sketch":"$dial","entity":"$dial.profiles.hex.edgeIDs.0","expectedDegreesOfFreedom":0}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$dial","distance":5}}
+]
+```
+
+Read `items[0].localMM.start` in the sketch inspection step to locate the first vertex. Its angle runs counterclockwise from local +X. Supply a number or angle formula strictly between 0° and 360°. For fixed placement, omit `angleDegrees` and choose `orientation: "vertexRight"` for 0° or `"flatBottom"` for a horizontal lower edge. Omitting both gives a flat bottom.
+
+After applying, you can replace the formula with a fixed 300° angle. In `maccad_edit_sketch_geometry`, use a `setDimension` edit with the `profiles.hex.constraintIDs.angle` ID from the creation receipt, `field: "scalar"` and `value: 300`. To add a clocked polygon to an existing sketch, send its profile in an `addProfile` edit.
 
 #### Rotate a rectangle about its anchor
 

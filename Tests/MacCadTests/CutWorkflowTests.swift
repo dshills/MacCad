@@ -9665,6 +9665,47 @@ extension CutWorkflowTests {
         }
     }
 
+    @MainActor func testVertexAnglePolygonCommandKeepsItsFirstVertexLinkedAfterReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func drivers(_ width: Int, _ angle: Int) throws -> [DocumentParameter] {
+            try [.init(name: "across_flats", kind: .length, formula: .init("\(width) mm", unit: .mm)),
+                 .init(name: "socket_turn", kind: .angle, formula: .init("\(angle) deg", unit: .mm))]
+        }
+        try await setParameters(drivers(12, 330), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.search("regular polygon", in: doc).defaultCommand, .regularPolygon)
+        let command = try XCTUnwrap(CommandSearch.Command.search("vertex angle", in: doc).defaultCommand)
+        XCTAssertEqual(command, .angledPolygon)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .angledPolygon)
+        let width = try SketchDimensionInput("across_flats", kind: .length, unit: .mm, parameters: doc.parameterValues)
+        let turn = try SketchDimensionInput("socket_turn", kind: .angle, unit: .mm, parameters: doc.parameterValues)
+        doc.addRegularPolygon(centerX: .init(value: 20), centerY: .init(value: 20),
+                              radius: try width.divided(by: 2 * cos(.pi / 6)), sides: 6, direction: .vertexAngle(turn))
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let session = try XCTUnwrap(doc.sketch)
+        let polygon = try XCTUnwrap(session.draft.angledRegularPolygons().first)
+        XCTAssertEqual(session.status, .fullyConstrained)
+        XCTAssertEqual(doc.sketchTools.selection.compactMap(\.entityId), polygon.edgeIDs)
+        let angle = try XCTUnwrap(polygon.angle)
+        XCTAssertEqual(session.dimensionFormulas[.scalar(angle)]?.text, "socket_turn")
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        _ = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                          inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(drivers(16, 15), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Angled socket.maccad")
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.sketch.angledRegularPolygons(), [polygon])
+        let first = try XCTUnwrap(solved.sketch.entities.first { $0.id == polygon.edgeIDs.first }?.curve.point(.start))
+        let expected = Point2(20, 20) + (16 / sqrt(3.0)) * Point2(cos(.pi / 12), sin(.pi / 12))
+        XCTAssertLessThan(simd_distance(first, expected), 1e-6)
+        XCTAssertEqual(try firstBody(in: saved).scene.properties.volume, (1600 - 128 * sqrt(3.0)) * 8, accuracy: 1e-5)
+    }
+
     @MainActor func testAngledRectangleCommandRotatesTheCutAroundTheSameCenterAfterReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func angle(_ degrees: Int) throws -> [DocumentParameter] {

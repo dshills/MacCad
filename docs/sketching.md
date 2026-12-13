@@ -160,9 +160,19 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 
 ## Sketch a regular polygon
 
-1. While editing a sketch, search for **Regular Polygon** with Command-K or open it under **Precision tools**. Choose 3 to 16 sides and **Flat bottom** or **Vertex right**.
+1. While editing a sketch, search for **Regular Polygon** with Command-K or open it under **Precision tools**. Choose 3 to 16 sides. Orient the first edge with **Flat Bottom** or the first corner with **Vertex Right** or **Vertex Angle**.
 2. Enter the center and either an inscribed or circumscribed diameter. For an even-sided polygon, the inscribed diameter is the across-flats size. The center and diameter accept named length expressions.
 3. Choose **Add Regular Polygon**. The profile uses ordinary sketch edges, and construction spokes keep the vertices at a common radius and angular spacing. Finish the sketch to use it in **Extrude** or **Cut**. The driving dimensions remain editable.
+
+### Set the first vertex angle
+
+The [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) uses one named angle to keep a driver, a socket and a gold inlay aligned. To build a matching pair of hexagons, create an angle parameter named `clocking` with the value `15 deg` in **Model → Parameters…**.
+
+1. Start a sketch and search for **Vertex Angle Polygon**. Select **6** sides, **Inscribed diameter**, and a center of **0, 0**. Set **Across flats** to **56 mm** and enter `clocking` as the vertex angle. Choose **Add Regular Polygon**.
+2. Use that profile to cut a socket. In a second sketch on the same plane, use **55.6 mm** across the flats with the same center and angle, then extrude the driver as a new body.
+3. Change `clocking` to `45 deg`. The two profiles turn together and maintain **0.20 mm** of clearance on each flat. You can also [set the angle through MCP](mcp.md#clock-a-regular-polygon).
+
+The angle runs counterclockwise from the sketch’s positive X axis to the first vertex. Enter a value greater than 0° and less than 360°. For a fixed 0° use **Vertex Right**.
 
 ## Dimension a rectangle
 

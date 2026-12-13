@@ -954,6 +954,8 @@ final class PhaseThreeTests: XCTestCase {
                 var draft = SketchDraft()
                 let dimensions = try draft.positionedRegularPolygon(center: center, radius: radius, sides: count,
                                                                       orientation: orientation)
+                XCTAssertNil(dimensions.angle)
+                XCTAssertTrue(draft.angledRegularPolygons().isEmpty)
                 let solved = try SketchSolver().solve(draft)
                 let edges = try regularPolygonEdges(dimensions.edgeIDs, in: solved.sketch)
                 assertRegularPolygon(solved, edges: edges, center: center, radius: radius, count: count)
@@ -975,6 +977,87 @@ final class PhaseThreeTests: XCTestCase {
                                                                       orientation: .vertexRight))
             XCTAssertEqual(draft, initial)
         }
+    }
+
+    func testAngledRegularPolygonReseedsEverySideCountAndKeepsMirroredWinding() throws {
+        for count in SketchDraft.polygonSideRange {
+            var draft = SketchDraft()
+            let ids = try draft.positionedRegularPolygon(center: .zero, radius: 4, sides: count, angle: 0.01)
+            let angleID = try XCTUnwrap(ids.angle)
+            let center = Point2(750, -600), radius = 27.0
+            let angle = count.isMultiple(of: 2) ? Double.pi : 2 * .pi - 0.01
+            let values: [CADID: SketchConstraint.Value] = [
+                ids.anchor: .point(center), ids.radius: .scalar(radius), angleID: .scalar(angle)
+            ]
+            draft.constraints.reverse()
+            draft.entities.reverse()
+            for i in draft.constraints.indices {
+                if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
+            }
+            let solved = try SketchSolver().solve(draft)
+            XCTAssertEqual(solved.sketch.angledRegularPolygons(), [ids])
+            let edges = try regularPolygonEdges(ids.edgeIDs, in: solved.sketch)
+            assertRegularPolygon(solved, edges: edges, center: center, radius: radius, count: count)
+            for (i, edge) in edges.enumerated() {
+                let turn = angle + 2 * .pi * Double(i) / Double(count)
+                assertDistance(edge.0, center + radius * Point2(cos(turn), sin(turn)))
+            }
+        }
+        var draft = SketchDraft()
+        let ids = try draft.positionedRegularPolygon(center: Point2(-40, 20), radius: 6, sides: 5, angle: .pi / 6)
+        let initial = draft
+        for angle in [0.0, -0.1, .infinity, .nan, 2 * .pi, .pi / 6] {
+            // The last case duplicates every edge of the existing polygon.
+            XCTAssertThrowsError(try draft.positionedRegularPolygon(center: Point2(-40, 20), radius: 6, sides: 5, angle: angle))
+            XCTAssertEqual(draft, initial)
+        }
+        let axis = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        draft.entities.append(axis)
+        let copy = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var mirrored = copy.draft
+        let originalAngle = try XCTUnwrap(ids.angle), mapped = try XCTUnwrap(copy.constraintIDs[originalAngle])
+        let index = try XCTUnwrap(mirrored.constraints.firstIndex { $0.id == mapped })
+        mirrored.constraints[index].value = .scalar(.pi / 2)
+        let result = try SketchSolver().solve(mirrored)
+        XCTAssertTrue(result.status.accepted)
+        let other = try XCTUnwrap(result.sketch.angledRegularPolygons().first { $0.angle == mapped })
+        let edges = try regularPolygonEdges(other.edgeIDs, in: result.sketch)
+        assertDistance(edges[0].0, Point2(14, -40))
+        XCTAssertGreaterThan(edges[0].1.y, -40)
+        mirrored.constraints[index].value = .scalar(2 * .pi)
+        XCTAssertThrowsError(try SketchSolver().solve(mirrored))
+    }
+
+    @MainActor func testNamedPolygonBearingDrivesExtrusionThroughReopen() async throws {
+        let history = makeHistory()
+        var draft = SketchDraft()
+        let ids = try draft.positionedRegularPolygon(center: .zero, radius: 12, sides: 7, angle: .pi / 6)
+        let angle = try XCTUnwrap(ids.angle)
+        let expressions: [FeatureExpression] = try [
+            .init(field: .sketchDimension(.scalar(angle)), formula: .init("phase", unit: .mm)),
+            .init(field: .sketchDimension(.scalar(ids.radius)), formula: .init("span / 2", unit: .mm)),
+            .init(field: .sketchDimension(.coordinate(ids.anchor, 0)), formula: .init("span", unit: .mm))
+        ]
+        func parameters(_ degrees: Int, _ width: Int) throws -> [DocumentParameter] {
+            try [.init(name: "phase", kind: .angle, formula: .init("\(degrees) deg", unit: .mm)),
+                 .init(name: "span", kind: .length, formula: .init("\(width) mm", unit: .mm))]
+        }
+        try await setParameters(try parameters(30, 24), in: history)
+        let polygon = Feature.sketch(draft, expressions: expressions)
+        let solid = Feature.extrude(polygon.id, distance: 4)
+        try await append([polygon, solid], to: history)
+        let before = try firstBody(in: history)
+        try await setParameters(try parameters(231, 50), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Polygon Bearing.maccad")
+        let solved = try XCTUnwrap(saved.sketches[polygon.id]?.solution)
+        let edges = try regularPolygonEdges(ids.edgeIDs, in: solved.sketch)
+        assertRegularPolygon(solved, edges: edges, center: Point2(50, 0), radius: 25, count: 7)
+        let turn = 231 * Double.pi / 180
+        assertDistance(edges[0].0, Point2(50, 0) + 25 * Point2(cos(turn), sin(turn)))
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, before.id)
+        XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), Set(before.scene.mesh.faceReferences.values))
+        XCTAssertEqual(body.scene.properties.volume, 14 * 625 * sin(2 * Double.pi / 7), accuracy: 1e-5)
     }
 
     @MainActor func testNamedRegularPolygonDrivesAStableHexPocketThroughUndoAndReopen() async throws {

@@ -629,6 +629,12 @@ extension SketchDraft {
         return AnalyticProfileRelations(self).angledRectangles(in: self).map(\.dimensions)
     }
 
+    public func angledRegularPolygons() -> [PolygonDimensions] {
+        guard entities.count >= 7, constraints.contains(where: { $0.kind == .midpoint }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return AnalyticProfileRelations(self).angledRegularPolygons(in: self).map(\.dimensions)
+    }
+
     public func angledRoundedRectangles() -> [RoundedRectangleDimensions] {
         guard entities.count >= 15, constraints.contains(where: { $0.kind == .angle }),
               Set(entities.map(\.id)).count == entities.count else { return [] }
@@ -640,12 +646,12 @@ private extension SketchDraft {
     func seedingAnalyticProfiles() throws -> Self {
         guard entities.count >= 3 else { return self }
         let hasRadius = entities.contains(where: { $0.curve.kind == .arc }) && constraints.contains(where: { $0.kind == .radius })
-        let hasRectangles = entities.count >= 7 && entities.contains(where: { $0.construction && $0.curve.kind == .point })
-            && constraints.contains(where: { $0.kind == .angle })
-        guard hasRadius || hasRectangles else { return self }
+        let hasAngle = constraints.contains(where: { $0.kind == .angle })
+        let hasRectangles = hasAngle && entities.count >= 7 && entities.contains(where: { $0.construction && $0.curve.kind == .point })
+        guard hasRadius || (hasAngle && entities.count >= 7) else { return self }
         let hasMidpoint = constraints.contains(where: { $0.kind == .midpoint })
         let hasLength = constraints.contains(where: { $0.kind == .length })
-        let hasGuides = entities.count >= 4 && hasMidpoint && constraints.contains(where: { $0.kind == .angle })
+        let hasGuides = entities.count >= 4 && hasMidpoint && hasAngle
         let hasAxisGuides = hasLength && constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
         let hasBelts = hasLength && entities.count >= 5 && constraints.contains(where: { $0.kind == .tangentAtJoin })
         let hasKeyways = entities.count >= 5 && hasMidpoint && hasLength
@@ -654,6 +660,14 @@ private extension SketchDraft {
         guard hasGuides || hasAxisGuides || hasKeyways || hasSplines || hasBelts else { return self }
         let index = AnalyticProfileRelations(self)
         var result = self
+        if hasGuides && hasLength && entities.count >= 7 {
+            for polygon in index.angledRegularPolygons(in: self) {
+                let curves = try regularPolygonCurves(center: polygon.center, radius: polygon.radius,
+                                                      sides: polygon.dimensions.edgeIDs.count, angle: polygon.angle,
+                                                      baseline: polygon.baseline, clockwise: polygon.clockwise)
+                for (i, curve) in zip(polygon.indices, curves) { result.entities[i].curve = curve }
+            }
+        }
         if hasRectangles {
             for box in index.angledRectangles(in: self) {
                 let curves = try box.curves(in: self)
@@ -741,6 +755,66 @@ private struct AnalyticProfileRelations {
         if relation(.horizontal, [base]) != nil { return q.x > p.x ? 0 : .pi }
         if relation(.vertical, [base]) != nil { return q.y > p.y ? .pi / 2 : -.pi / 2 }
         return nil
+    }
+
+    struct AngledPolygon {
+        let dimensions: SketchDraft.PolygonDimensions
+        let indices: [Int]
+        let center: Point2
+        let radius, angle, baseline: Double
+        let clockwise: Bool
+    }
+
+    /// Follow the directed boundary from the driven spoke. The signed angular
+    /// steps distinguish a mirrored ring and survive reordering the ledger.
+    func angledRegularPolygons(in draft: SketchDraft) -> [AngledPolygon] {
+        var polygons = [AngledPolygon]()
+        for anchor in draft.constraints where anchor.kind == .fixPoint && anchor.refs.count == 1 {
+            let origin = anchor.refs[0]
+            guard origin.role == .start, let firstID = origin.entityId, case .point(let center) = anchor.value,
+                  let guideID = mate(.midpoint, origin, .entity),
+                  let firstEdge = mate(.coincident, SketchRef(firstID, .end), .start) else { continue }
+            let first = SketchRef(firstID, .entity), guide = SketchRef(guideID, .entity)
+            guard let base = baseline(guide, in: draft.entities),
+                  relation(.equalLength, [guide, first]) != nil,
+                  let span = relation(.length, [first]), case .scalar(let radius) = span.value,
+                  let bearing = relation(.angle, [guide, first]), case .scalar(let angle) = bearing.value else { continue }
+            var spokeAt = [firstEdge: firstID]
+            for link in byFirst[first] ?? [] where link.kind == .equalLength && link.refs.count == 2 {
+                guard let spoke = link.refs[1].entityId, link.refs[1].role == .entity,
+                      relation(.coincident, [origin, SketchRef(spoke, .start)]) != nil,
+                      let edge = mate(.coincident, SketchRef(spoke, .end), .start) else { continue }
+                spokeAt[edge] = spoke
+            }
+            let sides = spokeAt.count
+            guard SketchDraft.polygonSideRange.contains(sides) else { continue }
+            var edges = [CADID](), spokes = [CADID](), current = firstEdge, clockwise = false
+            let step = 2 * Double.pi / Double(sides)
+            for i in 0..<sides {
+                guard let spoke = spokeAt.removeValue(forKey: current),
+                      let next = mate(.coincident, SketchRef(current, .end), .start) else { break }
+                if i > 0 {
+                    guard case .scalar(let turn) = relation(.angle, [first, SketchRef(spoke, .entity)])?.value else { break }
+                    if i == 1 { clockwise = turn > .pi }
+                    let expected = clockwise ? 2 * .pi - Double(i) * step : Double(i) * step
+                    guard abs(turn - expected) <= SketchSolver.angularTolerance else { break }
+                }
+                edges.append(current)
+                spokes.append(spoke)
+                current = next
+            }
+            guard edges.count == sides, current == firstEdge, spokes.first == firstID else { continue }
+            let indices = (edges + spokes + [guideID]).compactMap { positions[$0] }
+            guard Set(indices).count == 2 * sides + 1,
+                  indices.prefix(sides).allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.dropFirst(sides).allSatisfy({ draft.entities[$0].construction }),
+                  indices.allSatisfy({ draft.entities[$0].curve.kind == .line &&
+                      relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }) else { continue }
+            let ids = SketchDraft.PolygonDimensions(anchor: anchor.id, radius: span.id, edgeIDs: edges, angle: bearing.id)
+            polygons.append(AngledPolygon(dimensions: ids, indices: indices, center: center, radius: radius,
+                                          angle: angle, baseline: base, clockwise: clockwise))
+        }
+        return polygons
     }
 
     struct AngledRectangle {

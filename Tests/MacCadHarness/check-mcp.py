@@ -227,6 +227,7 @@ def check(client, scratch):
     check_project_edge(client, scratch)
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
+    check_polygon_clocking(client, scratch)
     check_angled_rectangle(client, scratch)
     check_angled_rounded_rectangle(client, scratch)
     check_arc_slot(client, scratch)
@@ -1970,6 +1971,7 @@ def check_precision_profiles(client, scratch):
     plan = preview("edit_sketch_geometry", **options)
     socket = plan["results"][0]["profiles"]["socket"]
     assert len(socket["edgeIDs"]) == len(socket["constructionIDs"]) == 6
+    assert set(socket["constraintIDs"]) == {"anchor", "radius"}
     check(call("apply_plan", planId=plan["planId"]), 96, 6, 12)
     check(edit("history", action="undo"), 96, 6, 0)
     check(edit("history", action="redo"), 96, 6, 12)
@@ -1988,6 +1990,68 @@ def check_precision_profiles(client, scratch):
     assert math.isclose(dims[profiles["window"]["constraintIDs"]["width"]]["value"], 13.5)
     assert math.isclose(dims[profiles["bore"]["constraintIDs"]["radius"]]["value"], 4)
     assert math.isclose(dims[profiles["pilot"]["constraintIDs"]["radius"]]["value"], 2)
+    call("close_document")
+
+
+def check_polygon_clocking(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(degrees):
+        return [dict(name="clocking", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))]
+
+    def vertex(degrees):
+        angle = math.radians(degrees)
+        radius = 12 / math.sqrt(3)
+        return [3 + radius * math.cos(angle), -4 + radius * math.sin(angle)]
+
+    socket = dict(id="hex", shape="regularPolygon", x=3, y=-4, sides=6, inscribedDiameter=12, angleDegrees="clocking")
+    for bad in [dict(angleDegrees=0), dict(angleDegrees=360), dict(angleDegrees="15 mm"),
+                dict(angleDegrees=15, orientation="vertexRight")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(socket, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(15))},
+        {"command": "maccad_create_sketch_geometry", "as": "dial", "arguments": dict(
+            plane="XY", entities=[], profiles=[dict(id="rim", shape="circle", x=3, y=-4, radius=16), socket])},
+        {"command": "maccad_get_sketch", "arguments": dict(sketch="$dial", entity="$dial.profiles.hex.edgeIDs.0",
+                                                            expectedDegreesOfFreedom=0)},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$dial", distance=5)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    dial, edge = plan["results"][1:3]
+    profile = dial["profiles"]["hex"]
+    assert set(profile["constraintIDs"]) == {"anchor", "radius", "angle"}
+    assert math.dist(edge["items"][0]["localMM"]["start"], vertex(15)) < 1e-6
+    sketch, angle_id = dial["featureID"], profile["constraintIDs"]["angle"]
+    blank = call("apply_plan", planId=plan["planId"])
+
+    def check(model, degrees, formula):
+        body, = model["bodies"]
+        assert body["id"] == blank["bodies"][0]["id"]
+        assert math.isclose(body["volumeMM3"], 5 * (256 * math.pi - 72 * math.sqrt(3)), abs_tol=1e-5)
+        solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+        starts = {e["id"]: e["localMM"]["start"] for e in solved["items"] if e["id"] in profile["edgeIDs"]}
+        for i, edge_id in enumerate(profile["edgeIDs"]):
+            assert math.dist(starts[edge_id], vertex(degrees + i * 60)) < 1e-6
+        ledger = call("get_sketch", sketch=sketch, list="constraints", limit=100)
+        angle = next(item for item in ledger["items"] if item["id"] == angle_id)
+        assert math.isclose(angle["value"], degrees) and angle.get("formula") == formula
+
+    check(blank, 15, "clocking")
+    path = str(scratch / "Clocked socket.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(45))
+    check(changed, 45, "clocking")
+    edit = dict(type="setDimension", constraint=angle_id, field="scalar", value=300)
+    change = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch, edits=[edit])
+    ready = wait_for_plan(client, doc, change, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 300, None)
+    call("save_document")
     call("close_document")
 
 

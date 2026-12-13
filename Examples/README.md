@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Set the angle of a hex socket | [Turn the Lesath driver](#179-lesath-index-socket) | [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) |
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
@@ -2238,3 +2239,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Gauge tray**. Choose **File → Parts List…**. The 59 bodies occupy 24 rows. Find **Gauge sleeve** and check its quantity of eight.
 2. Click **Edit Densities…** and switch **Scope** to **Visible**. With **Saved** selected, choose **Sleeve 8** under **Edit body**, enter **7800 kg/m³** and click **Save**.
 3. Return to the list. The eight sleeves now show **Mixed** and weigh **0.0951205 kg** together. The tray assembly gains **18.17 g**. Export the CSV and compare the two files above.
+
+### 179 Lesath Index Socket
+
+[Editable dial](179%20Lesath%20Index%20Socket.maccad) · [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) · [MCP](../docs/mcp.md#clock-a-regular-polygon)
+
+| First vertex at 15° | First vertex at 45° |
+| --- | --- |
+| [![Blue hex driver with its red pointer near the right of the graduated dial](screenshots/179-lesath.png)](screenshots/179-lesath.png) | [![Hex socket and inlay rotated together by two long graduations](screenshots/179-lesath-45.png)](screenshots/179-lesath-45.png) |
+
+1. Open a copy and recall **Index**. The red pointer lines up with a corner of the blue driver. Each long mark on the outer scale represents 15°.
+2. In **Model → Parameters…**, change `clocking` from **15 deg** to **45 deg** and choose **Preview → Apply**. The socket, driver, inlay and pointer turn two long marks counterclockwise. The case and its eight screws stay put.
+3. Measure clearance between **Socket** and **Driver**. The 56 mm socket and 55.6 mm driver leave **0.20 mm** on each flat at either angle.

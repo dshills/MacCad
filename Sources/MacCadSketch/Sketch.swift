@@ -1100,37 +1100,81 @@ public struct SketchDraft: Equatable, Sendable {
 
     public static let polygonSideRange = 3...16
 
-    public struct PolygonDimensions: Sendable {
+    public struct PolygonDimensions: Equatable, Sendable {
         public let anchor: CADID, radius: CADID, edgeIDs: [CADID]
+        public let angle: CADID?
     }
 
     /// Creates a regular boundary with an editable center and circumradius. Construction spokes keep the vertices on that radius.
     @discardableResult
     public mutating func positionedRegularPolygon(center: Point2, radius: Double, sides: Int,
                                                   orientation: PolygonOrientation) throws -> PolygonDimensions {
+        try appendRegularPolygon(center: center, radius: radius, sides: sides, flatBottom: orientation == .flatBottom, angle: nil)
+    }
+
+    /// Bearing of the first vertex, in radians counterclockwise from local +X.
+    @discardableResult
+    public mutating func positionedRegularPolygon(center: Point2, radius: Double, sides: Int,
+                                                  angle: Double) throws -> PolygonDimensions {
+        try appendRegularPolygon(center: center, radius: radius, sides: sides, flatBottom: false, angle: angle)
+    }
+
+    func regularPolygonCurves(center: Point2, radius: Double, sides: Int, flatBottom: Bool = false, angle: Double?,
+                              baseline: Double = 0, clockwise: Bool = false) throws -> [Curve] {
         guard Self.polygonSideRange.contains(sides) else { throw SketchError.invalid("Enter a polygon side count from 3 to 16.") }
         guard Curve.supportedRadiusRange.contains(radius), coordinateSpace.contains(center) else {
             throw SketchError.invalid("Enter a valid polygon center and radius.")
         }
-        let increment = 2 * Double.pi / Double(sides)
-        let startAngle = orientation == .flatBottom ? -(Double.pi + increment) / 2 : 0
+        if let angle, !(angle > 0 && angle < 2 * .pi) {
+            throw SketchError.invalid("Enter a first vertex angle greater than 0° and less than 360°.")
+        }
+        let increment = (clockwise ? -2 : 2) * Double.pi / Double(sides)
+        let startAngle = flatBottom ? -(Double.pi + increment) / 2 : baseline + (angle ?? 0)
         let vertices = (0..<sides).map { i -> Point2 in
             let angle = startAngle + Double(i) * increment
             return center + radius * Point2(cos(angle), sin(angle))
         }
-        let edges = vertices.indices.map { SketchEntity(.line(vertices[$0], vertices[($0 + 1) % sides])) }
-        let spokes = vertices.map { SketchEntity(.line(center, $0), construction: true) }
-        guard (edges + spokes).allSatisfy({ $0.curve.isValid(in: coordinateSpace) }) else {
+        var curves = vertices.indices.map { Curve.line(vertices[$0], vertices[($0 + 1) % sides]) }
+        curves += vertices.map { Curve.line(center, $0) }
+        if angle != nil {
+            // The inradius is at least half the circumradius, so this full
+            // length reference fits inside even a triangle at any bearing.
+            let leg = (radius / 2) * SketchRotation(angle: baseline, pivot: .zero).x
+            curves.append(.line(center - leg, center + leg))
+        }
+        guard curves.allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
             throw SketchError.invalid("Keep the polygon inside the sketch coordinate range and each side at least 0.001 mm long.")
         }
+        return curves
+    }
+
+    private mutating func appendRegularPolygon(center: Point2, radius: Double, sides: Int,
+                                                flatBottom: Bool, angle: Double?) throws -> PolygonDimensions {
+        let curves = try regularPolygonCurves(center: center, radius: radius, sides: sides, flatBottom: flatBottom, angle: angle)
+        let edges = curves.prefix(sides).map { SketchEntity($0) }
+        let spokes = curves.dropFirst(sides).map { SketchEntity($0, construction: true) }
         let edgeIDs = edges.map(\.id)
         let centerReference = SketchRef(spokes[0].id, .start), firstSpoke = SketchRef(spokes[0].id, .entity)
         let anchor = SketchConstraint(.fixPoint, [centerReference], .point(center))
         let drivingRadius = SketchConstraint(.length, [firstSpoke], .scalar(radius))
-        let horizontal = orientation == .flatBottom ? SketchRef(edgeIDs[0], .entity) : firstSpoke
-        var additions = [anchor, drivingRadius, SketchConstraint(.horizontal, [horizontal])]
-            + Self.closedLoopCoincidences(edgeIDs)
-        for i in vertices.indices {
+        var additions = [anchor, drivingRadius]
+        var angleID: CADID?
+        if let angle {
+            guard !entities.contains(where: { existing in
+                existing.contributesToProfile && edges.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+            }) else { throw SketchError.invalid("A polygon edge would coincide with an existing profile curve.") }
+            let guide = spokes[sides].wholeReference
+            let bearing = SketchConstraint(.angle, [guide, firstSpoke], .scalar(angle))
+            angleID = bearing.id
+            additions += [bearing, SketchConstraint(.horizontal, [guide]),
+                          SketchConstraint(.midpoint, [centerReference, guide]),
+                          SketchConstraint(.equalLength, [guide, firstSpoke])]
+        } else {
+            additions.append(SketchConstraint(.horizontal, [flatBottom ? edges[0].wholeReference : firstSpoke]))
+        }
+        additions += Self.closedLoopCoincidences(edgeIDs)
+        let increment = 2 * Double.pi / Double(sides)
+        for i in edges.indices {
             let spoke = spokes[i].id
             additions.append(SketchConstraint(.coincident, [SketchRef(spoke, .end), SketchRef(edgeIDs[i], .start)]))
             if i > 0 {
@@ -1144,7 +1188,7 @@ public struct SketchDraft: Equatable, Sendable {
         }
         entities += edges + spokes
         constraints += additions
-        return PolygonDimensions(anchor: anchor.id, radius: drivingRadius.id, edgeIDs: edgeIDs)
+        return PolygonDimensions(anchor: anchor.id, radius: drivingRadius.id, edgeIDs: edgeIDs, angle: angleID)
     }
 
     public enum SlotAxis: String, CaseIterable, Sendable {
