@@ -494,14 +494,13 @@ struct WorkspaceView: View {
     @State private var pendingBodyGroupMove: BodyGroupMovePanel.Submission?
     @State private var componentNameRequest: ComponentNamePanel.Request?
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
     private var isInlineScrubbing: Bool { inlineScrub != nil && document.command?.id == inlineScrub && document.selectedFeature == inlineScrub }
 
     var body: some View {
         VStack(spacing: 0) {
-            actions.background(style.window)
+            actions
             Divider()
             if startsTutorial, !tutorialDismissed {
                 GettingStartedTutorial(document: document) { tutorialDismissed = true }
@@ -526,6 +525,8 @@ struct WorkspaceView: View {
                 }
             }
         }
+        .background(style.window)
+        .tint(style.controlTint)
         .onChange(of: document.canFocusViewport) { _, allowed in if !allowed { document.focusMode = false } }
         .onChange(of: document.navigatorSearchRequest) { _, _ in document.focusMode = false }
         .onChange(of: document.showsSavedCameraViews) { _, open in if open { document.focusMode = false } }
@@ -729,7 +730,7 @@ struct WorkspaceView: View {
                           systemImage: recording == nil ? "list.bullet.rectangle" : "record.circle")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.borderless).font(.caption)
-                    .foregroundStyle(recording == nil ? Color.accentColor : .red)
+                    .foregroundStyle(recording == nil ? style.linear : .red)
                     .padding(.horizontal, 12).padding(.vertical, 8)
             }
             if let status = currentLedgerStatus {
@@ -739,7 +740,7 @@ struct WorkspaceView: View {
                     .background(style.window, in: RoundedRectangle(cornerRadius: 6)).padding(10)
             }
         }
-        .background(contrast == .increased ? AnyShapeStyle(.background) : AnyShapeStyle(style.ledger))
+        .background(contrast == .increased && style.theme != .highContrast ? AnyShapeStyle(.background) : AnyShapeStyle(style.ledger))
     }
 
     private var currentLedgerStatus: (title: String, icon: String, color: Color)? {

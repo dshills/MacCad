@@ -42,6 +42,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
                               styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
         super.init(window: window)
+        window.tabbingMode = .disallowed
         window.title = "Part Library"
         window.minSize = NSSize(width: 465, height: 390)
         window.isReleasedWhenClosed = false
@@ -518,8 +519,7 @@ private struct PartLibraryEditor: View {
     let choosePack: () -> Void
     let exportPack: () -> Void
     let exportPart: (ComponentLibraryStore.Entry) -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -530,6 +530,7 @@ private struct PartLibraryEditor: View {
             }
         }
         .background(style.window)
+        .tint(style.controlTint)
         .sheet(item: $model.nameEditor, onDismiss: loadAfterNameEditor) { editor in
             PartLibraryNameEditor(editor: editor, cancel: { model.nameEditor = nil }) { name, bodies in
                 model.submitName(name, bodies: bodies, editor: editor)

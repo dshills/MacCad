@@ -112,8 +112,7 @@ struct DependencyInspector: View {
     @ObservedObject var browser: DependencyInspectorBrowser
     @ObservedObject var document: SceneDocument
     let reveal: (DependencyNode.ID) -> Void
-    @Environment(\.colorScheme) private var colorScheme
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -141,6 +140,7 @@ struct DependencyInspector: View {
         }
         .padding(17)
         .background(style.window)
+        .tint(style.controlTint)
     }
 
     private struct ScrollPosition: Hashable {

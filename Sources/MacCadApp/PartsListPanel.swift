@@ -10,7 +10,7 @@ extension SceneDocument {
 
 struct PartsListPanel: View {
     @ObservedObject var document: SceneDocument
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
     @State private var list: PartsList
     @State private var exporting: Task<Void, Never>?
     @State private var status: String?
@@ -20,8 +20,6 @@ struct PartsListPanel: View {
         self.document = document
         _list = State(initialValue: PartsList.build(from: document.part))
     }
-
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -77,6 +75,7 @@ struct PartsListPanel: View {
             }.padding(14)
         }
         .background(style.window)
+        .tint(style.controlTint)
         .onReceive(document.$part) { part in
             guard list.evaluationID != part.evaluationID || list.revision != part.package.manifest.revision
                     || list.documentID != part.package.manifest.documentId else { return }

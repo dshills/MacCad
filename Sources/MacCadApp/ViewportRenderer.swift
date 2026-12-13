@@ -143,6 +143,12 @@ final class ViewportRenderer {
         let response: SIMD4<Float>
     }
 
+    struct InteractionColors {
+        let accent: SIMD3<Float>
+        let alternate: SIMD3<Float>
+        let ink: SIMD3<Float>
+    }
+
     struct BodyAppearance {
         var selectedBodies = IndexSet()
         var tools = IndexSet()
@@ -153,6 +159,7 @@ final class ViewportRenderer {
         var light = false
         var showsTangentEdges = false
         var presets: [Int: BodyAppearancePreset] = [:]
+        var interactionColors: InteractionColors?
     }
 
     struct PresentationBody: Sendable {
@@ -685,10 +692,12 @@ final class ViewportRenderer {
                         measuredPoints: Set<ViewportSketchPath.Reference> = [],
                         loftSectionOutline: (sketch: CADID, invalid: Bool)? = nil,
                         layout: [ViewportSketchPath] = [], light: Bool = false) throws {
-        let color = light ? SIMD3<Float>(0.15, 0.39, 0.92) : SIMD3<Float>(0.22, 0.74, 0.97)
-        let selected = light ? SIMD3<Float>(0.04, 0.20, 0.69) : SIMD3<Float>(0.67, 0.94, 1)
-        let construction = light ? SIMD3<Float>(0.58, 0.31, 0.08) : SIMD3<Float>(0.76, 0.53, 0.21)
-        let activeAxis = light ? SIMD3<Float>(0.44, 0.20, 0.02) : SIMD3<Float>(1, 0.79, 0.37)
+        let colors = bodyAppearance.interactionColors
+        let color = colors?.accent ?? (light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97))
+        let selected = colors?.ink ?? (light ? SIMD3(0.04, 0.20, 0.69) : SIMD3(0.67, 0.94, 1))
+        let construction = colors?.alternate ?? (light ? SIMD3(0.58, 0.31, 0.08) : SIMD3(0.76, 0.53, 0.21))
+        let activeAxis = colors.map { simd_mix($0.alternate, $0.ink, SIMD3(repeating: 0.4)) }
+            ?? (light ? SIMD3(0.44, 0.20, 0.02) : SIMD3(1, 0.79, 0.37))
         let error = light ? SIMD3<Float>(0.78, 0.06, 0.21) : SIMD3<Float>(0.99, 0.34, 0.46)
         var lines: [Vertex] = [], diagnostics: [Vertex] = [], grid = GridOrigins()
         func append(_ path: ViewportSketchPath, tint: SIMD3<Float>, into vertices: inout [Vertex]) {
@@ -730,9 +739,10 @@ final class ViewportRenderer {
             selection = []; origins[OriginBatch.selection.rawValue] = []; selectedFaces = [:]
             return
         }
+        let colors = bodyAppearance.interactionColors
         let tint: SIMD3<Float> = increasedContrast ? (light ? SIMD3(repeating: 0.02) : SIMD3(repeating: 1))
-            : (light ? SIMD3(0.09, 0.35, 0.82) : SIMD3(0.23, 0.84, 1))
-        let inspectedTint: SIMD3<Float> = light ? SIMD3(0.54, 0.22, 0.02) : SIMD3(1, 0.76, 0.26)
+            : colors?.accent ?? (light ? SIMD3(0.09, 0.35, 0.82) : SIMD3(0.23, 0.84, 1))
+        let inspectedTint = colors?.alternate ?? (light ? SIMD3(0.54, 0.22, 0.02) : SIMD3(1, 0.76, 0.26))
         let picked = Dictionary(grouping: picks, by: \.version)
         var faces: [Int: [Range<Int>]] = [:], lines: [Vertex] = [], points: [Vertex] = [], grid = GridOrigins()
         for (index, body) in bodies.enumerated() {
@@ -1362,8 +1372,8 @@ final class ViewportRenderer {
                       section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil,
                       trace: TraceFrame? = nil) {
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
-        let targetTint: SIMD3<Float> = style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97)
-        let toolTint: SIMD3<Float> = style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10)
+        let targetTint = style.interactionColors?.accent ?? (style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97))
+        let toolTint = style.interactionColors?.alternate ?? (style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10))
         let reviewColor: SIMD4<Float> = faceColor.w == 0 ? SIMD4(0.89, 0.67, 0.36, -1)
             : (style.light ? SIMD4(0.98, 0.86, 0.65, 1) : SIMD4(0.37, 0.26, 0.14, 1))
         let bodiesOriginBase = originStarts[OriginBatch.bodies.rawValue]
@@ -1519,7 +1529,8 @@ final class ViewportRenderer {
         if !style.selectedBodies.isEmpty || !style.tools.isEmpty {
             drawBodyLines(\.edges, bias: -0.00008, halfWidth: 0.65) { index in
                 guard let tint = style.tools.contains(index) ? toolTint : (style.selectedBodies.contains(index) ? targetTint : nil) else { return nil }
-                return style.increasedContrast ? SIMD4(repeating: 1) : SIMD4(tint, 1)
+                if style.increasedContrast { return style.light ? SIMD4(0, 0, 0, 1) : SIMD4(repeating: 1) }
+                return SIMD4(tint, 1)
             }
         }
         color(.zero)

@@ -46,7 +46,7 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 
 | Guide | What it covers |
 | --- | --- |
-| <a name="build-an-editable-bracket"></a>[Getting started](docs/getting-started.md) | Start the in-app tutorial from Help or build and save your first bracket |
+| <a name="build-an-editable-bracket"></a>[Getting started](docs/getting-started.md) | [Choose tabs and a theme](docs/getting-started.md#choose-tabs-and-a-theme), start the tutorial, or build your first bracket |
 | [Example models](Examples/README.md) | Open a model, change a dimension, and compare the result with native screenshots |
 | [Sketching](docs/sketching.md) | Sketch planes, constraints, dimensions, and curve editing |
 | [Solid modeling](docs/solid-modeling.md) | [Shell methods](docs/solid-modeling.md#shell-an-enclosure), [guided lofts](docs/solid-modeling.md#loft-between-sketches), sweeps, patterns, and feature history |

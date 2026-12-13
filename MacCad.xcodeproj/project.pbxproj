@@ -11,6 +11,10 @@
 		32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */; };
 		DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */; };
 		1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */; };
+		6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */; };
+		5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */; };
+		AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */; };
+		92887E29A6E918880185E6A9 /* DocumentTabsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3069A52264108E59B6B219 /* DocumentTabsTests.swift */; };
 		988EF290F0562B22EA69DBC2 /* SketchDirectGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82068164AA4D0E6D5374188E /* SketchDirectGestureTests.swift */; };
 		8C8A720350994B0E3E57B28C /* AnalyticCurveSnapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */; };
 		06CFF46D1AAA3A54F85C48D2 /* SketchDrawingInferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */; };
@@ -174,6 +178,8 @@
 		706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */; };
 		DA78400514D0167667A63A72 /* ViewportRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */; };
 		E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */; };
+		5A732527157F199F54ED6EC8 /* WorkspaceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AF791A34F8C27AD1D497AF4 /* WorkspaceSettings.swift */; };
+		5F6A780AA7A4D3DFB0B60C47 /* DocumentTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BA4ABF3F68310DDFBC361B4 /* DocumentTabs.swift */; };
 		E5AC1E53FB2CC700EDB4666F /* SketchConstraintMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89C3D43FE97B52B4C60CC7B4 /* SketchConstraintMenu.swift */; };
 		ED2795B10B525B35CE46B99D /* Geometry.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A29B5FF6306FB819E0AE1D58 /* Geometry.cpp */; };
 		ED51A3481F77A6B8080E7576 /* SectionControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84C1AF1B05C5E2B308542333 /* SectionControls.swift */; };
@@ -316,6 +322,10 @@
 		87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRelationPreviewTests.swift; sourceTree = "<group>"; };
 		98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangleResizeTests.swift; sourceTree = "<group>"; };
 		4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplateTests.swift; sourceTree = "<group>"; };
+		8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceThemeTests.swift; sourceTree = "<group>"; };
+		D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSettingsTests.swift; sourceTree = "<group>"; };
+		EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportThemeTests.swift; sourceTree = "<group>"; };
+		7E3069A52264108E59B6B219 /* DocumentTabsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTabsTests.swift; sourceTree = "<group>"; };
 		82068164AA4D0E6D5374188E /* SketchDirectGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDirectGestureTests.swift; sourceTree = "<group>"; };
 		FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticCurveSnapTests.swift; sourceTree = "<group>"; };
 		660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDrawingInferenceTests.swift; sourceTree = "<group>"; };
@@ -405,6 +415,8 @@
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
 		8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidViewportWorkspace.swift; sourceTree = "<group>"; };
 		8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceStyle.swift; sourceTree = "<group>"; };
+		4AF791A34F8C27AD1D497AF4 /* WorkspaceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSettings.swift; sourceTree = "<group>"; };
+		9BA4ABF3F68310DDFBC361B4 /* DocumentTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTabs.swift; sourceTree = "<group>"; };
 		8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportRenderer.swift; sourceTree = "<group>"; };
 		9133E5990D61349BB7F3B14F /* ShopDrawingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingPanel.swift; sourceTree = "<group>"; };
 		93A9143ADFE388E777C62DC3 /* TestScratch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestScratch.swift; sourceTree = "<group>"; };
@@ -639,6 +651,10 @@
 				87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */,
 				98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */,
 				4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */,
+				8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */,
+				D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */,
+				EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */,
+				7E3069A52264108E59B6B219 /* DocumentTabsTests.swift */,
 				82068164AA4D0E6D5374188E /* SketchDirectGestureTests.swift */,
 				FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */,
 				660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */,
@@ -906,6 +922,8 @@
 				8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */,
 				292CDD2234504673DAD8EA49 /* ViewportSection.swift */,
 				8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */,
+				4AF791A34F8C27AD1D497AF4 /* WorkspaceSettings.swift */,
+				9BA4ABF3F68310DDFBC361B4 /* DocumentTabs.swift */,
 				201C57BAF635C0DA524A0020 /* WorkspaceView.swift */,
 				5F8AD1B6146849579C7381BA /* BodyGroupMovePanel.swift */,
 			);
@@ -1267,6 +1285,8 @@
 				DA78400514D0167667A63A72 /* ViewportRenderer.swift in Sources */,
 				B1ABADDAE448D771F64F0725 /* ViewportSection.swift in Sources */,
 				E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */,
+				5A732527157F199F54ED6EC8 /* WorkspaceSettings.swift in Sources */,
+				5F6A780AA7A4D3DFB0B60C47 /* DocumentTabs.swift in Sources */,
 				477ACB2B2D6EFEB5FD0C6B9C /* WorkspaceView.swift in Sources */,
 				533A7ED5C3DA43AB876498C1 /* BodyGroupMovePanel.swift in Sources */,
 				818EFA1247EC67CAE4E1E859 /* main.swift in Sources */,
@@ -1372,6 +1392,10 @@
 				32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */,
 				DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */,
 				1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */,
+				6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */,
+				5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */,
+				AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */,
+				92887E29A6E918880185E6A9 /* DocumentTabsTests.swift in Sources */,
 				988EF290F0562B22EA69DBC2 /* SketchDirectGestureTests.swift in Sources */,
 				8C8A720350994B0E3E57B28C /* AnalyticCurveSnapTests.swift in Sources */,
 				06CFF46D1AAA3A54F85C48D2 /* SketchDrawingInferenceTests.swift in Sources */,

@@ -398,6 +398,7 @@ struct ShopDrawingPanel: View {
     }
 
     @ObservedObject var document: SceneDocument
+    @CurrentWorkspaceStyle private var workspaceStyle
     private let bodyRequests: AnyPublisher<BodyRequest, Never>
     private var openPartsList: (() -> Void)?
     @State private var selectedBody: CADID?
@@ -532,6 +533,8 @@ struct ShopDrawingPanel: View {
             }
         }
         .frame(minWidth: 700, minHeight: 510)
+        .background(workspaceStyle.window)
+        .tint(workspaceStyle.controlTint)
         .onChange(of: savedSelection) { _, next in reconcileLayout(with: next) }
         .onChange(of: document.unit) {
             if let coordinateInput, coordinateInput.unit != coordinateInputUnit {

@@ -7,7 +7,7 @@ struct SaveOrExportPanel: View {
     let request: SceneDocument.SaveOrExportRequest
     let choose: (SceneDocument.FileOutput?) -> Void
     @State private var imageSource: SceneDocument.ImageExportSubject
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     init(request: SceneDocument.SaveOrExportRequest, choose: @escaping (SceneDocument.FileOutput?) -> Void) {
         self.request = request
@@ -70,11 +70,11 @@ struct SaveOrExportPanel: View {
         }
         .padding(22)
         .frame(width: 570)
+        .background(style.window)
     }
 
     private func outputRow<Actions: View>(_ name: String, icon: String, detail: String,
                                            @ViewBuilder actions: () -> Actions) -> some View {
-        let style = WorkspaceStyle(light: colorScheme == .light)
         return HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .medium))
@@ -138,6 +138,7 @@ struct ExportOptionsView: View {
     let verifySTEP: ([CADID]) async throws -> SceneDocument.STEPPreparation
     let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void
     let cancel: () -> Void
+    @CurrentWorkspaceStyle private var style
     @State private var mode: Mode
     @State private var checklist: ExportBodyChecklist
     @State private var stlMode: PrintingSTLExport.Mode = .perBody
@@ -235,6 +236,7 @@ struct ExportOptionsView: View {
             }
         }
         .padding(18).frame(width: 450)
+        .background(style.window)
         .task(id: check) {
             review = nil; reviewError = nil; acknowledged = false
             guard let check else { return }

@@ -396,6 +396,7 @@ struct ExplodedAssemblyDrawing: Sendable {
 
 struct ExplodedAssemblyDrawingPanel: View {
     @ObservedObject var document: SceneDocument
+    @CurrentWorkspaceStyle private var workspaceStyle
 
     private struct Source: Equatable {
         let documentID: CADID
@@ -503,6 +504,8 @@ struct ExplodedAssemblyDrawingPanel: View {
             }
         }
         .frame(minWidth: 700, minHeight: 510)
+        .background(workspaceStyle.window)
+        .tint(workspaceStyle.controlTint)
         .task(id: request) { await generate(request) }
         .onChange(of: request) { _, next in
             if let export, export.request != next { stopExport(.drawingChanged) }

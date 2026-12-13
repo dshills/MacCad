@@ -158,7 +158,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          openDroppedProject: ((URL) -> Bool)? = nil,
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
-         startsTutorial: Bool = false, templateName: String? = nil) {
+         startsTutorial: Bool = false, templateName: String? = nil, untitledName: String = "Untitled") {
         self.sceneDocument = document
         self.templateName = templateName
         self.save = save
@@ -192,13 +192,20 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.center()
         document.$url.sink { [weak window] url in
             window?.representedURL = url
-            let initialTitle = templateName.map { "Untitled \($0) — MacCad" }
-                ?? (startsTutorial ? "Untitled — MacCad Tutorial" : "Untitled — MacCad")
+            let initialName = templateName.map { "Untitled \($0)" } ?? untitledName
+            let initialTitle = initialName + (startsTutorial ? " — MacCad Tutorial" : " — MacCad")
             window?.title = url?.deletingPathExtension().lastPathComponent
                 ?? initialTitle
+            window?.tab.title = url?.deletingPathExtension().lastPathComponent
+                ?? (startsTutorial ? "MacCad Tutorial" : initialName)
+            window?.tab.toolTip = url?.path ?? initialTitle
         }.store(in: &observations)
         document.$part.combineLatest(document.$savedRevision).sink { [weak window, weak document] part, saved in
-            if document?.url == nil, let title = document?.recoveryTitle { window?.title = title + " — MacCad" }
+            if document?.url == nil, let title = document?.recoveryTitle {
+                window?.title = title + " — MacCad"
+                window?.tab.title = title
+                window?.tab.toolTip = title
+            }
             window?.isDocumentEdited = part.package.manifest.revision != saved
         }.store(in: &observations)
         document.$dependencyInspectorRequest.compactMap { $0 }.sink { [weak self] request in
@@ -216,8 +223,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func showSaveOrExport() {
-        guard let window, canShowSaveOrExport else { return }
-        window.makeKeyAndOrderFront(nil)
+        guard window != nil, canShowSaveOrExport else { return }
+        focusDocument()
         sceneDocument.showSaveOrExport()
     }
 
@@ -387,7 +394,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func showModelingWorkflows(library: ModelingWorkflowLibrary, preview: @escaping (MacCadModelingPlan) throws -> Void) {
         if let modelingWorkflowsPanel { modelingWorkflowsPanel.makeKeyAndOrderFront(nil); return }
         let content = ModelingWorkflowsPanel(document: sceneDocument, library: library, focusModel: { [weak self] in
-            self?.window?.makeKeyAndOrderFront(nil)
+            self?.focusDocument()
         }, preview: preview)
         let panel = makeDrawingPanel(title: "Modeling Workflows", content: content,
                                      preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 550, height: 365))
@@ -407,7 +414,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         browser.setDirection(request.direction)
         let content = DependencyInspector(browser: browser, document: sceneDocument) { [weak self] id in
             self?.sceneDocument.revealDependency(id)
-            self?.window?.makeKeyAndOrderFront(nil)
+            self?.focusDocument()
         }
         let panel = makeDrawingPanel(title: "Dependency Inspector", content: content,
                                      preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 530, height: 340))
@@ -423,6 +430,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         let size = NSSize(width: min(preferredSize.width, visible.width - 40), height: min(preferredSize.height, visible.height - 60))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        panel.tabbingMode = .disallowed
         panel.title = title + " — " + (window?.title ?? "MacCad")
         panel.minSize = minimumSize
         panel.isReleasedWhenClosed = false
@@ -470,6 +478,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         guard let window, canRequestClose else { return false }
         checkingClose = true
         defer { checkingClose = false }
+        // Quit and the tab bar can both request a sheet for a background document.
+        if sceneDocument.hasCloseableDraft || sceneDocument.dirty { focusDocument() }
         if sceneDocument.hasCloseableDraft {
             let alert = NSAlert.configured("A command is in progress.", info: "Continuing keeps your draft and preview in this window.",
                                            buttons: [.init("Continue Editing", key: "\u{1b}"), .init("Cancel Command and Close")])
@@ -496,6 +506,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let sketchClipboardLimit = 32 * 1024 * 1024
 
     private var windows: [DocumentWindow] = []
+    private let documentTabIdentifier = "org.maccad.part." + UUID().uuidString
+    private var workspaceSettings: WorkspaceSettingsController?
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
     private let documentRecoveryRoot: URL
@@ -547,6 +559,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        WorkspaceTheme.current.applyAppearance()
         buildMenus()
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
@@ -637,7 +650,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var current: DocumentWindow? {
-        if libraryHasFocus { return nil }
+        if libraryHasFocus || workspaceSettings?.window?.isKeyWindow == true { return nil }
         return windows.first { $0.window === NSApp.keyWindow || $0.activeDocumentPanel != nil }
             ?? windows.first { $0.window === NSApp.mainWindow }
     }
@@ -652,8 +665,26 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return current.sceneDocument
     }
 
+    private var tabAnchor: NSWindow? {
+        if let window = current?.window { return window }
+        // Finder and Open can deliver multiple documents before a key window exists.
+        return NSApp.orderedWindows.first { $0 is MacCadWindow && $0.tabbingIdentifier == documentTabIdentifier && $0.isVisible }
+    }
+
+    private var unusedDocumentName: String {
+        let names = Set(windows.compactMap { $0.window?.tab.title })
+        var name = "Untitled", number = 1
+        while names.contains(name) {
+            number += 1
+            name = "Untitled \(number)"
+        }
+        return name
+    }
+
     private func createWindow(presentations: ViewportPresentations? = nil, startsTutorial: Bool = false,
-                              templateName: String? = nil) -> DocumentWindow {
+                              templateName: String? = nil, mode: DocumentOpeningMode = .preferred,
+                              beside anchor: NSWindow? = nil) -> DocumentWindow {
+        let target = mode == .tabs ? (anchor ?? tabAnchor) : nil
         let document = SceneDocument(geometry: geometry, recoveryRoot: documentRecoveryRoot)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
@@ -669,15 +700,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }, dropLibraryPart: { [weak self, weak document] id, origin in
             guard let self, let document else { return false }
             return self.dropLibraryPart(id, into: document, at: origin)
-        }, openDroppedProject: { [weak self] url in
-            guard let self, !self.quitting else { return false }
-            self.openFile(at: url)
+        }, openDroppedProject: { [weak self, weak document] url in
+            guard let self, !self.quitting,
+                  let target = self.windows.first(where: { $0.sceneDocument === document }) else { return false }
+            self.openPart(at: url, beside: target.window)
             return true
         }, save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
         }, saveCopy: { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
-        }, startsTutorial: startsTutorial, templateName: templateName)
+        }, startsTutorial: startsTutorial, templateName: templateName, untitledName: unusedDocumentName)
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
             self.libraryController?.clearTarget(controller.sceneDocument)
@@ -685,12 +717,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
+        controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
         return controller
     }
 
-    @objc private func newWindow() { if !quitting { _ = createWindow() } }
+    @objc private func newDocument() { if !quitting { _ = createWindow() } }
+    @objc private func newWindow() { if !quitting { _ = createWindow(mode: .windows) } }
+    // AppKit also calls this action from the native tab bar's + button.
+    @objc func newWindowForTab(_ sender: Any?) { if !quitting { _ = createWindow(mode: .tabs) } }
     @objc private func newFromTemplate(_ sender: NSMenuItem) {
         guard !quitting, let title = sender.representedObject as? String, let template = PartTemplate(rawValue: title) else { return }
         createWindow(templateName: title).sceneDocument.openTemplate(template)
@@ -709,7 +743,19 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func revert() {
         if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
     }
+    @objc private func showWorkspaceSettings() {
+        if workspaceSettings == nil {
+            workspaceSettings = WorkspaceSettingsController { [weak self] in self?.tabAnchor }
+        }
+        workspaceSettings?.showWindow(nil)
+        workspaceSettings?.window?.makeKeyAndOrderFront(nil)
+    }
+
     @objc func closeDocument() {
+        if let window = workspaceSettings?.window, window.isKeyWindow {
+            window.performClose(nil)
+            return
+        }
         if libraryHasFocus {
             if partLibraryWindow.canClose { partLibraryWindow.window?.performClose(nil) }
             return
@@ -736,10 +782,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         else if Self.stepExtensions.contains(suffix) { createWindow().sceneDocument.openSTEP(url, asNewDocument: true) }
     }
 
-    private func openPart(at url: URL) {
+    private func openPart(at url: URL, beside anchor: NSWindow? = nil) {
         let location = NativeDocumentLocation(url)
-        if let existing = windowClaiming(location) { existing.window?.makeKeyAndOrderFront(nil); return }
-        let window = createWindow()
+        if let existing = windowClaiming(location) { existing.focusDocument(); return }
+        let window = createWindow(beside: anchor)
         opening[location.url] = (location, window)
         let operation = window.sceneDocument.openPart(location.url)
         Task { [weak self, weak window] in
@@ -766,7 +812,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let location = NativeDocumentLocation(url)
         if let existing = windowClaiming(location) {
             guard opening.values.allSatisfy({ $0.window !== existing }) else { throw MCPFailure("The document is already opening.") }
-            existing.window?.makeKeyAndOrderFront(nil)
+            existing.focusDocument()
             return existing
         }
         let controller = try mcpNewWindow()
@@ -965,9 +1011,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func insertLibraryPart(_ entry: ComponentLibraryStore.Entry, into document: SceneDocument,
                                    at origin: SIMD3<Double>) -> Bool {
-        guard !quitting, let window = windows.first(where: { $0.sceneDocument === document })?.window,
-              window.attachedSheet == nil, document.beginLibraryInsertion(entry, at: origin) != nil else { return false }
-        window.makeKeyAndOrderFront(nil)
+        guard !quitting, let target = windows.first(where: { $0.sceneDocument === document }),
+              let window = target.window, window.attachedSheet == nil,
+              document.beginLibraryInsertion(entry, at: origin) != nil else { return false }
+        target.focusDocument()
         return true
     }
 
@@ -1094,7 +1141,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func showPartsList() { current?.showPartsList() }
     @objc private func showSavedCameraViews() {
         guard let current, current.window?.attachedSheet == nil else { return }
-        current.window?.makeKeyAndOrderFront(nil)
+        current.focusDocument()
         current.sceneDocument.showSavedCameraViews()
     }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
@@ -1106,7 +1153,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func chooseExportDestination(_ document: SceneDocument, job: SceneDocument.ExchangeSaveJob) {
-        guard !job.bodyIDs.isEmpty, let window = windows.first(where: { $0.sceneDocument === document })?.window else { return }
+        guard !job.bodyIDs.isEmpty, let target = windows.first(where: { $0.sceneDocument === document }),
+              let window = target.window, window.attachedSheet == nil else { return }
+        target.focusDocument()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: job.fileExtension) ?? .data]
         panel.nameFieldStringValue = job.fileName
@@ -1196,6 +1245,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let doc = current?.sceneDocument
         switch menuItem.action {
         case #selector(closeDocument):
+            if workspaceSettings?.window?.isKeyWindow == true { return true }
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
@@ -1321,11 +1371,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        addItems([("About MacCad", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
-                  nil, ("Quit MacCad", #selector(NSApplication.terminate(_:)), "q")], target: nil, to: menu("MacCad"))
+        let appMenu = menu("MacCad")
+        add("About MacCad", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: nil, to: appMenu)
+        appMenu.addItem(.separator())
+        add("Settings…", #selector(showWorkspaceSettings), key: ",", to: appMenu)
+        appMenu.addItem(.separator())
+        add("Quit MacCad", #selector(NSApplication.terminate(_:)), key: "q", target: nil, to: appMenu)
 
         let file = menu("File")
-        add("New", #selector(newWindow), key: "n", to: file)
+        add("New", #selector(newDocument), key: "n", to: file)
+        add("New Tab", #selector(newWindowForTab(_:)), key: "t", to: file)
+        add("New Window", #selector(newWindow), key: "n", modifiers: [.command, .shift], to: file)
         let templates = NSMenu(title: "New from Template")
         for template in PartTemplate.allCases {
             let item = NSMenuItem(title: template.rawValue, action: #selector(newFromTemplate(_:)), keyEquivalent: "")
@@ -1404,7 +1460,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for (index, orientation) in Camera.Orientation.allCases.enumerated() {
             add(orientation.rawValue, #selector(orient(_:)), tag: index, to: view)
         }
-        NSApp.windowsMenu = menu("Window")
+        view.addItem(.separator())
+        add("Show Tab Bar", #selector(NSWindow.toggleTabBar(_:)), key: "t", modifiers: [.command, .shift], target: nil, to: view)
+        add("Show All Tabs", #selector(NSWindow.toggleTabOverview(_:)), target: nil, to: view)
+
+        let windowMenu = menu("Window")
+        add("Show Previous Tab", #selector(NSWindow.selectPreviousTab(_:)), key: "\t",
+            modifiers: [.control, .shift], target: nil, to: windowMenu)
+        add("Show Next Tab", #selector(NSWindow.selectNextTab(_:)), key: "\t",
+            modifiers: [.control], target: nil, to: windowMenu)
+        add("Move Tab to New Window", #selector(NSWindow.moveTabToNewWindow(_:)), target: nil, to: windowMenu)
+        add("Merge All Windows", #selector(NSWindow.mergeAllWindows(_:)), target: nil, to: windowMenu)
+        NSApp.windowsMenu = windowMenu
         let help = menu("Help")
         add("Start MacCad Tutorial", #selector(startTutorial), to: help)
         NSApp.helpMenu = help

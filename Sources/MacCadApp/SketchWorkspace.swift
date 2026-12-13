@@ -1443,8 +1443,7 @@ struct SketchCanvas: View {
     @State private var annotationPointerFocus: SketchAnnotationID?
     @State private var newDrivingConstraint: CADID?
     @FocusState private var focusedAnnotation: SketchAnnotationID?
-    @Environment(\.colorScheme) private var colorScheme
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
         GeometryReader { proxy in
@@ -2940,7 +2939,7 @@ struct SketchCanvas: View {
                     p.addLine(to: vertical ? CGPoint(x: value, y: plane.size.height) : CGPoint(x: plane.size.width, y: value))
                 }
             }
-            context.stroke(path, with: .color(style.ink.opacity(0.085)), lineWidth: 1)
+            context.stroke(path, with: .color(style.ink.opacity(style.theme == .highContrast ? 0.20 : 0.085)), lineWidth: 1)
         }
         grid(vertical: true); grid(vertical: false)
         let origin = plane.screen(.zero)
@@ -2948,7 +2947,7 @@ struct SketchCanvas: View {
             $0.move(to: CGPoint(x: 0, y: origin.y)); $0.addLine(to: CGPoint(x: plane.size.width, y: origin.y))
             $0.move(to: CGPoint(x: origin.x, y: 0)); $0.addLine(to: CGPoint(x: origin.x, y: plane.size.height))
         }
-        context.stroke(axes, with: .color(style.ink.opacity(0.32)), lineWidth: 1)
+        context.stroke(axes, with: .color(style.ink.opacity(style.theme == .highContrast ? 0.65 : 0.32)), lineWidth: 1)
     }
 }
 
@@ -3290,8 +3289,7 @@ struct SketchInspector: View {
     @State private var planeOffsetDraft: String?
     @State private var planeOffsetIssue: String?
     @FocusState private var precisionFocus: Input?
-    @Environment(\.colorScheme) private var colorScheme
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
+    @CurrentWorkspaceStyle private var style
 
     init(document: SceneDocument, tools: SketchTools, session: SketchSession, planeOffsetFocus: UUID? = nil) {
         self.document = document; self.tools = tools; self.session = session; self.planeOffsetFocus = planeOffsetFocus
@@ -4194,7 +4192,7 @@ private struct SketchPointCoordinateEditor: View {
     @State private var y: String
     @State private var issue: (axis: Axis, message: String)?
     @FocusState private var focus: Axis?
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     init(position: Point2, unit: LengthUnit, parameters: [String: ParameterValue], limit: Double,
          apply: @escaping (SketchDimensionInput, SketchDimensionInput) -> Void, cancel: @escaping () -> Void) {
@@ -4205,7 +4203,7 @@ private struct SketchPointCoordinateEditor: View {
     }
 
     var body: some View {
-        let tint = WorkspaceStyle(light: colorScheme == .light).invalid
+        let tint = style.invalid
         VStack(alignment: .leading, spacing: 8) {
             Text("Fix Point Coordinates").font(.headline)
             TextField("X (\(unit.rawValue))", text: $x).focused($focus, equals: .x)

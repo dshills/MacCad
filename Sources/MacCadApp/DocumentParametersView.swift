@@ -77,7 +77,7 @@ struct DocumentParametersView: View {
     @FocusState private var renameFocused: Bool
     @FocusState private var focusedExpression: UUID?
     @State private var inspectedUses: UUID?
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     init(document: SceneDocument) {
         self.document = document
@@ -152,7 +152,7 @@ struct DocumentParametersView: View {
             }
         }
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5)
-        .background(WorkspaceStyle(light: colorScheme == .light).window, in: RoundedRectangle(cornerRadius: 6))
+        .background(style.window, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func parameterList(canOpenFeature: Bool) -> some View {
@@ -291,7 +291,7 @@ struct DocumentParametersView: View {
     }
 
     private func parameterScrubber(_ draft: Draft, value: Double?, locked: Bool) -> some View {
-        let style = WorkspaceStyle(light: colorScheme == .light), amount = value ?? draft.scrub?.lastValue
+        let amount = value ?? draft.scrub?.lastValue
         return DimensionScrubber(label: draft.name, value: amount ?? 0, step: draft.kind == .angle ? .pi / 180 : 1,
                                  bounds: -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude,
                                  color: draft.kind == .length ? style.linear : style.count,

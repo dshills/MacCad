@@ -123,10 +123,9 @@ struct BodyPlacementHandles {
 struct BodyPlacementHandleOverlay: View {
     let handles: BodyPlacementHandles
     var activeAxis: BodyPlacementHandles.Axis? = nil
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
-        let style = WorkspaceStyle(light: colorScheme == .light)
         Canvas { context, _ in
             for handle in handles.handles {
                 let active = handle.axis == activeAxis

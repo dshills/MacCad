@@ -178,10 +178,9 @@ struct BodyRotationHandleOverlay: View {
     let handles: BodyRotationHandles
     var activeAxis: BodyRotationHandles.Axis? = nil
     var activeAngle: Double? = nil
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
-        let style = WorkspaceStyle(light: colorScheme == .light)
         Canvas { context, size in
             for ring in handles.rings {
                 let active = ring.axis == activeAxis

@@ -407,6 +407,7 @@ struct CommandSearch: View {
     }
 
     @ObservedObject var document: SceneDocument
+    @CurrentWorkspaceStyle private var style
     @State private var query = ""
     @State private var selection: Command?
     @FocusState private var searchFocused: Bool
@@ -440,7 +441,7 @@ struct CommandSearch: View {
                                 Button { command.run(in: document) } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: command.symbol).frame(width: 20)
-                                            .foregroundStyle(row.prerequisite == nil ? Color.accentColor : .secondary)
+                                            .foregroundStyle(row.prerequisite == nil ? style.linear : .secondary)
                                             .accessibilityHidden(true)
                                         Text(command.title)
                                         if query.isEmpty, row.prerequisite == nil, document.recentCommands.contains(command) {
@@ -450,7 +451,7 @@ struct CommandSearch: View {
                                         if let prerequisite = row.prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
                                     }
                                     .padding(.vertical, 7).padding(.horizontal, 9)
-                                    .background(selected == command ? Color.accentColor.opacity(0.16) : .clear,
+                                    .background(selected == command ? style.linear.opacity(0.16) : .clear,
                                                 in: RoundedRectangle(cornerRadius: 5))
                                     .contentShape(Rectangle())
                                 }
@@ -463,6 +464,8 @@ struct CommandSearch: View {
             }
         }
         .frame(width: 520, height: 390)
+        .background(style.window)
+        .tint(style.controlTint)
         .defaultFocus($searchFocused, true)
         .onChange(of: query) { _, _ in selection = nil }
     }

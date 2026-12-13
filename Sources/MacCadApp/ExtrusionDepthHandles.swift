@@ -92,10 +92,9 @@ struct ExtrusionDepthHandleOverlay: View {
     let handles: ExtrusionDepthHandles
     let activeField: ModelInputError.Field?
     let unit: LengthUnit
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     var body: some View {
-        let style = WorkspaceStyle(light: colorScheme == .light)
         Canvas { context, size in
             let bounds = CGRect(origin: .zero, size: size).insetBy(dx: 5, dy: 5)
             var obstructions = handles.handles.map { handle in

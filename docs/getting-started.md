@@ -2,6 +2,38 @@
 
 [MacCad README](../README.md)
 
+## Choose tabs and a theme
+
+Open **MacCad → Settings…** (⌘,). **Workspace** controls how models open. **Appearance** controls the theme. MacCad remembers both choices across launches. **Restore Defaults** returns to **Follow macOS preferences** and **System**.
+
+![The Appearance and Workspace settings show three opening modes and ten previews of the same flange in different themes.](screenshots/workspace-themes.png)
+
+### Work with multiple models
+
+Under **Workspace**, choose one default for models you create or open.
+
+- **Open in a new tab** keeps models together in one window.
+- **Open in a separate window** lets you arrange models side by side or on different displays.
+- **Follow macOS preferences** uses your Mac’s tab setting. The text below this choice shows the current system preference.
+
+Changing the default leaves existing windows in place. To bring them together now, click **Merge Open Windows into Tabs**. This one-time action keeps your default and each model’s feature history, camera, selection and unsaved changes.
+
+| To do this | Use |
+| --- | --- |
+| Create a blank model using your preference | **File → New** (⌘N) |
+| Open a blank tab or a separate window just this time | **File → New Tab** (⌘T) or **File → New Window** (⇧⌘N) |
+| Switch to the next or previous tab | Control-Tab or Control-Shift-Tab |
+| Compare two models side by side | **Window → Move Tab to New Window**, then arrange the windows |
+| Bring separate models together | **Window → Merge All Windows** |
+
+Try **File → New from Template → Mounting Plate**, then **File → New Tab**. Switch back to the plate with Control-Tab. Press ⌘W to close the active tab.
+
+### Preview a theme
+
+Select a thumbnail to apply its colors immediately to open workspaces. Try **Titanium** for amber dimensions on charcoal, **Parchment** for warm paper, or **High Contrast** for yellow highlights on black. The picker also offers **Graphite**, **Midnight**, **Carbon**, **Blueprint**, **Nord**, **Copper** and **Alabaster**. Choose **System** to follow macOS, or fix the appearance to **Light** or **Dark**.
+
+The **Blueprint** palette changes workspace colors. To inspect a model in the actual Blueprint view, use **Views → Blueprint**. Workspace themes leave saved material finishes, Studio lighting, drawing sheets and exported images unchanged.
+
 ## Start a named part
 
 On a blank model, choose **Start Named Part…** in the inspector. You can also use the workspace **Model** menu or Command Search. Enter a name, choose **Choose Plane**, then pick **Top (XY)**, **Front (XZ)**, **Side (YZ)**, or a supported planar face in the viewport. The plane choice creates the component and opens its **Sketch 1**. Cancel at the plane picker to leave the project as it was. After leaving the sketch, one document **Undo** removes the initial component and empty sketch together when that creation is the most recent edit.

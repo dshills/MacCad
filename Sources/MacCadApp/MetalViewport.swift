@@ -128,6 +128,7 @@ struct MetalViewport: NSViewRepresentable {
     var selectComponentHandle: ((ComponentViewportHandle?) -> Void)? = nil
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(WorkspaceTheme.defaultsKey) private var theme: WorkspaceTheme = .system
 
     func makeNSView(context: Context) -> NSView {
         do { return try DrawableViewport(document: document) } catch {
@@ -144,7 +145,9 @@ struct MetalViewport: NSViewRepresentable {
         viewport.toggleFeatureTrail = toggleFeatureTrail
         viewport.dropLibraryPart = dropLibraryPart
         viewport.selectComponentHandle = selectComponentHandle
-        viewport.update(increasedContrast: contrast == .increased, light: colorScheme == .light,
+        let systemLight = theme == .system ? colorScheme == .light : WorkspaceTheme.systemIsLight
+        let systemContrast = theme == .system ? contrast == .increased : NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        viewport.update(increasedContrast: systemContrast, light: systemLight, theme: theme,
                         blueprintSplit: blueprintSplit, section: section, sectionGeometry: sectionGeometry,
                         focusedSectionBody: focusedSectionBody, refinements: refinements)
     }
@@ -205,6 +208,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedGeneration: UUID?, displayedInterference: UUID?
     private var displayedPicks: [SceneDocument.Pick] = [], displayedInspectedEdge: SceneDocument.Pick?
     private var displayedMeasurementSubshapes = false, increasedContrast = false, light = false, renderingFailed = false
+    private var outputLight = false
+    private var displayedTheme = WorkspaceTheme.system
     private var displayedHole: ModelCommand?, displayedHoleGuide: HolePlacementGuide?
     private var displayedDatums: [ViewportDatum] = [], displayedPathPlane: ViewportPlaneGuide?
     private var displayedReferenceRepairOverlay: ViewportReferenceRepairOverlay?
@@ -269,7 +274,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let bounds = body.scene.properties
             camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
             return .init(bodies: [imageBody(body, offset: .zero)], camera: camera, viewportSize: drawableSize,
-                         light: light, increasedContrast: increasedContrast, showsTangentEdges: document.viewportShowsTangentEdges,
+                         light: outputLight, increasedContrast: increasedContrast, showsTangentEdges: document.viewportShowsTangentEdges,
                          backingScale: scale, preservesViewportFraming: false, studio: studio)
         }
         let split = document.isShowingExplodedView || studio != nil ? nil : document.blueprintSplit
@@ -287,7 +292,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                      section: activeSection, sectionGeometry: sectionGeometry,
                      centroidMarker: document.marksSectionCentroid ? sectionGeometry?.centroid(focusing: document.sectionFocus) : nil,
                      principalMarker: document.marksSectionAxes ? sectionGeometry?.principalMarker(focusing: document.sectionFocus) : nil,
-                     light: light, increasedContrast: increasedContrast,
+                     light: outputLight, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
                      preservesViewportFraming: studio?.framesForHD != true, studio: studio)
     }
@@ -479,7 +484,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return camera.point(onPlaneAt: .zero, normal: SIMD3(0, 0, 1), under: point, size: size, matrix: matrix)
     }
 
-    func update(increasedContrast: Bool, light: Bool, blueprintSplit: Double? = nil,
+    func update(increasedContrast: Bool, light systemLight: Bool, theme: WorkspaceTheme = .system, blueprintSplit: Double? = nil,
                 section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
                 focusedSectionBody: BodyVersion? = nil, refinements: [UUID: DisplayMesh] = [:]) {
         guard let document else { return }
@@ -504,6 +509,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             catch { self.sectionGeometry = nil }
         }
         let measureSubshapes = !exploded && document.measurementMode != nil && !document.picks.isEmpty
+        // Keep Studio, Blueprint and PNGs on their original light/dark palette. Only
+        // the interactive model uses workspace colors, including in Section and Exploded.
+        outputLight = systemLight
+        let modelTheme: WorkspaceTheme = self.blueprintSplit == nil && document.effectiveStudioSettings == nil ? theme : .system
+        let style = WorkspaceStyle(theme: modelTheme, light: systemLight)
+        let light = style.light
         let lightChanged = light != self.light
         let refinements = exploded ? [:] : refinements
         let refinementIDs = refinements.mapValues(\.id)
@@ -514,7 +525,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         let holeSelectionGuide = document.showsHoleSelectionGuide
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
-            || displayedHoleSelectionGuide != holeSelectionGuide
+            || displayedHoleSelectionGuide != holeSelectionGuide || displayedTheme != modelTheme
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements || explodedChanged
         let layout = exploded ? nil : document.viewportSketchPatternLayout
         let guides = exploded ? [] : (layout == nil ? document.viewportExtrusionStartGuide : []) + document.viewportExtrusionEndGuides
@@ -525,10 +536,19 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let span = Self.signposts.beginInterval("Viewport buffers")
             defer { Self.signposts.endInterval("Viewport buffers", span) }
             self.increasedContrast = increasedContrast; self.light = light
+            displayedTheme = modelTheme
             displayedMeasurementSubshapes = measureSubshapes
             displayedHoleSelectionGuide = holeSelectionGuide
-            clearColor = light ? MTLClearColorMake(0.933, 0.945, 0.961, 1)
-                : (increasedContrast ? MTLClearColorMake(0.015, 0.02, 0.03, 1) : ViewportRenderer.background)
+            let interactionColors: ViewportRenderer.InteractionColors?
+            switch modelTheme {
+            case .system, .light, .dark:
+                clearColor = StudioSettings.clearColor(nil, light: light, increasedContrast: increasedContrast)
+                interactionColors = nil
+            default:
+                let paper = style.paperRGB
+                clearColor = MTLClearColorMake(Double(paper.x), Double(paper.y), Double(paper.z), 1)
+                interactionColors = .init(accent: style.linearRGB, alternate: style.countRGB, ink: style.inkRGB)
+            }
             let baseParts = document.visibleGeometry
             var parts = refinements.isEmpty ? baseParts : baseParts.map { $0.usingDisplayMesh(in: refinements) }
             let highlighted = (document.assemblyMotionInterference?.collidingBodyIDs ?? []).union(document.manufacturingHighlightedBodyIDs)
@@ -584,7 +604,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
                                                 changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { highlighted.contains($0.id) }),
-                                                increasedContrast: increasedContrast, light: light, presets: visiblePresets)
+                                                increasedContrast: increasedContrast, light: light, presets: visiblePresets,
+                                                interactionColors: interactionColors)
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)
                 displayedBodies = parts
@@ -742,7 +763,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     func requestQualificationFrame() {
         guard let window else { return }
         window.orderFrontRegardless()
-        update(increasedContrast: increasedContrast, light: light)
+        update(increasedContrast: increasedContrast, light: outputLight, theme: displayedTheme)
         draw()
     }
 

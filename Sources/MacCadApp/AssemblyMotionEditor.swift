@@ -178,7 +178,7 @@ struct AssemblyMotionEditor: View {
     @State private var adaptiveTravel = true
     @State private var minimumGapText = "0"
     @State private var clearanceBodyID: CADID?
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
     @FocusState private var editingText: TextInput?
 
     init(document: SceneDocument) {
@@ -205,7 +205,6 @@ struct AssemblyMotionEditor: View {
         _selectedID = State(initialValue: selected)
     }
 
-    private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
     private var unit: LengthUnit { document.unit }
     private var selectedDraft: JointDraft? { drafts.first { $0.id == selectedID } }
     private var selectedDrive: DriveDraft? { driveDrafts.first { $0.id == selectedID } }

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ModelingWorkflowsPanel: View {
     @ObservedObject var document: SceneDocument
+    @CurrentWorkspaceStyle private var workspaceStyle
     @ObservedObject var library: ModelingWorkflowLibrary
     let focusModel: () -> Void
     let preview: (MacCadModelingPlan) throws -> Void
@@ -51,6 +52,7 @@ struct ModelingWorkflowsPanel: View {
                         Label(workflow.name, systemImage: "list.bullet.rectangle").tag(workflow.id)
                     }
                 }.frame(minWidth: 155, idealWidth: 188)
+                    .scrollContentBackground(.hidden).background(workspaceStyle.ledger)
                 if let workflow = selected {
                     detail(workflow).frame(minWidth: 350)
                 } else {
@@ -66,6 +68,8 @@ struct ModelingWorkflowsPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
         }
+        .background(workspaceStyle.window)
+        .tint(workspaceStyle.controlTint)
         .onChange(of: selection, initial: true) { _, _ in resetInputs() }
         .sheet(isPresented: $adjustsInput) {
             if let workflow = selected {

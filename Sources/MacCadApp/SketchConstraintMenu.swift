@@ -83,7 +83,7 @@ private struct SketchDrivingInput: View {
     @State private var text: String
     @State private var problem: String?
     @FocusState private var fieldFocused: Bool
-    @Environment(\.colorScheme) private var colorScheme
+    @CurrentWorkspaceStyle private var style
 
     init(choice: SketchDraft.ConstraintChoice, unit: LengthUnit, parameters: [String: ParameterValue],
          apply: @escaping (SketchDimensionInput) -> Void, cancel: @escaping () -> Void) {
@@ -97,7 +97,7 @@ private struct SketchDrivingInput: View {
     }
 
     var body: some View {
-        let invalid = WorkspaceStyle(light: colorScheme == .light).invalid
+        let invalid = style.invalid
         VStack(alignment: .leading, spacing: 9) {
             Text("Driving \(choice.kind.title.lowercased())").font(.headline)
             if let axis = choice.kind.distanceAxis {

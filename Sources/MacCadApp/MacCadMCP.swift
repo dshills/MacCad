@@ -370,7 +370,7 @@ struct MacCadMCP {
         let doc = window.sceneDocument
         switch name {
         case "maccad_focus_document":
-            window.window?.makeKeyAndOrderFront(nil)
+            window.focusDocument()
             NSApp.activate(ignoringOtherApps: true)
         case "maccad_close_document":
             guard window.canRequestClose, !window.needsCloseCheck, !doc.hasPendingSaveRecovery else {
