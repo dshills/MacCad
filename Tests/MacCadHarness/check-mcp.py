@@ -102,7 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
-            "maccad_edit_loft", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
+            "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
@@ -224,6 +224,7 @@ def check(client, scratch):
     check_bend_radii(client, scratch)
     check_custom_finish(client, scratch)
     check_multi_shell(client, scratch)
+    check_edit_shell(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -2158,6 +2159,72 @@ def check_custom_finish(client, scratch):
     doc = client.call("open_document", path=path)["id"]
     assert finish() == expected
     call("close_document")
+
+
+def check_edit_shell(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def params(t):
+        return [dict(name="skin", kind="length", formula=dict(text=f"{t} mm", lengthUnit="mm"))]
+
+    edit("set_parameters", parameters=params(2))
+    sketch = edit("create_sketch", plane="XY", shape="rectangle", width=30, height=20)["feature"]["id"]
+    stock = edit("extrude", sketch=sketch, distance=12)["bodies"][0]
+    body = stock["id"]
+    made = edit("shell", opening=dict(body=body, cap="end"), thickness=2, floorThickness=4)
+    feature = made["feature"]["id"]
+    assert math.isclose(made["bodies"][0]["volumeMM3"], 7200 - 26 * 16 * 8)
+
+    def opening(cap):
+        return call("get_topology", body=body, kind="face", beforeFeatureID=feature,
+                    filter=dict(extrusionCap=cap), expectedCount=1)["items"][0]["selector"]
+
+    start, end = opening("start"), opening("end")
+
+    def preview(status="ready", **fields):
+        plan = edit("edit_shell", featureID=feature, **fields)
+        return wait_for_plan(client, doc, plan, status)
+
+    def apply(volume, **fields):
+        previous = call("get_model")["manifest"]
+        plan = preview(**fields)
+        assert call("get_model")["manifest"] == previous
+        row = plan["results"][0]
+        assert row["featureID"] == feature and row["bodyID"] == body
+        assert row["targetVersions"] == [dict(bodyID=body, featureID=stock["featureID"])]
+        updated = call("apply_plan", planId=plan["planId"])["bodies"][0]
+        assert updated["id"] == body and math.isclose(updated["volumeMM3"], volume, abs_tol=1e-5)
+        return row
+
+    for fields in [dict(floorThickness=3, linkFloor=True), dict(thickness=30), dict(method="offset", floorThickness=3),
+                   dict(method="offset", openings=[start, start]), dict(openings=[dict(start, featureID=feature)]),
+                   dict(openings=[dict(end, body=sketch)]), dict(method="sealedInward", openings=[start])]:
+        preview("failed", **fields)
+    floor = apply(7200 - 26 * 16 * 7, thickness="skin", floorThickness="skin + 3 mm", openings=[start])
+    assert floor["method"] == "enclosure" and floor["floorThickness"] == 5 and floor["openings"] == [start]
+    linked = apply(7200 - 26 * 16 * 10, linkFloor=True)
+    assert "floorThickness" not in linked
+    sealed = apply(7200 - 26 * 16 * 8, method="sealedInward")
+    assert sealed["openings"] == []
+    preview("failed", method="offset")
+    opened = apply(7200 - 26 * 16 * 12, method="offset", openings=[start, end])
+    assert opened["openings"] == [start, end]
+    resized = edit("set_parameters", parameters=params(3))
+    assert math.isclose(resized["bodies"][0]["volumeMM3"], 7200 - 24 * 14 * 12, abs_tol=1e-5)
+    apply((36 * 26 - 30 * 20) * 12, method="outward")
+    assert edit("history", action="undo")["bodies"] == resized["bodies"]
+    file = str(scratch / "Updated shell.maccad")
+    call("save_document", path=file)
+    call("close_document")
+    reopened = client.call("open_document", path=file)
+    assert reopened["bodies"] == resized["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_multi_shell(client, scratch):

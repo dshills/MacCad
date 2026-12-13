@@ -1194,4 +1194,12 @@ Change **Parameters → swell** from **−5 mm** to **12 mm**. The orange and bl
 
 On a fresh copy, edit **Feed duct**. Remove the guide and keep only **Feed inlet** and **Feed outlet** as sections. Keep the 2 mm wall. The orange duct straightens and the blue return keeps its narrow throat.
 
+### Keep the outside taper on Indus
+
+[Editable tension rollers](96%20Indus%20Tension%20Rollers.maccad) · [Edit an existing shell through MCP](../docs/mcp.md#edit-an-existing-shell)
+
+[![Three orange tapered shells around their original pins](screenshots/96-indus-bore.png)](screenshots/96-indus-bore.png)
+
+On a fresh copy, edit **Open the taper**. Replace the conical opening with the cylindrical bore and keep the 2 mm inward offset. All three rollers now have continuous tapered outer walls. Section at **Z = 30 mm** and increase **web** from **2 to 7 mm**. Each wall section grows from **323.43 to 1,015.17 mm²** and the pin clearance stays **0.2 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

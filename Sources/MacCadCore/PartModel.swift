@@ -2825,7 +2825,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (profiles, target, rail)
     }
 
-    func validatedShellInputs() throws -> (target: BodyVersion, openings: [String]) {
+    public func validatedShellInputs() throws -> (target: BodyVersion, openings: [String]) {
         guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
         }

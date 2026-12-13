@@ -137,6 +137,11 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
+        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness or enclosure floorThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. Sealed methods clear openings and General Offset clears an independent floor.",
+             ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
+              "linkFloor": boolean, "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]),
+              "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
+             requiring: ["revision", "featureID"]),
         tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. Choose enclosure for a planar opening in analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
@@ -403,6 +408,7 @@ struct MacCadMCP {
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
         case "maccad_edit_loft": return try previewSingleStep(.editLoft, args, in: doc)
         case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
+        case "maccad_edit_shell": return try previewSingleStep(.editShell, args, in: doc)
         case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
         case "maccad_sheet_metal":
             let (row, sheet) = try sheetMetal(args, in: doc.part)
@@ -644,11 +650,18 @@ struct MacCadMCP {
         try supportFace(args, in: part, authored: authored, allowRoundWall: false)
     }
 
-    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, allowRoundWall: Bool) throws -> ResolvedFace {
-        let body = try activeBody(args, in: part, authored: authored)
+    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, allowRoundWall: Bool,
+                             stock: EvaluatedBody? = nil) throws -> ResolvedFace {
+        let body: EvaluatedBody
+        if let stock {
+            let id: CADID = try args.required("body")
+            guard stock.id == id else { throw MCPFailure("Choose opening faces on the original shell stock.") }
+            body = stock
+        } else { body = try activeBody(args, in: part, authored: authored) }
         let featureID: CADID? = try args.optional("featureID")
         guard featureID == nil || featureID == body.version.featureId else {
-            throw MCPFailure("The body has a newer feature version. Read its current face.")
+            throw MCPFailure(stock == nil ? "The body has a newer feature version. Read its current face."
+                                          : "Read the opening on the original stock using beforeFeatureID.")
         }
         let reference: String? = try args.optional("reference"), cap: String? = try args.optional("cap")
         let key: String?
@@ -1075,6 +1088,60 @@ struct MacCadMCP {
         return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
     }
 
+    private func editShell(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
+        var package = part.package
+        let id: CADID = try args.required("featureID")
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == id && $0.enabled }),
+              case .shell(let previous) = package.manifest.features[index].parameters else {
+            throw MCPFailure("Choose an enabled Shell feature.")
+        }
+        var feature = package.manifest.features[index]
+        let prior = try feature.validatedShellInputs()
+        let method: String = try args.optional("method") ?? previous.method?.rawValue ?? "enclosure"
+        let direction = ShellParameters.Method(rawValue: method)
+        guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a shell method.") }
+        let link: Bool = try args.optional("linkFloor") ?? false
+        guard direction == nil || (!link && args.values["floorThickness"] == nil) else {
+            throw MCPFailure("Only Enclosure has an independent floor.")
+        }
+        guard !link || args.values["floorThickness"] == nil else {
+            throw MCPFailure("Choose linkFloor or set a floor thickness.")
+        }
+
+        let manifest = part.package.manifest
+        func length(_ raw: Any, field: ModelInputError.Field) throws -> Double {
+            feature.expressions.removeAll { $0.field == field }
+            return try modelDimensionValue(raw, field, .length, values: manifest.parameterResolution().values,
+                                           names: manifest.parameterNamesByID, expressions: &feature.expressions)
+        }
+        let wall = try args.values["thickness"].map { try length($0, field: .amount) } ?? previous.thickness
+        var floor = previous.floorThickness
+        if direction != nil || link {
+            floor = nil
+            feature.expressions.removeAll { $0.field == .floorThickness }
+        } else if let value = args.values["floorThickness"] {
+            floor = try length(value, field: .floorThickness)
+        }
+        feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction))
+        if direction?.isSealed == true {
+            guard args.values["openings"] == nil else { throw MCPFailure("A sealed shell has no openings.") }
+            feature.inputs = [.target(prior.target)]
+        } else if args.values["openings"] != nil {
+            let selectors = try args.array("openings")
+            guard let stock = part.versions[prior.target] else { throw MCPFailure("Shell stock is unavailable.") }
+            feature.inputs = [.target(prior.target)]
+            for raw in selectors {
+                guard let values = raw as? Object else { throw MCPFailure("Supply a face selector for each opening.") }
+                let opening = try supportFace(Arguments(values: values), in: part, allowRoundWall: direction != nil, stock: stock)
+                feature.inputs.append(opening.input)
+            }
+        }
+        _ = try feature.validatedShellInputs()
+        guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this shell.") }
+        package.manifest.features[index] = feature
+        return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+    }
+
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let method: String = try args.optional("method") ?? "enclosure"
         let direction = ShellParameters.Method(rawValue: method)
@@ -1468,6 +1535,7 @@ struct MacCadMCP {
                     result["allowances"] = sheet.allowances
                 case .editLoft: edit = try editLoft(args, in: part)
                 case .loft: edit = nativeAppend(try loft(args, in: part), in: part)
+                case .editShell: edit = try editShell(args, in: part)
                 case .shell: edit = nativeAppend(try shell(args, in: part), in: part)
                 case .extrude:
                     var feature = try extrusion(args, in: part)
@@ -1632,6 +1700,14 @@ struct MacCadMCP {
                 }
             }
         }
+        if command == .shell || command == .editShell, let editedFeature,
+           case .shell(let shell) = editedFeature.parameters, let inputs = try? editedFeature.validatedShellInputs() {
+            receipt["method"] = shell.method?.rawValue ?? "enclosure"
+            receipt["thickness"] = shell.thickness
+            receipt["floorThickness"] = shell.floorThickness
+            receipt["openings"] = inputs.openings.map { ["body": inputs.target.bodyId.description,
+                                                          "featureID": inputs.target.featureId.description, "reference": $0] }
+        }
         if command == .loft || command == .editLoft, let editedFeature, let inputs = try? editedFeature.validatedLoftInputs() {
             receipt["sections"] = inputs.profiles.map(\.description)
             receipt["guideRail"] = inputs.rail?.description
@@ -1679,7 +1755,7 @@ struct MacCadMCP {
             }
         }
         if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread,
-            .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody, .loft, .editLoft].contains(command), let editedFeature {
+            .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody, .loft, .editLoft, .shell, .editShell].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

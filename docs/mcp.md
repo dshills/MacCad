@@ -695,6 +695,22 @@ Call `maccad_shell` with the document, revision and the following fields to offs
 
 Both tools accept lengths in millimeters. A direct call with `preview: true` returns the evaluated bodies without changing the document. Repeat with `preview: false` to apply. Both also work in a modeling plan, where the plan handles review and application.
 
+### Edit an existing shell
+
+Call `maccad_edit_shell` with the current `document`, `revision` and Shell `featureID`. Supply only the settings you want to change. The original stock and output keep their identities.
+
+- Set `thickness` or an enclosure's `floorThickness` in millimeters or with a length expression. Use `linkFloor: true` to return to a shared wall and floor.
+- Choose `enclosure` for one planar opening or `offset` and `outward` for uniform walls. Switching to a uniform method removes a separate floor. Switching to `sealedInward` or `sealedOutward` also clears all openings.
+- Pass `openings` to replace the entire list, including the first opening. Use `maccad_get_topology` on the original body with `beforeFeatureID` set to the Shell ID. Select up to 16 distinct faces for General Offset. Supply a new opening when leaving a sealed method.
+
+Try [keeping the outside taper on Indus](../Examples/README.md#keep-the-outside-taper-on-indus). Look up the **Roller** body and **Open the taper** feature, then request faces with `"filter":{"surface":"cylinder"}` and `"expectedCount":1` before that feature. Use the returned selector in this plan step.
+
+```json
+{"command":"maccad_edit_shell","arguments":{"featureID":"<Open the taper>","openings":[{"body":"<Roller>","featureID":"<stock feature>","reference":"<bore face>"}]}}
+```
+
+A direct call starts a preview. Poll `maccad_plan_status` until ready and check the method, openings and thickness in `results[0]`. Use `maccad_apply_plan` to keep the edit or `maccad_cancel_plan` to discard it.
+
 ### Shell through several openings
 
 For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar, cylindrical or conical face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
