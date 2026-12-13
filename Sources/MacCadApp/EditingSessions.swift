@@ -43,7 +43,7 @@ private extension ModelInputError.Field {
     var isCommandDimension: Bool {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
-             .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
+             .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
         default: false
@@ -1220,14 +1220,20 @@ struct ModelCommand: Equatable {
         case enclosure = "Enclosure", general = "General Offset", surface = "Thicken Face"
     }
     enum ShellDirection: String, CaseIterable {
-        case inward = "Inward", outward = "Outward", symmetric = "Symmetric"
+        case inward = "Inward", outward = "Outward", symmetric = "Symmetric", twoSided = "Two Sides"
 
         init(_ method: ShellParameters.Method?) {
             if method == .thickenSymmetric { self = .symmetric }
+            else if method == .thickenTwoSided { self = .twoSided }
             else { self = method?.isOutward == true ? .outward : .inward }
         }
     }
     var shellDirection = ShellDirection.inward
+    private struct SplitShellFormula: Equatable {
+        let total: ParameterFormula
+        let half: ParameterFormula
+    }
+    private var splitShellFormula: SplitShellFormula?
     var outwardShell: Bool {
         get { shellDirection == .outward }
         set { shellDirection = newValue ? .outward : .inward }
@@ -1240,6 +1246,7 @@ struct ModelCommand: Equatable {
             case .inward: return .thickenInward
             case .outward: return .thickenOutward
             case .symmetric: return .thickenSymmetric
+            case .twoSided: return .thickenTwoSided
             }
         }
         if sealedShell { return outwardShell ? .sealedOutward : .sealedInward }
@@ -1393,6 +1400,7 @@ struct ModelCommand: Equatable {
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
     var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
     var shellFloorThickness: String { get { fields[.floorThickness] } set { fields[.floorThickness] = newValue } }
+    var shellOutwardThickness: String { get { fields[.outwardThickness] } set { fields[.outwardThickness] = newValue } }
     var patternColumns: String { get { fields[.columns] } set { fields[.columns] = newValue } }
     var patternRows: String { get { fields[.rows] } set { fields[.rows] = newValue } }
     var columnSpacing: String { get { fields[.columnSpacing] } set { fields[.columnSpacing] = newValue } }
@@ -1690,6 +1698,7 @@ struct ModelCommand: Equatable {
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
         case .shell where shellMethod == .thickenSymmetric: "Total thickness"
+        case .shell where shellMethod == .thickenTwoSided: "Inward thickness"
         case .shell, .sweep, .fittedPart: "Wall thickness"
         case .fastenerBlank: "Length below head"
         case .loft: "Section wall thickness"
@@ -1999,8 +2008,9 @@ struct ModelCommand: Equatable {
                 inputs += extraShellOpenings.map { .face(target, $0) }
             }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
+            let outward = shellMethod == .thickenTwoSided ? try dimensionValue(.outwardThickness, unit: unit) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: shellMethod))
+                                    method: shellMethod, outwardThickness: outward))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
@@ -2401,6 +2411,59 @@ struct ModelCommand: Equatable {
         otherChamferDistance = exactDimensionText((try? length(unit)) ?? 1, for: .otherChamferDistance, unit: unit)
     }
 
+    mutating func setShellDirection(_ direction: ShellDirection, unit: LengthUnit) {
+        guard shellDirection != direction else { return }
+        if direction == .twoSided {
+            let value = try? dimensionValue(.amount, unit: unit)
+            if shellDirection == .symmetric, let value {
+                splitSymmetricThickness(value, unit: unit)
+            } else {
+                // Keep a linked dimension on its original side and start the other side independently.
+                let newField: ModelInputError.Field = shellDirection == .outward ? .amount : .outwardThickness
+                if shellDirection == .outward { fields.copy(.amount, to: .outwardThickness) }
+                fields.reset([newField])
+                fields.formulas[newField] = nil
+                fields.setLoaded(value ?? 1, for: newField, unit: unit)
+            }
+        } else if shellDirection == .twoSided {
+            if direction == .outward { fields.copy(.outwardThickness, to: .amount) }
+            if direction == .symmetric {
+                if let split = splitShellFormula, fields.formula(for: amount, field: .amount) == split.half,
+                   fields.formula(for: shellOutwardThickness, field: .outwardThickness) == split.half {
+                    fields.formulas[.amount] = split.total
+                    amount = split.total.localized()
+                } else if hasLiteralLength(.amount, unit: unit), hasLiteralLength(.outwardThickness, unit: unit),
+                          let inside = try? dimensionValue(.amount, unit: unit), let outside = try? dimensionValue(.outwardThickness, unit: unit) {
+                    amount = exactDimensionText(inside + outside, for: .amount, unit: unit)
+                }
+            }
+            splitShellFormula = nil
+            fields.reset([.outwardThickness])
+            fields.formulas[.outwardThickness] = nil
+            fields.texts[.outwardThickness] = nil
+        }
+        shellDirection = direction
+    }
+
+    private mutating func splitSymmetricThickness(_ total: Double, unit: LengthUnit) {
+        let original = fields.formula(for: amount, field: .amount)
+        if original != nil || fields.linksParameter(amount, field: .amount, kind: .length, unit: unit) {
+            // Preserve saved parameter identities even if their names have changed.
+            guard let source = original ?? (try? ParameterFormula(amount, unit: unit)),
+                  var half = try? ParameterFormula("(\(amount)) / 2", unit: source.lengthUnit) else { return }
+            if let bindings = source.parameterBindings {
+                guard let bound = try? half.bindingParameters(to: bindings) else { return }
+                half = bound
+            }
+            splitShellFormula = SplitShellFormula(total: source, half: half)
+            fields.formulas[.amount] = half
+            amount = half.localized()
+        } else {
+            amount = exactDimensionText(total / 2, for: .amount, unit: unit)
+        }
+        fields.copy(.amount, to: .outwardThickness)
+    }
+
     mutating func setIndependentShellFloor(_ enabled: Bool, unit: LengthUnit) {
         hasIndependentShellFloor = enabled
         guard enabled, shellFloorThickness.isEmpty else { return }
@@ -2563,6 +2626,9 @@ struct ModelNumericInput {
             self.init(field, .angle, DistanceAngleChamferParameters.angleRange)
         case .floorThickness:
             guard command.kind == .shell, command.hasIndependentShellFloor else { return nil }
+            self.init(field, .length, ShellParameters.thicknessRange)
+        case .outwardThickness:
+            guard command.kind == .shell, command.shellMethod == .thickenTwoSided else { return nil }
             self.init(field, .length, ShellParameters.thicknessRange)
         case .centerX, .centerY: self.init(field, .length, -faceLimit...faceLimit)
         case .pitchDiameter:

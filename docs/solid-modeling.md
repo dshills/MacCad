@@ -551,10 +551,16 @@ For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset
 Choose **Model → Shell → Method → Thicken Face** to turn one trimmed surface into a solid. This operation replaces the target body. Duplicate the body first if you want to keep both parts.
 
 1. Choose the **Surface** you want to keep. A flat face with through holes gives you a plate with the same outline and holes. A cylindrical wall gives you a sleeve.
-2. Choose **Inward** to grow toward the original material, **Outward** to grow away from it, or **Symmetric** to grow equally on both sides. Thickness follows the surface normal.
-3. Enter **Wall Thickness** or, for a symmetric wall, **Total Thickness**. Choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
+2. Choose **Inward** to grow toward the original material, **Outward** to grow away from it, **Symmetric** to grow equally on both sides, or **Two Sides** to set each distance separately. Thickness follows the surface normal.
+3. Enter the thickness for your direction. For a symmetric wall, enter the total across both sides. Choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
 
 Choose a single plane, cylinder, cone, torus, Bézier face or B-spline face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+
+### Set independent wall distances
+
+Choose **Thicken Face → Two Sides**. Set positive values for **Inward Thickness** and **Outward Thickness**. Their sum is the wall thickness. Inward points into the original material, so on a bore face the outward distance grows into the hole. Switching from **Symmetric** starts each side at half the total.
+
+In [Callisto Seal Cartridge](../Examples/README.md#136-callisto-seal-cartridge), **Independent seal faces** uses a cylinder of radius 38 mm. The inward expression `bore_stock` sets the bore radius to 38 − 2 = 36 mm. The outward expression `rim_stock` sets the outside radius to 38 + 4 = 42 mm. Edit either parameter to adjust one fit while holding the other fixed.
 
 ### Center a wall on a surface
 

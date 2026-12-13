@@ -788,12 +788,21 @@ For **Thicken Face**, pass one persistent face selector from `maccad_get_topolog
 | `thickenInward` | Toward the source material |
 | `thickenOutward` | Away from the source material |
 | `thickenSymmetric` | Half the total thickness on each side of the selected surface |
+| `thickenTwoSided` | `thickness` toward the source material and `outwardThickness` away from it |
 
-For a cylindrical face with a 20 mm radius, this 3 mm symmetric preview produces a sleeve with a 37 mm bore and a 43 mm outside diameter. Supply the document handle and current revision.
+For the outside face of a solid cylinder with a 20 mm radius, this 3 mm symmetric preview produces a sleeve with a 37 mm bore and a 43 mm outside diameter. Supply the document handle and current revision.
 
 ```json
 {"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenSymmetric","thickness":3,"preview":true}
 ```
+
+On the same face, use `thickenTwoSided` to place 1 mm inside and 2 mm outside. The total wall stays 3 mm thick. The bore grows to 38 mm and the outside diameter grows to 44 mm.
+
+```json
+{"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenTwoSided","thickness":1,"outwardThickness":2,"preview":true}
+```
+
+Both distances must be positive. To drive them from named length parameters, keep both numeric fields on `maccad_shell` and add `"formulas":{"thickness":"liner","outwardThickness":"jacket"}`. For a bore face, the outward direction points into the bore.
 
 For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface` set to `freeform`. On [Tethys](../Examples/README.md#134-tethys-vane-wheel), take the original vane body ID and the **Vane skin** feature ID from `maccad_get_model`. Add the document handle to this query. The centroid filter selects the bowed face on the original loft.
 
@@ -801,7 +810,7 @@ For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface
 {"body":"<vane body ID>","kind":"face","space":"authored","beforeFeatureID":"<Vane skin feature ID>","filter":{"surface":"freeform","nearPointMM":[0,-43,21],"withinMM":0.01},"expectedCount":1}
 ```
 
-Pass the returned item's `selector` as `opening` when creating a feature or as the sole entry in `openings` when editing one. Freeform faces support all three thickening methods. To center an existing one-sided wall, call `maccad_edit_shell` with its `featureID` and `"method":"thickenSymmetric"`. Omit `openings` and `thickness` to preserve the selected face and total thickness, including any linked formula.
+Pass the returned item's `selector` as `opening` when creating a feature or as the sole entry in `openings` when editing one. Freeform faces support all four thickening methods. To center an existing one-sided wall, call `maccad_edit_shell` with its `featureID` and `"method":"thickenSymmetric"`. Omit `openings` and `thickness` to preserve the selected face and total thickness, including any linked formula.
 
 For a shell with rounded convex corners, use `roundedOutward` and one or more openings. The blend radius follows the wall thickness. Supply the document handle and current revision with either example. Use `maccad_edit_shell` to revise the thickness or direction, supplying `openings` when changing the source faces.
 
@@ -814,6 +823,7 @@ For a shell with rounded convex corners, use `roundedOutward` and one or more op
 Call `maccad_edit_shell` with the current `document`, `revision` and Shell `featureID`. Supply only the settings you want to change. The original stock and output keep their identities.
 
 - Set `thickness` or an enclosure's `floorThickness` in millimeters or with a length expression. Use `linkFloor: true` to return to a shared wall and floor.
+- When switching to `thickenTwoSided`, supply `outwardThickness` in millimeters or as a length expression. The current `thickness` becomes the inward distance unless you override it. Later edits can change either side alone. Switching away drops the outward distance and its formula. To preserve the combined thickness when switching to `thickenSymmetric`, set `thickness` to the sum of the two distances.
 - Choose `enclosure` for one planar opening or `offset` and `outward` for uniform walls. Switching to a uniform method removes a separate floor. Switching to `sealedInward` or `sealedOutward` also clears all openings.
 - Pass `openings` to replace the entire list, including the first opening. Use `maccad_get_topology` on the original body with `beforeFeatureID` set to the Shell ID. Select up to 16 distinct faces for General Offset. Supply a new opening when leaving a sealed method.
 

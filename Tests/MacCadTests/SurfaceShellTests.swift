@@ -4,6 +4,101 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class SurfaceShellTests: XCTestCase {
+    @MainActor func testSplittingLinkedSymmetricThicknessKeepsTheFitAndBothExpressions() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 12)
+        let key = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let gauge = try DocumentParameter(name: "gauge", kind: .length, formula: .init("6 mm", unit: .mm))
+        try await setParameters([gauge], in: history)
+        let layer = Feature(.shell(try ShellParameters(thickness: 6, method: .thickenSymmetric)),
+                            inputs: [.target(stock.version), .face(stock.version, key)],
+                            expressions: [.init(field: .amount, formula: try .init("gauge", unit: .mm))])
+        try await append([layer], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(layer.id)
+        var toggled = try XCTUnwrap(doc.command)
+        let original = toggled.amount
+        toggled.setShellDirection(.twoSided, unit: .mm)
+        toggled.setShellDirection(.symmetric, unit: .mm)
+        XCTAssertEqual(toggled.amount, original)
+        XCTAssertTrue(toggled.shellOutwardThickness.isEmpty)
+        await doc.applyCommand { $0.setShellDirection(.twoSided, unit: .mm) }
+        let split = try XCTUnwrap(doc.part.package.manifest.features.first { $0.id == layer.id })
+        XCTAssertEqual(InlineSolidDimension.fields(of: split.parameters).map { $0.0 }, [.amount, .outwardThickness])
+        XCTAssertEqual(Set(split.expressions.map(\.field)), [.amount, .outwardThickness])
+        let result = try doc.firstBody()
+        XCTAssertEqual(result.scene.properties.minimum.z, 9, accuracy: 1e-5)
+        XCTAssertEqual(result.scene.properties.maximum.z, 15, accuracy: 1e-5)
+        doc.editFeature(layer.id)
+        doc.setShellMode(.general)
+        XCTAssertTrue(doc.command?.shellOutwardThickness.isEmpty == true)
+        XCTAssertEqual(doc.command?.shellDirection, .inward)
+    }
+
+    @MainActor func testTwoSidedBoreUsesMaterialDirectionAndReportsTheCollapsingSide() async throws {
+        let history = makeHistory()
+        let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
+                                                        SketchEntity(.circle(center: .zero, radius: 10))]))
+        try await append([ring, .extrude(ring.id, distance: 12)], to: history)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let boreTriangle = try XCTUnwrap(mesh.faceKeys.indices.first { i in
+            let v = mesh.vertices[Int(mesh.indices[i * 3])]
+            let p = mesh.worldPoint(v.position)
+            return mesh.cylindricalFaceKeys.contains(mesh.faceKeys[i]) && hypot(p.x, p.y) < 11
+        })
+        let key = try XCTUnwrap(mesh.faceReferences[mesh.faceKeys[boreTriangle]])
+        // On the inside face, inward grows into the metal and outward into the bore.
+        let solid = try await geometry.shell(stock.scene.solid, opening: key, frame: nil, thickness: 3,
+                                             method: .thickenTwoSided, outwardThickness: 1, id: CADID())
+        let spans = try await geometry.properties(of: solid)
+        XCTAssertEqual(spans.maximum.x, 13, accuracy: 1e-5)
+        XCTAssertEqual(spans.volume, 12 * (169 - 81) * .pi, accuracy: 1e-4)
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: key, frame: nil, thickness: 3,
+                                         method: .thickenTwoSided, outwardThickness: 10, id: CADID())
+            XCTFail("Outward offset reached the bore axis")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .invalidShape)
+            XCTAssertEqual(failure.fields, [.outwardThickness])
+        }
+    }
+
+    @MainActor func testTwoSidedLoftRetainsIndependentDimensionsThroughEditAndReopen() async throws {
+        let history = try await guidedStock(round: true)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.thickenFace = true
+        command.shellOpening = key
+        command.setShellDirection(.twoSided, unit: .mm)
+        command.shellOutwardThickness = "1"
+        let layer = try command.feature(unit: .mm)
+        try await append([layer], to: history)
+        let reopened = try await roundTrip(history)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(layer.id)
+        XCTAssertEqual(doc.command?.shellDirection, .twoSided)
+        XCTAssertEqual(doc.command?.amountLabel, "Inward thickness")
+        let before = try doc.firstBody()
+        let origin = SIMD3<Double>(0, 0, 15), up = SIMD3<Double>(0, 0, 1)
+        let first = try await geometry.section(of: before.scene.solid, origin: origin, normal: up)
+        XCTAssertEqual(try XCTUnwrap(first).area, 33 * .pi, accuracy: 0.001)
+        // A 3 mm inward step would fold at the steep end of this guide.
+        await doc.changeAndWait { $0.amount = "3" }
+        XCTAssertFalse(doc.canApplyPreview)
+        XCTAssertEqual(try doc.firstBody().version, before.version)
+        await doc.applyCommand { $0.amount = "1.5" }
+        let after = try doc.firstBody()
+        let second = try await geometry.section(of: after.scene.solid, origin: origin, normal: up)
+        XCTAssertEqual(try XCTUnwrap(second).area, (49 - 4.5 * 4.5) * .pi, accuracy: 0.001)
+        XCTAssertEqual(after.scene.properties.maximum.x, 16, accuracy: 1e-4)
+        XCTAssertEqual(after.id, before.id)
+    }
+
     @MainActor private func guidedStock(round: Bool) async throws -> PartHistory {
         let history = makeHistory()
         let sections = try [0.0, 30.0].map { z in

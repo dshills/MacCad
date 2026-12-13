@@ -8978,7 +8978,7 @@ MCGStatus checkFreeformOffset(const TopoDS_Face &face, const BRepAdaptor_Surface
 }
 
 MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
-                           MCGThickenDirection direction, const char *seed, MCGShape **out) {
+                           MCGThickenDirection direction, double outwardThickness, const char *seed, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "Thicken Face requires an output."); }
     *out = nullptr;
     if (!target || !seed || !*seed || !faceKey || !*faceKey) {
@@ -8986,8 +8986,13 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
     }
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive thickness.", MCG_INPUT_AMOUNT); }
     const bool symmetric = direction == MCG_THICKEN_SYMMETRIC;
-    if (!symmetric && direction != MCG_THICKEN_INWARD && direction != MCG_THICKEN_OUTWARD) {
+    const bool independent = direction == MCG_THICKEN_TWO_SIDED;
+    const bool bothSides = symmetric || independent;
+    if (!bothSides && direction != MCG_THICKEN_INWARD && direction != MCG_THICKEN_OUTWARD) {
         return status(MCG_INVALID_INPUT, "Choose a thickening direction.", MCG_INPUT_SUPPORT);
+    }
+    if (independent ? !dimension(outwardThickness) : outwardThickness != 0) {
+        return status(MCG_INVALID_INPUT, "Specify an outward thickness only for Two Sides.", MCG_INPUT_OUTWARD_THICKNESS);
     }
     return guarded([&] {
         MCGProperties before{}, after{};
@@ -8999,8 +9004,9 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         BRepBuilderAPI_Copy copy(*selected, true, false);
         const auto face = TopoDS::Face(copy.Shape());
         const BRepAdaptor_Surface surface(face);
-        const double distance = direction == MCG_THICKEN_INWARD ? -thickness : thickness;
-        const double half = thickness / 2;
+        const double inward = symmetric ? thickness / 2 : (direction == MCG_THICKEN_OUTWARD ? 0 : thickness);
+        const double outward = symmetric ? thickness / 2 : (direction == MCG_THICKEN_OUTWARD ? thickness : outwardThickness);
+        const double distance = outward > 0 ? inward + outward : -inward;
         const auto invalid = status(MCG_INVALID_SHAPE, "The surface offset failed. Reduce thickness or choose another face.", MCG_INPUT_AMOUNT);
         const auto type = surface.GetType();
         const bool freeform = type == GeomAbs_BezierSurface || type == GeomAbs_BSplineSurface;
@@ -9025,7 +9031,15 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
             }
             return status();
         };
-        if (const auto check = checkOffset(symmetric ? half : distance); check.code != MCG_OK) { return check; }
+        if (inward > 0) {
+            if (const auto check = checkOffset(-inward); check.code != MCG_OK) { return check; }
+        }
+        if (outward > 0) {
+            if (auto check = checkOffset(outward); check.code != MCG_OK) {
+                if (independent && check.input == MCG_INPUT_AMOUNT) { check.input = MCG_INPUT_OUTWARD_THICKNESS; }
+                return check;
+            }
+        }
         // OCCT's analytic cone offset uses the sign of the radius change even
         // for a left-handed axis system. Generic offset surfaces use the normal.
         const bool indirectCone = type == GeomAbs_Cone && !direct &&
@@ -9034,9 +9048,8 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         // This leaves no internal face or extra seam along the reference surface.
         TopoDS_Face start = face;
         BRepOffsetAPI_MakeOffsetShape inset;
-        if (symmetric) {
-            if (const auto check = checkOffset(-half); check.code != MCG_OK) { return check; }
-            inset.PerformBySimple(face, indirectCone ? half : -half);
+        if (bothSides) {
+            inset.PerformBySimple(face, indirectCone ? inward : -inward);
             if (!inset.IsDone() || inset.Shape().IsNull() || inset.Shape().ShapeType() != TopAbs_FACE) { return invalid; }
             start = TopoDS::Face(inset.Shape().Oriented(face.Orientation()));
         }
@@ -9048,7 +9061,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
             const auto slot = shapeSlot(tag.shape.ShapeType());
             if (slot < 0 || !members[slot].Contains(tag.shape)) { continue; }
             auto member = copy.ModifiedShape(tag.shape);
-            if (symmetric) {
+            if (bothSides) {
                 const auto &images = inset.Generated(member);
                 if (images.Extent() != 1) { continue; }
                 member = images.First();
@@ -9068,7 +9081,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         mapHistory(*result, operation, {&source});
         const auto faces = mapShapes(solid, TopAbs_FACE);
         if (faces.Contains(start)) { publishSemanticFaceKey(*result, start, faceKey); }
-        const auto &offset = symmetric ? operation.Generated(start) : operation.Modified(start);
+        const auto &offset = bothSides ? operation.Generated(start) : operation.Modified(start);
         if (offset.Extent() == 1 && faces.Contains(offset.First()) && !offset.First().IsSame(start)) {
             publishSemanticFaceKey(*result, offset.First(), subshapeKey("history", "thicken", {seed, faceKey}));
         }

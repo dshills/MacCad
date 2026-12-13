@@ -664,6 +664,7 @@ extension Feature.Parameters {
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
+            if p.outwardThickness != nil { return [(.amount, .length), (.outwardThickness, .length)] }
             return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
         case .fittedPart: return [(.fitClearance, .length), (.amount, .length)]
         case .transform(let p), .bodyInstance(let p):
@@ -843,7 +844,8 @@ extension Feature.Parameters {
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
-                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }, method: p.method))
+                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }, method: p.method,
+                                              outwardThickness: p.outwardThickness.map { value(.outwardThickness, $0) }))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),

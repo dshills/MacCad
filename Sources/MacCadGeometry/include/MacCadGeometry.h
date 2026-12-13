@@ -39,7 +39,7 @@ typedef enum {
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
     MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH,
     MCG_INPUT_EXTRUDE_DRAFT_ANGLE, MCG_INPUT_THREAD_START_OFFSET,
-    MCG_INPUT_FILLET_MIDDLE_RADIUS, MCG_INPUT_FILLET_MIDDLE_PERCENT
+    MCG_INPUT_FILLET_MIDDLE_RADIUS, MCG_INPUT_FILLET_MIDDLE_PERCENT, MCG_INPUT_OUTWARD_THICKNESS
 } MCGInputRole;
 
 typedef struct {
@@ -376,10 +376,11 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
 // With rounded joins, convex outer corners follow an arc of radius thickness.
 MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *openingKeys, size_t count,
                               double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out);
-typedef enum { MCG_THICKEN_INWARD, MCG_THICKEN_OUTWARD, MCG_THICKEN_SYMMETRIC } MCGThickenDirection;
-// Thickness is the total normal distance between skins in all three modes.
+typedef enum { MCG_THICKEN_INWARD, MCG_THICKEN_OUTWARD, MCG_THICKEN_SYMMETRIC, MCG_THICKEN_TWO_SIDED } MCGThickenDirection;
+// In two-sided mode thickness measures inward, outwardThickness measures outward.
+// Otherwise thickness is the total wall thickness and outwardThickness is zero.
 MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
-                           MCGThickenDirection direction, const char *seed, MCGShape **out);
+                           MCGThickenDirection direction, double outwardThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.

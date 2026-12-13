@@ -1529,7 +1529,7 @@ public struct PartEvaluator: Sendable {
                 try await geometry.shell(target.scene.solid, opening: input.openings.first, frame: frame,
                                          additionalOpenings: Array(input.openings.dropFirst()),
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
-                                         method: parameters.method, id: feature.id)
+                                         method: parameters.method, outwardThickness: parameters.outwardThickness, id: feature.id)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
         case .draft(let parameters):

@@ -37,6 +37,7 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]; case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
         case MCG_INPUT_FILLET_MIDDLE_RADIUS: [.filletMiddleRadius]
         case MCG_INPUT_FILLET_MIDDLE_PERCENT: [.filletMiddlePercent]
+        case MCG_INPUT_OUTWARD_THICKNESS: [.outwardThickness]
         case MCG_INPUT_THREAD_DIAMETER: [.threadDiameter]; case MCG_INPUT_THREAD_PITCH: [.threadPitch]
         case MCG_INPUT_THREAD_LENGTH: [.threadLength]; case MCG_INPUT_THREAD_START_OFFSET: [.threadStartOffset]
         case MCG_INPUT_EXTRUDE_DRAFT_ANGLE: [.extrudeDraftAngle]
@@ -1717,7 +1718,11 @@ public final class GeometryService: Sendable {
     }
 
     func shell(_ solid: Solid, opening: String?, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
-               floorThickness: Double? = nil, method: ShellParameters.Method? = nil, id: CADID) async throws -> Solid {
+               floorThickness: Double? = nil, method: ShellParameters.Method? = nil,
+               outwardThickness: Double? = nil, id: CADID) async throws -> Solid {
+        guard (method == .thickenTwoSided) == (outwardThickness != nil) else {
+            throw GeometryFailure(.invalidInput, "Two Sides requires an independent outward thickness.", fields: .outwardThickness)
+        }
         if let method {
             guard floorThickness == nil else {
                 throw GeometryFailure(.invalidInput, "General Offset uses one thickness on all faces.", fields: .floorThickness)
@@ -1729,9 +1734,15 @@ public final class GeometryService: Sendable {
                 }
                 return try await runWithCString(opening) { key in
                     try id.description.withCString { seed in
-                        let direction = method == .thickenSymmetric ? MCG_THICKEN_SYMMETRIC
-                            : (method.isOutward ? MCG_THICKEN_OUTWARD : MCG_THICKEN_INWARD)
-                        return try self.makeSolid { mcg_thicken_face(solid.pointer, key, thickness, direction, seed, $0) }
+                        let direction = switch method {
+                        case .thickenSymmetric: MCG_THICKEN_SYMMETRIC
+                        case .thickenTwoSided: MCG_THICKEN_TWO_SIDED
+                        case .thickenOutward: MCG_THICKEN_OUTWARD
+                        default: MCG_THICKEN_INWARD
+                        }
+                        return try self.makeSolid {
+                            mcg_thicken_face(solid.pointer, key, thickness, direction, outwardThickness ?? 0, seed, $0)
+                        }
                     }
                 }
             }

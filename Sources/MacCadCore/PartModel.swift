@@ -1148,23 +1148,37 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let thickness: Double
     /// Independent floor thickness in millimeters. A uniform shell inherits the wall thickness.
     public let floorThickness: Double?
+    /// A two-sided wall measures thickness inward and outwardThickness outward.
+    public let outwardThickness: Double?
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
     public enum Method: String, Codable, CaseIterable, Sendable {
         case offset, outward, sealedInward, sealedOutward
-        case thickenInward, thickenOutward, thickenSymmetric, roundedOutward
-        public var isThickening: Bool { self == .thickenInward || self == .thickenOutward || self == .thickenSymmetric }
+        case thickenInward, thickenOutward, thickenSymmetric, thickenTwoSided, roundedOutward
+        public var isThickening: Bool {
+            switch self {
+            case .thickenInward, .thickenOutward, .thickenSymmetric, .thickenTwoSided: true
+            case .offset, .outward, .sealedInward, .sealedOutward, .roundedOutward: false
+            }
+        }
         public var isSealed: Bool { self == .sealedInward || self == .sealedOutward }
         public var isOutward: Bool { self == .outward || self == .sealedOutward || self == .thickenOutward || self == .roundedOutward }
     }
     public let method: Method?
 
-    public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil) throws {
+    public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil,
+                outwardThickness: Double? = nil) throws {
         guard method == nil || floorThickness == nil else {
             throw ModelInputError("General Offset uses one thickness on all faces.", fields: .floorThickness)
         }
         self.method = method
+        guard (method == .thickenTwoSided) == (outwardThickness != nil) else {
+            throw ModelInputError("Enter an outward thickness only for Two Sides.", fields: .outwardThickness)
+        }
+        self.outwardThickness = try outwardThickness.map {
+            try requireInRange($0, Self.thicknessRange, "Enter an outward thickness from 0.001 to 100,000 mm.", fields: .outwardThickness)
+        }
         self.thickness = try requireInRange(thickness, Self.thicknessRange, "Enter a shell thickness from 0.001 to 100,000 mm.", fields: .amount)
         if let floorThickness {
             try requireInRange(floorThickness, Self.thicknessRange, "Enter a floor thickness from 0.001 to 100,000 mm.", fields: .floorThickness)
@@ -1173,9 +1187,9 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method"])
+        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method", "outwardThickness"])
         try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
-                      method: object.getPresent("method"))
+                      method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"))
     }
 }
 

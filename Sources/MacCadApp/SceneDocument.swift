@@ -9558,6 +9558,9 @@ final class SceneDocument: ObservableObject {
             draft.sealedShell = p.method?.isSealed == true
             draft.thickenFace = p.method?.isThickening == true
             draft.roundedShell = p.method == .roundedOutward
+            if let outward = p.outwardThickness {
+                draft.shellOutwardThickness = draft.exactDimensionText(outward, for: .outwardThickness, unit: unit)
+            }
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }
@@ -10925,7 +10928,9 @@ final class SceneDocument: ObservableObject {
         changeCommand { value in
             value.offsetShell = mode != .enclosure
             value.thickenFace = mode == .surface
-            if mode != .surface && value.shellDirection == .symmetric { value.shellDirection = .inward }
+            if mode != .surface && (value.shellDirection == .symmetric || value.shellDirection == .twoSided) {
+                value.setShellDirection(.inward, unit: unit)
+            }
             value.sealedShell = false
             value.roundedShell = false
             value.extraShellOpenings = []

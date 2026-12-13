@@ -2301,8 +2301,22 @@ def check_edit_shell(client, scratch):
     assert math.isclose(layer["minimumMM"][2], -1.5, abs_tol=1e-5)
     assert math.isclose(layer["maximumMM"][2], 1.5, abs_tol=1e-5)
     edit("history", action="undo")
+    # The start cap points down. Its outward distance controls the lower bound.
+    preview("failed", method="thickenTwoSided")
+    preview("failed", method="thickenSymmetric", outwardThickness=1)
+    split = apply(30 * 20 * 7, method="thickenTwoSided", outwardThickness="skin + 3 mm")
+    assert split["thickness"] == 2 and split["outwardThickness"] == 5 and split["openings"] == [start]
+    layer, = call("get_model")["document"]["bodies"]
+    assert math.isclose(layer["minimumMM"][2], -5, abs_tol=1e-5)
+    assert math.isclose(layer["maximumMM"][2], 2, abs_tol=1e-5)
+    apply(30 * 20 * 6, thickness=1)
+    changed, = edit("set_parameters", parameters=params(3))["bodies"]
+    assert math.isclose(changed["minimumMM"][2], -6, abs_tol=1e-5)
+    assert math.isclose(changed["maximumMM"][2], 1, abs_tol=1e-5)
+    edit("history", action="undo")
+    assert edit("history", action="undo")["bodies"] == [layer]
     sealed = apply(7200 - 26 * 16 * 8, method="sealedInward")
-    assert sealed["openings"] == []
+    assert sealed["openings"] == [] and "outwardThickness" not in sealed
     preview("failed", method="offset")
     opened = apply(7200 - 26 * 16 * 12, method="offset", openings=[start, end])
     assert opened["openings"] == [start, end]
@@ -2371,6 +2385,16 @@ def check_multi_shell(client, scratch):
         assert math.isclose(layer["minimumMM"][2], lower, abs_tol=1e-5)
         assert math.isclose(layer["maximumMM"][2], upper, abs_tol=1e-5)
         call("cancel_plan", planId=skin["planId"])
+    sides = dict(opening=primary, method="thickenTwoSided", thickness=1, outwardThickness=2)
+    for bad in [dict(outwardThickness=0), dict(method="thickenOutward"), dict(additionalOpenings=[base])]:
+        stage(dict(sides, **bad), "failed")
+    stage(dict(opening=primary, method="thickenInward", thickness=1, formulas=dict(outwardThickness="skin")), "failed")
+    split = stage(dict(sides, formulas=dict(thickness="skin + 1 mm", outwardThickness="skin + 3 mm")), "ready")
+    layer, = split["bodies"]
+    assert math.isclose(layer["minimumMM"][2], 6, abs_tol=1e-5)
+    assert math.isclose(layer["maximumMM"][2], 12, abs_tol=1e-5)
+    assert split["results"][-1]["thickness"] == 2 and split["results"][-1]["outwardThickness"] == 4
+    call("cancel_plan", planId=split["planId"])
     rounded = stage(dict(args, method="roundedOutward"), "ready")
     assert math.isclose(rounded["bodies"][0]["volumeMM3"], (68 + math.pi) * 8, abs_tol=1e-5)
     call("cancel_plan", planId=rounded["planId"])

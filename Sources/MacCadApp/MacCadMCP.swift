@@ -155,14 +155,15 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
-        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness or enclosure floorThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. For thickenSymmetric, select one face and supply the total thickness across both sides. Sealed methods clear openings and General Offset clears an independent floor.",
+        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
-              "linkFloor": boolean, "method": shellMethods,
+              "outwardThickness": modelDimension, "linkFloor": boolean, "method": shellMethods,
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For thickenInward, thickenOutward or thickenSymmetric, supply one plane, cylinder, cone, torus or freeform face as opening. thickenSymmetric places half the total thickness on each side of the selected face. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
-              "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
+              "outwardThickness": number,
+              "formulas": modelingObject(["thickness": string, "floorThickness": string, "outwardThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
               "method": shellMethods, "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
@@ -1155,7 +1156,19 @@ struct MacCadMCP {
         } else if let value = args.values["floorThickness"] {
             floor = try length(value, field: .floorThickness)
         }
-        feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction))
+        let outward: Double?
+        if direction == .thickenTwoSided {
+            outward = try args.values["outwardThickness"].map { try length($0, field: .outwardThickness) }
+                ?? previous.outwardThickness
+        } else {
+            guard args.values["outwardThickness"] == nil else {
+                throw MCPFailure("Only thickenTwoSided accepts outwardThickness.")
+            }
+            feature.expressions.removeAll { $0.field == .outwardThickness }
+            outward = nil
+        }
+        feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction,
+                                                        outwardThickness: outward))
         if direction?.isSealed == true {
             guard args.values["openings"] == nil else { throw MCPFailure("A sealed shell has no openings.") }
             feature.inputs = [.target(prior.target)]
@@ -1180,7 +1193,7 @@ struct MacCadMCP {
         let direction = ShellParameters.Method(rawValue: method)
         guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a supported shell or face thickening method.") }
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
-                                             method: direction)
+                                             method: direction, outwardThickness: args.optional("outwardThickness"))
         let version: BodyVersion
         var inputs: [FeatureInput]
         if direction?.isSealed == true {
@@ -1217,6 +1230,7 @@ struct MacCadMCP {
             switch name {
             case "thickness": field = .amount
             case "floorThickness" where parameters.floorThickness != nil: field = .floorThickness
+            case "outwardThickness" where parameters.outwardThickness != nil: field = .outwardThickness
             default: throw MCPFailure("Choose an enabled shell dimension for each formula.")
             }
             expressions.append(.init(field: field, formula: try sketchFormula(source)))
@@ -1747,6 +1761,7 @@ struct MacCadMCP {
             receipt["method"] = shell.method?.rawValue ?? "enclosure"
             receipt["thickness"] = shell.thickness
             receipt["floorThickness"] = shell.floorThickness
+            receipt["outwardThickness"] = shell.outwardThickness
             receipt["openings"] = inputs.openings.map { ["body": inputs.target.bodyId.description,
                                                           "featureID": inputs.target.featureId.description, "reference": $0] }
         }

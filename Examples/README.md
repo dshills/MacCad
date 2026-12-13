@@ -15,6 +15,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
 | Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
+| Fit a seal between two parts | [Adjust the bore and rim independently](#136-callisto-seal-cartridge) | [Two Sides](../docs/solid-modeling.md#set-independent-wall-distances) |
 | Keep a wall centered | [Change six spring leaves](#135-oberon-spring-fixture) | [Compare section centroids](../docs/inspection-and-exchange.md#blueprint-and-section) |
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
@@ -1663,3 +1664,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Choose **Views → Section** and place the **YZ** plane at **X = 0 mm**. Under **Body areas**, select the lowest leaf, **Centered spring**. Its section is **84 mm²**. Expand **Area centroid** to see **Z = 24 mm**.
 2. In **Model → Parameters…**, change `leaf_gauge` from **2 mm to 5 mm** and apply. Inspect the same cut. The section grows to **210 mm²** while its centroid stays at **Z = 24 mm**. Each leaf gains 1.5 mm on either side.
 3. Edit **Centered leaf** to see **Thicken Face → Symmetric**. The six leaves repeat at 10 mm intervals. This exercise checks geometry and clearances in the saved pose. It does not simulate spring deflection.
+
+### 136 Callisto Seal Cartridge
+
+[Editable cartridge](136%20Callisto%20Seal%20Cartridge.maccad) · [Set independent wall distances](../docs/solid-modeling.md#set-independent-wall-distances) · [MCP](../docs/mcp.md#thicken-one-surface-or-round-an-outer-shell)
+
+| 6 mm clearance on both sides | 0.75 mm inside and 0.50 mm outside |
+| --- | --- |
+| [![Gold seal with wide gaps between the rotor and the seat](screenshots/136-callisto.png)](screenshots/136-callisto.png) | [![Wider gold seal fitted between the rotor and the seat](screenshots/136-callisto-fit.png)](screenshots/136-callisto-fit.png) |
+
+1. Open a copy. Edit **Independent seal faces** to inspect the two expressions under **Thicken Face → Two Sides**.
+2. In **Model → Parameters…**, change `bore_stock` from **2 to 7.25 mm** and apply. The gap between **Floating seal** and **Rotor land** drops to **0.75 mm**. The outer gap stays at **6 mm**.
+3. Change `rim_stock` from **4 to 9.5 mm**. The gap to **Seal seat** closes to **0.50 mm**. The bore stays the same size. Compare both gaps in Section through the center.

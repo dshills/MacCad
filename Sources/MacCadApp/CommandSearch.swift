@@ -86,7 +86,7 @@ struct CommandSearch: View {
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
             case .fittedPart: ("enclosure bracket sleeve fit clearance wall thickness linked source", solid)
             case .bodySplit: ("slice partition divide separate solid plane halves", solid)
-            case .shell: ("hollow enclosure housing wall thickness floor cavity cap convex polygon prism thicken face freeform surface symmetric", "Create or import a solid to shell")
+            case .shell: ("hollow enclosure housing wall thickness floor cavity cap convex polygon prism thicken face freeform surface symmetric two sides inward outward", "Create or import a solid to shell")
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset circle rectangle regular convex polygon trapezoid hexagon rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners convex polygon hexagon trapezoid duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
