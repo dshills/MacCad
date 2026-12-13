@@ -713,6 +713,14 @@ Choose **Punches… → Add Punch** and set **Shape** to **Window**. Pick a stra
 
 Use the [Rigel shield](../Examples/README.md#54-rigel-inverter-shield) to try a shared length on three windows.
 
+### Punch hexagonal openings
+
+In **Sheet Metal → Punches…**, choose **Hexagon**. Enter the distance across opposite flats in **Diameter**. With **Turn** at zero a corner points along the run. Enter 30° for a flat facing along the run. MacCad checks the six sides against adjacent openings, edges and bend tangencies after rotating each punch.
+
+For a honeycomb grille, set the column pitch to 18 mm, the row pitch to 15.588457 mm and **Row Offset** to 9 mm. Use 16 mm across flats with a 30° turn to leave 2 mm of material between the nearest openings. Compare the [Scorpius fan guard](../Examples/README.md#113-scorpius-fan-guard) with the developed pattern in **Blank Layout…**.
+
+Each DXF hexagon uses six straight cuts. Punch CSV lists length across opposite corners, width across flats, zero corner radius and the signed rotation.
+
 ### Punch square corners
 
 In **Sheet Metal → Punches…**, set **Shape** to **Window** and enter **0** in **Diameter**. Set the overall **Span / Length** and **Width**. The four straight sides can rotate and repeat like a rounded window. Keep 0.01 mm clear at every corner, including near a bend. Round holes and slots still need a positive diameter.

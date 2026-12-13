@@ -1283,6 +1283,14 @@ Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across 
 
 Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_edit_sheet_metal`, pass an update in `punchEdits` with that ID and the dimensions to change. A change from slot to window requires both overall dimensions. Changing back to a slot requires its center distance. MacCad removes bindings that no longer apply.
 
+### Hexagonal sheet punches
+
+For `maccad_sheet_metal` or `maccad_edit_sheet_metal`, set `kind` to `hexagon`. Use `diameter` for the distance across opposite flats and `rotationDegrees` for the angle of a corner relative to the run. Omit window and slot dimensions. [Scorpius](../Examples/README.md#113-scorpius-fan-guard) uses this grid with `vent_flats` set to 16 mm.
+
+```json
+{"run":1,"along":19.5,"across":15.44039956,"kind":"hexagon","diameter":"vent_flats","rotationDegrees":30,"grid":{"columns":7,"rows":8,"alongPitch":18,"acrossPitch":15.58845727,"rowOffset":9}}
+```
+
 ### Square sheet windows
 
 Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) on a `window`. The [Lyric](../Examples/README.md#112-lyric-pad-controller) controller uses the following punch with `corner_dia` set to 0 mm. Set that parameter to 8 mm to round the entire grid. Compare the CUT layer with `maccad_export_flat_dxf`.

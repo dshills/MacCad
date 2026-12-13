@@ -279,6 +279,40 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    @MainActor func testHexPunchMeasuresAcrossFlatsAndExportsSixEdgesThroughFold() async throws {
+        typealias Punch = SheetMetalParameters.Punch
+        let hex = Punch(run: 2, along: 12, across: 12, diameter: 10, kind: .hexagon,
+                        grid: .init(columns: 3, rows: 3, alongPitch: 13, acrossPitch: 12))
+        let nearFlat = Punch(run: 2, along: 12, across: 18.02, diameter: 2)
+        XCTAssertEqual(hex.edgeGap(to: nearFlat), 0.02, accuracy: 1e-9)
+        let vertex = Punch(run: 2, along: 18 + 10 / sqrt(3.0), across: 12, diameter: 4)
+        XCTAssertEqual(vertex.edgeGap(to: hex), 4, accuracy: 1e-9)
+        let crossing = Punch(run: 2, along: 12, across: 12, diameter: 1, kind: .slotAcross, centerDistance: 22, rotationDegrees: 37)
+        XCTAssertLessThan(hex.edgeGap(to: crossing), 0)
+        let sheet = try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [10, 50, 10], bendDegrees: [90, 90], punches: [hex])
+        let history = makeHistory()
+        let (formed, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = 2 * (50 * sheet.flatLength - 9 * 50 * sqrt(3.0))
+        XCTAssertEqual(formed.scene.properties.volume, volume, accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.flat = true
+        draft.punches[0].rotation = "30"
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        XCTAssertEqual(flat.cutouts[0].axisSpan.x, 5, accuracy: 1e-8)
+        XCTAssertEqual(flat.cutouts[0].axisSpan.y, 10 / sqrt(3.0), accuracy: 1e-8)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Hex keyways.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, volume, accuracy: 1e-5)
+        let cutters = try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities
+        XCTAssertEqual(cutters.count, 4 + 9 * 6)
+        XCTAssertTrue(cutters.allSatisfy { $0.curve.kind == .line })
+        let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: "<polygon ").count, 10)
+        let row = String(decoding: flat.punchCSV(), as: UTF8.self).components(separatedBy: "\r\n")[1]
+        XCTAssertTrue(row.contains(",11.547005384,10.000000000,0.000000000,30.000000000,"))
+    }
+
     @MainActor func testSharpWindowPreservesStraightSidesAndCutsFourLinesAfterUnfolding() async throws {
         let sheet = try SheetMetalParameters(width: 68, thickness: 2, insideRadius: 3, kFactor: 0.5,
             runs: [30, 32, 30], bendDegrees: [90, 90], punches: [

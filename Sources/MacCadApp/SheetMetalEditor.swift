@@ -460,10 +460,10 @@ struct SheetMetalEditor: View {
 
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Holes, Slots and Windows").font(.headline)
+            Text("Holes, Slots, Windows and Hexagons").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. Turn either shape about its center with a signed angle or parameter.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. Zero turn points a corner along the run.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
@@ -490,16 +490,17 @@ struct SheetMetalEditor: View {
                                         Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
                                         Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
                                         Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
+                                        Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
                                     }.labelsHidden().frame(width: 125)
                                     PunchReferences(punch: $punch)
                                     entry("Along run", $punch.along)
                                     entry("Across sheet", $punch.across)
-                                    entry(punch.kind == .window ? "Corner diameter" : "Punch diameter", $punch.diameter)
+                                    entry(punch.kind == .hexagon ? "Across flats" : (punch.kind == .window ? "Corner diameter" : "Punch diameter"), $punch.diameter)
                                     if punch.kind == .window {
                                         entry("Window length", $punch.windowLength)
                                         entry("Window width", $punch.windowWidth)
                                     } else {
-                                        if punch.kind == .round {
+                                        if punch.kind == .round || punch.kind == .hexagon {
                                             Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                         } else {
                                             entry("Distance between slot centers", $punch.span)
@@ -756,13 +757,13 @@ extension SheetMetalParameters {
         // Continue an existing row first. Offer a round hole if there is only a short gap.
         let preferred = previous?.kind ?? .round
         for kind in preferred == .round ? [.round] : [preferred, .round] {
-            let margin = (kind == .round ? gap : diameter) / 2 + 0.01
             for point in candidates {
                 let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: kind == .round ? gap : diameter,
                                 kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance,
                                 windowLength: kind == .window ? previous?.windowLength : nil,
                                 windowWidth: kind == .window ? previous?.windowWidth : nil,
                                 rotationDegrees: kind == .round ? 0 : previous?.degrees.truncatingRemainder(dividingBy: 360) ?? 0)
+                let margin = cut.cornerRadius + 0.01
                 let x = margin + cut.axisSpan.x, y = margin + cut.axisSpan.y
                 if point.x >= x && point.x <= length - x && point.y >= y && point.y <= width - y &&
                     existing.allSatisfy({ cut.edgeGap(to: $0) >= 0.01 }) { return cut }

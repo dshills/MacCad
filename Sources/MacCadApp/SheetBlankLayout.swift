@@ -23,7 +23,9 @@ struct SheetBlankLayout: View {
         case .punch(let i) where sheet.cutouts.indices.contains(i):
             let punch = sheet.cutouts[i], center = sheet.flatPunchCenters[i]
             let shape: String
-            if let l = punch.windowLength, let w = punch.windowWidth {
+            if punch.kind == .hexagon {
+                shape = "Hexagon · \(length(punch.diameter)) across flats"
+            } else if let l = punch.windowLength, let w = punch.windowWidth {
                 shape = "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
@@ -99,7 +101,7 @@ struct SheetBlankLayout: View {
             let p = map.point(center)
             let offset = Point2(point.x - p.x, p.y - point.y) / map.scale
             let distance = sheet.cutouts[i].coreDistance(fromOffset: offset) * map.scale
-            let radius = sheet.cutouts[i].diameter * map.scale / 2
+            let radius = sheet.cutouts[i].cornerRadius * map.scale
             if distance <= max(6, radius), distance < best {
                 best = distance
                 result = .punch(i)
@@ -141,12 +143,21 @@ struct SheetBlankLayout: View {
         }
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
-            let r = sheet.cutouts[i].diameter * map.scale / 2
-            let span = sheet.cutouts[i].halfSpan * map.scale
-            let bounds = CGRect(x: p.x - r - span.x, y: p.y - r - span.y, width: 2 * (r + span.x), height: 2 * (r + span.y))
-            let rotation = CGAffineTransform(translationX: p.x, y: p.y)
-                .rotated(by: -sheet.cutouts[i].rotation).translatedBy(x: -p.x, y: -p.y)
-            let ring = Path(roundedRect: bounds, cornerRadius: r).applying(rotation)
+            let cut = sheet.cutouts[i]
+            let ring: Path
+            if cut.kind == .hexagon {
+                var polygon = Path()
+                polygon.addLines(cut.hexagonOffsets.map { map.point(center + $0) })
+                polygon.closeSubpath()
+                ring = polygon
+            } else {
+                let r = cut.cornerRadius * map.scale
+                let span = cut.halfSpan * map.scale
+                let bounds = CGRect(x: p.x - r - span.x, y: p.y - r - span.y, width: 2 * (r + span.x), height: 2 * (r + span.y))
+                let rotation = CGAffineTransform(translationX: p.x, y: p.y)
+                    .rotated(by: -cut.rotation).translatedBy(x: -p.x, y: -p.y)
+                ring = Path(roundedRect: bounds, cornerRadius: r).applying(rotation)
+            }
             context.fill(ring, with: .color(Self.paper))
             let selected = selection == .punch(i)
             context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)

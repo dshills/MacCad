@@ -10,7 +10,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// The seed and its ring center share the same dimension references.
     /// Pattern pitches and angles always use the developed sheet axes.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
-        public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross, window }
+        public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross, window, hexagon }
         /// Counts include the seed. Columns follow the run and rows follow sheet width.
         public struct Grid: Equatable, Codable, Sendable {
             public let columns, rows: Int
@@ -153,10 +153,21 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                   rotationDegrees: degrees + turn)
         }
 
-        /// Half-extents of the box swept by the corner circle. A slot reduces to a segment, a hole to a point.
+        public var cornerRadius: Double { kind == .hexagon ? 0 : diameter / 2 }
+
+        /// Hexagon diameter is the distance across opposite flats. Turn zero places a vertex along the run.
+        public var hexagonOffsets: [Point2] {
+            guard kind == .hexagon else { return [] }
+            let r = diameter / sqrt(3.0), h = diameter / 2
+            return [Point2(r, 0), Point2(r / 2, h), Point2(-r / 2, h),
+                    Point2(-r, 0), Point2(-r / 2, -h), Point2(r / 2, -h)].map { Self.rotate($0, by: rotation) }
+        }
+
+        /// Half-extents of the core before rounding or rotation.
         public var halfSpan: Point2 {
             switch kind {
             case .round: .zero
+            case .hexagon: Point2(diameter / sqrt(3.0), diameter / 2)
             case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
             case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
             case .window: Point2(((windowLength ?? diameter) - diameter) / 2, ((windowWidth ?? diameter) - diameter) / 2)
@@ -173,17 +184,56 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             return Point2(span.x * c + span.y * s, span.x * s + span.y * c)
         }
 
-        public var axisSpan: Point2 { projectedSpan(at: rotation) }
+        public var axisSpan: Point2 {
+            guard kind == .hexagon else { return projectedSpan(at: rotation) }
+            return hexagonOffsets.reduce(.zero) { Point2(max($0.x, abs($1.x)), max($0.y, abs($1.y))) }
+        }
 
-        /// Distance to the inner rectangle, segment or point before rounding.
+        /// Distance to the polygon, segment or point before rounding.
         public func coreDistance(fromOffset p: Point2) -> Double {
             let q = Self.rotate(p, by: -rotation), span = halfSpan
+            if kind == .hexagon {
+                // Reflect into the first quadrant. Only the top flat and the
+                // sloping flat can be nearest. The latter has a unit tangent.
+                let x = abs(q.x), y = abs(q.y), c = sqrt(3.0) / 2
+                if x <= span.x / 2 { return max(0, y - span.y) }
+                if c * x + y / 2 <= span.y { return 0 }
+                let t = min(span.x, max(0, (span.x - x) / 2 + c * y))
+                return hypot(x - span.x + t / 2, y - c * t)
+            }
             return hypot(max(0, abs(q.x) - span.x), max(0, abs(q.y) - span.y))
         }
 
+        private var coreVertices: [Point2] {
+            if kind == .hexagon { return hexagonOffsets }
+            if kind == .round { return [.zero] }
+            let h = halfSpan
+            let u = Self.rotate(h, by: rotation)
+            if kind != .window { return [u, -u] }
+            let v = Self.rotate(Point2(-h.x, h.y), by: rotation)
+            return [u, v, -u, -v]
+        }
+
         public func edgeGap(to other: Punch) -> Double {
-            let radii = (diameter + other.diameter) / 2
+            let radii = cornerRadius + other.cornerRadius
             let delta = Point2(other.along - along, other.across - across)
+            if kind == .hexagon || other.kind == .hexagon {
+                let a = coreVertices, b = other.coreVertices
+                // All cores are centrally symmetric. Test edge normals before
+                // taking vertex distances to catch crossing slots and windows.
+                func separates(_ edges: [Point2], _ opposite: [Point2]) -> Bool {
+                    for i in edges.indices {
+                        let side = edges[(i + 1) % edges.count] - edges[i]
+                        func projection(_ p: Point2) -> Double { abs(side.x * p.y - side.y * p.x) }
+                        let span = opposite.reduce(0.0) { max($0, projection($1)) }
+                        if projection(delta) > projection(edges[i]) + span { return true }
+                    }
+                    return false
+                }
+                guard separates(a, b) || separates(b, a) else { return -radii }
+                let first = a.reduce(Double.infinity) { min($0, other.coreDistance(fromOffset: $1 - delta)) }
+                return b.reduce(first) { min($0, coreDistance(fromOffset: $1 + delta)) } - radii
+            }
             if rotation == other.rotation {
                 let q = Self.rotate(delta, by: -rotation), span = halfSpan + other.halfSpan
                 return hypot(max(0, abs(q.x) - span.x), max(0, abs(q.y) - span.y)) - radii
@@ -207,7 +257,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         func boundary(at center: Point2) -> [Curve] {
-            let r = diameter / 2
+            let r = cornerRadius
+            if kind == .hexagon {
+                let corners = hexagonOffsets.map { center + $0 }
+                return corners.indices.map { .line(corners[$0], corners[($0 + 1) % corners.count]) }
+            }
             guard kind != .round else { return [.circle(center: center, radius: r)] }
             func rotated(_ p: Point2) -> Point2 { Self.rotate(p, by: rotation) }
             let diagonal = rotated(halfSpan)
@@ -484,7 +538,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             guard slot ? (punch.centerDistance ?? 0) >= 0.02 : punch.centerDistance == nil else {
                 throw ModelInputError("Use a center distance of at least 0.02 mm for slots only.", fields: .profile)
             }
-            let margin = punch.diameter / 2 + 0.01
+            let margin = punch.cornerRadius + 0.01
             let span = punch.axisSpan
             let x = margin + span.x, y = margin + span.y
             let squareCorners = punch.kind == .window && punch.diameter == 0
@@ -568,8 +622,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         var rows = ["Punch,Run,Shape,FlatX_mm,FlatY_mm,Along_mm,Across_mm,Length_mm,Width_mm,Radius_mm,Axis_deg,Turn_deg,CenterDistance_mm,Thickness_mm,PunchID"]
         for (index, item) in zip(cutouts, flatPunchCenters).enumerated() {
             let (cut, center) = item
-            let length = cut.windowLength ?? (cut.diameter + (cut.centerDistance ?? 0))
-            let dimensions = [center.x, center.y, cut.along, cut.across, length, cut.windowWidth ?? cut.diameter, cut.diameter / 2]
+            let length = cut.kind == .hexagon ? 2 * cut.halfSpan.x : (cut.windowLength ?? (cut.diameter + (cut.centerDistance ?? 0)))
+            let dimensions = [center.x, center.y, cut.along, cut.across, length, cut.windowWidth ?? cut.diameter, cut.cornerRadius]
             var fields = [String(index + 1), String(cut.run), cut.kind.rawValue] + dimensions.map(number)
             let direction = cut.degrees + (cut.kind == .slotAcross ? 90 : 0)
             fields.append(cut.kind == .round ? "" : number(direction))
@@ -641,7 +695,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             try Task.checkCancellation()
             let frame = layout.frames[flat ? 0 : punch.run - 1]
             let key = "sheet/\(id)/punch/\(punch.id)"
-            let shapeKey = punch.kind == .window ? "window" : "slot"
+            let shapeKey = punch.kind == .hexagon ? "hexagon" : (punch.kind == .window ? "window" : "slot")
             let entities = punch.boundary(at: center).enumerated().map { index, curve in
                 // Preserve the four straight wall references when the corner arcs disappear.
                 let slot = punch.kind == .window && punch.diameter == 0 ? 2 * index : index
@@ -666,8 +720,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             #"<rect x="0" y="0" width="\#(length)" height="\#(width)"/>"#
         ]
         for (punch, center) in zip(cutouts, flatPunchCenters) {
-            let radius = punch.diameter / 2
-            if punch.kind == .round {
+            let radius = punch.cornerRadius
+            if punch.kind == .hexagon {
+                let points = punch.hexagonOffsets.map { "\(center.x + $0.x),\(width - (center.y + $0.y))" }
+                lines.append("<polygon points=\"" + points.joined(separator: " ") + "\"/>")
+            } else if punch.kind == .round {
                 lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(radius)"/>"#)
             } else {
                 let half = punch.halfSpan + Point2(repeating: radius)

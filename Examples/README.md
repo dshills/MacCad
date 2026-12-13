@@ -1345,3 +1345,13 @@ Change `pull` from −12° to 6°. The openings shrink from 56.44 to 27.30 mm ac
 | [![Folded controller with eight columns of six pads and four dials](screenshots/112-lyric-sharp.png)](screenshots/112-lyric-sharp.png) | [![Controller with rounded cutouts viewed from above](screenshots/112-lyric-round.png)](screenshots/112-lyric-round.png) |
 
 Change `corner_dia` from 0 to 8 mm. Edit **Switch matrix** and open **Blank Layout…**. All 48 square openings gain 4 mm corner radii. The pads, four round shaft holes and bend line stay in place.
+
+### 113 Scorpius Fan Guard
+
+[Editable assembly](113%20Scorpius%20Fan%20Guard.maccad) · [Blank SVG](drawings/scorpius-shield.svg) · [Flat DXF](drawings/scorpius-shield.dxf) · [Punch hexagonal openings](../docs/solid-modeling.md#punch-hexagonal-openings) · [MCP](../docs/mcp.md#hexagonal-sheet-punches)
+
+| 16 mm across flats | 10 mm across flats |
+| --- | --- |
+| [![A folded honeycomb guard over a ten-blade impeller](screenshots/113-scorpius-vent.png)](screenshots/113-scorpius-vent.png) | [![Smaller hexagonal vents in eight staggered rows](screenshots/113-scorpius-fine.png)](screenshots/113-scorpius-fine.png) |
+
+Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens from 2 to 8 mm. In **Honeycomb shield → Blank Layout…**, check that the four mounting holes and four flange slots stayed in place.
