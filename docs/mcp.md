@@ -458,6 +458,14 @@ For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool w
 
 Use `distanceFormula` for fixed depth. The `formulas` object accepts active dimensions only. Other keys include `startOffset`, `endOffset`, `reverseDepth` and `draftAngle`. For rectangular patterns use `columns`, `rows`, `columnSpacing` or `rowSpacing`. For circular patterns use `instances`, `patternCenterX`, `patternCenterY` or `sweep`.
 
+### Draft a polygon
+
+To [draft a polygon](solid-modeling.md#taper-an-extrusion-or-cut), use one convex loop of 3 to 16 lines. The [Spica](../Examples/README.md#109-spica-segment-chuck) jaws use this plan step with a trapezoid sketch and a named angle of 9°. A negative angle widens the end.
+
+```json
+{"command":"maccad_extrude","arguments":{"sketch":"$jaw","distance":18,"draftAngle":9,"formulas":{"draftAngle":"pull"},"name":"Jaw taper"}}
+```
+
 ### Scope an extrusion or terminate it at a face
 
 Use `target` for a single Join or Cut target. Use `targets` for an ordered list of 2–64 distinct bodies with Fixed Depth Join, Fixed Depth Cut, or Through All Cut. The first target owns the result of a Join. A Cut keeps each target's body ID. Set `termination: {"type": "throughAll"}` in place of a fixed `distance` to cut the full selected stock.

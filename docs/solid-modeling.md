@@ -769,9 +769,13 @@ While editing, you can try **To Face**, or **Through All** for a Cut, and return
 
 ## Taper an extrusion or cut
 
-1. Finish a sketch with one circle, rectangle, or rounded rectangle with four equal quarter-circle corners. If the sketch has other geometry, choose **Selected Contours** and select only that outline.
+1. Finish a sketch with one circle, rounded rectangle with four equal quarter-circle corners, or convex polygon with 3 to 16 straight sides. A polygon may have unequal sides and angles. Leave out collinear or reentrant corners. If the sketch has other geometry, choose **Selected Contours** and select only that outline.
 2. Set **Cross Section** to **Solid Profile**, choose **Fixed Depth**, and use **Normal** or **Reverse**. Enter the distance and a **Draft Angle** from −30° to 30°. The start outline keeps the sketch dimensions, including when using **Offset Plane**. A positive angle narrows the profile toward the end, a negative angle widens it, and zero gives straight walls. You can use a named angle parameter.
 3. For a tapered pocket, choose **Cut** and the stock body. **Join** and **Cut** can repeat the tapered tool in a rectangular or circular pattern. Choose **Preview** to check the solid and the material added or removed, then **Apply**. If a positive angle collapses the end profile or a rounded corner, reduce the angle or depth. The previous valid preview stays visible while you correct the inputs.
+
+On polygons the angle applies to every side, perpendicular to its edge. At a depth of 10 mm, a 9° draft moves each side inward by about 1.584 mm. A short chamfer edge can disappear long before the rest of the outline closes. Keep every end edge at least 0.001 mm long.
+
+Compare the gaps between the trapezoidal jaws in [Spica](../Examples/README.md#109-spica-segment-chuck) at 9° and −4°. The same operation works on a single selected polygon for a patterned pocket.
 
 Open **Blueprint** to see the draft angle on a visible tapered wall during Preview or when the feature is selected. If an input fails, the callout keeps the angle of the preview still on screen.
 

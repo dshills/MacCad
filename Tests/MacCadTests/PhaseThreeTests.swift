@@ -1833,6 +1833,34 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 6_000 - 72 * .pi, accuracy: 1e-6)
     }
 
+    @MainActor func testConvexTaperOffsetsSlopingWallsAndStopsAtFirstCollapsedEdge() async throws {
+        let service = geometry
+        // A 12–16–20 triangle has inradius 4, so an inset of 2 halves each side.
+        let triangle = SketchDraft.polygon([.zero, Point2(0, 12), Point2(16, 0)])
+        func taper(_ draft: SketchDraft, _ inset: Double) async throws -> Solid {
+            let solids = try await service.extrude(draft, frame: SketchFrame(.xy), start: 0, distance: -10,
+                                                   mode: .newBody, extent: .distance, draftAngle: atan(inset / 10))
+            return try XCTUnwrap(solids.first?.solid)
+        }
+        for inset in [2.0, -2.0] {
+            let solid = try await taper(triangle, inset)
+            let properties = try await service.properties(of: solid)
+            let ratio = 1 - inset / 4
+            assertSolid(properties, volume: 320 * (1 + ratio + ratio * ratio), volumeAccuracy: 1e-6)
+            let middle = try await service.section(of: solid, origin: SIMD3(0, 0, -5), normal: SIMD3(0, 0, 1))
+            XCTAssertEqual(try XCTUnwrap(middle).area, 96 * pow(1 - inset / 8, 2), accuracy: 1e-6)
+        }
+        let clipped = SketchDraft.polygon([.zero, Point2(30, 0), Point2(30, 19), Point2(29, 20), Point2(0, 20)])
+        _ = try await taper(clipped, 1.5)
+        try await assertGeometryFailure("Draft continued past the disappearance of the short diagonal.") {
+            _ = try await taper(clipped, 2)
+        } verify: { XCTAssertEqual($0.fields, [.extrudeDraftAngle], $0.message) }
+        let concave = SketchDraft.polygon([.zero, Point2(30, 0), Point2(10, 10), Point2(30, 20), Point2(0, 20)])
+        try await assertGeometryFailure("Accepted a reentrant corner as convex.") {
+            _ = try await taper(concave, 1)
+        } verify: { XCTAssertEqual($0.fields, [.profile], $0.message) }
+    }
+
     @MainActor func testTaperedExtrusionKeepsExactRotatedCapsAndDownstreamSupport() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let width = 24.0, height = 12.0, start = 2.0

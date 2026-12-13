@@ -1305,3 +1305,13 @@ In the [Libra model](107%20Libra%20Socket%20Carousel.maccad), edit **Connector o
 | [![Twelve nested returns and the fin stack](screenshots/108-corona-returns.png)](screenshots/108-corona-returns.png) | [![Twenty-four hexagonal and octagonal openings through polished collars](screenshots/108-corona-bores.png)](screenshots/108-corona-bores.png) |
 
 Choose **Front** and change `tube_wall` from 1.25 to 3 mm. The opening in each tube shrinks from 11.5 to 8 mm across the flats while the outer flats stay 14 mm apart. Use **Section** through a bend to follow the opening around the return.
+
+### 109 Spica Segment Chuck
+
+[Editable chuck](109%20Spica%20Segment%20Chuck.maccad) · [Taper an extrusion or cut](../docs/solid-modeling.md#taper-an-extrusion-or-cut) · [MCP](../docs/mcp.md#draft-a-polygon)
+
+| Inward draft · 9° | Outward draft · −4° |
+| --- | --- |
+| [![Twelve tapered orange jaws around a steel spindle](screenshots/109-spica-narrow.png)](screenshots/109-spica-narrow.png) | [![Top view of flared trapezoidal jaws with narrow gaps](screenshots/109-spica-flare.png)](screenshots/109-spica-flare.png) |
+
+Choose **Top** and change `pull` from 9° to −4°. All twelve jaws flare at the top, narrowing the gaps between them. The base outlines and screw centers stay in place. At Z = 10 mm the section area of one jaw grows from 1,064.09 to 1,404.97 mm².

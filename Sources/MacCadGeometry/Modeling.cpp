@@ -8758,17 +8758,93 @@ bool matchesDraftWall(const TopoDS_Face &before, const TopoDS_Face &after, const
     return false;
 }
 
-enum class TaperedOutline { circle, rectangle, roundedRectangle };
+enum class TaperedOutline { circle, roundedRectangle, polygon };
+
+struct ConvexTaper {
+    size_t count = 0;
+    double area = 0, perimeter = 0, cornerSum = 0;
+    double maxInset = std::numeric_limits<double>::infinity();
+};
+
+// Order the authored segments without assuming a start edge or winding. A
+// strictly convex loop has every other vertex on the same side of each edge.
+std::optional<ConvexTaper> convexTaper(const MCGCurve *curves, size_t count) {
+    if (count < 3 || count > 16) { return std::nullopt; }
+    std::vector<std::pair<gp_Pnt2d, gp_Pnt2d>> edges;
+    for (size_t i = 0; i < count; ++i) {
+        const auto &line = curves[i];
+        if (line.kind != MCG_LINE || !localProfilePoint(line.start) || !localProfilePoint(line.end)) { return std::nullopt; }
+        edges.emplace_back(gp_Pnt2d(line.start.x, line.start.y), gp_Pnt2d(line.end.x, line.end.y));
+    }
+    std::vector<gp_Pnt2d> vertices{edges.back().first};
+    auto current = edges.back().second;
+    edges.pop_back();
+    while (!edges.empty()) {
+        auto match = std::find_if(edges.begin(), edges.end(), [&](const auto &e) {
+            return current.Distance(e.first) <= tolerance || current.Distance(e.second) <= tolerance;
+        });
+        if (match == edges.end()) { return std::nullopt; }
+        vertices.push_back(current);
+        current = current.Distance(match->first) <= tolerance ? match->second : match->first;
+        edges.erase(match);
+    }
+    if (current.Distance(vertices.front()) > tolerance) { return std::nullopt; }
+
+    ConvexTaper profile;
+    profile.count = count;
+    std::vector<gp_Vec2d> directions;
+    std::vector<double> lengths, corners;
+    double winding = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto next = (i + 1) % count;
+        const gp_Vec2d edge(vertices[i], vertices[next]);
+        const double length = edge.Magnitude();
+        if (!loftOpeningFits(length)) { return std::nullopt; }
+        lengths.push_back(length);
+        directions.push_back(edge / length);
+        profile.perimeter += length;
+        profile.area += gp_Vec2d(vertices.front(), vertices[i]).Crossed(edge) / 2;
+        for (size_t j = 0; j < count; ++j) {
+            if (j == i || j == next) { continue; }
+            const double distance = directions.back().Crossed(gp_Vec2d(vertices[i], vertices[j]));
+            if (winding == 0) { winding = std::copysign(1.0, distance); }
+            if (winding * distance <= tolerance) { return std::nullopt; }
+        }
+    }
+    profile.area = std::abs(profile.area);
+    // Each vertex trims both neighboring sides by inset * tan(turn / 2).
+    // Stop as soon as any one end edge would fall below the modeling limit.
+    for (size_t i = 0; i < count; ++i) {
+        const auto &a = directions[(i + count - 1) % count], &b = directions[i];
+        const double factor = std::tan(std::atan2(std::abs(a.Crossed(b)), a.Dot(b)) / 2);
+        corners.push_back(factor);
+        profile.cornerSum += factor;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const auto inset = (lengths[i] - loftMinimumOpening) / (corners[i] + corners[(i + 1) % count]);
+        profile.maxInset = std::min(profile.maxInset, inset);
+    }
+    return profile;
+}
 
 struct TaperedProfile {
     TaperedOutline outline;
     double halfWidth, halfDepth;
     double cornerRadius = 0;
+    ConvexTaper polygon{};
+
+    bool fits(double inset) const {
+        if (outline == TaperedOutline::polygon) { return inset <= polygon.maxInset + 1e-9; }
+        const double remaining = std::min(halfWidth, halfDepth) - inset;
+        return loftOpeningFits(outline == TaperedOutline::circle ? remaining : 2 * remaining);
+    }
 
     double areaAt(double inset) const {
+        if (outline == TaperedOutline::polygon) {
+            return polygon.area - inset * (polygon.perimeter - polygon.cornerSum * inset);
+        }
         if (outline == TaperedOutline::circle) { return kPi * (halfWidth - inset) * (halfWidth - inset); }
         const double area = 4 * (halfWidth - inset) * (halfDepth - inset);
-        if (outline == TaperedOutline::rectangle) { return area; }
         const double radius = cornerRadius - inset;
         return area - (4 - kPi) * radius * radius;
     }
@@ -8776,8 +8852,8 @@ struct TaperedProfile {
     size_t wallCount() const {
         switch (outline) {
             case TaperedOutline::circle: return 1;
-            case TaperedOutline::rectangle: return 4;
             case TaperedOutline::roundedRectangle: return 8;
+            case TaperedOutline::polygon: return polygon.count;
         }
     }
 };
@@ -8787,15 +8863,14 @@ std::optional<TaperedProfile> taperedProfile(const MCGCurve *curves, size_t coun
         && dimension(curves[0].radius)) {
         return TaperedProfile{TaperedOutline::circle, curves[0].radius, curves[0].radius};
     }
-    if (count != 4 && count != 8) { return std::nullopt; }
-    const LoftSection section{{gp_Pnt(), gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), gp_Vec(0, 0, 1)}, "", curves, count};
-    const auto basis = loftLineBasis(section, count == 4);
-    if (!basis) { return std::nullopt; }
-    if (count == 4) {
-        const auto rectangle = loftRectangle(section, *basis);
-        if (!rectangle) { return std::nullopt; }
-        return TaperedProfile{TaperedOutline::rectangle, rectangle->width / 2, rectangle->depth / 2};
+    if (count != 8 || std::all_of(curves, curves + count, [](const auto &c) { return c.kind == MCG_LINE; })) {
+        const auto polygon = convexTaper(curves, count);
+        if (!polygon) { return std::nullopt; }
+        return TaperedProfile{TaperedOutline::polygon, 0, 0, 0, *polygon};
     }
+    const LoftSection section{{gp_Pnt(), gp_Vec(1, 0, 0), gp_Vec(0, 1, 0), gp_Vec(0, 0, 1)}, "", curves, count};
+    const auto basis = loftLineBasis(section, false);
+    if (!basis) { return std::nullopt; }
     const auto rounded = roundedLoftProfile(section, *basis);
     if (!rounded) { return std::nullopt; }
     const auto &loop = rounded->outer;
@@ -9051,16 +9126,14 @@ MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame fra
         const auto profile = taperedProfile(curves, count);
         if (!profile) {
             return status(MCG_UNSUPPORTED_TOPOLOGY,
-                          "Draft Angle requires one circle, rectangle, or rounded rectangle.", MCG_INPUT_PROFILE);
+                          "Draft Angle requires one circle, rounded rectangle or convex polygon with 3 to 16 sides.", MCG_INPUT_PROFILE);
         }
         const double depth = std::abs(distance), inset = depth * std::tan(draftAngle);
         if (profile->outline == TaperedOutline::roundedRectangle && !loftOpeningFits(profile->cornerRadius - inset)) {
             return status(MCG_INVALID_SHAPE, "The draft angle collapses the end corner radius. Reduce the angle or depth.",
                           MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
         }
-        const double remaining = (std::min(profile->halfWidth, profile->halfDepth) - inset)
-            * (profile->outline == TaperedOutline::circle ? 1 : 2);
-        if (!loftOpeningFits(remaining)) {
+        if (!profile->fits(inset)) {
             return status(MCG_INVALID_SHAPE, "The draft angle collapses the end profile. Reduce the angle or depth.",
                           MCG_INPUT_EXTRUDE_DRAFT_ANGLE);
         }
