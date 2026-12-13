@@ -990,4 +990,14 @@ Change `vent_angle` from **20°** to **60°**. The 25 windows alternate between 
 
 Set **Index wheel** to **360°**. Choose **Gap against → Offset race** and run **Adaptive** at **0.24 mm**, then **0.26 mm**. The first check clears. The second reports a shortfall without a collision. Inspect the **147.37°** pose for the **0.25 mm** minimum.
 
+### 81 Arcturus Tone Bank
+
+[Editable assembly](81%20Arcturus%20Tone%20Bank.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| Mirror | Fine |
+| --- | --- |
+| [![Copper pipes reflected sharply in both plates](screenshots/81-arcturus-mirror.png)](screenshots/81-arcturus-mirror.png) | [![Polished and brushed plates reflect the same copper pipes with different sharpness](screenshots/81-arcturus-fine.png)](screenshots/81-arcturus-fine.png) |
+
+On a Mac with Studio ray tracing, recall **Mirror rays**. In **Photo Studio**, change **Reflection Quality** to **Fine** or recall **Finish reflections**. Compare the reflections of the tall copper pipes. The brushed plate on the right softens the edges while the polished steel on the left preserves them.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

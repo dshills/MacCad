@@ -24,6 +24,7 @@ struct StudioSettings: Equatable, Sendable {
         }
     }
 
+    typealias ReflectionQuality = SavedCameraView.Studio.ReflectionQuality
     typealias ShadowQuality = SavedCameraView.Studio.ShadowQuality
     typealias LightRig = SavedCameraView.Studio.LightRig
     typealias Finish = SavedCameraView.Studio.Finish
@@ -39,6 +40,7 @@ struct StudioSettings: Equatable, Sendable {
         reflectionDepth = saved.reflectionDepth
         shadowSoftness = saved.shadowSoftness
         shadowQuality = saved.shadowQuality
+        reflectionQuality = saved.reflectionQuality
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -46,7 +48,7 @@ struct StudioSettings: Equatable, Sendable {
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
-                  shadowSoftness: shadowSoftness, shadowQuality: shadowQuality)
+                  shadowSoftness: shadowSoftness, shadowQuality: shadowQuality, reflectionQuality: reflectionQuality)
     }
 
     static let lightRotationRange = -180.0...180.0
@@ -71,6 +73,7 @@ struct StudioSettings: Equatable, Sendable {
     var framesForHD = false
     var rayTracing = false
     var reflectionDepth = 1
+    var reflectionQuality: ReflectionQuality = .mirror
     var shadowSoftness = 100.0 {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
@@ -136,6 +139,7 @@ struct StudioSettings: Equatable, Sendable {
         var reflectionDepth: UInt32 = 1
         var shadowSpread: Float = 1
         var shadowSamples: UInt32 = 12
+        var reflectionSamples: UInt32 = 1
     }
 
     var lighting: Lighting {
@@ -146,6 +150,11 @@ struct StudioSettings: Equatable, Sendable {
             SIMD4(rotation.act(simd_normalize(light.direction)), light.spread)
         }
         func tint(_ light: Source) -> SIMD4<Float> { SIMD4(light.tint * (scale * light.energy), 0) }
+        let reflectionSamples: UInt32 = switch reflectionQuality {
+        case .mirror: 1
+        case .standard: 8
+        case .fine: 32
+        }
         let samples: UInt32 = switch shadowQuality {
         case .fast: 4
         case .standard: 12
@@ -155,7 +164,7 @@ struct StudioSettings: Equatable, Sendable {
                         keyTint: tint(key), fillTint: tint(fill), rimTint: tint(rim),
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
-                        shadowSamples: shadowSoftness == 0 ? 1 : samples)
+                        shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

@@ -67,6 +67,13 @@ struct StudioPanel: View {
                     }.pickerStyle(.segmented)
                         .disabled(document.studioSettings.reflections == 0)
                         .help("Two bounces show reflections inside polished reflections and use more GPU time.")
+                    Picker("Reflection Quality", selection: $document.studioSettings.reflectionQuality) {
+                        Text("Mirror").tag(StudioSettings.ReflectionQuality.mirror)
+                        Text("Standard").tag(StudioSettings.ReflectionQuality.standard)
+                        Text("Fine").tag(StudioSettings.ReflectionQuality.fine)
+                    }.pickerStyle(.segmented)
+                        .disabled(document.studioSettings.reflections == 0)
+                        .help("Mirror is sharp. Standard and Fine soften reflected parts based on the metal finish using 8 or 32 rays.")
                 }
                 if !StudioSettings.rayTracingSupported {
                     Text("This Mac requires standard lighting.").font(.caption).foregroundStyle(.secondary)

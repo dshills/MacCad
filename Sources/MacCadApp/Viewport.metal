@@ -36,6 +36,7 @@ struct StudioLighting {
     uint reflectionDepth;
     float shadowSpread;
     uint shadowSamples;
+    uint reflectionSamples;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -259,35 +260,54 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     float4 bounce = 0;
     if (lighting.reflections > 0 && style.response.x > 0) {
         tracer.accept_any_intersection(false);
-        const float3 direction = reflect(-towardEye, n);
-        const auto hit = tracer.intersect(studioRay(origin, direction, plane, epsilon), scene);
-        if (hit.type == raytracing::intersection_type::triangle) {
-            const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
-            const float3 normal = studioHitNormal(tri, hit.triangle_barycentric_coord);
-            const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
-            float4 nested = 0;
-            if (lighting.reflectionDepth == 2 && other.response.x > 0 && other.response.y < 1
-                && dot(direction, normal) < 0) {
-                // Rebase the clip distance and the self-hit bias at the intermediate reflector.
-                const float3 point2 = origin + hit.distance * direction;
-                const float bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
-                const float3 origin2 = point2 + normal * bias;
-                const float4 plane2 = float4(plane.xyz, plane.w + dot(plane.xyz, origin2 - origin));
-                const float3 direction2 = reflect(direction, normal);
-                const auto hit2 = tracer.intersect(studioRay(origin2, direction2, plane2, bias), scene);
-                if (hit2.type == raytracing::intersection_type::triangle) {
-                    const device StudioTraceVertex *tri2 = vertices + 3 * hit2.primitive_id;
-                    const float3 normal2 = studioHitNormal(tri2, hit2.triangle_barycentric_coord);
-                    const SurfaceStyle last = materials[uint(tri2[0].normalAndBody.w)];
-                    nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
-                                                  lighting, float3(1), float4(0)), 1);
-                }
+        const float3 axis = reflect(-towardEye, n);
+        const float3 u = normalize(cross(axis, abs(axis.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
+        const float3 w = cross(axis, u);
+        const uint count = lighting.reflectionSamples;
+        const float spread = style.response.y * style.response.y;
+        float valid = 0;
+        for (uint j = 0; j < count; ++j) {
+            float3 direction = axis;
+            if (count > 1) {
+                const float angle = phase + float(j) * 2.3999632;
+                const float radius = spread * sqrt((float(j) + 0.5) / float(count));
+                direction = normalize(axis + radius * (cos(angle) * u + sin(angle) * w));
+                if (dot(direction, n) <= 0) { continue; }
             }
-            // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
-            // Exposure and display mapping happen only at the camera.
-            bounce = float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
-                                           float3(1), nested), 1);
+            valid += 1;
+            const auto hit = tracer.intersect(studioRay(origin, direction, plane, epsilon), scene);
+            if (hit.type == raytracing::intersection_type::triangle) {
+                const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
+                const float3 normal = studioHitNormal(tri, hit.triangle_barycentric_coord);
+                const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
+                float4 nested = 0;
+                if (lighting.reflectionDepth == 2 && other.response.x > 0 && other.response.y < 1
+                    && dot(direction, normal) < 0) {
+                    // Rebase the clip distance and the self-hit bias at the intermediate reflector.
+                    const float3 point2 = origin + hit.distance * direction;
+                    const float bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
+                    const float3 origin2 = point2 + normal * bias;
+                    const float4 plane2 = float4(plane.xyz, plane.w + dot(plane.xyz, origin2 - origin));
+                    const float3 direction2 = reflect(direction, normal);
+                    const auto hit2 = tracer.intersect(studioRay(origin2, direction2, plane2, bias), scene);
+                    if (hit2.type == raytracing::intersection_type::triangle) {
+                        const device StudioTraceVertex *tri2 = vertices + 3 * hit2.primitive_id;
+                        const float3 normal2 = studioHitNormal(tri2, hit2.triangle_barycentric_coord);
+                        const SurfaceStyle last = materials[uint(tri2[0].normalAndBody.w)];
+                        nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
+                                                      lighting, float3(1), float4(0)), 1);
+                    }
+                }
+                // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
+                // Exposure and display mapping happen only at the camera.
+                bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
+                                               float3(1), nested), 1);
+            }
         }
+        // Only hits contribute scene radiance. Misses retain the analytic
+        // softboxes and environment via the coverage term in studioRadiance.
+        bounce.rgb /= max(bounce.a, 1.0);
+        bounce.a /= max(valid, 1.0);
     }
     return viewportColor(v, style, section, eye, lighting, visibility, bounce);
 }

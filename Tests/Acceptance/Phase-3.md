@@ -4081,3 +4081,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Offset race clearance
 
 - On a copy of [Antlia](../../Examples/README.md#80-antlia-offset-race), check the full turn against Offset race at 0.24 mm and 0.26 mm. Verify the 0.25 mm minimum at 147.37°, reopen at that pose and check the return to zero.
+
+## Material roughness in Studio reflections
+
+- Open a copy of [Arcturus](../../Examples/README.md#81-arcturus-tone-bank) on a Mac with ray tracing. Recall both saved views, verify Mirror and Fine, then export HD images and compare the reflections on the two metals. Set reflections to zero and confirm the quality control is disabled. Verify a preset restores Mirror.

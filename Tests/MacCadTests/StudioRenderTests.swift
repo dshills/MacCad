@@ -84,6 +84,36 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(noRed, noGreen)
     }
 
+    @MainActor func testRoughMetalReflectsColorOutsideTheMirrorRay() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = SIMD2(-.pi / 2, .pi / 4)
+        let lift = SIMD3<Double>(0, 0, 4.5)
+        camera.fit(minimum: scene.properties.minimum + lift, maximum: scene.properties.maximum + lift)
+        var studio = StudioSettings(reflections: 100)
+        studio.rayTracing = true
+        func sample(_ finish: BodyAppearancePreset, _ color: SIMD3<Float>) async throws -> SIMD4<UInt8> {
+            // The near edge is 2.5 mm to the right of the central mirror ray.
+            let bodies = [ViewportPNG.Body(mesh: scene.mesh, preset: finish),
+                          .init(mesh: scene.mesh, color: color, offset: SIMD3(14.5, 42, 46.5))]
+            let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera,
+                                                viewportSize: CGSize(width: 200, height: 160), studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let red = SIMD3<Float>(1, 0, 0), green = SIMD3<Float>(0, 1, 0)
+        let sharp = try await sample(.brushedAluminum, red), sharpGreen = try await sample(.brushedAluminum, green)
+        XCTAssertEqual(sharp, sharpGreen)
+        studio.reflectionQuality = .fine
+        let brushed = try await sample(.brushedAluminum, red), brushedGreen = try await sample(.brushedAluminum, green)
+        XCTAssertGreaterThan(brushed.x, brushedGreen.x)
+        XCTAssertGreaterThan(brushedGreen.y, brushed.y)
+        let polished = try await sample(.polishedSteel, red), polishedGreen = try await sample(.polishedSteel, green)
+        XCTAssertEqual(polished, polishedGreen)
+        let repeatRed = try await sample(.brushedAluminum, red)
+        XCTAssertEqual(repeatRed, brushed)
+    }
+
     @MainActor func testSecondReflectionSeesOnlyUnclippedColorBeyondTheUpperMirror() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
         let scene = try await box()

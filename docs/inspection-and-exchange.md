@@ -126,6 +126,10 @@ Try the [Solstice clock](../Examples/README.md#72-solstice-shadow-clock). Recall
 
 With **Ray Tracing** on, choose **1 Bounce** to see a nearby part in a polished face. Choose **2 Bounces** to see a reflection within that reflection. Try the [Iris reflection bench](../Examples/README.md#60-iris-reflection-bench). Recall **One bounce**, then **Two bounces**. The colored rings behind the upper mirror appear in the lower mirror. The saved views use identical framing. Older saved setups default to one bounce.
 
+Use **Reflection Quality** to control the edges of reflected parts. **Mirror** traces one sharp ray per pixel and preserves older saved views. **Standard** uses 8 rays and **Fine** uses 32. Both follow the finish of the first metal surface. Polished steel keeps a sharp image, while brushed aluminum spreads the color of distant parts. At two bounces, each first hit traces at most one further ray.
+
+Compare **Mirror rays** and **Finish reflections** on the [Arcturus tone bank](../Examples/README.md#81-arcturus-tone-bank). Watch the copper pipes in the two silver plates. Try Standard while positioning the camera and Fine for the final PNG.
+
 Studio rasterizes the camera view and traces direct shadows and reflections against the display triangles. The second bounce adds GPU work on reflective surfaces. The section hatch, ground shadow and ambient occlusion remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.
 
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
