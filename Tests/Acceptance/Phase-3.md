@@ -4012,3 +4012,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - In [Carillon](../../Examples/README.md#63-carillon-flow-bench), change `throat_radius` from 7 to 22 mm. Measure at Z = 45 mm. Each tube should go from 24π to 84π mm² with the center staying 4.5 mm to the right of the inlet. Verify the tube IDs after save and reopen. Export STEP and check for interference with the posts in both poses.
 - Reject crossed guides, endpoints on the same side, mismatched control heights and a wall that closes the bore only between the end sections. Verify either direction of the second spline and reversed section order.
+
+## Opposing guides for rectangular lofts
+
+- Check a variable width with an independent depth taper and a variable depth with an independent width taper. Reverse the sections and exchange spline order. Confirm the hollow area and centroid at mid-height.
+- In [Auriga](../../Examples/README.md#64-auriga-air-crown), set `mid_width` from 12 to 48 mm. Verify all ten duct centroids stay 78 mm from the axis at Z = 42 mm, with wall area changing from 116 to 260 mm² per duct. Check both assemblies for interference and export STEP.

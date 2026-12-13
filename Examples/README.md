@@ -822,4 +822,14 @@ Change `stagger` from **9 mm** to **0 mm**. Rows 2, 4 and 6 slide into line with
 
 Change `throat_radius` from **7 mm** to **22 mm**. All four tubes expand in the middle while their 32 mm ends stay seated. Inspect **Section** at **Z = 45 mm**. Each bore grows from 10 to 40 mm across. The wall stays 2 mm thick in this plane. Open **Paired guides** to see the two splines driving the shape.
 
+### 64 Auriga Air Crown
+
+[Editable assembly](64%20Auriga%20Air%20Crown.maccad) · [Variable-width ducts](../docs/solid-modeling.md#vary-a-rectangular-duct-with-paired-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Narrow ducts | Expanded ducts |
+| --- | --- |
+| [![Ten slim rectangular ducts surrounding a copper heat sink](screenshots/64-auriga-narrow.png)](screenshots/64-auriga-narrow.png) | [![Widened aluminum ducts beneath the same blue and brass openings](screenshots/64-auriga-wide.png)](screenshots/64-auriga-wide.png) |
+
+Set `mid_width` to **48 mm** instead of **12 mm**. The ten aluminum ducts widen around the copper fins while their blue collars stay put. Cut at **Z = 42 mm**. Each passage grows from 8 × 17 mm to 44 × 17 mm. Inspect **Diffuser guides** to see the two curves that control the width.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -640,6 +640,12 @@ Use a single cubic spline to route a duct between two aligned rectangles with sh
 
 To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
 
+### Vary a rectangular duct with paired guides
+
+Use two aligned sharp rectangles on parallel planes. Draw two splines in the same sketch. Connect the midpoints of the left sides and then the midpoints of the right sides to drive width. To drive depth instead, connect the front midpoints and the back midpoints. Match the heights of the corresponding controls and keep them between the ends. Pick the sketch under **Guide Rail**. The other dimension changes linearly with the spline parameter.
+
+The [Auriga air crown](../Examples/README.md#64-auriga-air-crown) starts with 30 × 18 mm and 30 × 24 mm profiles centered on X = 66 mm, Y = 0 mm, at Z = 0 and 84 mm. In XZ, both splines have controls at heights 28 and 56 mm. The left spline starts and ends at X = 51 mm with both controls at X = 79 mm. The right spline starts and ends at X = 81 mm with both controls at X = 85 mm. The 2 mm hollow wall leaves an 8 × 17 mm opening halfway up.
+
 ### Guide a rounded loft
 
 Draw two aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than either corner radius.

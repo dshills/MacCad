@@ -10181,6 +10181,32 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
     }
 
+    func testPairedGuidesControlEitherRectangleSpanWithASeparateLinearTaper() async throws {
+        let service = geometry
+        let right = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
+        let left = SketchEntity(.spline(start: Point2(-6, 30), control1: Point2(-6, 20), control2: Point2(-6, 10), end: Point2(-6, 0)))
+        for width in [true, false] {
+            let size = width ? Point2(6, 4) : Point2(4, 6)
+            let inlet = try SketchDraft.rectangle(-size, size)
+            let outlet = try SketchDraft.rectangle(Point2(-6, -6), Point2(6, 6))
+            var sections = [(CADID(), inlet, SketchFrame(.xy)), (CADID(), outlet, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+            let rail = (SketchDraft(entities: width ? [right, left] : [left, right]), SketchFrame(width ? .xz : .yz))
+            let stock = try await service.loft(sections, id: CADID(), rail: rail)
+            let solid = try await service.properties(of: stock)
+            // The controlled span is symmetric about mid-height and averages 18 mm.
+            assertSolid(solid, volume: 18 * 10 * 30, volumeAccuracy: 1e-4)
+            sections.reverse()
+            let duct = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: rail)
+            let properties = try await service.properties(of: duct)
+            assertSolid(properties, volume: 52 * 30, volumeAccuracy: 1e-4)
+            let section = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(section)
+            XCTAssertEqual(cut.area, 58, accuracy: 1e-5)
+            XCTAssertEqual(cut.centroid.x, width ? 4.5 : 0, accuracy: 1e-5)
+            XCTAssertEqual(cut.centroid.y, width ? 0 : 4.5, accuracy: 1e-5)
+        }
+    }
+
     func testRectangularGuideRailRejectsInteriorAndOppositeSideEndpoints() async throws {
         let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
         let sections = [(CADID(), rectangle, SketchFrame(.xy)),

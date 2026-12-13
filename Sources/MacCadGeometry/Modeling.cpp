@@ -1823,9 +1823,12 @@ bool replaceEdgeCurve(BRep_Builder &builder, const TopoDS_Edge &edge, const occ:
 struct LoftRail {
     std::array<gp_Pnt, 4> centers;
     std::array<double, 4> heights;
-    // Deviations from the linear radius law. A parallel inset uses the same
+    // Deviations from the linear half-span law. A parallel inset uses the same
     // deviations, so a hollow duct retains its radial thickness at every t.
-    std::array<double, 4> radiusOffsets{};
+    std::array<double, 4> halfSpanOffsets{};
+    enum class Span { radial, width, depth };
+    Span span = Span::radial;
+    gp_Vec across;
 
     template <typename Area>
     double integrate(Area area) const {
@@ -1845,7 +1848,7 @@ struct LoftRail {
 
     double volume(double first, double last, double thickness) const {
         return integrate([&](double t) {
-            const double r = (1 - t) * first + t * last + cubicValue(radiusOffsets, t);
+            const double r = (1 - t) * first + t * last + cubicValue(halfSpanOffsets, t);
             return kPi * (thickness ? thickness * (2*r - thickness) : r*r);
         });
     }
@@ -1853,8 +1856,12 @@ struct LoftRail {
     // Control point of a longitudinal cubic relative to the first section.
     gp_Pnt pole(const gp_Pnt &a, const gp_Pnt &b, int j) const {
         const double t = j / 3.0;
-        const gp_Vec local(centers[0], centers[j]);
-        return gp_Pnt((local + gp_Vec(centers[0], a) * (1 - t) + gp_Vec(centers[3], b) * t).XYZ());
+        gp_Vec local(centers[0], centers[j]);
+        const gp_Vec fromCenter(centers[0], a);
+        if (span != Span::radial) {
+            local += across * (fromCenter.Dot(across) > 0 ? halfSpanOffsets[j] : -halfSpanOffsets[j]);
+        }
+        return gp_Pnt((local + fromCenter * (1 - t) + gp_Vec(centers[3], b) * t).XYZ());
     }
 
     MCGStatus checkHeights(const gp_Vec &axis) {
@@ -1873,7 +1880,7 @@ struct LoftRail {
         NCollection_Array2<double> weights(1, rim->NbPoles(), 1, 4);
         for (int i = 1; i <= rim->NbPoles(); ++i) {
             for (int j = 0; j < 4; ++j) {
-                const auto radius = first + (last - first) * (j / 3.0) + radiusOffsets[j];
+                const auto radius = first + (last - first) * (j / 3.0) + halfSpanOffsets[j];
                 poles(i, j + 1) = gp_Pnt(rim->Pole(i).XYZ() * (radius / first) + gp_Vec(centers[0], centers[j]).XYZ());
                 weights(i, j + 1) = rim->Weight(i);
             }
@@ -1917,46 +1924,71 @@ MCGStatus readLoftRail(const MCGCurve &curve, MCGFrame frame, const gp_Ax2 &star
     return rail.checkHeights(axis);
 }
 
-// An opposing pair describes the diameter at every parameter value. Check
-// the two control pairs as well as the endpoints to keep all sections parallel.
-MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, MCGFrame frame,
-                              const gp_Ax2 &start, const gp_Ax2 &end, double a, double b,
-                              double thickness, LoftRail &rail) {
-    const gp_Vec axis(start.Direction());
+struct PairedGuideEnd {
+    gp_Pnt center;
+    double halfWidth, halfDepth;
+    const LoftRectangle *rectangle = nullptr;
+
+    PairedGuideEnd(const gp_Pnt &origin, double radius) : center(origin), halfWidth(radius), halfDepth(radius) {}
+    explicit PairedGuideEnd(const LoftRectangle &section)
+        : center((section.corners[0].XYZ() + section.corners[2].XYZ()) * 0.5),
+          halfWidth(0.5 * section.width), halfDepth(0.5 * section.depth), rectangle(&section) {}
+};
+
+// An opposing pair describes the span at every parameter value. For a
+// rectangle it drives the dimension between the selected side midpoints.
+MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, MCGFrame frame, const gp_Vec &axis,
+                              const PairedGuideEnd &start, const PairedGuideEnd &end, double thickness, LoftRail &rail) {
     std::array<gp_Pnt, 4> left, right;
     if (auto s = loftRailPoints(first, frame, axis, left); s.code != MCG_OK) { return s; }
     if (auto s = loftRailPoints(opposite, frame, axis, right); s.code != MCG_OK) { return s; }
-    const gp_Vec radial(start.Location(), left.front());
+    const gp_Vec radial(start.center, left.front());
     const auto projected = radial - axis * radial.Dot(axis);
-    const auto ends = status(MCG_INVALID_INPUT, "Join opposite points of both circles along the same diameter direction.", MCG_INPUT_PATH);
-    if (projected.Magnitude() <= Precision::Confusion()) { return ends; }
-    const auto unit = projected.Normalized();
-    rail.centers[0] = start.Location();
-    rail.centers[3] = end.Location();
-    std::array<double, 4> radii{a, 0, 0, b};
+    const auto endpointHint = start.rectangle ? "Join opposite side midpoints on both rectangles along the same dimension."
+                                         : "Join opposite points of both circles along the same diameter direction.";
+    if (projected.Magnitude() <= Precision::Confusion()) { return status(MCG_INVALID_INPUT, endpointHint, MCG_INPUT_PATH); }
+    auto unit = projected.Normalized();
+    if (start.rectangle) {
+        const auto &in = *start.rectangle;
+        const gp_Vec x = gp_Vec(in.corners[0], in.corners[1]).Normalized();
+        const gp_Vec y = gp_Vec(in.corners[0], in.corners[3]).Normalized();
+        const bool width = std::abs(unit.Dot(x)) > std::abs(unit.Dot(y));
+        const auto direction = width ? x : y;
+        unit = direction.Dot(unit) > 0 ? direction : -direction;
+        rail.span = width ? LoftRail::Span::width : LoftRail::Span::depth;
+        rail.across = unit;
+    }
+    const bool depth = rail.span == LoftRail::Span::depth;
+    const double a = depth ? start.halfDepth : start.halfWidth;
+    const double b = depth ? end.halfDepth : end.halfWidth;
+    rail.centers[0] = start.center;
+    rail.centers[3] = end.center;
+    std::array<double, 4> spans{a, 0, 0, b};
     for (int i : {0, 3}) {
-        const auto r = unit * radii[i];
+        const auto r = unit * spans[i];
         if ((gp_Vec(rail.centers[i], left[i]) - r).Magnitude() > tolerance
-            || (gp_Vec(rail.centers[i], right[i]) + r).Magnitude() > tolerance) { return ends; }
+            || (gp_Vec(rail.centers[i], right[i]) + r).Magnitude() > tolerance) {
+            return status(MCG_INVALID_INPUT, endpointHint, MCG_INPUT_PATH);
+        }
     }
     for (int i : {1, 2}) {
         const auto span = gp_Vec(right[i], left[i]) * 0.5;
-        radii[i] = span.Dot(unit);
-        if ((span - unit * radii[i]).Magnitude() > tolerance) {
-            return status(MCG_INVALID_INPUT, "Align opposite spline controls at equal heights along the same diameter.", MCG_INPUT_PATH);
+        spans[i] = span.Dot(unit);
+        if ((span - unit * spans[i]).Magnitude() > tolerance) {
+            return status(MCG_INVALID_INPUT, "Align opposite spline controls at equal heights along the same section direction.", MCG_INPUT_PATH);
         }
         rail.centers[i] = right[i].Translated(span);
-        rail.radiusOffsets[i] = radii[i] - (a + (b - a) * (i / 3.0));
+        rail.halfSpanOffsets[i] = spans[i] - (a + (b - a) * (i / 3.0));
     }
     // Control polygons can cross even when the curves do not. Check the true
-    // extrema of the signed radius, including narrow throats between stations.
-    for (double t : cubicStationaryParameters(radii)) {
+    // extrema of the signed half-span, including narrow throats between stations.
+    for (double t : cubicStationaryParameters(spans)) {
         if (t <= 0 || t >= 1) { continue; }
-        const auto radius = cubicValue(radii, t);
-        if (!dimension(radius)) {
-            return status(MCG_INVALID_INPUT, "Keep opposite guides apart throughout the loft with a radius of at least 0.001 mm.", MCG_INPUT_PATH);
+        const auto halfSpan = cubicValue(spans, t);
+        if (!dimension(halfSpan)) {
+            return status(MCG_INVALID_INPUT, "Keep opposite guides apart throughout the loft with a half-span of at least 0.001 mm.", MCG_INPUT_PATH);
         }
-        if (thickness && !loftOpeningFits(radius - thickness)) {
+        if (thickness && !loftOpeningFits(halfSpan - thickness)) {
             return status(MCG_INVALID_INPUT, "Reduce wall thickness to leave an opening between the guides.", MCG_INPUT_AMOUNT);
         }
     }
@@ -2270,7 +2302,7 @@ TopoDS_Face guidedLoftSide(const LoftRail &rail, const Corners &a, const Corners
 }
 
 MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out,
-                              const MCGCurve *guide, MCGFrame guideFrame) {
+                              const MCGCurve *guide, MCGFrame guideFrame, const MCGCurve *opposite) {
     const auto &first = stations.front();
     std::vector<LoftRectangle> rectangles;
     rectangles.reserve(stations.size());
@@ -2297,8 +2329,11 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
     LoftRail rail{};
     if (guide) {
         const auto axis = first.normal * (stations.back().position > 0 ? 1 : -1);
-        const auto checked = straightEdgeLoftRail(*guide, guideFrame, rectangles.front().corners,
-                                                   rectangles.back().corners, axis, rail);
+        const auto &a = rectangles.front().corners, &b = rectangles.back().corners;
+        const auto checked = opposite
+            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, PairedGuideEnd(rectangles.front()),
+                                  PairedGuideEnd(rectangles.back()), thickness, rail)
+            : straightEdgeLoftRail(*guide, guideFrame, a, b, axis, rail);
         if (checked.code != MCG_OK) { return checked; }
     }
     std::vector<std::array<gp_Pnt, 4>> openings;
@@ -2335,7 +2370,9 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
         }
         if (guide) {
             volume += rail.integrate([&](double t) {
-                const double w = a.width * (1 - t) + b.width * t, d = a.depth * (1 - t) + b.depth * t;
+                double w = a.width * (1 - t) + b.width * t, d = a.depth * (1 - t) + b.depth * t;
+                if (rail.span == LoftRail::Span::width) { w += 2 * cubicValue(rail.halfSpanOffsets, t); }
+                if (rail.span == LoftRail::Span::depth) { d += 2 * cubicValue(rail.halfSpanOffsets, t); }
                 return thickness ? 2 * thickness * (w + d - 2 * thickness) : w * d;
             });
         } else {
@@ -3079,13 +3116,13 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (guide && sectionCount != 2) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use exactly two loft sections for a guide rail.", MCG_INPUT_PROFILE);
         }
-        if (opposite && (hasPolygons || hasRounded || hasRectangles)) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use two circles for paired guides, or draw one guide spline.", MCG_INPUT_PATH);
+        if (opposite && (hasPolygons || hasRounded || (hasRectangles && hasCircles))) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use two circles or two sharp rectangles for paired guides.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame); }
         if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out, guide, guideFrame); }
-        if (hasRectangles) { return loftRectangularBody(stations, thickness, seed, out, guide, guideFrame); }
+        if (hasRectangles) { return loftRectangularBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         const auto &first = stations.front(), &last = stations.back();
         const auto startKey = loftCapKey(seed, first);
         const auto endKey = loftCapKey(seed, last);
@@ -3113,7 +3150,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             LoftRail rail{};
             if (guide) {
                 const auto checked = opposite
-                    ? readPairedLoftRails(*guide, *opposite, guideFrame, start, end, a, b, thickness, rail)
+                    ? readPairedLoftRails(*guide, *opposite, guideFrame, gp_Vec(direction), {start.Location(), a},
+                                          {end.Location(), b}, thickness, rail)
                     : readLoftRail(*guide, guideFrame, start, end, a, b, rail);
                 if (checked.code != MCG_OK) { return checked; }
             }
