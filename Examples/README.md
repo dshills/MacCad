@@ -970,4 +970,14 @@ Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diamete
 
 Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm** to **35.5 mm** long. The outer windows stay tangential. Edit **Air screen** and inspect punch 2 in **Blank Layout** to see its **22.5°** rotation.
 
+### 79 Alcor Vent Panel
+
+[Editable assembly](79%20Alcor%20Vent%20Panel.maccad) · [Turn a slot or window](../docs/solid-modeling.md#turn-a-slot-or-window)
+
+| 20° | 60° |
+| --- | --- |
+| [![Blue folded vent panel with shallow angled windows](screenshots/79-alcor-compact.png)](screenshots/79-alcor-compact.png) | [![Steeper herringbone window pattern over copper fins](screenshots/79-alcor-open.png)](screenshots/79-alcor-open.png) |
+
+Change `vent_angle` from **20°** to **60°**. The 25 windows alternate between **+60°** and **−60°**. The ten side slots turn by half the parameter value. Inspect **Vent panel → Blank Layout** to check the directions on the developed sheet.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

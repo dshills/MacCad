@@ -29,7 +29,7 @@ struct SheetMetalDraft: Equatable {
         var alongPitch, acrossPitch, rowOffset: String
         var circular, rotateCopies: Bool
         var instances: Int
-        var centerAlong, centerAcross, sweep: String
+        var centerAlong, centerAcross, sweep, rotation: String
         var count: Int { circular ? instances : columns * rows }
         var patternLabel: String {
             if circular { return "Ring \(instances)" }
@@ -45,6 +45,7 @@ struct SheetMetalDraft: Equatable {
             kind = source.kind
             circular = source.ring != nil
             rotateCopies = source.ring?.rotateCopies == true
+            rotation = Dimensions.formatAngle(source.rotation)
             instances = source.ring?.count ?? 4
             sweep = Dimensions.formatAngle((source.ring?.sweep ?? 360) * .pi / 180)
             centerAlong = source.ring.map { Dimensions.format($0.centerAlong, unit: unit) } ?? ""
@@ -104,6 +105,8 @@ struct SheetMetalDraft: Equatable {
             switch expression.field {
             case .punchAlongPitch(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].alongPitch = text }
+            case .punchRotation(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].rotation = text }
             case .punchSweep(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].sweep = text }
             case .punchCenterAlong(let id):
@@ -214,7 +217,8 @@ struct SheetMetalDraft: Equatable {
                 windowLength: p.kind == .window
                     ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
                 windowWidth: p.kind == .window
-                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring)
+                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring,
+                rotationDegrees: p.kind == .round ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees))
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii, bendKFactors: factors), expressions)
@@ -312,14 +316,14 @@ struct SheetMetalEditor: View {
             Text("Holes, Slots and Windows").font(.headline)
             Text("Measure along each straight run from its start, and across the sheet from Y = 0. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, overall length along the run and width across the sheet.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Turn either shape about its center with a signed angle or parameter.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
                     Text("#").frame(width: 22)
                     Text("Run").frame(width: 66)
                     Text("Shape").frame(width: 125)
-                    ForEach(["Along", "Across", "Diameter", "Span / Length", "Width"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
+                    ForEach(["Along", "Across", "Diameter", "Span / Length", "Width", "Turn (°)"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
                     Text("Pattern").frame(width: 74)
                     Spacer().frame(width: 24)
                 }.font(.caption)
@@ -353,6 +357,11 @@ struct SheetMetalEditor: View {
                                         }
                                         Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                     }
+                                    if punch.kind == .round {
+                                        Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
+                                    } else {
+                                        entry("Punch rotation", $punch.rotation)
+                                    }
                                     Button(punch.patternLabel) {
                                         patternID = patternID == punch.id ? nil : punch.id
                                     }.frame(width: 74).accessibilityLabel("Punch \(number) pattern")
@@ -384,7 +393,7 @@ struct SheetMetalEditor: View {
                 Spacer()
                 Button("Done") { showsPunches = false }
             }
-        }.padding(16).frame(width: 782)
+        }.padding(16).frame(width: 850)
     }
 
     private func patternEditor(_ punch: Binding<SheetMetalDraft.Punch>, number: Int) -> some View {
@@ -574,8 +583,9 @@ extension SheetMetalParameters {
                 let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: diameter,
                                 kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance,
                                 windowLength: kind == .window ? previous?.windowLength : nil,
-                                windowWidth: kind == .window ? previous?.windowWidth : nil)
-                let x = margin + cut.halfSpan.x, y = margin + cut.halfSpan.y
+                                windowWidth: kind == .window ? previous?.windowWidth : nil,
+                                rotationDegrees: kind == .round ? 0 : previous?.degrees.truncatingRemainder(dividingBy: 360) ?? 0)
+                let x = margin + cut.axisSpan.x, y = margin + cut.axisSpan.y
                 if point.x >= x && point.x <= length - x && point.y >= y && point.y <= width - y &&
                     existing.allSatisfy({ cut.edgeGap(to: $0) >= 0.01 }) { return cut }
             }

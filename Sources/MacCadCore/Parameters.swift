@@ -636,6 +636,7 @@ extension Feature.Parameters {
                     fields += [(.punchCenterAlong(punch.id), .length), (.punchCenterAcross(punch.id), .length),
                                (.punchSweep(punch.id), .angle)]
                 }
+                if punch.kind != .round { fields.append((.punchRotation(punch.id), .angle)) }
                 if punch.grid?.alongPitch != nil { fields.append((.punchAlongPitch(punch.id), .length)) }
                 if punch.grid?.rowOffset != nil { fields.append((.punchRowOffset(punch.id), .length)) }
                 if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
@@ -864,7 +865,7 @@ extension Feature.Parameters {
                                                      centerAcross: value(.punchCenterAcross(punch.id), ring.centerAcross),
                                                      sweepDegrees: values[.punchSweep(punch.id)].map { $0 * (180 / .pi) } ?? ring.sweep,
                                                      rotateCopies: ring.rotateCopies == true)
-                                           })
+                                           }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees)
             }
             let factors = p.bendKFactors.enumerated().map { i, factor in
                 factor.map { value(.sheetBendKFactor(i), $0) }

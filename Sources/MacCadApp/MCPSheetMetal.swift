@@ -16,10 +16,10 @@ extension MacCadMCP {
                          limit: SheetMetalParameters.maxBends)
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
                             "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension,
-                            "kind": punchKind, "centerDistance": sheetDimension,
+                            "kind": punchKind, "centerDistance": sheetDimension, "rotationDegrees": sheetDimension,
                             "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Set degrees, insideRadius or kFactor per bend. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Edit a pattern by seedID. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Set degrees, insideRadius or kFactor per bend. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
                      "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -65,7 +65,7 @@ extension MacCadMCP {
                 row["windowLength"] = length
                 row["windowWidth"] = width
             }
-            if punch.rotation != 0 { row["rotationDegrees"] = punch.rotation * 180 / .pi }
+            if punch.degrees != 0 { row["rotationDegrees"] = punch.degrees }
             if let span = punch.centerDistance { row["centerDistance"] = span }
             if let pattern = ring, let seedID {
                 row["seedID"] = seedID.description
@@ -162,7 +162,7 @@ extension MacCadMCP {
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
-            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "windowLength", "windowWidth", "grid", "ring"]) == ["run", "along", "across", "diameter"] else {
+            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "rotationDegrees", "windowLength", "windowWidth", "grid", "ring"]) == ["run", "along", "across", "diameter"] else {
                 throw MCPFailure("Each punch needs run, along, across and diameter.")
             }
             let id = CADID()
@@ -173,13 +173,16 @@ extension MacCadMCP {
             let grid = try item["grid"].flatMap { raw in
                 try punchGrid(raw, id: id) { try dimension($0, $1) }
             }
+            let kind: SheetMetalParameters.Punch.Kind = try Arguments(values: item).optional("kind") ?? .round
+            guard kind != .round || item["rotationDegrees"] == nil else { throw MCPFailure("Round punches have no rotation.") }
             return try .init(id: id, run: Arguments(values: item).required("run"),
                              along: dimension(item["along"], .punchAlong(id)), across: dimension(item["across"], .punchAcross(id)),
                              diameter: dimension(item["diameter"], .punchDiameter(id)),
-                             kind: Arguments(values: item).optional("kind") ?? .round,
+                             kind: kind,
                              centerDistance: item["centerDistance"].map { try dimension($0, .punchSpan(id)) },
                              windowLength: item["windowLength"].map { try dimension($0, .punchLength(id)) },
-                             windowWidth: item["windowWidth"].map { try dimension($0, .punchWidth(id)) }, grid: grid, ring: ring)
+                             windowWidth: item["windowWidth"].map { try dimension($0, .punchWidth(id)) }, grid: grid, ring: ring,
+                             rotationDegrees: item["rotationDegrees"].map { try dimension($0, .punchRotation(id), .angle) } ?? 0)
         }
         let sheet = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
@@ -270,7 +273,7 @@ extension MacCadMCP {
                     guard row.values.count == 2 else { throw MCPFailure("Remove a punch with just action and id.") }
                     punches.remove(at: i)
                     let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID),
-                                                                .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID),
+                                                                .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID), .punchRotation(punchID),
                                                                 .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID),
                                                                 .punchCenterAlong(punchID), .punchCenterAcross(punchID), .punchSweep(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
@@ -301,6 +304,14 @@ extension MacCadMCP {
             } else {
                 span = try dimension(row.values["centerDistance"], .punchSpan(punchID), prior?.centerDistance)
             }
+            let rotation: Double
+            if kind == .round {
+                guard row.values["rotationDegrees"] == nil else { throw MCPFailure("Round punches have no rotation.") }
+                expressions.removeAll { $0.field == .punchRotation(punchID) }
+                rotation = 0
+            } else {
+                rotation = try dimension(row.values["rotationDegrees"], .punchRotation(punchID), prior?.degrees ?? 0, .angle)
+            }
             var grid = prior?.grid, ring = prior?.ring
             if row.values["grid"] != nil || row.values["ring"] != nil {
                 guard row.values["grid"] == nil || row.values["ring"] == nil else { throw MCPFailure("Choose a grid or a ring.") }
@@ -320,7 +331,7 @@ extension MacCadMCP {
                 along: dimension(row.values["along"], .punchAlong(punchID), prior?.along),
                 across: dimension(row.values["across"], .punchAcross(punchID), prior?.across),
                 diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter), kind: kind,
-                centerDistance: span, windowLength: length, windowWidth: width, grid: grid, ring: ring)
+                centerDistance: span, windowLength: length, windowWidth: width, grid: grid, ring: ring, rotationDegrees: rotation)
             if let i = punches.firstIndex(where: { $0.id == punchID }) { punches[i] = punch }
             else { punches.append(punch) }
         }

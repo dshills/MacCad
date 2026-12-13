@@ -1110,6 +1110,8 @@ This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Def
 
 `maccad_get_sheet_metal` returns each opening with its own ID and flat center. Grid members include `seedID` and one-based `column` and `row`. The first also includes the evaluated `grid`. For edits, pass the seed ID as `id`. Omit `grid` to keep its values and formulas. To resize, replace the whole grid including its pitches. Use `{"columns":1,"rows":1}` to keep just the first opening, or remove the seed to delete all members.
 
+Set `rotationDegrees` on a slot or window to [turn it](solid-modeling.md#turn-a-slot-or-window) about its center. Use a signed number from −360 to 360 or an angle expression. This is independent of the ring sweep. When editing a seed, omitted rotation keeps the formula. Set it to zero to remove the turn. Changing the kind to `round` drops the angle and its formula.
+
 For a [circular pattern](solid-modeling.md#repeat-a-punch-in-a-ring), provide `ring` in place of `grid`. The count includes the seed. The following punch makes the outer row on [Selene](../Examples/README.md#67-selene-fan-guard) with `outer_radius` set to 55 mm.
 
 ```json

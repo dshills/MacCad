@@ -340,6 +340,38 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(saved, flat)
     }
 
+    func testPunchTurnsProjectCornersOntoSheetEdgesAndCombineWithPatternTurns() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        func sheet(_ punches: [Punch]) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 80, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [80, 12],
+                                     bendDegrees: [90], punches: punches)
+        }
+        func window(_ y: Double, _ angle: Double) -> Punch {
+            Punch(run: 1, along: 20, across: y, diameter: 2, kind: .window,
+                  windowLength: 14, windowWidth: 6, rotationDegrees: angle)
+        }
+        let margin = 8 / sqrt(2.0) + 1.01
+        XCTAssertNoThrow(try sheet([window(margin + 0.001, 45)]))
+        XCTAssertThrowsError(try sheet([window(margin - 0.001, 45)]))
+        XCTAssertThrowsError(try sheet([window(20, 361)]))
+        let grid = Punch(run: 1, along: 16, across: 16, diameter: 3, kind: .slotAcross, centerDistance: 16,
+                         grid: .init(columns: 2, rows: 1, alongPitch: 8), rotationDegrees: -30)
+        let pair = try sheet([grid]).cutouts
+        XCTAssertEqual(pair.map(\.degrees), [-30, -30])
+        XCTAssertEqual(pair[0].edgeGap(to: pair[1]), 8 * cos(.pi / 6) - 3, accuracy: 1e-9)
+        let seed = Punch(run: 1, along: 60, across: 40, diameter: 4, kind: .slotAlong, centerDistance: 12,
+                         ring: .init(count: 4, centerAlong: 40, centerAcross: 40, rotateCopies: true), rotationDegrees: -15)
+        let source = try sheet([seed])
+        XCTAssertEqual(source.cutouts.map(\.degrees), [-15, 75, 165, 255])
+        var draft = SheetMetalDraft(source, unit: .inch)
+        draft.punches[0].rotation = "30"
+        let updated = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(updated.cutouts[1].degrees, 120, accuracy: 1e-8)
+        draft.punches[0].kind = .round
+        let round = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertTrue(round.cutouts.allSatisfy { $0.degrees == 0 })
+    }
+
     func testSignedPunchArcsIncludeEndpointsAndKeepFullRingIdentity() throws {
         let seed = CADID()
         func arc(_ degrees: Double) throws -> SheetMetalParameters {

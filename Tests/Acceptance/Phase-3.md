@@ -4073,3 +4073,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Rotating sheet punch patterns
 
 - Open a copy of [Dorado](../../Examples/README.md#78-dorado-rotor-screen). Check the inner ring's positive sweep and outer ring's clockwise sweep. Increase `vent_span` from 12 to 30 mm. Confirm 41 unique punch IDs, 112 DXF arcs, 5 circles and 34 SVG rotations after reopening.
+
+## Formula-driven sheet punch angles
+
+- On a copy of [Alcor](../../Examples/README.md#79-alcor-vent-panel), set `vent_angle` to 60°. Check the alternating signed window angles and ten side slots at 30°. The part volume and all 39 punch IDs remain unchanged. Check DXF, SVG, interference and saved formulas after reopening.

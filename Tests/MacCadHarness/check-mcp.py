@@ -1879,11 +1879,27 @@ def check_punch_grids(client, scratch):
         assert [item["id"] for item in arc[:3]] == [item["id"] for item in ring[:3]]
         assert math.dist((arc[1]["along"], arc[1]["across"]), xy) < 1e-7
         assert math.dist((arc[2]["along"], arc[2]["across"]), (21, 22)) < 1e-7
+    for turn in (361, "span", -361):
+        change(dict(ref, rotationDegrees=turn), "failed")
+    change(dict(ref, rotationDegrees="travel / 6"))
+    assert all(math.isclose(row["rotationDegrees"], -30 - 90*i) for i, row in enumerate(table()[:3]))
     change(dict(ref, grid=dict(columns=2, rows=1, alongPitch=12)))
+    assert all(math.isclose(row["rotationDegrees"], -30) for row in table()[:2])
+    sweep(90)
+    assert all(math.isclose(row["rotationDegrees"], 15) for row in table()[:2])
     manifest = json.dumps(call("get_model")["manifest"])
     assert "punchCenter" not in manifest and "punchSweep" not in manifest
     assert table()[0]["id"] == key and len(table()) == 3
-    call("save_document", path=str(scratch / "Grid edits.maccad"))
+    path = str(scratch / "Grid edits.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    assert math.isclose(table()[1]["rotationDegrees"], 15)
+    change(dict(ref, kind="round"))
+    assert "punchRotation" not in json.dumps(call("get_model")["manifest"])
+    assert "rotationDegrees" not in table()[0]
+    change(dict(ref, rotationDegrees=10), "failed")
+    call("save_document")
     call("close_document")
 
 

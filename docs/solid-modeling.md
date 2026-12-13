@@ -502,6 +502,14 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
+### Turn a slot or window
+
+In **Sheet Metal → Punches…**, set **Turn (°)** to a signed angle between −360° and 360° or enter an angle parameter. The opening turns about its center, starting from the selected slot direction or the window's length along the run. Positive angles turn from Along toward Across on the blank. Round holes have no direction.
+
+Grid copies keep the same angle. For a ring, use **Rotate copies** to add the angular step to the starting angle. Inspect a copy in **Blank Layout** to see its total turn. The same cutting outline appears in the folded part, blank, DXF and SVG.
+
+In [Alcor](../Examples/README.md#79-alcor-vent-panel), five rows of windows alternate between `vent_angle` and `-vent_angle`. Set the parameter to 60°. The side slots turn 30° from their starting **Slot across** direction because they use `vent_angle / 2`.
+
 ### Repeat a punch in a grid
 
 Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Position the first opening. Click **Repeat…** in that row and choose **Grid**. For an existing pattern the button shows its column and row counts.
