@@ -3145,6 +3145,35 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, baseline)
     }
 
+    func testParallelCylinderTangenciesAtRotatedGripPositions() async throws {
+        let center = Point2(66, 48)
+        let hub = try await geometry.extrude(.circleDraft(center, radius: 20), frame: SketchFrame(.xy), start: 34, distance: 13)
+        let fixed = try XCTUnwrap(hub.first?.solid)
+        func grip(_ offset: Double, z: Double = 34) async throws -> Solid {
+            let rib = try await geometry.extrude(.circleDraft(Point2(87.5 + offset, 48), radius: 1.5),
+                                                 frame: SketchFrame(.xy), start: z, distance: 13)
+            return try XCTUnwrap(rib.first?.solid)
+        }
+        let seed = try await grip(0)
+        for i in [3, 6, 12, 15, 21, 24, 30, 33] {
+            let rib = try await geometry.rotate(seed, origin: SIMD3(66, 48, 0), normal: SIMD3(0, 0, 1),
+                                                angle: Double(i) * .pi / 18)
+            let volume = try await geometry.overlapVolume(between: fixed, and: rib)
+            XCTAssertEqual(volume, 0)
+            let clearance = try await geometry.clearance(between: rib, and: fixed)
+            XCTAssertEqual(clearance.distance, 0, accuracy: 1e-8)
+            XCTAssertEqual(clearance.overlapVolume, 0)
+            XCTAssertLessThan(simd_distance(clearance.firstPoint, clearance.secondPoint), 1e-7)
+        }
+        let recessed = try await grip(-0.02)
+        let overlap = try await geometry.overlapVolume(between: fixed, and: recessed)
+        XCTAssertGreaterThan(overlap, 0)
+        let separated = try await grip(0.3, z: 47.4)
+        let gap = try await geometry.clearance(between: fixed, and: separated)
+        XCTAssertEqual(gap.distance, 0.5, accuracy: 1e-7)
+        XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), 0.5, accuracy: 1e-7)
+    }
+
     func testClearanceDistinguishesGapContactAndInterferenceWithoutChangingOperands() async throws {
         let stock = try await geometry.box(width: 4, depth: 2, height: 3)
         let first = try await geometry.transform(stock, by: .init(translation: SIMD3(99_900, -200, 10)))

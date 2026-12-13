@@ -11264,6 +11264,60 @@ MCGStatus mcg_split_body(const MCGShape *target, MCGPoint origin, MCGPoint norma
 }
 
 namespace {
+// OCCT's common operation can warn on coincident lines of contact.
+// Only use this shortcut for a complete right cylinder with two disk caps.
+struct RoundStock {
+    gp_Pnt start;
+    gp_Dir axis;
+    double length, radius;
+};
+
+std::optional<RoundStock> rightCylinderStock(const TopoDS_Shape &shape) {
+    std::optional<RoundStock> stock;
+    gp_Dir normals[2];
+    int caps = 0;
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+        const auto &face = TopoDS::Face(it.Current());
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Plane && caps < 2) {
+            if (shapeCount(face, TopAbs_WIRE) != 1 || shapeCount(face, TopAbs_EDGE) != 1) { return std::nullopt; }
+            normals[caps++] = surface.Plane().Axis().Direction();
+        } else if (surface.GetType() == GeomAbs_Cylinder && !stock) {
+            if (std::abs(surface.LastUParameter() - surface.FirstUParameter() - 2 * kPi) > 1e-12) { return std::nullopt; }
+            const auto cylinder = surface.Cylinder();
+            const auto axis = cylinder.Axis().Direction();
+            const auto start = cylinder.Location().Translated(gp_Vec(axis) * surface.FirstVParameter());
+            stock = RoundStock{start, axis, surface.LastVParameter() - surface.FirstVParameter(), cylinder.Radius()};
+        } else { return std::nullopt; }
+    }
+    if (!stock || caps != 2 || !(stock->length > 0) || !normals[0].IsParallel(stock->axis, 1e-14)
+        || !normals[1].IsParallel(stock->axis, 1e-14)) { return std::nullopt; }
+    return stock;
+}
+
+std::optional<MCGClearance> externalCylinderGap(const TopoDS_Shape &first, const TopoDS_Shape &second) {
+    const auto a = rightCylinderStock(first);
+    if (!a) { return std::nullopt; }
+    const auto b = rightCylinderStock(second);
+    if (!b || !a->axis.IsParallel(b->axis, 1e-14)) { return std::nullopt; }
+    const gp_Vec axis(a->axis), delta(a->start, b->start);
+    const double start = delta.Dot(axis), end = start + b->length * a->axis.Dot(b->axis);
+    const auto radial = delta - axis * start;
+    const double separation = radial.Magnitude(), radii = a->radius + b->radius;
+    // Allow arithmetic roundoff from rotating an exactly tangent pattern.
+    // Any resolvable radial penetration still needs the solid intersection.
+    const double roundoff = 16 * std::numeric_limits<double>::epsilon()
+        * std::max({radii, a->start.XYZ().Modulus(), b->start.XYZ().Modulus()});
+    if (!(separation > 0 && separation >= radii - roundoff)) { return std::nullopt; }
+    const auto direction = radial / separation;
+    const double low = std::min(start, end), high = std::max(start, end);
+    const double z = std::clamp(low, 0.0, a->length);
+    const auto p = a->start.Translated(axis * z + direction * a->radius);
+    const auto q = b->start.Translated(axis * (std::clamp(z, low, high) - start) - direction * b->radius);
+    const double gap = p.Distance(q);
+    return MCGClearance{gap <= Precision::Confusion() ? 0 : gap, 0, toPoint(p), toPoint(q)};
+}
+
 bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, double &distance, gp_Pnt &a, gp_Pnt &b) {
     const BRepExtrema_DistShapeShape extrema(left, right, Precision::Confusion());
     if (!extrema.IsDone() || extrema.InnerSolution() || extrema.NbSolution() < 1) { return false; }
@@ -11285,6 +11339,10 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
         MCGProperties a{}, b{};
         if (const auto check = oneValidSolid(first->solid, a); check.code != MCG_OK) { return check; }
         if (const auto check = oneValidSolid(second->solid, b); check.code != MCG_OK) { return check; }
+        if (const auto gap = externalCylinderGap(first->solid, second->solid)) {
+            *out = *gap;
+            return status();
+        }
         const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
         const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
         const auto center = roundedCenter(lo, hi);
@@ -11426,6 +11484,7 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
         if (a.maximum.x <= b.minimum.x || b.maximum.x <= a.minimum.x
             || a.maximum.y <= b.minimum.y || b.maximum.y <= a.minimum.y
             || a.maximum.z <= b.minimum.z || b.maximum.z <= a.minimum.z) { return status(); }
+        if (externalCylinderGap(first->solid, second->solid)) { return status(); }
 
         const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
         const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
