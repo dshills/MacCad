@@ -568,7 +568,13 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 2. On XZ, draw a single cubic spline from (6, 0) to (6, 30) with control points (18, 10) and (18, 20). Finish the sketch. Construction geometry can remain.
 3. Choose **Model → Loft**. Pick the two circles for the sections and the spline sketch for **Guide Rail**. Turn on **Hollow Loft** with a 1 mm wall for a curved duct. At mid-height the center shifts 9 mm to the right. Edit the spline controls to change that bend.
 
-This option uses two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+For a round loft, use two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+
+### Guide a rectangular loft
+
+Use a single cubic spline to route a duct between two aligned rectangles with sharp corners. The spline can run in either direction. Connect corresponding corners or the same fraction along corresponding edges, such as both right edge midpoints. Keep the two controls in order strictly between the section planes. The rectangles stay parallel and their dimensions change linearly with the spline parameter. **Hollow Loft** measures the inset in each section plane.
+
+To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
 
 ### Straight transitions and hollow sections
 

@@ -632,4 +632,14 @@ On the folded original, edit **Vent bridge** and open **Blank Layout…**. Selec
 
 On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-sheet). Make the top center vent 4 mm larger than the others. When the shared diameter increases to 9 mm, only that vent reaches 13 mm.
 
+### 49 Antares Air Manifold
+
+[Editable manifold](49%20Antares%20Air%20Manifold.maccad) · [Rectangular guide rail](../docs/solid-modeling.md#guide-a-rectangular-loft) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Original · 40 mm bow | Compact · 16 mm bow |
+| --- | --- |
+| [![Five copper and blue ducts curve in alternating directions](screenshots/49-antares-wide.png)](screenshots/49-antares-wide.png) | [![The same ducts tucked between the mounting flanges](screenshots/49-antares-compact.png)](screenshots/49-antares-compact.png) |
+
+On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 mm. Preview and apply. The five ducts draw inward while the ports stay seated. Take an XY section at Z = 42 mm. The centers move from 30 to 12 mm on either side of X = 0. Each duct keeps its 1.5 mm walls and 75 mm² of material at that section.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

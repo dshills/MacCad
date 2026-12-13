@@ -4875,6 +4875,18 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(duct["volumeMM3"], math.pi * 11 * 30, abs_tol=1e-4), duct
     assert math.isclose(duct["maximumMM"][0], 15, abs_tol=1e-4), duct
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    for section in steps[:2]:
+        args = section["arguments"]
+        args.pop("radius")
+        args.update(shape="rectangle", width=12, height=8, origin=[-6, -4])
+    # Reverse the spline to verify the profile order and rail direction are independent.
+    steps[2]["arguments"]["entities"][0].update(start=[6, 30], control1=[18, 20], control2=[18, 10], end=[6, 0])
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (curved,) = proof["bodies"]
+    assert math.isclose(curved["volumeMM3"], 36 * 30, abs_tol=1e-4)
+    assert math.isclose(curved["maximumMM"][0], 15, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
     sketch = client.call("create_sketch", document=document, revision=0, shape="rectangle", plane="XY", width=20, height=14)
     blank = client.call("extrude", document=document, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
     (stock,) = blank["bodies"]

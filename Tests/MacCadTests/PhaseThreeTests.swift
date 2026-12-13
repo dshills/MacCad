@@ -10001,6 +10001,53 @@ final class PhaseThreeTests: XCTestCase {
         })
     }
 
+    @MainActor func testRectangularGuideRailTapersCurvedWallsAndRetainsHollowSectionOnReversal() async throws {
+        let history = makeHistory()
+        let start = try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), name: "Inlet")
+        let end = try Feature.rectSketch(Point2(-4, -3), Point2(4, 3), offset: 30, name: "Outlet")
+        let spline = SketchEntity(.spline(start: Point2(6, 0), control1: Point2(52.0 / 3, 5),
+                                           control2: Point2(50.0 / 3, 25), end: Point2(4, 30)))
+        let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [start.id, end.id]
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append([start, end, rail, loft], to: history)
+        let original = try firstBody(in: history)
+        // Integrate (12 - 4t)(8 - 2t) against dz/dt = 15 + 90t(1 - t).
+        assertSolid(original.scene.properties, volume: 2116, volumeAccuracy: 1e-4)
+        let outer = Set(original.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Curved rectangular duct.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertEqual(duct.id, original.id)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        assertSolid(duct.scene.properties, volume: 900, volumeAccuracy: 1e-4)
+        let surface = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(surface)
+        XCTAssertEqual(cut.area, 30, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(cut.perimeter), 60, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+    }
+
+    func testRectangularGuideRailRejectsInteriorAndOppositeSideEndpoints() async throws {
+        let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
+        let sections = [(CADID(), rectangle, SketchFrame(.xy)),
+                        (CADID(), rectangle, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        let service = geometry
+        for (start, end) in [(3.0, 3.0), (6.0, -6.0)] {
+            let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(start, 0), control1: Point2(12, 10),
+                                                                   control2: Point2(12, 20), end: Point2(end, 30)))])
+            try await expectGeometryFailure("Accepted a detached or twisted rectangle rail.") {
+                _ = try await service.loft(sections, id: CADID(), rail: (rail, SketchFrame(.xz)))
+            } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+        }
+    }
+
     @MainActor func testGuideRailLoftFollowsSplineAndReplaysThroughReversal() async throws {
         let history = makeHistory()
         let start = Feature.sketch(.circleDraft(radius: 6))
