@@ -671,6 +671,22 @@ For [paired guides across two to eight sections](solid-modeling.md#carry-two-gui
 
 On [Pollux](../Examples/README.md#99-pollux-flow-cell), the **Feed** loft uses the four sketch IDs for **Feed inlet**, **Feed lower throat**, **Feed upper throat** and **Feed outlet** in that order. Both splines belong to **Feed guide pair**. The wall is 2 mm. Set `swell` to 12 mm with `maccad_set_parameters` and check **Feed** and **Return** in `maccad_measure_section` at Z = 48 mm. Each contributes 307.876 mm² of wall area.
 
+### Edit an existing loft
+
+Use `maccad_edit_loft` with the current `document`, `revision` and Loft `featureID`. Omitted settings stay in place. Choose sketches earlier in the history. The edit preserves the feature, target version, mode and output identity, then rebuilds dependent features.
+
+- Use `sections` for the entire new sequence of two to eight distinct sketch IDs.
+- Pass `guideRail` for a new sketch containing one or two guides, or `removeGuide: true` to remove the existing guide.
+- Set `wallThickness` in millimeters or supply a length expression such as `"wall + 0.5 mm"`. The creation tool accepts the same forms. Use `solid: true` to remove the wall and its binding.
+
+Try [straightening one passage on Pollux](../Examples/README.md#straighten-one-pollux-passage). Get the three feature IDs from `maccad_get_model` and substitute them into this plan step.
+
+```json
+{"command":"maccad_edit_loft","arguments":{"featureID":"<Feed duct>","sections":["<Feed inlet>","<Feed outlet>"],"removeGuide":true}}
+```
+
+When calling the tool directly, it starts a preview. Poll `maccad_plan_status` until ready, then inspect `results[0]` for the new sections, mode, solid flag, guide and thickness. Apply with `maccad_apply_plan` or discard with `maccad_cancel_plan`. After applying, measure a Z section at 48 mm. The orange wall area is 222.832 mm². The blue wall area stays 67.544 mm².
+
 Call `maccad_shell` with the document, revision and the following fields to offset inward from one planar opening. Get the opening reference from `maccad_get_topology`. For an extrusion you can replace `reference` with `"cap":"end"`. The default `enclosure` method allows a separate `floorThickness`. The `offset` method uses the same thickness throughout. Set `method: "outward"` to grow walls away from the original solid and preserve the cavity. Both uniform methods accept multiple openings and wall formulas.
 
 ```json

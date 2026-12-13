@@ -1186,4 +1186,12 @@ Switch to **Top** and set **Parameters → bank** to **30°**. Watch the 49 cent
 
 Change **Parameters → swell** from **−5 mm** to **12 mm**. The orange and blue passages widen while their rectangular ports stay fixed. Section at **Z = 48 mm**. The outside diameter of each passage grows from **12.75 to 51 mm** with a constant 2 mm wall at that plane.
 
+### Straighten one Pollux passage
+
+[Editable flow cell](99%20Pollux%20Flow%20Cell.maccad) · [Edit an existing loft through MCP](../docs/mcp.md#edit-an-existing-loft)
+
+[![Straight orange duct beside the curved blue passage](screenshots/99-pollux-bypass.png)](screenshots/99-pollux-bypass.png)
+
+On a fresh copy, edit **Feed duct**. Remove the guide and keep only **Feed inlet** and **Feed outlet** as sections. Keep the 2 mm wall. The orange duct straightens and the blue return keeps its narrow throat.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

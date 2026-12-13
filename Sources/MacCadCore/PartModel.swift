@@ -2799,7 +2799,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (section, path, target)
     }
 
-    func validatedLoftInputs() throws -> (profiles: [CADID], target: BodyVersion?, rail: CADID?) {
+    public func validatedLoftInputs() throws -> (profiles: [CADID], target: BodyVersion?, rail: CADID?) {
         let target: BodyVersion?
         if case .loftOnBody = parameters {
             guard case .target(let version)? = inputs.first else {

@@ -102,7 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
-            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
+            "maccad_edit_loft", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
@@ -237,6 +237,7 @@ def check(client, scratch):
     check_curved_sketch_region(client, scratch)
     check_sketch_dxf(client, scratch)
     check_guided_loft_and_shell(client, scratch)
+    check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
     check_component_insertion(client, scratch)
@@ -5547,6 +5548,85 @@ def check_saved_view(client, model, path):
     assert not removed["views"]
     client.call("save_document", document=document)
     client.call("close_document", document=document)
+
+
+def check_edit_loft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def params(t):
+        return [dict(name="wall", kind="length", formula=dict(text=f"{t} mm", lengthUnit="mm"))]
+
+    edit("set_parameters", parameters=params(1))
+    steps = [{"command": "maccad_create_sketch", "as": key,
+              "arguments": dict(plane="XY", shape="circle", radius=6, offset=z, origin=[x, 0])}
+             for key, x, z in [("a", 0, 0), ("middle", 9, 15), ("b", 0, 30)]]
+    steps += [{"command": "maccad_create_sketch_geometry", "as": "path", "arguments": dict(plane="XZ", entities=[
+                  dict(id="s", type="spline", start=[6, 0], control1=[18, 10], control2=[18, 20], end=[6, 30])])},
+              {"command": "maccad_loft", "as": "duct", "arguments": dict(sections=["$a", "$b"], wallThickness="wall")},
+              {"command": "maccad_body_pattern", "arguments": dict(target="$duct.bodyID", plane="XY",
+                  pattern=dict(type="rectangular", columns=2, rows=1, columnSpacing=40))}]
+    plan = preview("preview_plan", steps=steps)
+    saved = call("apply_plan", planId=plan["planId"])
+    a, middle, b, path, duct = [item["featureID"] for item in plan["results"][:5]]
+    ids = [body["id"] for body in saved["bodies"]]
+    assert len(ids) == 2 and math.isclose(saved["bodies"][0]["volumeMM3"], 330 * math.pi)
+    original = call("get_model")["manifest"]
+    for fields in [dict(removeGuide=True, guideRail=path), dict(wallThickness=2, solid=True),
+                   dict(guideRail=a), dict(wallThickness="wall + 15 mm"), dict(sections=[a, path])]:
+        preview("edit_loft", "failed", featureID=duct, **fields)
+        assert call("get_model")["manifest"] == original
+    candidate = preview("edit_loft", featureID=duct, sections=[a, middle, b], guideRail=path)
+    result = candidate["results"][0]
+    assert result["sections"] == [a, middle, b] and result["guideRail"] == path
+    assert result["mode"] == "newBody" and result["wallThickness"] == 1 and not result["solid"]
+    assert call("get_model")["manifest"] == original
+    call("apply_plan", planId=candidate["planId"])
+    changed = edit("set_parameters", parameters=params(2))
+    assert [body["id"] for body in changed["bodies"]] == ids
+    assert math.isclose(changed["bodies"][0]["maximumMM"][0], 15, abs_tol=1e-4)
+    assert all(math.isclose(body["volumeMM3"], 600 * math.pi, abs_tol=1e-4) for body in changed["bodies"])
+    candidate = preview("edit_loft", featureID=duct, sections=[b, a], solid=True, removeGuide=True)
+    solid = call("apply_plan", planId=candidate["planId"])
+    assert [body["id"] for body in solid["bodies"]] == ids
+    assert all(math.isclose(body["volumeMM3"], 1080 * math.pi) for body in solid["bodies"])
+    assert edit("history", action="undo")["bodies"] == changed["bodies"]
+    file = str(scratch / "Edited duct.maccad")
+    call("save_document", path=file)
+    call("close_document")
+    reopened = client.call("open_document", path=file)
+    assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
+    # The active version now belongs to the loft. Editing must retain the earlier stock version.
+    for mode, height in [("join", 2), ("cut", -4)]:
+        doc = client.call("new_document")["id"]
+        steps = [{"command": "maccad_create_sketch", "as": "base",
+                  "arguments": dict(plane="XY", shape="rectangle", origin=[-15, -15], width=30, height=30)},
+                 {"command": "maccad_extrude", "as": "stock", "arguments": dict(sketch="$base", distance=10)}]
+        steps += [{"command": "maccad_create_sketch", "as": key,
+                   "arguments": dict(plane="XY", shape="circle", radius=6, offset=z)}
+                  for key, z in [("a", 6), ("b", 12)]]
+        steps += [{"command": "maccad_loft", "as": "tool",
+                   "arguments": dict(sections=["$a", "$b"], mode=mode, target="$stock.bodyID")},
+                  {"command": "maccad_edit_loft", "arguments": dict(featureID="$tool", wallThickness=2)}]
+        plan = preview("preview_plan", steps=steps)
+        stock, original, edited = (plan["results"][i] for i in [1, 4, 5])
+        assert original["featureID"] == edited["featureID"] and edited["mode"] == mode
+        assert edited["targetVersions"] == [dict(bodyID=stock["bodyID"], featureID=stock["featureID"])]
+        assert edited["bodies"][0]["id"] == stock["bodyID"]
+        assert math.isclose(edited["bodies"][0]["volumeMM3"], 9000 + height * math.pi * 20, abs_tol=1e-4)
+        call("cancel_plan", planId=plan["planId"])
+        call("close_document")
 
 
 def check_guided_loft_and_shell(client, scratch):

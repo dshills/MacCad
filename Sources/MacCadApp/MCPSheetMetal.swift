@@ -8,32 +8,21 @@ extension MacCadMCP {
         func rows(_ fields: Object, requiring required: [String], limit: Int) -> Object {
             ["type": "array", "items": modelingObject(fields, requiring: required), "minItems": 1, "maxItems": limit]
         }
-        let runs = rows(["run": index, "length": sheetDimension], requiring: ["run", "length"],
+        let runs = rows(["run": index, "length": modelDimension], requiring: ["run", "length"],
                         limit: SheetMetalParameters.maxBends + 1)
-        let bends = rows(["bend": index, "degrees": sheetDimension, "insideRadius": sheetDimension, "useDefaultRadius": boolean,
-                          "kFactor": sheetDimension, "allowance": sheetDimension, "useDefaultKFactor": boolean],
+        let bends = rows(["bend": index, "degrees": modelDimension, "insideRadius": modelDimension, "useDefaultRadius": boolean,
+                          "kFactor": modelDimension, "allowance": modelDimension, "useDefaultKFactor": boolean],
                          requiring: ["bend"],
                          limit: SheetMetalParameters.maxBends)
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
-                            "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension,
-                            "kind": punchKind, "centerDistance": sheetDimension, "rotationDegrees": sheetDimension,
-                            "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
+                            "along": modelDimension, "across": modelDimension, "diameter": modelDimension,
+                            "kind": punchKind, "centerDistance": modelDimension, "rotationDegrees": modelDimension,
+                            "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
         return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Set degrees, insideRadius and either kFactor or allowance per bend. Setting one replaces the other. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
-                    ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
-                     "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
+                    ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
+                     "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
-    }
-
-    private func sheetDimensionValue(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind,
-                                     values: [String: ParameterValue], names: [CADID: String],
-                                     expressions: inout [FeatureExpression]) throws -> Double {
-        guard let raw else { throw MCPFailure("Missing sheet dimension.") }
-        guard let source = raw as? String else { return try Arguments.decode(raw) }
-        let formula = try sketchFormula(source)
-        let value = try formula.evaluate(as: kind, parameters: values, namesByID: names)
-        expressions.append(.init(field: field, formula: formula))
-        return kind == .angle ? value * (180 / .pi) : value
     }
 
     func savedSheet(_ args: Arguments, in part: PartEvaluation) throws -> SheetMetalParameters {
@@ -137,7 +126,7 @@ extension MacCadMCP {
         var expressions: [FeatureExpression] = []
         let names = manifest.parameterNamesByID
         func dimension(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind = .length) throws -> Double {
-            try sheetDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
+            try modelDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
         }
         let runs = try args.array("runs"), angles = try args.array("bendDegrees")
         guard angles.count <= SheetMetalParameters.maxBends, runs.count == angles.count + 1 else {
@@ -224,7 +213,7 @@ extension MacCadMCP {
         func dimension(_ raw: Any?, _ field: ModelInputError.Field, _ prior: Double?, _ kind: ParameterKind = .length) throws -> Double {
             if raw == nil, let prior { return prior }
             expressions.removeAll { $0.field == field }
-            return try sheetDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
+            return try modelDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
         }
         func changes(_ name: String) throws -> [Arguments] {
             guard args.values[name] != nil else { return [] }

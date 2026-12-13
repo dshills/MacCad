@@ -17,17 +17,17 @@ struct MacCadMCP {
     static let boolean: Object = ["type": "boolean"]
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
-    static let sheetDimension: Object = ["type": ["number", "string"]]
+    static let modelDimension: Object = ["type": ["number", "string"]]
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "window"])
     static let punchSkip: Object = ["type": "array", "items": integer]
-    static let punchRing = modelingObject(["count": integer, "centerAlong": sheetDimension, "centerAcross": sheetDimension,
-                                          "sweepDegrees": sheetDimension, "rotateCopies": boolean],
+    static let punchRing = modelingObject(["count": integer, "centerAlong": modelDimension, "centerAcross": modelDimension,
+                                          "sweepDegrees": modelDimension, "rotateCopies": boolean],
                                           requiring: ["count", "centerAlong", "centerAcross"])
-    static let punchGrid = modelingObject(["columns": integer, "rows": integer, "alongPitch": sheetDimension,
-                                           "acrossPitch": sheetDimension, "rowOffset": sheetDimension, "angleDegrees": sheetDimension], requiring: ["columns", "rows"])
-    static let sheetPunch = modelingObject(["run": integer, "along": sheetDimension, "across": sheetDimension,
-                                            "diameter": sheetDimension, "kind": punchKind, "centerDistance": sheetDimension, "rotationDegrees": sheetDimension,
-                                            "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
+    static let punchGrid = modelingObject(["columns": integer, "rows": integer, "alongPitch": modelDimension,
+                                           "acrossPitch": modelDimension, "rowOffset": modelDimension, "angleDegrees": modelDimension], requiring: ["columns", "rows"])
+    static let sheetPunch = modelingObject(["run": integer, "along": modelDimension, "across": modelDimension,
+                                            "diameter": modelDimension, "kind": punchKind, "centerDistance": modelDimension, "rotationDegrees": modelDimension,
+                                            "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
         "hex": string, "metallic": ["type": "number", "minimum": 0, "maximum": 1] as Object,
@@ -129,10 +129,14 @@ struct MacCadMCP {
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the specified or active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
              ["revision": integer, "path": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
-        tool("loft", "Loft two to eight ordered, parallel sketch sections. For one guide, set guideRail to a sketch with one cubic spline through matching rim points on all sections. Match radial directions on circles, corresponding vertices or edge fractions on regular polygons and aligned rectangles, or corner angles on rounded rectangles. Circles can mix with sharp or rounded rectangles. Match the side midpoint to the corresponding circle quarter midpoint. Two splines in one sketch with matching control heights can control the span through all sections. Cross each rim on opposite rays through circle or regular polygon centers, or at opposite side midpoints on sharp or rounded rectangles. For a sharp or rounded rectangle and a circle, join opposite straight-side midpoints to the matching ends of a diameter. Supply wallThickness in mm for an open duct.",
+        tool("loft", "Loft two to eight ordered, parallel sketch sections. For one guide, set guideRail to a sketch with one cubic spline through matching rim points on all sections. Match radial directions on circles, corresponding vertices or edge fractions on regular polygons and aligned rectangles, or corner angles on rounded rectangles. Circles can mix with sharp or rounded rectangles. Match the side midpoint to the corresponding circle quarter midpoint. Two splines in one sketch with matching control heights can control the span through all sections. Cross each rim on opposite rays through circle or regular polygon centers, or at opposite side midpoints on sharp or rounded rectangles. For a sharp or rounded rectangle and a circle, join opposite straight-side midpoints to the matching ends of a diameter. Supply wallThickness in mm or as a length formula for an open duct.",
              ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
-              "guideRail": string, "wallThickness": number, "mode": choice(["newBody", "join", "cut"]),
+              "guideRail": string, "wallThickness": modelDimension, "mode": choice(["newBody", "join", "cut"]),
               "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
+        tool("edit_loft", "Preview edits to an existing loft by featureID. Omitted fields retain their values. Replace the ordered sections, choose guideRail or removeGuide, or set wallThickness in mm or by formula. Set solid true to remove the hollow wall. Preserves the target, mode and output IDs.",
+             ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
+              "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
+             requiring: ["revision", "featureID"]),
         tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. Choose enclosure for a planar opening in analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
@@ -140,17 +144,17 @@ struct MacCadMCP {
               "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]), "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
         tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Use bendRadii and bendKFactors rows to override insideRadius and kFactor by one-based bend number. Instead of a K override, use bendAllowances with bend and allowance (developed length). Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Use rotationDegrees for the signed rotation of a slot or window about its center before patterning. Repeat with grid columns along the run and rows across it, including the first punch. Use nonzero alongPitch and acrossPitch only on repeated axes. Negative values step toward the run start or Y=0. Use rowOffset for staggered rows and grid.angleDegrees to turn the grid about its seed without rotating the punches. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Set rotateCopies true in ring to turn slots or windows with the pattern. Default is parallel. On a punch, skip lists omitted one-based positions from 2 onward, counting along rows first or around the sweep. Limit 64 positions per pattern and 64 active openings. Returns flat length, width and bend stations in mm.",
-             ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
-              "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
+             ["revision": integer, "name": string, "preview": boolean, "width": modelDimension, "thickness": modelDimension,
+              "insideRadius": modelDimension, "kFactor": modelDimension, "flat": boolean,
               "bendKFactors": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                               "items": modelingObject(["bend": integer, "kFactor": sheetDimension], requiring: ["bend", "kFactor"])],
+                               "items": modelingObject(["bend": integer, "kFactor": modelDimension], requiring: ["bend", "kFactor"])],
               "bendAllowances": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                                 "items": modelingObject(["bend": integer, "allowance": sheetDimension], requiring: ["bend", "allowance"])],
+                                 "items": modelingObject(["bend": integer, "allowance": modelDimension], requiring: ["bend", "allowance"])],
               "bendRadii": ["type": "array", "maxItems": SheetMetalParameters.maxBends,
-                            "items": modelingObject(["bend": integer, "insideRadius": sheetDimension], requiring: ["bend", "insideRadius"])],
+                            "items": modelingObject(["bend": integer, "insideRadius": modelDimension], requiring: ["bend", "insideRadius"])],
               "punches": ["type": "array", "items": sheetPunch, "maxItems": SheetMetalParameters.maxPunches],
-              "runs": ["type": "array", "items": sheetDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
-              "bendDegrees": ["type": "array", "items": sheetDimension, "maxItems": SheetMetalParameters.maxBends]],
+              "runs": ["type": "array", "items": modelDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
+              "bendDegrees": ["type": "array", "items": modelDimension, "maxItems": SheetMetalParameters.maxBends]],
              requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
         editSheetMetalTool,
         tool("get_sheet_metal", "Inspect the saved sheet before downstream machining. Returns dimensions in mm, signed angles in degrees, effective K-factors and tangent start, center and end stations from the leading edge of the blank.",
@@ -397,6 +401,7 @@ struct MacCadMCP {
         case "maccad_replace_vertex_plane": return try previewSingleStep(.replaceVertexPlane, args, in: doc)
         case "maccad_edit_sketch_geometry": return try previewSingleStep(.editSketchGeometry, args, in: doc)
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
+        case "maccad_edit_loft": return try previewSingleStep(.editLoft, args, in: doc)
         case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
         case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
         case "maccad_sheet_metal":
@@ -1000,22 +1005,74 @@ struct MacCadMCP {
         return draft
     }
 
+    func modelDimensionValue(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind,
+                                     values: [String: ParameterValue], names: [CADID: String],
+                                     expressions: inout [FeatureExpression]) throws -> Double {
+        guard let raw else { throw MCPFailure("Missing dimension.") }
+        guard let source = raw as? String else { return try Arguments.decode(raw) }
+        let formula = try sketchFormula(source)
+        let value = try formula.evaluate(as: kind, parameters: values, namesByID: names)
+        expressions.append(.init(field: field, formula: formula))
+        return kind == .angle ? value * (180 / .pi) : value
+    }
+
+    private func loftParameters(mode: ExtrudeParameters.Mode, wall: Double?) throws -> Feature.Parameters {
+        if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
+        if let wall { return .hollowLoft(wallThickness: wall) }
+        return .loft
+    }
+
+    private func loftWall(_ value: Any, in part: PartEvaluation, expressions: inout [FeatureExpression]) throws -> Double {
+        let manifest = part.package.manifest
+        return try modelDimensionValue(value, .amount, .length, values: manifest.parameterResolution().values,
+                                       names: manifest.parameterNamesByID, expressions: &expressions)
+    }
+
     private func loft(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let sections: [CADID] = try args.required("sections")
-        guard let first = sections.first, Feature.loftSectionCount.contains(sections.count), Set(sections).count == sections.count else {
-            throw MCPFailure("Choose two to eight distinct sketch sections.")
-        }
+        guard let first = sections.first else { throw MCPFailure("Choose at least two sketch sections.") }
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
-        let wall: Double? = try args.optional("wallThickness")
+        var expressions: [FeatureExpression] = []
+        let wall = try args.values["wallThickness"].map { try loftWall($0, in: part, expressions: &expressions) }
         var inputs = try extrusionTargets(args, mode: mode, in: part).map(FeatureInput.target)
         inputs += sections.map(FeatureInput.profile)
         if let rail: CADID = try args.optional("guideRail") { inputs.append(.featureSource(rail)) }
-        let parameters: Feature.Parameters
-        if mode != .newBody { parameters = .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
-        else if let wall { parameters = .hollowLoft(wallThickness: wall) }
-        else { parameters = .loft }
-        return try Feature(parameters, inputs: inputs, name: args.optional("name"),
-                           componentID: part.package.manifest.componentOwner(ofFeature: first))
+        var feature = try Feature(loftParameters(mode: mode, wall: wall), inputs: inputs, name: args.optional("name"),
+                                  componentID: part.package.manifest.componentOwner(ofFeature: first))
+        feature.expressions = expressions
+        _ = try feature.validatedLoftInputs()
+        return feature
+    }
+
+    private func editLoft(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
+        var package = part.package
+        let id: CADID = try args.required("featureID")
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == id && $0.enabled }),
+              let mode = package.manifest.features[index].parameters.loftMode else {
+            throw MCPFailure("Choose an enabled Loft feature.")
+        }
+        var feature = package.manifest.features[index]
+        let prior = try feature.validatedLoftInputs()
+        let sections: [CADID] = try args.optional("sections") ?? prior.profiles
+        let guide: CADID? = try args.optional("guideRail")
+        let remove: Bool = try args.optional("removeGuide") ?? false
+        let solid: Bool = try args.optional("solid") ?? false
+        let thickness = args.values["wallThickness"]
+        guard !remove || guide == nil, !solid || thickness == nil else {
+            throw MCPFailure("Choose guideRail or removeGuide, and wallThickness or solid.")
+        }
+        feature.inputs = prior.target.map { [.target($0)] } ?? []
+        feature.inputs += sections.map(FeatureInput.profile)
+        if !remove, let rail = guide ?? prior.rail { feature.inputs.append(.featureSource(rail)) }
+        if solid || thickness != nil {
+            feature.expressions.removeAll { $0.field == .amount }
+            let wall = try thickness.map { try loftWall($0, in: part, expressions: &feature.expressions) }
+            feature.parameters = try loftParameters(mode: mode, wall: wall)
+        }
+        _ = try feature.validatedLoftInputs()
+        guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this loft.") }
+        package.manifest.features[index] = feature
+        return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
     }
 
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
@@ -1409,6 +1466,7 @@ struct MacCadMCP {
                     result["width"] = sheet.width
                     result["bendCenters"] = sheet.bendCenters
                     result["allowances"] = sheet.allowances
+                case .editLoft: edit = try editLoft(args, in: part)
                 case .loft: edit = nativeAppend(try loft(args, in: part), in: part)
                 case .shell: edit = nativeAppend(try shell(args, in: part), in: part)
                 case .extrude:
@@ -1574,6 +1632,13 @@ struct MacCadMCP {
                 }
             }
         }
+        if command == .loft || command == .editLoft, let editedFeature, let inputs = try? editedFeature.validatedLoftInputs() {
+            receipt["sections"] = inputs.profiles.map(\.description)
+            receipt["guideRail"] = inputs.rail?.description
+            receipt["mode"] = editedFeature.parameters.loftMode?.rawValue
+            receipt["wallThickness"] = editedFeature.parameters.loftWallThickness
+            receipt["solid"] = editedFeature.parameters.loftWallThickness == nil
+        }
         if command == .editSheetMetal, let editedFeature, case .sheetMetal(let sheet) = editedFeature.parameters {
             var table = sheetTable(sheet, revision: part.package.manifest.revision)
             table.removeValue(forKey: "revision")
@@ -1614,7 +1679,7 @@ struct MacCadMCP {
             }
         }
         if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread,
-            .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody].contains(command), let editedFeature {
+            .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody, .loft, .editLoft].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
