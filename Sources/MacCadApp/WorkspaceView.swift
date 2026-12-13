@@ -1993,6 +1993,7 @@ struct WorkspaceView: View {
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
             return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
                 + (p.keepOrientation ? [.init("Orientation", .text("Keep parallel"))] : [])
+                + (p.omittedPositions.isEmpty ? [] : [.init("Omitted", .text("\(p.pattern.holePositions.filter(p.omittedPositions.contains).count)"))])
                 + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"))
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
@@ -3252,7 +3253,7 @@ private struct NavigatorSidebarView: View {
 private struct ModelingInspectorView: View {
     @ObservedObject var document: SceneDocument
     let command: ModelCommand, style: WorkspaceStyle, modelFocus: ModelFocus?
-    @State private var showsHolePatternPositions = false
+    @State private var showsPatternPositions = false
     @State private var showsSweepRoute = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4692,50 +4693,67 @@ private struct ModelingInspectorView: View {
             if command.kind == .revolve, command.patternKind != .none {
                 Text("Each copy moves the profile and its construction axis together.").font(.caption).foregroundStyle(.secondary)
             }
-            if let hole = command.hole, command.patternKind != .none { holePatternPositions(hole: hole) }
+            if command.patternKind != .none {
+                if let hole = command.hole { patternPositions(hole.omittedPositions, bodies: false) }
+                else if command.kind == .bodyPattern { patternPositions(command.omittedBodyPositions, bodies: true) }
+            }
         }
     }
 
-    private func holePatternPositions(hole: HoleCommandDraft) -> some View {
+    private func patternPositions(_ omissions: Set<HolePatternPosition>, bodies: Bool) -> some View {
+        func toggle(_ position: HolePatternPosition) {
+            guard bodies else { document.toggleHolePatternPosition(position); return }
+            document.changeCommand { $0.omittedBodyPositions.formSymmetricDifference([position]) }
+        }
+        func restoreAll() {
+            if bodies { document.changeCommand { $0.omittedBodyPositions = [] } }
+            else { document.restoreHolePatternPositions() }
+        }
         let positions = (try? command.repetitionPattern(unit: document.unit))?.holePositions ?? []
-        let cuts = document.currentHolePatternCuts
-        let omitted = positions.filter(hole.omittedPositions.contains).count
-        let dormant = hole.omittedPositions.subtracting(positions).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let cuts = bodies ? nil : document.currentHolePatternCuts
+        let omitted = positions.filter(omissions.contains).count
+        let dormant = omissions.subtracting(positions).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                PickToggleButton(active: document.isPickingHoleOmissions, title: "Pick Positions",
-                                 activeTitle: "Done Picking", icon: "scope", activeIcon: "checkmark", action: document.toggleHoleOmissionPicking)
-                    .help("Click a hole center in the viewport to omit or restore that position.")
-                    .disabled(!document.isPickingHoleOmissions && !document.canPickHoleOmissions)
-                if !hole.omittedPositions.isEmpty { Spacer(); Button("Restore All", action: document.restoreHolePatternPositions) }
+                if !bodies {
+                    PickToggleButton(active: document.isPickingHoleOmissions, title: "Pick Positions",
+                                     activeTitle: "Done Picking", icon: "scope", activeIcon: "checkmark", action: document.toggleHoleOmissionPicking)
+                        .help("Click a hole center in the viewport to omit or restore that position.")
+                        .disabled(!document.isPickingHoleOmissions && !document.canPickHoleOmissions)
+                }
+                if !omissions.isEmpty { Spacer(); Button("Restore All", action: restoreAll) }
             }
             if !positions.isEmpty {
-                LabeledContent("Cut positions", value: cuts.map { "\($0.cutCount) of \($0.count)" } ?? "Preview to check")
-                    .font(.caption).monospacedDigit()
+                if bodies {
+                    LabeledContent("Copies", value: "\(positions.count - omitted - 1)").font(.caption).monospacedDigit()
+                } else {
+                    LabeledContent("Cut positions", value: cuts.map { "\($0.cutCount) of \($0.count)" } ?? "Preview to check")
+                        .font(.caption).monospacedDigit()
+                }
                 LabeledContent("Omitted", value: "\(omitted) of \(positions.count)").font(.caption).monospacedDigit()
             }
             if !positions.isEmpty || !dormant.isEmpty {
-                DisclosureGroup("Pattern Positions", isExpanded: $showsHolePatternPositions) {
+                DisclosureGroup("Pattern Positions", isExpanded: $showsPatternPositions) {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
                             ForEach(Array(positions.enumerated()), id: \.element) { index, position in
-                                let included = !hole.omittedPositions.contains(position)
+                                let included = !omissions.contains(position)
                                 let outcome = included ? cuts?.outcome(at: index + 1) : .omitted
                                 HStack {
                                     if position.isSeed {
                                         Label("\(position.title) · Seed", systemImage: "pin").foregroundStyle(.secondary)
                                     } else {
-                                        Toggle(position.title, isOn: Binding(get: { !hole.omittedPositions.contains(position) },
-                                                                             set: { _ in document.toggleHolePatternPosition(position) })).toggleStyle(.checkbox)
+                                        Toggle(position.title, isOn: Binding(get: { !omissions.contains(position) },
+                                                                             set: { _ in toggle(position) })).toggleStyle(.checkbox)
                                     }
-                                    if let outcome {
+                                    if let outcome, !bodies {
                                         Spacer(minLength: 6)
                                         Text(outcome.rawValue).foregroundStyle(.secondary)
                                     }
                                 }
                             }
                             ForEach(dormant, id: \.self) { position in
-                                Button("Restore \(position.title)", systemImage: "arrow.uturn.backward") { document.toggleHolePatternPosition(position) }
+                                Button("Restore \(position.title)", systemImage: "arrow.uturn.backward") { toggle(position) }
                                     .buttonStyle(.borderless).help("This omitted position is outside the current pattern count.")
                             }
                         }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)

@@ -177,8 +177,8 @@ extension MacCadMCP {
     }
 
     static var editBodyPatternTool: Tool {
-        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or result for either layout. A complete replacement pattern resets dimension formulas. Without pattern, formulas update only the named dimensions. A rectangular replacement turns off keepOrientation. Review the plan before applying.",
-             ["revision": integer, "featureID": string, "pattern": cutPatternSelector, "keepOrientation": boolean,
+        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or result for either layout. Use omittedPositions with one-based row/column or instance addresses to skip copies, or [] to restore all. A complete replacement pattern resets omissions and dimension formulas. Without pattern, formulas update only the named dimensions. A rectangular replacement turns off keepOrientation. Review the plan before applying.",
+             ["revision": integer, "featureID": string, "pattern": cutPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
               "result": choice(BodyCopyResult.allCases.map(\.rawValue)),
               "formulas": modelingObject(patternFields.mapValues { _ in string }, requiring: [])], requiring: ["revision", "featureID"])
     }
@@ -187,9 +187,10 @@ extension MacCadMCP {
         var fields = supportFields
         fields["pattern"] = cutPatternSelector
         fields["keepOrientation"] = boolean
+        fields["omittedPositions"] = patternOmissions
         fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
         fields["formulas"] = modelingObject(patternFields.mapValues { _ in string }, requiring: [])
-        return tool("body_pattern", "Preview a rectangular or circular pattern of a solid on one datum plane or planar face. Counts include the source. Supply lengths in mm, sweepDegrees in degrees. For circular patterns set keepOrientation true to orbit the source bounding box center without rotating each copy. Default newBody, or joinSource for overlapping copies. Apply or cancel the plan.",
+        return tool("body_pattern", "Preview a rectangular or circular pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. Supply lengths in mm, sweepDegrees in degrees. For circular patterns set keepOrientation true to orbit the source bounding box center without rotating each copy. Default newBody, or joinSource for overlapping copies. Apply or cancel the plan.",
                     fields, requiring: ["revision", "target", "pattern"])
     }
 
@@ -294,19 +295,27 @@ extension MacCadMCP {
         guard let pattern = try cutPattern(args) else { throw MCPFailure("Choose a rectangular or circular pattern.") }
         let result: BodyCopyResult = try args.optional("result") ?? .newBody
         let fixed: Bool = try args.optional("keepOrientation") ?? false
+        let omitted = try bodyPatternOmissions(args) ?? []
         var inputs: [FeatureInput] = [.target(target)]
         let parameters: Feature.Parameters
         if let plane: DatumPlane = try args.optional("plane") {
-            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: fixed))
+            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: fixed, omittedPositions: omitted))
         } else {
             let face = try planarFace(Arguments(values: args.object("face")), in: part)
             let frame = try await geometry.patternFaceFrame(of: face.key, on: face.body.scene.solid)
-            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed))
+            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed, omittedPositions: omitted))
             inputs.append(face.input)
         }
         return try Feature(parameters, inputs: inputs, name: args.optional("name"),
                            expressions: bodyPatternExpressions(args, parameters: parameters),
                            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+    }
+
+    private func bodyPatternOmissions(_ args: Arguments) throws -> Set<HolePatternPosition>? {
+        guard let positions: [HolePatternPosition] = try args.optional("omittedPositions") else { return nil }
+        let result = Set(positions)
+        guard result.count == positions.count else { throw MCPFailure("Omit each body pattern position at most once.") }
+        return result
     }
 
     private func bodyPatternExpressions(_ args: Arguments, parameters: Feature.Parameters) throws -> [FeatureExpression] {
@@ -330,14 +339,15 @@ extension MacCadMCP {
         var feature = package.manifest.features[index]
         let replacement = try cutPattern(args)
         let pattern = replacement ?? prior.pattern
+        let omitted = try bodyPatternOmissions(args) ?? (replacement == nil ? prior.omittedPositions : [])
         let result: BodyCopyResult = try args.optional("result") ?? prior.result
         let parallel: Bool = if let fixed: Bool = try args.optional("keepOrientation") { fixed }
             else if case .circular = pattern { prior.keepOrientation }
             else { false }
         if let plane = prior.plane {
-            feature.parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: parallel))
+            feature.parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: parallel, omittedPositions: omitted))
         } else if let frame = prior.faceFrame {
-            feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel))
+            feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel, omittedPositions: omitted))
         } else { throw MCPFailure("Repair the pattern plane before editing the layout.") }
 
         let updates = try bodyPatternExpressions(args, parameters: feature.parameters)

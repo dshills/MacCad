@@ -2408,6 +2408,9 @@ public struct PartEvaluator: Sendable {
                                 source: EvaluatedBody, feature: Feature,
                                 index: Int, result: inout PartEvaluation) async throws {
         let placements = try parameters.copies(of: source, in: frame)
+        guard !placements.isEmpty else {
+            throw GeometryFailure(.invalidInput, "Keep at least one body copy in addition to the source.")
+        }
         guard parameters.result == .joinSource else {
             let copies = try await geometry.patternScenes(of: source.scene.solid, placements: placements)
             try publishBodies(copies.map { ($0.key, $0.scene, nil) }, copyingFrom: source, for: feature, at: index, result: &result)

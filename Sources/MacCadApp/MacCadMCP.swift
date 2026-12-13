@@ -44,6 +44,10 @@ struct MacCadMCP {
         ["type": "object", "properties": properties, "required": requiring, "additionalProperties": false]
     }
 
+    static let patternOmissions: Object = [
+        "type": "array", "maxItems": CutPattern.maximumInstances,
+        "items": modelingObject(["row": integer, "column": integer, "instance": integer], requiring: [])
+    ]
     static let cutPatternSelector = modelingObject([
         "type": choice(["rectangular", "circular"]),
         "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
@@ -1707,6 +1711,7 @@ struct MacCadMCP {
             } else if command == .bodyMirror || command == .bodyPattern || command == .editBodyPattern {
                 if case .bodyPattern(let p) = editedFeature.parameters {
                     receipt["keepOrientation"] = p.keepOrientation
+                    receipt["omittedPositions"] = try? json(p.orderedOmissions)
                     receipt["result"] = p.result.rawValue
                 }
                 receipt["copyBodyIDs"] = live.filter { $0.disposition == .create }.map { $0.bodyId.description }

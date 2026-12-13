@@ -2768,6 +2768,46 @@ final class PhaseThreeTests: XCTestCase {
         try await check(roundTrip(history, named: "Edited Instance Source.maccad"))
     }
 
+    @MainActor func testBodyPatternSkipRestoresTheSameCopyAfterGridResizeAndReplay() async throws {
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 10, rowSpacing: -8)
+        let skip = HolePatternPosition.rectangular(row: 2, column: 2)
+        func parameters(_ omissions: Set<HolePatternPosition>) throws -> Feature.Parameters {
+            .bodyPattern(try .init(plane: .xy, pattern: .rectangular(grid), omittedPositions: omissions))
+        }
+        XCTAssertThrowsError(try parameters([.rectangular(row: 1, column: 1)]))
+        XCTAssertThrowsError(try parameters([.circular(instance: 2)]))
+        let feature = Feature(try parameters([]), inputs: [.target(seed.version)],
+                              expressions: [.init(field: .columns, formula: try ParameterFormula("width_count", unit: .mm))])
+        func dimensions(_ columns: Int) throws -> [DocumentParameter] {
+            [.init(name: "width_count", kind: .number, formula: try .init(String(columns), unit: .mm))]
+        }
+        try await edit(history, editing: feature.id) {
+            $0.manifest.setParameters(try dimensions(2))
+            $0.manifest.features.append(feature)
+        }
+        let position = SIMD3<Double>(10, -8, 0)
+        let missing = try XCTUnwrap(history.current.bodies.first { $0.scene.properties.minimum == position })
+        XCTAssertTrue(try history.setBodyAppearance(.copper, for: missing.id))
+        let index = try XCTUnwrap(history.current.package.manifest.features.firstIndex { $0.id == feature.id })
+        try await edit(history, editing: feature.id) {
+            $0.manifest.features[index].parameters = try parameters([skip])
+            $0.manifest.setParameters(try dimensions(3))
+        }
+        let replay = try await roundTrip(history, named: "Vacant Socket.maccad")
+        XCTAssertNil(replay.active[missing.id])
+        XCTAssertEqual(replay.bodies.count, 5)
+        XCTAssertTrue(replay.bodies.contains { $0.scene.properties.minimum == SIMD3(20, -8, 0) })
+        XCTAssertFalse(replay.bodies.contains { $0.scene.properties.minimum == position })
+        let document = try await openDocument(copyOf: replay.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        document.editFeature(feature.id)
+        XCTAssertEqual(document.command?.omittedBodyPositions, [skip])
+        await document.applyCommand { $0.omittedBodyPositions = [] }
+        XCTAssertEqual(document.part.versions[missing.version]?.scene.properties.minimum, position)
+        XCTAssertEqual(document.part.package.manifest.bodies.first { $0.id == missing.id }?.appearance, .copper)
+    }
+
     @MainActor func testBodyPatternKeepsSourceAndRestoresNamedCopyAfterCountChanges() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
         XCTAssertTrue(try history.setBodyAppearance(.copper, for: seed.id))

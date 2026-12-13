@@ -961,34 +961,46 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     public let faceFrame: SketchFrame?
     public let pattern: CutPattern
     public let result: Result
-
     public let keepOrientation: Bool
+    /// One-based addresses survive temporary changes to the pattern dimensions.
+    public let omittedPositions: Set<HolePatternPosition>
 
-    public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false) throws {
-        if case .circular(let circular) = pattern { try circular.validateCenter(in: .datum) }
-        else if keepOrientation { throw SketchError.invalid("Keep Orientation requires a circular body pattern.") }
-        self.keepOrientation = keepOrientation
-        self.plane = plane; faceFrame = nil; self.pattern = pattern; self.result = result
+    public var orderedOmissions: [HolePatternPosition] { omittedPositions.sorted { $0.archiveOrder < $1.archiveOrder } }
+
+    public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
+                omittedPositions: Set<HolePatternPosition> = []) throws {
+        try self.init(plane: plane, faceFrame: nil, pattern: pattern, result: result,
+                      keepOrientation: keepOrientation, omittedPositions: omittedPositions)
     }
 
-    public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false) throws {
-        guard faceFrame.isValid else { throw SketchError.invalid("Invalid body pattern face frame.") }
-        if case .circular(let circular) = pattern { try circular.validateCenter(in: .planarFace) }
+    public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false,
+                omittedPositions: Set<HolePatternPosition> = []) throws {
+        try self.init(plane: nil, faceFrame: faceFrame, pattern: pattern, result: result,
+                      keepOrientation: keepOrientation, omittedPositions: omittedPositions)
+    }
+
+    private init(plane: DatumPlane?, faceFrame: SketchFrame?, pattern: CutPattern, result: Result,
+                 keepOrientation: Bool, omittedPositions: Set<HolePatternPosition>) throws {
+        guard (plane == nil) != (faceFrame == nil) else { throw SketchError.invalid("A body pattern requires one datum plane or face frame.") }
+        if let faceFrame, !faceFrame.isValid { throw SketchError.invalid("Invalid body pattern face frame.") }
+        if case .circular(let circular) = pattern { try circular.validateCenter(in: plane == nil ? .planarFace : .datum) }
         else if keepOrientation { throw SketchError.invalid("Keep Orientation requires a circular body pattern.") }
+        guard omittedPositions.count <= CutPattern.maximumInstances,
+              omittedPositions.allSatisfy({ $0.canOmit(in: pattern) }) else {
+            throw SketchError.invalid("Omit only copy positions in this body pattern. The source must stay active.")
+        }
         self.keepOrientation = keepOrientation
-        plane = nil; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
+        self.omittedPositions = omittedPositions
+        self.plane = plane; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation"])
-        let fixed: Bool = try object.getPresent("keepOrientation") ?? false
-        let pattern: CutPattern = try object.get("pattern")
-        let result: Result = try object.getPresent("result") ?? .newBody
-        switch (object.contains("plane"), object.contains("faceFrame")) {
-        case (true, false): try self.init(plane: object.get("plane"), pattern: pattern, result: result, keepOrientation: fixed)
-        case (false, true): try self.init(faceFrame: object.get("faceFrame"), pattern: pattern, result: result, keepOrientation: fixed)
-        default: throw SketchError.invalid("A body pattern requires one datum plane or face frame.")
-        }
+        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation", "omittedPositions"])
+        let omissions: [HolePatternPosition] = try object.getPresent("omittedPositions") ?? []
+        guard Set(omissions).count == omissions.count else { throw SketchError.invalid("Duplicate body pattern omission.") }
+        try self.init(plane: object.getPresent("plane"), faceFrame: object.getPresent("faceFrame"), pattern: object.get("pattern"),
+                      result: object.getPresent("result") ?? .newBody, keepOrientation: object.getPresent("keepOrientation") ?? false,
+                      omittedPositions: Set(omissions))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -996,6 +1008,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(plane, forKey: "plane"); try object.encodeIfPresent(faceFrame, forKey: "faceFrame")
         try object.encode(pattern, forKey: "pattern")
         if keepOrientation { try object.encode(true, forKey: "keepOrientation") }
+        if !omittedPositions.isEmpty { try object.encode(orderedOmissions, forKey: "omittedPositions") }
         if result != .newBody { try object.encode(result, forKey: "result") }
     }
 
@@ -1014,6 +1027,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
             var copies: [Placement] = []
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns where row != 0 || column != 0 {
+                    guard !omittedPositions.contains(.rectangular(row: row + 1, column: column + 1)) else { continue }
                     let step = Point2(Double(column) * grid.columnSpacing, Double(row) * grid.rowSpacing)
                     let translation = step.x * frame.xDirection + step.y * frame.yDirection
                     copies.append(Placement(provenanceKey: "\(prefix)/rectangular/\(row)/\(column)",
@@ -1032,7 +1046,8 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
                 throw GeometryFailure(.invalidInput, "Move the pattern center away from the source center to keep orientation.",
                                       fields: .patternCenterX, .patternCenterY)
             }
-            return (1..<circle.count).map { position in
+            return (1..<circle.count).compactMap { position in
+                guard !omittedPositions.contains(.circular(instance: position + 1)) else { return nil }
                 let angle = circle.angle(at: position)
                 let motion: Placement.Motion
                 if keepOrientation {

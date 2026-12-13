@@ -292,6 +292,14 @@ Changing the source sketch or source machining dimensions updates the copies. Su
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+### Skip body copies
+
+In **Body Pattern**, open **Pattern Positions**. Clear the checkboxes for gaps in a row, grid or circle. The seed stays in place. Keep at least one copy. Preview the remaining copies before applying, especially with **Join Source**, which still needs one connected solid.
+
+A gap keeps its row and column or circular position when you edit the count or pitch. Shrink the pattern past a gap and its checkbox becomes a restore button. Grow it again and the gap returns. Select **Restore All** to clear every gap. With **New Bodies**, restoring a copy brings back its saved identity and appearance. Review downstream features that depend on a skipped copy.
+
+Try [Libra with two vacant sockets](../Examples/README.md#leave-two-sockets-empty).
+
 ### Keep circular copies parallel
 
 Choose **Circular → Keep Orientation** to move the center of the source’s world-aligned bounding box around the circle while keeping all copies parallel to the original. The center follows edits to the source bounds. Pick an orbit axis away from that center. A centered pattern would place every copy on the source.

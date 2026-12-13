@@ -1290,6 +1290,12 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 
 Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots. To compare both settings through MCP, use `maccad_edit_body_pattern` on **Connector orbit**.
 
+#### Leave two sockets empty
+
+[![Libra with two empty sockets opposite each other](screenshots/107-libra-skipped.png)](screenshots/107-libra-skipped.png)
+
+In the [Libra model](107%20Libra%20Socket%20Carousel.maccad), edit **Connector orbit** and expand **Pattern Positions**. Clear **Instance 3** and **Instance 7**. Preview in **Top** view. Six connectors remain and the two opposite sockets are empty. Apply, reopen the editor and choose **Restore All** to bring the same two connectors back. [Skip body copies](../docs/solid-modeling.md#skip-body-copies)
+
 ### 108 Corona Tube Bank
 
 [Editable tube bank](108%20Corona%20Tube%20Bank.maccad) · [Sweep a polygonal tube](../docs/solid-modeling.md#sweep-a-polygonal-tube) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)

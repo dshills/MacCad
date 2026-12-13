@@ -1193,6 +1193,7 @@ struct ModelCommand: Equatable {
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
     var keepPatternOrientation = false
+    var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
@@ -1214,7 +1215,7 @@ struct ModelCommand: Equatable {
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var extraShellOpenings: [String] = []
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false, sealedShell = false
-    private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
+    private var inactivePatternOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
@@ -1930,9 +1931,9 @@ struct ModelCommand: Equatable {
             if let patternFace {
                 guard let patternFaceFrame else { throw ModelInputError("Replace the unavailable pattern face.", fields: .support) }
                 inputs.append(patternFace)
-                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern, result: patternResult, keepOrientation: parallel))
+                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern, result: patternResult, keepOrientation: parallel, omittedPositions: omittedBodyPositions))
             }
-            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult, keepOrientation: parallel))
+            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult, keepOrientation: parallel, omittedPositions: omittedBodyPositions))
         case .bodyMirror, .bodySplit:
             inputs.append(solidPlane)
             let offset = try dimensionValue(.amount, unit: unit)
@@ -2187,9 +2188,13 @@ struct ModelCommand: Equatable {
             setHoleSeedPlacement(.cartesian, unit: unit)
             restoresPitchCircle = true
         }
+        if kind == .bodyPattern {
+            if patternKind != .none { inactivePatternOmissions[patternKind] = omittedBodyPositions }
+            omittedBodyPositions = inactivePatternOmissions.removeValue(forKey: pattern) ?? []
+        }
         if let omissions = hole?.omittedPositions {
-            if patternKind != .none { inactiveHoleOmissions[patternKind] = omissions.isEmpty ? nil : omissions }
-            hole?.omittedPositions = inactiveHoleOmissions.removeValue(forKey: pattern) ?? []
+            if patternKind != .none { inactivePatternOmissions[patternKind] = omissions.isEmpty ? nil : omissions }
+            hole?.omittedPositions = inactivePatternOmissions.removeValue(forKey: pattern) ?? []
             if patternKind == .circular || pattern == .circular { retainsInactiveHoleOrbit = pattern != .circular }
         }
         patternKind = pattern

@@ -6078,7 +6078,13 @@ def check_solid_operations(client, scratch):
     assert math.isclose(shifted["minimumMM"][0], 14)
     orbit = apply(revise(pattern=circle, keepOrientation=True))
     assert orbit["keepOrientation"] and len(orbit["copyBodyIDs"]) == 3
-    turning = apply(revise(keepOrientation=False))
+    revise("failed", omittedPositions=[dict(instance=1)])
+    revise("failed", omittedPositions=[dict(instance=2)] * 2)
+    revise("failed", omittedPositions=[dict(instance=i) for i in (2, 3, 4)])
+    gap = apply(revise(omittedPositions=[dict(instance=3)]))
+    assert gap["omittedPositions"] == [dict(instance=3)]
+    assert gap["copyBodyIDs"] == orbit["copyBodyIDs"][::2]
+    turning = apply(revise(keepOrientation=False, omittedPositions=[]))
     assert not turning["keepOrientation"] and turning["copyBodyIDs"] == orbit["copyBodyIDs"]
     restored = apply(revise(pattern=dict(type="rectangular", columns=2, rows=1, columnSpacing=11)))
     assert restored["copyBodyIDs"] == [copy]

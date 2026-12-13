@@ -29,13 +29,12 @@ extension MacCadMCP {
             "size": choice(HolePreset.Size.allCases.map(\.rawValue)),
             "kind": choice(HolePreset.Kind.allCases.map(\.rawValue))
         ], requiring: ["size", "kind"])
-        let position = modelingObject(["row": integer, "column": integer, "instance": integer], requiring: [])
         let formulas = modelingObject(Dictionary(uniqueKeysWithValues: holeFormulaFields.keys.map { ($0, string) }), requiring: [])
         return tool("hole", "Preview a native Hole on a face or from a sketch plane. Choose diameter or preset. Sketch-plane holes use ordered targets or captureTargets. Face holes use the selected face's body and may specify additionalTargets. Lengths use millimeters, angles use degrees. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "placement": placement, "depth": depth, "diameter": number, "preset": preset,
                      "targets": stocks, "captureTargets": boolean, "additionalTargets": stocks,
                      "entrance": entrance, "pattern": cutPatternSelector,
-                     "omittedPositions": ["type": "array", "items": position, "maxItems": CutPattern.maximumInstances],
+                     "omittedPositions": patternOmissions,
                      "formulas": formulas, "name": string],
                     requiring: ["revision", "placement", "depth"])
     }
