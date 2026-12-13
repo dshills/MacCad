@@ -7,7 +7,6 @@ import simd
     var result: SolidViewportWorkspace.SectionResult?
     var alignment: SceneDocument.Pick?
     var alignmentError: String?
-    var focus: CADID?
     var fitRequest = UUID()
 }
 
@@ -25,12 +24,13 @@ struct SectionInspector: View {
         SectionControls(section: plane, bounds: bodies.map(\.scene.properties), unit: document.unit,
                         geometry: result?.geometry, error: tools.alignmentError ?? result?.error,
                         bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
-                        focusedBody: tools.focus, eyeDirection: viewportCamera.value.eyeDirection,
+                        focusedBody: document.sectionFocus, eyeDirection: viewportCamera.value.eyeDirection,
                         canAlignToFace: document.sectionAlignmentPick != nil, isAligningToFace: tools.alignment != nil,
                         alignToFace: { tools.alignmentError = nil; tools.alignment = document.sectionAlignmentPick },
                         update: { tools.alignment = nil; tools.alignmentError = nil; document.viewportSection = $0 },
                         lookAtSection: { document.lookAtSection(plane, animated: !reduceMotion) },
-                        focusCut: { tools.focus = $0 }, fitCut: { tools.fitRequest = UUID() })
+                        focusCut: { document.sectionFocus = $0 }, fitCut: { tools.fitRequest = UUID() },
+                        marksCentroid: $document.marksSectionCentroid)
     }
 }
 
@@ -134,7 +134,7 @@ struct SolidViewportWorkspace: View {
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
         let request = activeSection.map { SectionRequest($0, bodies: sampledBodies) }
         let result = sectionTools.result.flatMap { $0.request == request ? $0 : nil }
-        let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionTools.focus }
+        let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == document.sectionFocus }
         let prompt = exploded || studio || solidPreview ? nil : activePickPrompt
         let partActions = !focusMode && !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
         let dimensionDraft = document.inlineSolidDimensionDraft
@@ -174,7 +174,10 @@ struct SolidViewportWorkspace: View {
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
-                if !exploded, !studio, !document.editing, let centroid = document.viewportMassCentroid {
+                if !studio, let activeSection, document.marksSectionCentroid,
+                   let point = result?.geometry?.centroid(focusing: document.sectionFocus) {
+                    centroidMarker(at: point, section: activeSection)
+                } else if !exploded, !studio, !document.editing, let centroid = document.viewportMassCentroid {
                     pointGuide(at: centroid, title: "Center of mass", section: activeSection)
                 }
                 if !exploded, !studio, !document.isDirectBodyPlacementActive, let pivot = document.viewportTransformPivot {
@@ -337,8 +340,8 @@ struct SolidViewportWorkspace: View {
         .onChange(of: exploded) { _, active in
             if active { sectionTools.alignment = nil; sectionTools.alignmentError = nil }
         }
-        .onChange(of: section == nil) { _, closed in if closed { sectionTools.focus = nil; sectionTools.alignment = nil; sectionTools.alignmentError = nil } }
-        .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil { sectionTools.focus = nil } }
+        .onChange(of: section == nil) { _, closed in if closed { sectionTools.alignment = nil; sectionTools.alignmentError = nil } }
+        .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil && document.sectionFocus != nil { document.sectionFocus = nil } }
         .task(id: blueprintRequests) {
             await buildBlueprintAnchors(annotations)
         }
@@ -823,6 +826,17 @@ struct SolidViewportWorkspace: View {
                 }
             }
         }.allowsHitTesting(false)
+    }
+
+    private func centroidMarker(at location: SIMD3<Double>, section: ViewportSection) -> some View {
+        let camera = viewportCamera.value
+        return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, plane in
+            guard plane != nil, let point = camera.screenPoint(location, matrix: matrix, size: size),
+                  pane.contains(point) else { return }
+            var context = canvas
+            context.clip(to: Path(pane))
+            context.withCGContext { SectionMarker.draw(in: $0, at: point, scale: 1) }
+        }
     }
 
     private func pointGuide(at location: SIMD3<Double>, title: String, section: ViewportSection?) -> some View {

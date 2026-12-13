@@ -1072,7 +1072,10 @@ def check_section_areas(client, scratch):
     baseline = call("get_model")
     call("measure_section", revision=0, section=dict(axis="x", offset=15), error=True)
     edit("measure_section", error=True)
-    cut = call("set_view", section=dict(axis="z", offset=3))["section"]
+    call("set_view", markSectionCentroid=True, error=True)
+    call("set_view", section=dict(axis="z", offset=9), sectionBody=plate, error=True)
+    assert call("set_view")["section"] is None
+    cut = call("set_view", section=dict(axis="z", offset=3), orientation="Top", projection="Orthographic", fit="all")["section"]
     result = edit("measure_section")
     assert result["section"] == cut and result["items"] == lower["items"]
     assert result["revision"] == model["revision"]
@@ -1083,7 +1086,21 @@ def check_section_areas(client, scratch):
     assert empty["sumAreaMM2"] == empty["sumPerimeterMM"] == 0 and empty["items"] == []
     edit("measure_section", bodyIDs=[plate, plate], error=True)
     edit("measure_section", bodyIDs=[plan["results"][0]["featureID"]], error=True)
+    def capture(name):
+        path = scratch / (name + ".png")
+        call("export_image", subject="viewport", path=str(path), resolution="hd")
+        return path.read_bytes()
+
+    plain = capture("Plain section")
+    assert call("set_view", markSectionCentroid=True)["markSectionCentroid"]
+    combined = capture("Combined centroid")
+    assert call("set_view", sectionBody=pin)["sectionBody"] == pin
+    pin_image = capture("Pin centroid")
+    assert len({plain, combined, pin_image}) == 3
+    assert call("set_view", sectionBody=None).get("sectionBody") is None
+    assert capture("All bodies") == combined
     assert call("set_view")["section"] == cut and call("get_model") == baseline
+    assert not call("set_view", section=None)["markSectionCentroid"]
     assert edit("history", action="undo")["bodies"] == []
     call("save_document", path=str(scratch / "Section areas.maccad"))
     call("close_document")

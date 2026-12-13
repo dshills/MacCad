@@ -3885,3 +3885,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_solved_sketch` over stdio. Verify a solved radius formula and local and world positions on a placed component. Reject missing entities, invalid pages and unexpected freedom counts. Cancel a staged free point, check the live manifest and compare reopened geometry.
 - On [Carina](../../Examples/README.md#inspect-the-solved-dial) page through 192 then 240 lines, verify just four source lines and inspect all 36 circle centers at both pitches. Check the updated world coordinates after reopening.
+
+### Section centroid marker
+
+- In **Area centroid** check **Mark in view and PNG**. Verify alignment on the isometric cut and after **Flip Section** and **Look at Section**. Inspect the two [First Plate images](../../Examples/README.md#find-the-section-centroid-on-example-01).
+- Check a marker crossing the Blueprint divider leaves the shaded pixels unchanged. Compare viewport PNGs with no marker, all cuts and one pin. Clearing focus restores the combined cut image. Closing Section clears the option.

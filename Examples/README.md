@@ -33,8 +33,8 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | [![Section with a bore on the left](screenshots/01-centroid-left.png)](screenshots/01-centroid-left.png) | [![Same section with the bore moved to the right](screenshots/01-centroid-right.png)](screenshots/01-centroid-right.png) |
 
 1. Open a fresh copy of **First Plate**. Choose **Views → Section**, **XY** at **4 mm**. Expand **Area centroid**. The uncut rectangle is centered at **(30, 20, 4) mm**.
-2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. The center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
-3. Move the circle’s fixed X coordinate to **45 mm**. The cut keeps the same area and perimeter. The centroid moves to **(28.628, 20.731, 4) mm**.
+2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. Under **Area centroid**, enable **Mark in view and PNG**. The cyan marker at the center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
+3. Move the circle’s fixed X coordinate to **45 mm**. The cut keeps the same area and perimeter. Turn the marker back on. The centroid moves to **(28.628, 20.731, 4) mm**. Export a viewport PNG to keep the marker in the image.
 
 ### Reverse the counterbores on example 02
 

@@ -370,9 +370,16 @@ final class SceneDocument: ObservableObject {
             if blueprintSplit != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
         }
     }
+    @Published var marksSectionCentroid = false {
+        didSet { if oldValue != marksSectionCentroid { viewportGeneration = UUID() } }
+    }
+    @Published var sectionFocus: CADID? {
+        didSet { if marksSectionCentroid && oldValue != sectionFocus { viewportGeneration = UUID() } }
+    }
     @Published var viewportSection: ViewportSection? {
         didSet {
             if viewportSection != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
+            else if oldValue != nil { marksSectionCentroid = false; sectionFocus = nil }
         }
     }
     @Published private(set) var showsStudio = false

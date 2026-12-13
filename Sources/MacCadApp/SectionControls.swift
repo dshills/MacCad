@@ -39,6 +39,7 @@ struct SectionControls: View {
     let lookAtSection: () -> Void
     let focusCut: (CADID?) -> Void
     let fitCut: () -> Void
+    @Binding var marksCentroid: Bool
     @State private var offsetText = ""
     @State private var inputError: String?
     @State private var showsBodyAreas = false
@@ -150,6 +151,8 @@ struct SectionControls: View {
             sectionMetric("World X", value: unit.formatLength(center.x))
             sectionMetric("World Y", value: unit.formatLength(center.y))
             sectionMetric("World Z", value: unit.formatLength(center.z))
+            Toggle("Mark in view and PNG", isOn: $marksCentroid).toggleStyle(.checkbox)
+                .help("Show this center on the cut and include the marker in viewport PNG exports.")
         }
         .help("Center of the cut material. Select a body under Body areas to inspect its own centroid.")
     }

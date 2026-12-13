@@ -69,6 +69,18 @@ final class ViewportPNGTests: XCTestCase {
         XCTAssertGreaterThan(Int(left.x) - Int(left.y), 100, "The left pane keeps the shaded solid.")
         XCTAssertGreaterThan(Int(right.y) - Int(right.z), 35, "The right pane shows the hatched native cap.")
 
+        // The mark crosses the divider. Keep every pixel of the shaded pane intact.
+        let marked = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
+                                          section: section, sectionGeometry: capGeometry, centroidMarker: cap.centroid)
+        let output = try await ViewportPNG.image(marked, resolution: .viewport)
+        let markedPixels = try rgba(output)
+        for y in 0..<output.height {
+            let start = y * output.width * 4
+            XCTAssertTrue(markedPixels[start..<(start + 128 * 4)].elementsEqual(pixels[start..<(start + 128 * 4)]))
+        }
+        let arm = sample(markedPixels, image: output, x: 135, y: 128)
+        XCTAssertGreaterThan(Int(arm.z) - Int(arm.x), 80, "The cyan reticle should cross the section centroid.")
+
         let uncapped = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                             section: section)
         let reference = try await ViewportPNG.image(uncapped, resolution: .viewport)

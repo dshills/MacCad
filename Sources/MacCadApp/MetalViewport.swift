@@ -281,7 +281,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if bodies.isEmpty, let mesh = document.legacyViewportScene?.mesh { bodies = [.init(mesh: mesh)] }
         guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
-                     section: activeSection, sectionGeometry: sectionGeometry, light: light, increasedContrast: increasedContrast,
+                     section: activeSection, sectionGeometry: sectionGeometry,
+                     centroidMarker: document.marksSectionCentroid ? sectionGeometry?.centroid(focusing: document.sectionFocus) : nil,
+                     light: light, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
                      preservesViewportFraming: studio?.framesForHD != true, studio: studio)
     }

@@ -1,5 +1,6 @@
 import Foundation
 import MacCadCore
+import MacCadSketch
 import simd
 
 struct ViewportSection: Equatable {
@@ -226,4 +227,11 @@ struct ViewportSectionGeometry {
     }
     let id = UUID()
     let surfaces: [Slice]
+
+    func centroid(focusing body: CADID?) -> SIMD3<Double>? {
+        if let body, let selected = surfaces.first(where: { $0.body.bodyId == body }) {
+            return selected.surface.centroid
+        }
+        return surfaces.reduce(into: SectionTotals()) { $0.include($1.surface) }.centroid
+    }
 }

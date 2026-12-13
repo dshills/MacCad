@@ -7,6 +7,33 @@ import Metal
 import UniformTypeIdentifiers
 import simd
 
+/// Shared by the live overlay and the exported cut. The center remains open.
+enum SectionMarker {
+    static func draw(in context: CGContext, at point: CGPoint, scale: CGFloat) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: point.x, y: point.y)
+        context.scaleBy(x: scale, y: scale)
+        context.setLineCap(.round)
+        let path = CGMutablePath()
+        path.addEllipse(in: CGRect(x: -7, y: -7, width: 14, height: 14))
+        for sign: CGFloat in [-1, 1] {
+            path.move(to: CGPoint(x: sign * 3, y: 0))
+            path.addLine(to: CGPoint(x: sign * 12, y: 0))
+            path.move(to: CGPoint(x: 0, y: sign * 3))
+            path.addLine(to: CGPoint(x: 0, y: sign * 12))
+        }
+        context.setLineWidth(4)
+        context.setStrokeColor(CGColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1))
+        context.addPath(path)
+        context.strokePath()
+        context.setLineWidth(1.8)
+        context.setStrokeColor(CGColor(red: 0.27, green: 0.96, blue: 1, alpha: 1))
+        context.addPath(path)
+        context.strokePath()
+    }
+}
+
 enum ViewportPNG {
     enum Resolution: String, CaseIterable, Sendable {
         case viewport, hd, uhd
@@ -63,6 +90,7 @@ enum ViewportPNG {
         let blueprintSplit: Double?
         let section: ViewportSection?
         let sectionGeometry: ViewportSectionGeometry?
+        let centroidMarker: SIMD3<Double>?
         let light: Bool
         let increasedContrast: Bool
         let showsTangentEdges: Bool
@@ -71,11 +99,11 @@ enum ViewportPNG {
         let studio: StudioSettings?
 
         init(bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double? = nil,
-             section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
+             section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil, centroidMarker: SIMD3<Double>? = nil,
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
              backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil) {
             self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize; self.blueprintSplit = blueprintSplit
-            self.section = section; self.sectionGeometry = sectionGeometry
+            self.section = section; self.sectionGeometry = sectionGeometry; self.centroidMarker = centroidMarker
             self.light = light; self.increasedContrast = increasedContrast; self.showsTangentEdges = showsTangentEdges
             self.backingScale = backingScale; self.preservesViewportFraming = preservesViewportFraming
             self.studio = studio
@@ -121,7 +149,24 @@ enum ViewportPNG {
                                                        section: snapshot.section, clearColor: background,
                                                        contourWidth: min(4, max(1, snapshot.backingScale)), studio: snapshot.studio)
         try Task.checkCancellation()
-        return image
+        guard let marker = snapshot.centroidMarker, snapshot.section != nil, snapshot.studio == nil else { return image }
+        let size = CGSize(width: image.width, height: image.height)
+        let bounds = CGRect(origin: .zero, size: size)
+        let divider = ViewportDivider(split, drawableWidth: image.width)
+        let pane = divider?.pane(in: bounds, blueprint: true) ?? bounds
+        let projection = camera.matrix(aspect: framing?.sourceAspect ?? outputAspect,
+                                       projection: divider == nil ? nil : .orthographic, relativeTo: camera.center)
+        let matrix = framing?.transform(projection) ?? projection
+        guard let point = camera.screenPoint(marker, matrix: matrix, size: size), pane.contains(point) else { return image }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure.encode }
+        context.draw(image, in: bounds)
+        context.clip(to: pane)
+        SectionMarker.draw(in: context, at: CGPoint(x: point.x, y: size.height - point.y),
+                           scale: max(1, min(size.width, size.height) / 540))
+        guard let marked = context.makeImage() else { throw Failure.encode }
+        return marked
     }
 
     static func write(_ snapshot: Snapshot, resolution: Resolution, to destination: URL, replacingExisting: Bool = true,
