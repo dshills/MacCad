@@ -452,6 +452,13 @@ public enum AssemblyInterference {
             let travel = end.axialPosition - axialPosition
             let bounds = zip(bodies, end.bodies).compactMap { sweep($0, $1, delta: delta, travel: travel) }
             guard bounds.count == bodies.count else { return .unresolved }
+            var radialBounds: [Int: ClosedRange<Double>] = [:]
+            func radii(_ index: Int) async throws -> ClosedRange<Double> {
+                if let known = radialBounds[index] { return known }
+                let range = try await geometry.hingeRadii(bounds[index].body.solid, about: axis) ?? (0...Double.infinity)
+                radialBounds[index] = range
+                return range
+            }
             var symmetry: [Int: Bool] = [:]
             func invariant(_ index: Int) async throws -> Bool {
                 if let known = symmetry[index] { return known }
@@ -479,6 +486,12 @@ public enum AssemblyInterference {
                             if fraction == 0 { continue }
                             station = fraction
                             return .unresolved
+                        }
+                        // A drilled ring may lack rotational symmetry while
+                        // every point on its bore still clears the rotor.
+                        let left = try await radii(index), right = try await radii(other)
+                        if max(left.lowerBound - right.upperBound, right.lowerBound - left.upperBound) > minimumClearance {
+                            continue
                         }
                     }
                     // Mesh complexity only limits work. The distance comes from

@@ -1020,4 +1020,14 @@ Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → 
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Ground stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **123.37°** the pin clears the stop by **0.125 mm**.
 
+### 84 Sextans Drilled Bezel
+
+[Editable assembly](84%20Sextans%20Drilled%20Bezel.maccad) · [Radial clearance](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Drilled plinth | Pin at the stop |
+| --- | --- |
+| [![Top view of the 24-hole copper bezel around the blue wheel](screenshots/84-sextans-zero.png)](screenshots/84-sextans-zero.png) | [![Orbit pin at 112.37 degrees beside the flat stop](screenshots/84-sextans-aligned.png)](screenshots/84-sextans-aligned.png) |
+
+Compare with [the smooth gauge](#83-sextans-limit-gauge). Set **Index wheel** to **360°** and run **Adaptive** with **Gap against → Plinth**. A **0.24 mm** minimum clears the turn. A **0.26 mm** minimum falls short because the pin runs **0.25 mm** inside the bore. The stop has a separate **0.125 mm** gap at **112.37°**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -535,6 +535,9 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
 MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint origin, MCGPoint direction,
                                 double radians, double *fraction);
 MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoint direction, int32_t *invariant);
+// Conservative distances to the hinge axis. A negative maximum means unsupported geometry.
+MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direction,
+                          double *minimum, double *maximum);
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);

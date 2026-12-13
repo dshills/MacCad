@@ -1969,6 +1969,14 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func hingeRadii(_ body: Solid, about axis: AssemblyAxis) async throws -> ClosedRange<Double>? {
+        try await run {
+            var inner = 0.0, outer = -1.0
+            try Self.check(mcg_hinge_radii(body.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction), &inner, &outer))
+            return outer >= inner && outer.isFinite ? inner...outer : nil
+        }
+    }
+
     func isRotationInvariant(_ body: Solid, about axis: AssemblyAxis) async throws -> Bool {
         try await run {
             var invariant: Int32 = 0

@@ -11729,6 +11729,74 @@ MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoin
     });
 }
 
+// Rotation preserves each point's distance to the hinge. Bound that
+// distance on the solid itself, including any off-center bosses. A cap
+// with an open center can also prove a positive inner radius.
+MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direction,
+                          double *minimum, double *maximum) {
+    if (!shape || !minimum || !maximum) { return status(MCG_INVALID_INPUT, "Choose a solid and hinge axis."); }
+    *minimum = 0;
+    *maximum = -1;
+    gp_Pnt base;
+    gp_Dir axis;
+    if (!parseOriginNormal(origin, direction, base, axis)) { return status(); }
+    return guarded([&] {
+        const gp_Vec u(axis);
+        const auto planar = [&](const gp_Pnt &point) {
+            const gp_Vec v(base, point);
+            return v - u * v.Dot(u);
+        };
+        // A planar face reaches its largest radius on its boundary.
+        // A wall parallel to the axis projects to a line or circular arc.
+        int faces = 0, edges = 0;
+        double outer = 0;
+        for (TopExp_Explorer it(shape->solid, TopAbs_FACE); it.More(); it.Next()) {
+            if (++faces > 128) { return status(); }
+            const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+            if (surface.GetType() == GeomAbs_Plane) { continue; }
+            if (surface.GetType() != GeomAbs_Cylinder) { return status(); }
+            const auto cylinder = surface.Cylinder();
+            if (!axis.IsParallel(cylinder.Axis().Direction(), 1e-14)) { return status(); }
+            outer = std::max(outer, planar(cylinder.Location()).Magnitude() + cylinder.Radius());
+        }
+        double nearestEdge = std::numeric_limits<double>::infinity();
+        for (TopExp_Explorer it(shape->solid, TopAbs_EDGE); it.More(); it.Next()) {
+            if (++edges > 768) { return status(); }
+            const BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
+            if (curve.GetType() == GeomAbs_Circle) {
+                const auto circle = curve.Circle();
+                if (!axis.IsParallel(circle.Axis().Direction(), 1e-14)) { return status(); }
+                // The full supporting circle safely encloses a trimmed arc.
+                const double center = planar(circle.Location()).Magnitude();
+                outer = std::max(outer, center + circle.Radius());
+                nearestEdge = std::min(nearestEdge, std::abs(center - circle.Radius()));
+            } else if (curve.GetType() == GeomAbs_Line) {
+                const auto a = planar(curve.Value(curve.FirstParameter()));
+                const auto b = planar(curve.Value(curve.LastParameter()));
+                outer = std::max({outer, a.Magnitude(), b.Magnitude()});
+                const auto edge = b - a;
+                const double length2 = edge.SquareMagnitude();
+                const double t = length2 > 0 ? std::clamp(-a.Dot(edge) / length2, 0.0, 1.0) : 0;
+                nearestEdge = std::min(nearestEdge, (a + edge * t).Magnitude());
+            } else { return status(); }
+        }
+        if (!edges || !faces || !std::isfinite(outer) || !std::isfinite(nearestEdge)) { return status(); }
+        double inner = 0;
+        if (const auto prism = axialPrism(shape->solid, axis, 1e-14)) {
+            const auto cap = BRepAdaptor_Surface(prism->trailing).Plane();
+            const auto center = base.Translated(u * gp_Vec(base, cap.Location()).Dot(u));
+            if (BRepClass_FaceClassifier(prism->trailing, center, Precision::Confusion()).State() == TopAbs_OUT) {
+                inner = nearestEdge;
+            }
+        }
+        const double pad = Precision::Confusion() + 64 * std::numeric_limits<double>::epsilon()
+            * std::max(outer, base.XYZ().Modulus());
+        *minimum = std::max(0.0, inner - pad);
+        *maximum = outer + pad;
+        return status();
+    });
+}
+
 // Translate a straight extrusion along its own axis. The occupied volume
 // is the trailing cap (including its holes) extended by depth + travel.
 // Reject stepped stock, tapers and cross holes rather than extrapolating

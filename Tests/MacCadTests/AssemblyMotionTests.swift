@@ -426,6 +426,46 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+    func testPerforatedBezelClearsPerforatedRotorWithoutAssumingSymmetry() async throws {
+        let service = geometry
+        let axis = AssemblyAxis(origin: SIMD3(25, -10, 0), direction: SIMD3(0, 0, 1))
+        let center = Point2(25, -10)
+        func body(_ rings: [(Point2, Double)]) async throws -> EvaluatedBody {
+            let profile = SketchDraft(entities: rings.map { SketchEntity(.circle(center: $0.0, radius: $0.1)) })
+            let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 5)
+            let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+        let rotor = try await body([(center, 30), (center + Point2(22, 0), 5)])
+        let ring = try await body([(center, 40), (center, 30.25), (center + Point2(35, 0), 3)])
+        let offset = try await body([(center, 40), (center + Point2(0.5, 0), 30.25)])
+        let inside = try await service.hingeRadii(rotor.scene.solid, about: axis)
+        let outside = try await service.hingeRadii(ring.scene.solid, about: axis)
+        XCTAssertEqual(try XCTUnwrap(inside).lowerBound, 0)
+        XCTAssertEqual(try XCTUnwrap(inside).upperBound, 30, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(outside).lowerBound, 30.25, accuracy: 1e-6)
+        let eccentric = try await service.hingeRadii(offset.scene.solid, about: axis)
+        XCTAssertEqual(try XCTUnwrap(eccentric).lowerBound, 29.75, accuracy: 1e-6)
+        func travel(_ moving: EvaluatedBody, _ fixed: EvaluatedBody, _ gap: Double) async throws -> [AssemblyInterference.Sample] {
+            try await AssemblyInterference.checkMotion(from: 0, to: 2 * .pi, moving: [moving.id],
+                sampling: .angular, gapRule: .init(minimum: gap, bodyID: nil), using: service) { angle in
+                let spin = simd_quatd(angle: angle, axis: axis.direction)
+                let pose = AssemblyRigidPose(rotation: spin, translation: axis.origin - spin.act(axis.origin))
+                return ([try await pose.placed(moving, using: service), fixed],
+                        .init(axis: axis, placements: [moving.id: pose], translating: [], axialPosition: 0))
+            }
+        }
+        for (moving, fixed) in [(rotor, ring), (ring, rotor)] {
+            let clear = try await travel(moving, fixed, 0.249)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+            XCTAssertEqual(clear.count, 17)
+        }
+        let short = try await travel(rotor, ring, 0.251)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(short), .belowMinimum)
+        let hit = try await travel(rotor, offset, 0)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(hit), .observedOverlap)
+    }
+
     @MainActor func testAdaptiveHingeSubdividesToFindAStopBetweenItsInitialAngles() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),

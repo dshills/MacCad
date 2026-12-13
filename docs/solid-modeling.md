@@ -336,6 +336,10 @@ Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set
 
 Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
 
+**Perforated rotors and bezels.** A drilled ring can still clear a rotor for the full turn. For parts with planar faces and parallel cylindrical walls, Adaptive can bound how far each body reaches from the hinge. On a straight extrusion it can also find a safe inner radius around an empty center. If the radial ranges stay farther apart than the required gap, the turn clears for that pair. If they overlap or a shape is unsupported, MacCad continues with its other checks.
+
+In [Sextans with a drilled bezel](../Examples/README.md#84-sextans-drilled-bezel), the moving pin reaches a radius of 57 mm and the 24-hole **Plinth** starts at 57.25 mm. Try **Gap against → Plinth** at 0.24 mm and 0.26 mm. Select **Ground stop** instead to check the closer flat face.
+
 **Orbiting pins.** For two solid circular pins with flat ends and axes parallel to the hinge, the axial spacing stays constant. The pin centers come closest at an endpoint or when their radial directions line up. Adaptive checks those alignments between regular samples. Tilted pin axes and irregular profiles still use general interval checks.
 
 In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.

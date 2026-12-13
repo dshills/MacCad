@@ -4093,3 +4093,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Pin clearance against flat stops
 
 - On a copy of [Sextans](../../Examples/README.md#83-sextans-limit-gauge), compare a full turn at 0.12 mm and 0.13 mm against Ground stop. Confirm the 0.125 mm gap at 123.37°. Reopen at that pose, return to zero and verify the same threshold results without interference.
+
+## Radial clearance of drilled rings
+
+- On [Sextans Drilled Bezel](../../Examples/README.md#84-sextans-drilled-bezel), check the full turn against Plinth at 0.24 and 0.26 mm. Verify the 0.25 mm gap at the pin, then switch to Ground stop and confirm 0.125 mm at 112.37°. Repeat the stop check back to zero after reopening.
