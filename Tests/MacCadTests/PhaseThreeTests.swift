@@ -12112,6 +12112,55 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNotNil(elbow.scene.mesh.edgeReferences[rim.key])
     }
 
+    @MainActor func testPolygonSweepOffsetsEveryFlatThroughABendAndReopens() async throws {
+        let service = geometry, history = makeHistory(geometry: service), segments = sweepElbow()
+        let path = sweepPath(segments), support = FeatureInput.pathNormal(path.id, segments[0].id, .end)
+        let frame = try SketchFrame.perpendicularToPath(segments[0].curve, at: .end, in: SketchFrame(.xy))
+        var draft = SketchDraft(coordinateSpace: .planarFace)
+        try draft.positionedRegularPolygon(center: .zero, radius: 6, sides: 6, orientation: .flatBottom)
+        let section = Feature(.sketch(.init(frame: frame, draft: draft)), inputs: [support])
+        let sweep = Feature(.sweep(try .init(pathEntityIds: segments.map(\.id), wallThickness: 1)),
+                            inputs: [.profile(section.id), .profile(path.id)])
+        try await append([path, section, sweep], to: history)
+        let body = try firstBody(in: history)
+        let flat = 6 * cos(Double.pi / 6), area = 6 * tan(Double.pi / 6) * (2 * flat - 1)
+        assertSolid(body.scene.properties, volume: area * (27 + 10 * .pi), volumeAccuracy: 1e-6)
+        let diagonal = 20 / sqrt(2.0), bend = SIMD3<Double>(12 + diagonal, 20 - diagonal, 0)
+        let cut = try await service.section(of: body.scene.solid, origin: bend, normal: simd_normalize(SIMD3(1, 1, 0)))
+        XCTAssertEqual(try XCTUnwrap(cut).area, area, accuracy: 1e-6)
+        let again = try await roundTrip(history, in: temporaryFolder(), named: "Hex Elbow.maccad")
+        let mesh = try XCTUnwrap(again.versions[body.version]).scene.mesh
+        XCTAssertEqual(Set(mesh.faceReferences.values), Set(body.scene.mesh.faceReferences.values))
+        XCTAssertEqual(Set(mesh.faceReferences.values).count, 38)
+    }
+
+    func testPolygonSweepValidatesWallsAndTightLoopsAcrossSideCounts() async throws {
+        let route = SketchEntity(.circle(center: .zero, radius: 20))
+        let frame = SketchFrame(.xz), pathFrame = SketchFrame(.xy), id = CADID()
+        let solid = try SweepParameters(pathEntityIds: [route.id])
+        for count in [3, 8, 16] {
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: Point2(20, 0), radius: 6, sides: count, orientation: .vertexRight)
+            let profile = Array(draft.entities.reversed())
+            let shape = try await geometry.sweep(profile, frame: frame, path: [route], pathFrame: pathFrame,
+                                                 parameters: solid, id: id)
+            let properties = try await geometry.properties(of: shape)
+            let area = Double(count) * 18 * sin(2 * .pi / Double(count))
+            XCTAssertEqual(properties.volume, area * 40 * .pi, accuracy: 1e-5)
+        }
+        var large = SketchDraft()
+        try large.positionedRegularPolygon(center: Point2(20, 0), radius: 20, sides: 8, orientation: .vertexRight)
+        try await assertGeometryFailure("Accepted a polygon reaching the loop axis.") {
+            _ = try await geometry.sweep(large.entities, frame: frame, path: [route], pathFrame: pathFrame,
+                                         parameters: solid, id: id)
+        } verify: { XCTAssertEqual($0.fields, [.profile], $0.message) }
+        let closed = try SweepParameters(pathEntityIds: [route.id], wallThickness: 19)
+        try await assertGeometryFailure("Accepted a wall thicker than the apothem.") {
+            _ = try await geometry.sweep(large.entities, frame: frame, path: [route], pathFrame: pathFrame,
+                                         parameters: closed, id: id)
+        } verify: { XCTAssertEqual($0.fields, [.amount], $0.message) }
+    }
+
     @MainActor func testRectangularSweepKeepsExactSolidAndHollowSectionsThroughReplay() async throws {
         let service = geometry, history = makeHistory(geometry: service), segments = sweepElbow()
         let path = sweepPath(segments), support = FeatureInput.pathNormal(path.id, segments[0].id, .end)

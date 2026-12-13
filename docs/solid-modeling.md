@@ -959,10 +959,16 @@ Use **Inspect Section** on the highlighted station to frame its source sketch fa
 
 ## Sweep a solid, tube, or duct
 
-1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, or rounded rectangle centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
+1. Draw an open route or closed loop from lines, arcs, or splines. Select the path sketch and choose **Sketch Normal to Path**. Pick the first segment and its **Start** or **End**, then choose **Open Sketch**. Draw one circle, rectangle, rounded rectangle or regular polygon centered at the sketch origin and finish the sketch. Leave room around the inside of each bend. Each circular path arc must turn less than 180°.
 2. Choose **Model → Sweep**. A section created with **Sketch Normal to Path** fills in its path and starting segment. For other section sketches, choose the **Path sketch** and **Start segment**. **Connected Path** traces up to 16 tangent segments and identifies a closed loop. **Look at Section** faces the cross-section at the start.
 3. Choose **New Body** for a separate solid, **Join** to add material along the route, or **Cut** to mill a groove or channel. For Join and Cut, choose the **Target** body by name or pick it in the viewport. The preview reports the added or removed volume. Apply keeps the target's identity, and the result follows edits to both sketches.
 4. For a hollow section, turn on **Hollow tube** or **Hollow duct** and enter a wall thickness or named length parameter. A rounded duct also needs room for its inside corner radius. An open route has open ends. A closed route has a continuous enclosed passage that you can inspect in **Section** view. Use **Retrace** in **Edit Feature** to include newly connected segments.
+
+### Sweep a polygonal tube
+
+Use **Regular Polygon** with 3 to 16 sides. The orientation of the flats comes from the sketch. For a hollow duct, MacCad measures the wall at right angles to each flat. An even-sided polygon loses twice the wall thickness across opposing flats. Keep the thickness below the center-to-flat distance and allow enough room for the widest corner on a bend.
+
+Try [Corona](../Examples/README.md#108-corona-tube-bank). Change `tube_wall` to 3 mm and use **Front** to compare the hexagonal and octagonal openings. The outside still measures 14 mm across the flats. The opening measures 8 mm.
 
 If a section loses its endpoint, select it in the navigator and choose **Replace Reference**. Pick another earlier path segment, then use **Open Sketch** and **Finish Sketch** to keep the existing section geometry on the new plane.
 

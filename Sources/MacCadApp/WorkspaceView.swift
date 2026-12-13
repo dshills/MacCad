@@ -31,6 +31,8 @@ private extension SweepParameters.SectionProfile {
         case .circle(_, let radius): "Circle Ø\(unit.formatEditableLength(2 * radius))"
         case .rectangle(_, let width, let height):
             "Rectangle \(Dimensions.format(width, unit: unit)) × \(unit.formatEditableLength(height))"
+        case .polygon(_, let sides, let radius):
+            "\(sides)-sided polygon · R\(unit.formatEditableLength(radius))"
         case .roundedRectangle(_, let width, let height, let radius):
             "Rounded rectangle \(Dimensions.format(width, unit: unit)) × \(unit.formatEditableLength(height)) · R\(unit.formatEditableLength(radius))"
         }
@@ -4091,7 +4093,7 @@ private struct ModelingInspectorView: View {
 
     private var sweepFields: some View {
         let section = document.sweepSectionProfile(for: command.profile)
-        let hollowLabel = switch section { case .rectangle?, .roundedRectangle?: "Hollow duct"; default: "Hollow tube" }
+        let hollowLabel = switch section { case .rectangle?, .roundedRectangle?, .polygon?: "Hollow duct"; default: "Hollow tube" }
         let closed = document.sweepPathIsClosed(section: command.profile, path: command.sweep.pathSketch,
                                               entities: command.sweep.pathEntities,
                                               closesAtStation: command.sweep.closesAtStation)
@@ -4099,7 +4101,7 @@ private struct ModelingInspectorView: View {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
                 .help("Create a solid, add material along the route, or cut a channel")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Center a circle, rectangle, or rounded rectangle at the path start. Its sketch plane must be perpendicular to the first segment.")
+            Text("Center a circle, rectangle, rounded rectangle or regular polygon (3–16 sides) at the path start. Its sketch plane must be perpendicular to the first segment.")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("Section", selection: Binding(get: { command.profile }, set: { document.setSweepSection($0) })) {
                 Text("Select a section sketch").tag(nil as CADID?); profileOptions(sweepRole: .section)

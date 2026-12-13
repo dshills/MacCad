@@ -167,6 +167,8 @@ MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLo
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
                     size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
+MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
+                            const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
                               const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep_rounded_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,

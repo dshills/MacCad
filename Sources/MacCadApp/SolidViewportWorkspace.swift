@@ -520,7 +520,7 @@ struct SolidViewportWorkspace: View {
         }
         if document.showsModelInputs, let command = document.command, command.kind == .sweep {
             let isSection = command.sweep.picking == .section
-            return (isSection ? "Pick a circle, rectangle, or rounded rectangle section." : "Pick the first path segment at the section center.",
+            return (isSection ? "Pick a circle, rectangle, rounded rectangle or regular polygon section." : "Pick the first path segment at the section center.",
                     "cursorarrow", isSection ? style.linear : style.count)
         }
         return nil

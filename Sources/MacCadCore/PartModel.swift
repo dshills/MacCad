@@ -1184,9 +1184,10 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         case circle(center: Point2, radius: Double)
         case rectangle(center: Point2, width: Double, height: Double)
         case roundedRectangle(center: Point2, width: Double, height: Double, radius: Double)
+        case polygon(center: Point2, sides: Int, radius: Double)
 
         public var center: Point2 {
-            switch self { case .circle(let c, _), .rectangle(let c, _, _), .roundedRectangle(let c, _, _, _): c }
+            switch self { case .circle(let c, _), .rectangle(let c, _, _), .roundedRectangle(let c, _, _, _), .polygon(let c, _, _): c }
         }
     }
 
@@ -1234,14 +1235,32 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         if profile.count == 1, case let .circle(center, radius) = profile[0].curve {
             return .circle(center: center, radius: radius)
         }
-        guard profile.count == 4 || profile.count == 8 else { return nil }
+        guard (3...16).contains(profile.count) else { return nil }
         let edges = profile.compactMap { entity -> (start: Point2, end: Point2)? in
             guard case .line(let start, let end) = entity.curve, entity.curve.isValid(in: draft.coordinateSpace) else {
                 return nil
             }
             return (start, end)
         }
-        guard edges.count == 4, let longest = edges.max(by: {
+        if edges.count == profile.count && edges.count != 4 {
+            let count = edges.count
+            let center = edges.reduce(Point2.zero) { $0 + ($1.start + $1.end) } / Double(2 * count)
+            let v = edges[0].start - center
+            let radius = simd_length(v), phase = atan2(v.y, v.x)
+            guard 2 * radius * sin(.pi / Double(count)) >= 0.001 - 1e-9 else { return nil }
+            var remaining = edges
+            var a = edges[0].start
+            for index in 1...count {
+                let angle = phase + 2 * .pi * Double(index) / Double(count)
+                let b = center + radius * Point2(cos(angle), sin(angle))
+                guard let match = remaining.firstIndex(where: { matches(a, b, $0) }) else { return nil }
+                remaining.remove(at: match)
+                a = b
+            }
+            return .polygon(center: center, sides: count, radius: radius)
+        }
+        guard profile.count == 4 || profile.count == 8,
+              edges.count == 4, let longest = edges.max(by: {
             simd_length_squared($0.end - $0.start) < simd_length_squared($1.end - $1.start)
         }) else { return nil }
         let x: Point2

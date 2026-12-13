@@ -89,7 +89,7 @@ struct CommandSearch: View {
             case .shell: ("hollow enclosure housing wall thickness floor cavity cap", "Create or import a solid to shell")
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset circle rectangle regular polygon hexagon rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
-            case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
+            case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners polygon hexagon duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
             case .extrude: ("raise protrusion thickness face taper tapered draft angle join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
             case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
             }

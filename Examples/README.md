@@ -1289,3 +1289,13 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 | [![Eight blue connectors aligned with parallel key slots](screenshots/107-libra-parallel.png)](screenshots/107-libra-parallel.png) | [![The key slots turn 45 degrees at each position](screenshots/107-libra-rotated.png)](screenshots/107-libra-rotated.png) |
 
 Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots. To compare both settings through MCP, use `maccad_edit_body_pattern` on **Connector orbit**.
+
+### 108 Corona Tube Bank
+
+[Editable tube bank](108%20Corona%20Tube%20Bank.maccad) · [Sweep a polygonal tube](../docs/solid-modeling.md#sweep-a-polygonal-tube) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)
+
+| Nested returns · 1.25 mm wall | Front · 3 mm wall |
+| --- | --- |
+| [![Twelve nested returns and the fin stack](screenshots/108-corona-returns.png)](screenshots/108-corona-returns.png) | [![Twenty-four hexagonal and octagonal openings through polished collars](screenshots/108-corona-bores.png)](screenshots/108-corona-bores.png) |
+
+Choose **Front** and change `tube_wall` from 1.25 to 3 mm. The opening in each tube shrinks from 11.5 to 8 mm across the flats while the outer flats stay 14 mm apart. Use **Section** through a bend to follow the opening around the return.

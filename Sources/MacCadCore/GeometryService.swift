@@ -1011,7 +1011,11 @@ public final class GeometryService: Sendable {
                 try pathCurves.withUnsafeBufferPointer { route in
                     let wall = parameters.wallThickness ?? 0
                     return try self.makeSolid {
-                        section.count == 8
+                        if section.count != 4 && section.allSatisfy({ $0.kind == MCG_LINE }) {
+                            return mcg_sweep_polygon(section.baseAddress, section.count, frame.native, pathFrame.native,
+                                                     route.baseAddress, route.count, wall, seed, $0)
+                        }
+                        return section.count == 8
                             ? mcg_sweep_rounded_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,
                                                           route.baseAddress, route.count, wall, seed, $0)
                             : mcg_sweep_rectangle(section.baseAddress, section.count, frame.native, pathFrame.native,

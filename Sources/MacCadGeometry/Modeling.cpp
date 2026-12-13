@@ -3503,14 +3503,15 @@ constexpr double sweepSewingTolerance = 3 * tolerance;
 constexpr double splineSweepTolerance = 3e-8;
 constexpr size_t maximumSweepSegments = 16;
 
-enum class SweepSectionKind { circle, rectangle, roundedRectangle };
+enum class SweepSectionKind { circle, rectangle, roundedRectangle, polygon };
 
 constexpr size_t kindIndex(SweepSectionKind kind) { return static_cast<size_t>(kind); }
 const char *sweepBendMessage(SweepSectionKind kind) {
-    constexpr std::array<const char *, 3> messages{
+    constexpr std::array<const char *, 4> messages{
         "Use a circle smaller than every bend radius.",
         "Make the rectangle narrower across the path to clear every bend.",
-        "Make the rounded section narrower across the path to clear every bend."};
+        "Make the rounded section narrower across the path to clear every bend.",
+        "Make the polygon narrower across the path to clear every bend."};
     return messages[kindIndex(kind)];
 }
 
@@ -3729,7 +3730,7 @@ MCGStatus sweepClearance(const std::vector<SweepPathSegment> &segments, const gp
             if (closest.Value() <= sweepSewingTolerance
                 || BRepClass_FaceClassifier(left.face, segments[i].pointAt(0.5), tolerance).State() != TopAbs_OUT
                 || BRepClass_FaceClassifier(right.face, segments[j].pointAt(0.5), tolerance).State() != TopAbs_OUT) {
-                constexpr std::array<const char *, 3> sizes{"circle", "rectangle width", "rounded section width"};
+                constexpr std::array<const char *, 4> sizes{"circle", "rectangle width", "rounded section width", "polygon width"};
                 char message[180];
                 std::snprintf(message, sizeof(message),
                               "Sweep may intersect itself between path segments %zu and %zu. Reduce the %s or separate the path.",
@@ -3891,10 +3892,11 @@ MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
             if (closed && totalTurning - turning + spans[i].turning + spans[j].turning
                           <= kPi / 2 - sweepAngularTolerance) { continue; }
             if (!separatedSweepSpans(spans[i], spans[j], segments, normal, limit, 0, checks)) {
-                constexpr std::array<const char *, 3> messages{
+                constexpr std::array<const char *, 4> messages{
                     "The sweep may intersect itself. Use a smaller circle or separate the path spans.",
                     "The sweep may intersect itself. Use a narrower rectangle or separate the path spans.",
-                    "The sweep may intersect itself. Use a narrower rounded section or separate the path spans."};
+                    "The sweep may intersect itself. Use a narrower rounded section or separate the path spans.",
+                    "The sweep may intersect itself. Use a smaller polygon or separate the path spans."};
                 return status(MCG_INVALID_SHAPE, messages[kindIndex(kind)], MCG_INPUT_PATH, spans[j].segment + 1);
             }
         }
@@ -3929,10 +3931,11 @@ MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPla
         const double gap = segment.start.Distance(prior);
         if (gap > tolerance) {
             if (path[i].kind == MCG_CIRCLE) { return status(MCG_INVALID_INPUT, "Center the section on the circular path.", MCG_INPUT_PROFILE); }
-            constexpr std::array<const char *, 3> centerMessages{
+            constexpr std::array<const char *, 4> centerMessages{
                 "Center the circle on an endpoint of the first path segment.",
                 "Center the rectangle on an endpoint of the first path segment.",
-                "Center the rounded rectangle on an endpoint of the first path segment."};
+                "Center the rounded rectangle on an endpoint of the first path segment.",
+                "Center the polygon on an endpoint of the first path segment."};
             return i ? status(MCG_INVALID_INPUT, "Connect the endpoints of consecutive path segments.", MCG_INPUT_PATH, i + 1)
                      : status(MCG_INVALID_INPUT, centerMessages[kindIndex(kind)], MCG_INPUT_PROFILE);
         }
@@ -4019,14 +4022,14 @@ TopoDS_Face generatedSweepWall(const TopoDS_Shape &shape) {
     return faces.More() ? TopoDS_Face{} : face;
 }
 
-template <size_t N, typename LocalEdge, typename WorldEdge>
-std::optional<std::array<TopoDS_Face, N>> sweepPolygonalWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
-                                                              LocalEdge &&localEdge, WorldEdge &&worldEdge) {
-    std::array<TopoDS_Face, N> walls;
+template <typename LocalEdge, typename WorldEdge>
+std::optional<std::vector<TopoDS_Face>> sweepPolygonalWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
+                                                              size_t count, LocalEdge &&localEdge, WorldEdge &&worldEdge) {
+    std::vector<TopoDS_Face> walls(count);
     if (segment.spline) {
         BRepBuilderAPI_MakeWire profile;
-        std::array<TopoDS_Edge, N> edges;
-        for (size_t slot = 0; slot < N; ++slot) {
+        std::vector<TopoDS_Edge> edges(count);
+        for (size_t slot = 0; slot < count; ++slot) {
             profile.Add(localEdge(slot));
             if (!profile.IsDone()) { return std::nullopt; }
             edges[slot] = profile.Edge();
@@ -4034,13 +4037,13 @@ std::optional<std::array<TopoDS_Face, N>> sweepPolygonalWalls(const SweepPathSeg
         BRepOffsetAPI_MakePipeShell pipe(sweepSplineWire(*segment.spline));
         if (!buildSweepPipe(pipe, pathNormal, profile.Wire())) { return std::nullopt; }
         const auto placement = translationLocation(gp_Vec(segment.start.XYZ()));
-        for (size_t slot = 0; slot < N; ++slot) {
+        for (size_t slot = 0; slot < count; ++slot) {
             const auto &results = pipe.Generated(edges[slot]);
             if (results.Extent() != 1 || results.First().ShapeType() != TopAbs_FACE) { return std::nullopt; }
             walls[slot] = TopoDS::Face(results.First().Moved(placement));
         }
     } else {
-        for (size_t slot = 0; slot < N; ++slot) {
+        for (size_t slot = 0; slot < count; ++slot) {
             const auto edge = worldEdge(slot);
             const auto shape = segment.arc
                 ? BRepPrimAPI_MakeRevol(edge, gp_Ax1(segment.arc->Location(), segment.arc->Direction()), segment.turn).Shape()
@@ -4052,23 +4055,23 @@ std::optional<std::array<TopoDS_Face, N>> sweepPolygonalWalls(const SweepPathSeg
     return walls;
 }
 
-std::optional<std::array<TopoDS_Face, 4>> sweepRectangleWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
-                                                              const SweepRectangleSection &section) {
-    const auto rim = sweepRectangleRim(section, segment.spline ? gp_Pnt() : segment.start, segment.startTangent, pathNormal);
-    std::array<TopoDS_Vertex, 4> vertices;
+template <typename Rim>
+std::optional<std::vector<TopoDS_Face>> sweepStraightWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
+                                                           const Rim &rim) {
+    std::vector<TopoDS_Vertex> vertices;
     if (segment.spline) {
-        for (size_t s = 0; s < 4; ++s) { vertices[s] = BRepBuilderAPI_MakeVertex(rim[s]).Vertex(); }
+        for (const auto &point : rim) { vertices.push_back(BRepBuilderAPI_MakeVertex(point).Vertex()); }
     }
-    return sweepPolygonalWalls<4>(segment, pathNormal,
-        [&](size_t s) { return BRepBuilderAPI_MakeEdge(vertices[s], vertices[(s + 1) % 4]).Edge(); },
-        [&](size_t s) { return BRepBuilderAPI_MakeEdge(rim[s], rim[(s + 1) % 4]).Edge(); });
+    return sweepPolygonalWalls(segment, pathNormal, rim.size(),
+        [&](size_t s) { return BRepBuilderAPI_MakeEdge(vertices[s], vertices[(s + 1) % rim.size()]).Edge(); },
+        [&](size_t s) { return BRepBuilderAPI_MakeEdge(rim[s], rim[(s + 1) % rim.size()]).Edge(); });
 }
 
-std::optional<std::array<TopoDS_Face, 8>> sweepRoundedWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
+std::optional<std::vector<TopoDS_Face>> sweepRoundedWalls(const SweepPathSegment &segment, const gp_Vec &pathNormal,
                                                            const RoundedLoftLoop &rim) {
     auto local = rim;
     if (segment.spline) { local.plane.origin.Translate(-gp_Vec(segment.start.XYZ())); }
-    return sweepPolygonalWalls<8>(segment, pathNormal,
+    return sweepPolygonalWalls(segment, pathNormal, 8,
         [&](size_t s) { return local.edge(s); },
         [&](size_t s) { return rim.edge(s); });
 }
@@ -4121,13 +4124,13 @@ MCGStatus sweepSectionAxes(const gp_Vec &sectionNormal, const gp_Vec &pathNormal
     return status();
 }
 
-template <size_t N, typename CapAt, typename BuildWalls>
+template <typename Keys, typename CapAt, typename BuildWalls>
 MCGStatus finishPolygonalSweep(const SweepRouteGeometry &route, const char *seed, const Strings &sectionIDs,
-                               const std::array<std::string, N> &sourceKeys, bool hollow, bool forward,
+                               const Keys &sourceKeys, bool hollow, bool forward,
                                double area, bool preserveRims, CapAt &&capAt, BuildWalls &&buildWalls,
                                const char *capFailure, const char *wallFailure, MCGShape **out) {
     std::vector<AnalyticBoundaryFace> faces;
-    faces.reserve(2 + (hollow ? 2 * N : N) * route.segments.size());
+    faces.reserve(2 + (hollow ? 2 : 1) * sourceKeys.size() * route.segments.size());
     const auto &first = route.segments.front(), &last = route.segments.back();
     if (const auto caps = appendSweepCaps(faces, route, seed, sectionIDs,
             route.closed ? TopoDS_Face{} : capAt(first.start, first.startTangent),
@@ -4139,7 +4142,7 @@ MCGStatus finishPolygonalSweep(const SweepRouteGeometry &route, const char *seed
         const auto outside = buildWalls(segment, false);
         const auto inside = hollow && outside ? buildWalls(segment, true) : std::nullopt;
         if (!outside || (hollow && !inside)) { return status(MCG_INVALID_SHAPE, wallFailure, MCG_INPUT_PATH, i + 1); }
-        for (size_t slot = 0; slot < N; ++slot) {
+        for (size_t slot = 0; slot < sourceKeys.size(); ++slot) {
             appendSweepWallPair(faces, route.closed, cavityFace, seed, sourceKeys[slot], segment.id,
                                 (*outside)[slot], inside ? &(*inside)[slot] : nullptr);
         }
@@ -4200,6 +4203,91 @@ MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame,
     });
 }
 
+MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sectionFrame, MCGFrame pathFrame,
+                            const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
+    if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
+    return guarded([&] {
+        const auto invalid = status(MCG_INVALID_INPUT, "Draw one regular polygon with 3 to 16 sides.", MCG_INPUT_PROFILE);
+        SketchPlaneGeometry plane, pathPlane;
+        if (!section || sides < 3 || sides > 16 || !readSketchPlane(plane, sectionFrame)) { return invalid; }
+        if (!readSketchPlane(pathPlane, pathFrame)) { return status(MCG_INVALID_INPUT, "Choose a valid path sketch plane.", MCG_INPUT_PATH); }
+        gp_XY sum(0, 0);
+        Strings ids;
+        for (size_t i = 0; i < sides; ++i) {
+            const auto &line = section[i];
+            if (line.kind != MCG_LINE || !localProfilePoint(line.start) || !localProfilePoint(line.end)) { return invalid; }
+            const auto key = profileKey(line);
+            if (key.empty() || !ids.insert(key).second) { return invalid; }
+            sum += gp_XY(line.start.x + line.end.x, line.start.y + line.end.y);
+        }
+        const gp_Pnt2d origin(sum / (2.0 * sides));
+        const auto center = plane.pointAt({origin.X(), origin.Y()});
+        const gp_Vec2d first(origin, gp_Pnt2d(section[0].start.x, section[0].start.y));
+        const double radius = first.Magnitude(), halfAngle = kPi / sides, apothem = radius * std::cos(halfAngle);
+        if (!loftOpeningFits(2 * radius * std::sin(halfAngle))) { return invalid; }
+        const bool hollow = wallThickness != 0;
+        const double inner = apothem - wallThickness;
+        if (hollow && (!dimension(wallThickness) || !loftOpeningFits(inner) || !loftOpeningFits(2 * inner * std::tan(halfAngle)))) {
+            return status(MCG_INVALID_INPUT, "Reduce the wall to leave a regular polygon opening.", MCG_INPUT_AMOUNT);
+        }
+
+        gp_Vec transverse, up;
+        if (const auto axes = sweepSectionAxes(plane.normal, pathPlane.normal, transverse, up); axes.code != MCG_OK) { return axes; }
+        std::vector<gp_Pnt2d> vertices, offsets;
+        const double angle = std::atan2(first.Y(), first.X());
+        double halfWidth = 0;
+        for (size_t i = 0; i < sides; ++i) {
+            const double theta = angle + 2 * halfAngle * i;
+            const double x = radius * std::cos(theta), y = radius * std::sin(theta);
+            vertices.emplace_back(origin.X() + x, origin.Y() + y);
+            const auto v = plane.x * x + plane.y * y;
+            offsets.emplace_back(v.Dot(up), v.Dot(transverse));
+            halfWidth = std::max(halfWidth, std::abs(v.Dot(transverse)));
+        }
+        // Associate each generated wall with its authored edge, including
+        // when the sketch edges were reordered or drawn clockwise.
+        std::vector<std::string> keys(sides);
+        for (size_t i = 0; i < sides; ++i) {
+            const auto &line = section[i];
+            size_t j = 0;
+            for (; j < sides; ++j) {
+                if (keys[j].empty() && endsMatch({line.start.x, line.start.y}, {line.end.x, line.end.y},
+                                                 vertices[j], vertices[(j + 1) % sides])) {
+                    keys[j] = profileKey(line);
+                    break;
+                }
+            }
+            if (j == sides) { return invalid; }
+        }
+        SweepRouteGeometry route;
+        if (const auto clear = readSweepRoute(path, pathCount, pathPlane, center, plane.normal, halfWidth, radius,
+                                              SweepSectionKind::polygon, route); clear.code != MCG_OK) { return clear; }
+        const bool forward = plane.normal.Dot(route.segments.front().startTangent) > 0;
+        const auto rim = [&](const gp_Pnt &point, const gp_Vec &tangent, bool inside) {
+            const double scale = inside ? inner / apothem : 1.0;
+            const auto lateral = tangent.Crossed(pathPlane.normal) * (forward ? 1 : -1);
+            PolygonLoftRing result;
+            for (const auto &p : offsets) {
+                result.corners.push_back(point.Translated((pathPlane.normal * p.X() + lateral * p.Y()) * scale));
+            }
+            return result;
+        };
+        const double area = sides * std::tan(halfAngle) * (hollow ? wallThickness * (apothem + inner) : apothem * apothem);
+        return finishPolygonalSweep(route, seed, ids, keys, hollow, forward, area, false,
+            [&](const gp_Pnt &point, const gp_Vec &tangent) {
+                const auto opening = hollow ? rim(point, tangent, true) : PolygonLoftRing{};
+                const gp_Pln cap(point, gp_Dir(forward ? tangent : -tangent));
+                return loftLoopCap(cap, rim(point, tangent, false), hollow ? &opening : nullptr);
+            },
+            [&](const SweepPathSegment &seg, bool inside) {
+                const auto loop = rim(seg.spline ? gp_Pnt() : seg.start, seg.startTangent, inside);
+                return sweepStraightWalls(seg, pathPlane.normal, loop.corners);
+            },
+            "OCCT could not build the polygon end faces.",
+            "OCCT could not build the polygon walls along this path segment.", out);
+    });
+}
+
 MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGFrame sectionFrame, MCGFrame pathFrame,
                               const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
     if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
@@ -4247,13 +4335,15 @@ MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGF
         const auto inner = hollow ? sectionCoordinates(insetLoftCorners(corners, wallThickness)) : SweepRectangleSection{};
         const double area = hollow ? 2 * wallThickness * (rectangle->width + rectangle->depth - 2 * wallThickness)
                                    : rectangle->width * rectangle->depth;
-        return finishPolygonalSweep<4>(route, seed, edgeIDs, rectangle->edges, hollow, forward, area, false,
+        return finishPolygonalSweep(route, seed, edgeIDs, rectangle->edges, hollow, forward, area, false,
             [&](const gp_Pnt &point, const gp_Vec &tangent) {
                 const auto opening = hollow ? sweepRectangleRim(inner, point, tangent, pathPlane.normal) : SweepRectangleRim{};
                 return loftQuadrilateral(sweepRectangleRim(outer, point, tangent, pathPlane.normal), hollow ? &opening : nullptr);
             },
             [&](const SweepPathSegment &seg, bool isInner) {
-                return sweepRectangleWalls(seg, pathPlane.normal, isInner ? inner : outer);
+                const auto rim = sweepRectangleRim(isInner ? inner : outer, seg.spline ? gp_Pnt() : seg.start,
+                                                   seg.startTangent, pathPlane.normal);
+                return sweepStraightWalls(seg, pathPlane.normal, rim);
             },
             "OCCT could not build the rectangular end faces.",
             "OCCT could not build the rectangular walls along this path segment.", out);
@@ -4303,7 +4393,7 @@ MCGStatus mcg_sweep_rounded_rectangle(const MCGCurve *section, size_t sectionCou
             return RoundedLoftLoop{{point.Translated(-x * (outer.width / 2) - y * (outer.depth / 2)), x, y, normal},
                                    outer.width, outer.depth, outer.radius};
         };
-        return finishPolygonalSweep<8>(route, seed, sectionIDs, profile->sourceKeys, hollow, orientation > 0,
+        return finishPolygonalSweep(route, seed, sectionIDs, profile->sourceKeys, hollow, orientation > 0,
             roundedRectArea(outer.width, outer.depth, outer.radius, wallThickness), route.usesSpline,
             [&](const gp_Pnt &point, const gp_Vec &tangent) {
                 const auto rim = rimAt(point, tangent);

@@ -641,8 +641,14 @@ These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm 
 ```
 
 - For an open line, arc or spline use `start`, `end`, `distanceFromStart` or `distanceFromEnd`. For a circle use `start`, `quarterTurn`, `halfTurn`, `threeQuarterTurn` or `customAngle` with `angleDegrees`. Add `formula` to drive a distance or custom angle.
-- Center a circle, rectangle or rounded rectangle at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
+- Center a circle, rectangle, rounded rectangle or regular polygon (3–16 sides) at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
 - Omit `wallThickness` for solid stock. To drive a hollow section, supply both `wallThickness` and `wallFormula`. The default `newBody` creates an independent solid. Use `mode` of `join` or `cut` with one `target` and an optional input `featureID`. To redefine a sweep, send its ID as `replace` and a complete definition with the original mode, target and component.
+
+For a hexagonal opening like [Corona](../Examples/README.md#108-corona-tube-bank), use this `profiles` array in the path-normal section sketch and set `entities` to `[]`. Set `wallThickness` to 1.25 for 11.5 mm across the inside flats.
+
+```json
+[{"id":"rim","shape":"regularPolygon","x":0,"y":0,"inscribedDiameter":14,"sides":6,"orientation":"flatBottom"}]
+```
 
 See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
 
