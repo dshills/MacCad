@@ -83,7 +83,7 @@ struct MacCadMCP {
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
@@ -502,6 +502,12 @@ struct MacCadMCP {
         case "maccad_export_model": return try await export(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
+        case "maccad_check_clearances":
+            try requireRevision(args, in: doc)
+            let part = doc.part
+            let report = try await checkClearances(args, in: part, geometry: doc.geometry)
+            guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("Read the current model and check again.") }
+            return report
         case "maccad_measure_section":
             try requireRevision(args, in: doc)
             let part = doc.part, current = args.values["section"] == nil
@@ -1249,6 +1255,7 @@ struct MacCadMCP {
                     edit = NativeEdit(movingBodyIDs: move.movingBodyIDs) { history in
                         try await history.prepareAssemblyConfiguration(move.configuration)
                     }
+                case .checkClearances: result = try await checkClearances(args, in: part, geometry: geometry)
                 case .measureSection: result = try await measureSection(args, in: part, geometry: geometry)
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
                 case .compareFeature:
@@ -1622,7 +1629,7 @@ struct MacCadMCP {
         case "clearance":
             let second = try activeBody(args, "otherBody", in: doc)
             guard second.id != body.id else { throw MCPFailure("Choose two different bodies.") }
-            let c = try await geometry.clearance(between: solid, and: second.scene.solid)
+            let c = try await geometry.clearance(between: solid, and: second.scene.solid, includeOverlapMesh: false)
             return ["distanceMM": c.distance, "overlapMM3": c.overlapVolume,
                     "firstPointMM": vector(c.firstPoint), "secondPointMM": vector(c.secondPoint)]
         case "length", "area", "vertex":

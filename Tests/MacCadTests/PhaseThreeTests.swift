@@ -3169,6 +3169,9 @@ final class PhaseThreeTests: XCTestCase {
         let interference = try await geometry.clearance(between: first, and: overlapping)
         XCTAssertEqual(interference.distance, 0)
         XCTAssertEqual(interference.overlapVolume, 6, accuracy: 1e-8)
+        let numeric = try await geometry.clearance(between: first, and: overlapping, includeOverlapMesh: false)
+        XCTAssertEqual(numeric.overlapVolume, interference.overlapVolume, accuracy: 1e-8)
+        XCTAssertNil(numeric.overlapMesh)
         let mesh = try XCTUnwrap(interference.overlapMesh)
         XCTAssertFalse(mesh.indices.isEmpty)
         let x = mesh.corners.map { mesh.worldPoint($0).x }

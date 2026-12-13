@@ -9,6 +9,44 @@ extension MacCadMCP {
                        requiring: ["offset"])
     }
 
+    static var checkClearancesTool: Tool {
+        let ids: Object = ["type": "array", "items": string, "minItems": 1, "maxItems": ClearanceReport.limit, "uniqueItems": true]
+        return tool("check_clearances", "Check assembled solids in the current pose, closest first. Compare all pairs within bodyIDs or only across two disjoint groups with againstBodyIDs. Up to 256 pairs. Overlap, contact and gaps below minimumClearanceMM (default 0) fail. Set requireClear to true to reject a plan step or direct call on any failure. Omit it to inspect all pairs.",
+                    ["revision": integer, "bodyIDs": ids, "againstBodyIDs": ids, "minimumClearanceMM": number, "requireClear": boolean],
+                    requiring: ["revision", "bodyIDs"], readOnly: true)
+    }
+
+    func checkClearances(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
+        let required: Bool = try args.optional("requireClear") ?? false
+        let report: ClearanceReport
+        do {
+            report = try await ClearanceReport.check(args.required("bodyIDs"), against: args.optional("againstBodyIDs"),
+                                                     minimum: args.optional("minimumClearanceMM") ?? 0,
+                                                     part: part, geometry: geometry)
+        } catch let error as ClearanceReport.InputError { throw MCPFailure(error.localizedDescription) }
+        guard let closest = report.pairs.first else { throw MCPFailure("Choose at least one pair.") }
+        let issues = report.issueCount
+        if required && issues > 0 {
+            func label(_ id: CADID) -> String {
+                part.package.manifest.bodies.first(where: { $0.id == id }).map { "\($0.name) (\(id))" } ?? id.description
+            }
+            throw MCPFailure("\(issues) of \(report.pairs.count) pairs failed. \(label(closest.first)) and \(label(closest.second)) have \(closest.status.rawValue), distance \(closest.reading.distance) mm and overlap \(closest.reading.overlapVolume) mm³. Required a positive gap of at least \(report.minimum) mm. Set requireClear to false to inspect all pairs.")
+        }
+        let items: [Object] = report.pairs.map { pair in
+            let c = pair.reading
+            var item: Object = ["bodyID": pair.first.description, "otherBodyID": pair.second.description,
+                                "status": pair.status.rawValue, "distanceMM": c.distance, "overlapMM3": c.overlapVolume]
+            if c.overlapVolume == 0 {
+                item["firstPointMM"] = vector(c.firstPoint)
+                item["secondPointMM"] = vector(c.secondPoint)
+            }
+            return item
+        }
+        return ["revision": part.package.manifest.revision, "minimumClearanceMM": report.minimum,
+                "pairCount": items.count, "issueCount": issues, "passed": issues == 0,
+                "minimumDistanceMM": closest.reading.distance, "items": items]
+    }
+
     static var measureSectionTool: Tool {
         tool("measure_section", "Measure section areas in mm², perimeters including holes in mm and world centroidMM plus centroidal secondMomentsMM4 (minimum, maximum, polar and signed in-plane tensor) per body and across the cut without moving the viewport. The area-weighted centroid and moments are null on an empty cut. Unavailable moments are null. Unavailable perimeter values and their sum are null. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
              ["revision": integer, "section": sectionSelector,

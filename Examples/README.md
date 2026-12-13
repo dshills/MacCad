@@ -708,4 +708,8 @@ On a copy, open **Slotted cradle → Edit Feature → Blank Layout…**. Select 
 
 On a copy, change `outlet_shift` from **36 mm** to **−18 mm** under **Model → Parameters…**. The four circular mouths and their collars move left by 54 mm. The rectangular ports stay bolted in place. Inspect an XY section at Z = 45 mm. The four centers move from X = 18 to −9 mm and the combined cut area stays 742.140 mm².
 
+#### Check all four runners
+
+Follow the [group clearance exercise](../docs/mcp.md#check-clearances-between-groups) with a 3 mm minimum. Check the four runners against all six sockets and six washers. Runner 1 and Socket 4, and Runner 4 and Socket 6, fall short at **2.470 mm** each. Change `outlet_shift` to **−18 mm**. All 48 pairs should pass with a minimum of **3.321 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -103,6 +103,7 @@ def check(client, scratch):
             "maccad_measure_section",
             "maccad_get_sketch",
             "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
+            "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -217,6 +218,7 @@ def check(client, scratch):
     check_precision_profiles(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
+    check_group_clearances(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -1693,6 +1695,65 @@ def check_sketch_copy(client, scratch):
     assert len(curves) == 2 and all(math.isclose(item["radiusMM"], 3) for item in curves)
     centers = sorted(item["localMM"]["center"] for item in curves)
     assert math.dist(centers[0], [10, 10]) < 1e-8 and math.dist(centers[1], [30, 10]) < 1e-8
+    call("close_document")
+
+
+def check_group_clearances(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    steps = []
+    for alias, x in zip("abcd", [0, 12, -10, 8]):
+        steps += [{"command": "maccad_create_sketch", "as": "sk" + alias, "arguments":
+                   dict(plane="XY", shape="rectangle", width=10, height=8, origin=[x, 0])},
+                  {"command": "maccad_extrude", "as": alias, "arguments": dict(sketch="$sk" + alias, distance=6)}]
+    check = "maccad_check_clearances"
+    steps.append(dict(command=check, arguments=dict(bodyIDs=["$a.bodyID"],
+                      againstBodyIDs=["$b.bodyID", "$c.bodyID", "$d.bodyID"], minimumClearanceMM=2.5)))
+    plan = preview("preview_plan", steps=steps)
+    report = plan["results"][-1]
+    assert report["pairCount"] == report["issueCount"] == 3 and not report["passed"]
+    assert report["minimumDistanceMM"] == 0
+    assert [item["status"] for item in report["items"]] == ["overlap", "contact", "belowMinimum"]
+    overlap, touch, gap = report["items"]
+    assert math.isclose(overlap["overlapMM3"], 96) and "firstPointMM" not in overlap
+    assert touch["overlapMM3"] == touch["distanceMM"] == 0
+    assert gap["distanceMM"] == 2 and math.dist(gap["firstPointMM"], gap["secondPointMM"]) == 2
+    a, b, c, d = [result["bodyID"] for result in plan["results"][1:8:2]]
+    call("apply_plan", planId=plan["planId"])
+    initial = call("get_model")
+    pairs = edit("check_clearances", bodyIDs=[a, b, c, d])
+    assert pairs["pairCount"] == len({frozenset([r["bodyID"], r["otherBodyID"]]) for r in pairs["items"]}) == 6
+    assert pairs["issueCount"] == 3
+    assert edit("check_clearances", bodyIDs=[a, b], minimumClearanceMM=2, requireClear=True)["passed"]
+    call("check_clearances", revision=0, bodyIDs=[a, b], error=True)
+    for bad in [dict(bodyIDs=[a]), dict(bodyIDs=[a, a]), dict(bodyIDs=[a, b], againstBodyIDs=[b]),
+                dict(bodyIDs=[a, b], minimumClearanceMM=-1), dict(bodyIDs=[c, a], requireClear=True)]:
+        edit("check_clearances", error=True, **bad)
+
+    def move(x, status):
+        return preview("preview_plan", status, steps=[
+            dict(command="maccad_move_body", arguments=dict(body=b, translationMM=[x, 0, 0])),
+            dict(command=check, arguments=dict(bodyIDs=[a, b], minimumClearanceMM=1.5, requireClear=True))])
+
+    failure = move(-1, "failed")
+    assert failure["completedSteps"] == 1 and "belowMinimum" in failure["message"], failure
+    assert call("get_model")["manifest"] == initial["manifest"]
+    moved = move(1, "ready")
+    assert moved["results"][-1]["minimumDistanceMM"] == 3
+    call("apply_plan", planId=moved["planId"])
+    assert edit("check_clearances", bodyIDs=[a, b])["minimumDistanceMM"] == 3
+    edit("history", action="undo")
+    assert edit("check_clearances", bodyIDs=[a, b])["minimumDistanceMM"] == 2
+    call("save_document", path=str(scratch / "Group fit.maccad"))
     call("close_document")
 
 
@@ -5422,4 +5483,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

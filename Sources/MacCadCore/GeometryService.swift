@@ -1894,14 +1894,14 @@ public final class GeometryService: Sendable {
         }
     }
 
-    public func clearance(between first: Solid, and second: Solid) async throws -> BodyClearance {
+    public func clearance(between first: Solid, and second: Solid, includeOverlapMesh: Bool = true) async throws -> BodyClearance {
         try await run {
             var result = MCGClearance(), handle: OpaquePointer?
             defer { if let handle { mcg_release_shape(handle) } }
             try Self.check(mcg_clearance(first.pointer, second.pointer, &result, &handle))
-            let overlapMesh = handle.flatMap {
+            let overlapMesh = includeOverlapMesh ? handle.flatMap {
                 try? self.tessellate($0, linear: 0.1, angular: 0.25, includesReferences: false, buildPickIndex: false)
-            }
+            } : nil
             return BodyClearance(distance: result.distance, overlapVolume: result.overlapVolume,
                                  firstPoint: result.first.vector, secondPoint: result.second.vector, overlapMesh: overlapMesh)
         }

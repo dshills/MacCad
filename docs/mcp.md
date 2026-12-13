@@ -1034,6 +1034,45 @@ For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), s
 
 Read the resulting `section.originMM`, `normal`, `offset` and `keepPositive`. Set `keepPositive: false` inside the section to flip the kept side. Use either `lookAtSection` or a named orientation. For a split comparison, keep the existing cut and send `orientation: "Isometric"`, `blueprintSplit: 0.5` and `fit: "all"`. Pass `section: null` to clear it. Oblique sections can be exported as viewport PNGs. Shop drawing sections require a world axis.
 
+## Check clearances between groups
+
+Use `maccad_check_clearances` to test one assembled position. Read the current revision and active IDs from `maccad_get_model`. Supply two or more IDs in `bodyIDs` to check every unordered pair. Supply a second list in `againstBodyIDs` to check only pairs across the two groups. Each body can appear once. Explicit IDs include hidden bodies. Split larger jobs into batches of at most 256 pairs.
+
+Try [Fornax](../Examples/README.md#check-all-four-runners). Resolve these names in the manifest to body IDs. Keep the washers and sockets in the same group so their intended contact stays out of the report.
+
+```python
+ids = {b["name"]: b["id"] for b in model["manifest"]["bodies"]}
+fit = {
+    "bodyIDs": [ids[f"Runner {i}"] for i in range(1, 5)],
+    "againstBodyIDs": [ids[f"{kind} {i}"] for kind in ("Socket", "Washer") for i in range(1, 7)],
+    "minimumClearanceMM": 3,
+}
+```
+
+Pass `fit` with the document and revision to the tool. Read `passed`, `issueCount`, `minimumDistanceMM` and the 48 `items`, closest first. Each item reports `bodyID`, `otherBodyID`, `distanceMM`, `overlapMM3` and one of four statuses.
+
+| Status | Interpretation |
+| --- | --- |
+| `overlap` | Shared solid volume. The largest overlap comes first. |
+| `contact` | Zero gap within kernel tolerance. |
+| `belowMinimum` | Positive gap smaller than the requested minimum. |
+| `clear` | Positive gap that meets the minimum, which defaults to zero. |
+
+Except for overlap, each item also gives a closest pair of world points in `firstPointMM` and `secondPointMM`. Distances use the assembled solids, independent of camera, section and exploded display. This checks a single position. Check the motion separately for travel between positions.
+
+To enforce the gap during a proposed edit, pass these steps to `maccad_preview_plan`.
+
+```python
+steps = [
+    {"command": "maccad_set_parameters", "arguments": {"parameters": [
+        {"name": "outlet_shift", "kind": "length", "formula": {"text": "-18 mm", "lengthUnit": "mm"}}
+    ]}},
+    {"command": "maccad_check_clearances", "arguments": {**fit, "requireClear": True}},
+]
+```
+
+The minimum rises from 2.470 mm to 3.321 mm. Put the check after the last geometry or placement change. With `requireClear`, a failed pair stops the preview before Apply and leaves the live model intact. Omit that flag to review all pairs even when some fail.
+
 ## Measure section areas
 
 Call `maccad_measure_section` with the current document and revision. With Section open, omit `section` to read the visible cut. Supply a `section` to measure a different plane without moving the camera or changing the displayed cut. Explicit planes include all active assembled bodies by default, even hidden ones. Pass a distinct list of `bodyIDs` to scope either measurement.

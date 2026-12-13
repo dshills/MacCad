@@ -191,6 +191,72 @@ extension SceneDocument {
     }
 }
 
+struct ClearanceReport {
+    static let limit = 256
+    enum Status: String { case overlap, contact, belowMinimum, clear }
+    struct Pair {
+        let first: CADID, second: CADID
+        let reading: BodyClearance
+        let status: Status
+    }
+    enum InputError: LocalizedError {
+        case groups, count, minimum, inactive(CADID)
+
+        var errorDescription: String? {
+            switch self {
+            case .groups: "Choose at least two distinct bodies or two nonempty groups with no repeated bodies."
+            case .count: "Choose smaller groups to check at most \(ClearanceReport.limit) pairs."
+            case .minimum: "Enter a finite, nonnegative minimum clearance."
+            case .inactive(let id): "There is no active body with ID \(id). Read the current model."
+            }
+        }
+    }
+
+    let minimum: Double
+    let pairs: [Pair]
+    var issueCount: Int { pairs.filter { $0.status != .clear }.count }
+
+    static func check(_ ids: [CADID], against others: [CADID]?, minimum: Double,
+                      part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        guard minimum.isFinite, minimum >= 0 else { throw InputError.minimum }
+        let all = ids + (others ?? [])
+        guard !ids.isEmpty, others?.isEmpty != true, all.count >= 2,
+              Set(all).count == all.count else { throw InputError.groups }
+        guard all.count <= limit + 1,
+              (others.map { ids.count * $0.count } ?? (ids.count * (ids.count - 1) / 2)) <= limit else {
+            throw InputError.count
+        }
+        let bodies = try all.map { id in
+            guard let version = part.active[id], let body = part.assembledBody(version) else {
+                throw InputError.inactive(id)
+            }
+            return body
+        }
+        var pairs: [Pair] = []
+        for i in ids.indices {
+            let first = bodies[i]
+            for second in bodies[(others == nil ? i + 1 : ids.count)...] {
+                try Task.checkCancellation()
+                let reading = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid,
+                                                           includeOverlapMesh: false)
+                let status: Status
+                if reading.overlapVolume > 0 { status = .overlap }
+                else if reading.distance == 0 { status = .contact }
+                else if reading.distance < minimum { status = .belowMinimum }
+                else { status = .clear }
+                pairs.append(Pair(first: first.id, second: second.id, reading: reading, status: status))
+            }
+        }
+        try Task.checkCancellation()
+        // Keep the input order for ties, with interference before contact.
+        pairs.sort {
+            if $0.reading.distance != $1.reading.distance { return $0.reading.distance < $1.reading.distance }
+            return $0.reading.overlapVolume > $1.reading.overlapVolume
+        }
+        return Self(minimum: minimum, pairs: pairs)
+    }
+}
+
 struct ClearanceBodyPair: Equatable {
     enum Role: String, CaseIterable { case first = "First Body", second = "Second Body" }
     var first: CADID?, second: CADID?

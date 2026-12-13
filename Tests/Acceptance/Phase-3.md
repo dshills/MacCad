@@ -3949,3 +3949,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Verify the volume of a curved rectangular-to-round duct with unevenly spaced controls, the area and centroid at the middle station, the eight inner and outer quarter arcs and stable face references after reversal. Accept a matching off-center guide and reject the opposite quarter. Exercise a model plan in `check_guided_loft_and_shell`.
 - On a copy of [Fornax](../../Examples/README.md#53-fornax-intake-bank), set `outlet_shift` to −18 mm. Check all four runner volumes stay at 16,701.645 mm³, lip centers move by −54 mm and the mid-height cut centers move by −27 mm. Verify no overlap with any of the six socket heads and washers in either position or on reopening. Reimport the original STEP export and check the 35 solid volumes.
+
+## Group clearances
+
+- Run `check_group_clearances` in the MCP harness. Check a 96 mm³ overlap, face contact and a 2 mm gap. Verify pair counts, the inclusive minimum on a positive gap, duplicate rejection, stale revisions, abort on a shortfall and one Undo for a passing edit.
+- On [Fornax](../../Examples/README.md#check-all-four-runners) compare all 48 distances against individual Interference measurements in both positions. Require 3 mm after the parameter edit. Verify failure at 36 mm with no live change and success at −18 mm, including after save and reopen.
