@@ -5622,6 +5622,13 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["colorBounce"] == 0
     lights = ("keyIntensity", "fillIntensity", "rimIntensity")
     assert all(state["settings"][key] == 100 for key in lights)
+    filters = ("keyFilter", "fillFilter", "rimFilter")
+    assert all(state["settings"][key] == "#FFFFFF" for key in filters)
+    client.call("studio", document=document, action="show", settings={"fillFilter": "#2277cc", "rimFilter": "#fe9181"})
+    client.call("studio", document=document, action="show", settings={"keyFilter": "#0000"}, error=True)
+    state = client.call("studio", document=document, action="show", settings={"keyFilter": "#ffc544"})
+    assert [state["settings"][key] for key in filters] == ["#FFC544", "#2277CC", "#FE9181"]
+    client.call("studio", document=document, action="show", settings=dict.fromkeys(filters, "#FFFFFF"))
     state = client.call("studio", document=document, action="show", settings={"fillIntensity": 0, "rimIntensity": 240})
     state = client.call("studio", document=document, action="show", settings={"keyIntensity": 75})
     assert [state["settings"][key] for key in lights] == [75, 0, 240]

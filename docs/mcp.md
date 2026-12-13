@@ -970,7 +970,7 @@ Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen do
 
 Set `frameFill` to a fraction from 0.50 through 0.96 to center visible geometry in the 16∶9 frame. A value of 0.88 matches **Fill HD Frame** in [Photo Studio](inspection-and-exchange.md#photo-studio). This enables `framesForHD` and preserves the current angle if you omit `orientation`. Call it again after changing geometry or projection. Save the resulting camera with `maccad_saved_view` to recall the same composition. See [Orion](../Examples/README.md#frame-orion-in-photo-studio).
 
-Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `gradientStart`, `gradientEnd`, `gradientAngle`, `keyIntensity`, `fillIntensity`, `rimIntensity`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `occlusionRadiusMM` (0 to 100), `colorBounce` (0 to 100 percent), `rayTracing`, `reflectionDepth` (1 or 2), `reflectionQuality` (`mirror`, `standard` or `fine`), `shadowSoftness` (0 to 200 percent), `shadowQuality` (`fast`, `standard` or `fine`), `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
+Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `gradientStart`, `gradientEnd`, `gradientAngle`, `keyIntensity`, `fillIntensity`, `rimIntensity`, `keyFilter`, `fillFilter`, `rimFilter`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `occlusionRadiusMM` (0 to 100), `colorBounce` (0 to 100 percent), `rayTracing`, `reflectionDepth` (1 or 2), `reflectionQuality` (`mirror`, `standard` or `fine`), `shadowSoftness` (0 to 200 percent), `shadowQuality` (`fast`, `standard` or `fine`), `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
 
 For direct shadows and reflections, check `rayTracingSupported` in the `maccad_studio` result. When true, call the tool again with the same document, `action: "show"` and `settings: {"rayTracing": true, "reflectionDepth": 2}`. Use `1` for a single reflection (the default) or `2` to follow another reflection at the next metallic surface. Set `reflections` above zero. Try recalling the two front views in [Iris](../Examples/README.md#60-iris-reflection-bench). This affects the preview and exported Studio PNG. A new preset turns tracing off unless overridden in the same call. Setting `reflections` to 0 retains the traced shadows. Unsupported Macs reject requests to enable tracing.
 
@@ -1005,6 +1005,16 @@ Recall **Balanced** on [Sirius](../Examples/README.md#104-sirius-impeller) and s
 ```json
 {"action":"show","settings":{"keyIntensity":15,"fillIntensity":55,"rimIntensity":300}}
 ```
+
+### Filter Studio lights
+
+Use an sRGB `#RRGGBB` string for each [light filter](inspection-and-exchange.md#filter-each-studio-light). Recall **Balanced** in [Sirius](../Examples/README.md#filter-the-impeller-lights), then pass these arguments with the document ID to `maccad_studio` for **Fire and ice**.
+
+```json
+{"action":"show","settings":{"keyFilter":"#FFC88C","fillFilter":"#40CAFF","rimFilter":"#FF843C"}}
+```
+
+Omit the preset to change one filter while keeping the others. Set a filter to `#FFFFFF` to clear it. Use `maccad_saved_view` to save or recall the filters with the camera and lighting.
 
 ### Export a sketch or part by ID
 

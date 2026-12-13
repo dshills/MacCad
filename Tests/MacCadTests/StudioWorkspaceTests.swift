@@ -96,6 +96,9 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings = StudioSettings.Preset.workshop.settings
         document.studioSettings.lightRotation = -70
         document.studioSettings.keyIntensity = 35
+        document.studioSettings.keyFilter = .init(255, 174, 89)
+        document.studioSettings.fillFilter = .init(70, 145, 239)
+        document.studioSettings.rimFilter = .init(165, 238, 250)
         document.studioSettings.fillIntensity = 0
         document.studioSettings.rimIntensity = 280
         document.studioSettings.backdrop = .customGradient

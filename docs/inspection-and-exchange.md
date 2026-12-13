@@ -128,6 +128,12 @@ Expand **Light Levels** in Photo Studio. **Key** controls the main light, **Fill
 
 Use **Reset Light Levels** to restore all three to 100% while keeping your exposure, framing, rotation and finish. Selecting a preset resets all Studio settings. Save a view to keep a particular balance with its camera. Try [Sirius](../Examples/README.md#104-sirius-impeller) to compare two lighting setups at the same exposure.
 
+### Filter each Studio light
+
+Open **Photo Studio → Light Levels**. Click the color swatch beside **Key**, **Fill** or **Rim** and pick a color. The filter tints that source and its reflections. A warm key and cool fill can make adjacent polished faces easier to tell apart. Filtering reduces the light reaching the model, so raise the level if the image looks too dark.
+
+White passes the original rig color. **Clear Color Filters** clears all three swatches while preserving the levels. **Reset Light Levels** keeps the filters. Save a camera view to keep the combination. Compare the two [filtered Sirius views](../Examples/README.md#filter-the-impeller-lights).
+
 ### Reflections and shadows
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.

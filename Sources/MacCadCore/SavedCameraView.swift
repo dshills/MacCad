@@ -19,6 +19,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let gradientAngle: Double
         public let lightRotation: Double
         public let keyIntensity, fillIntensity, rimIntensity: Double
+        public static let clearFilter = OpaqueSRGB(255, 255, 255)
+        public let keyFilter, fillFilter, rimFilter: OpaqueSRGB
         public let exposure: Double
         public let reflections: Double
         public let showsModelEdges: Bool
@@ -41,7 +43,9 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
                     reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
                     colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
-                    rimIntensity: Double = 100, gradientStart: OpaqueSRGB = Self.defaultStart,
+                    rimIntensity: Double = 100, keyFilter: OpaqueSRGB = Self.clearFilter,
+                    fillFilter: OpaqueSRGB = Self.clearFilter, rimFilter: OpaqueSRGB = Self.clearFilter,
+                    gradientStart: OpaqueSRGB = Self.defaultStart,
                     gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0) throws {
             guard (-180...180).contains(gradientAngle) else {
                 throw SketchError.invalid("Choose a backdrop angle from −180° to 180°.")
@@ -65,6 +69,9 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.keyIntensity = keyIntensity
             self.fillIntensity = fillIntensity
             self.rimIntensity = rimIntensity
+            self.keyFilter = keyFilter
+            self.fillFilter = fillFilter
+            self.rimFilter = rimFilter
             self.exposure = exposure
             self.reflections = reflections
             self.showsModelEdges = showsModelEdges
@@ -85,7 +92,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
                 "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
-                "keyIntensity", "fillIntensity", "rimIntensity", "gradientStart", "gradientEnd", "gradientAngle"])
+                "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -101,6 +108,9 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           keyIntensity: object.getPresent("keyIntensity") ?? 100,
                           fillIntensity: object.getPresent("fillIntensity") ?? 100,
                           rimIntensity: object.getPresent("rimIntensity") ?? 100,
+                          keyFilter: object.getPresent("keyFilter") ?? Self.clearFilter,
+                          fillFilter: object.getPresent("fillFilter") ?? Self.clearFilter,
+                          rimFilter: object.getPresent("rimFilter") ?? Self.clearFilter,
                           gradientStart: object.getPresent("gradientStart") ?? Self.defaultStart,
                           gradientEnd: object.getPresent("gradientEnd") ?? Self.defaultEnd,
                           gradientAngle: object.getPresent("gradientAngle") ?? 0)

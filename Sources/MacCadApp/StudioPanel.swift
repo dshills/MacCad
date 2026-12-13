@@ -34,7 +34,7 @@ struct StudioPanel: View {
                     enumPicker("Backdrop", selection: $document.studioSettings.backdrop)
                     if document.studioSettings.backdrop == .customGradient {
                         HStack {
-                            gradientColor("Start", $document.studioSettings.gradientStart)
+                            studioColor("Start", $document.studioSettings.gradientStart)
                             Spacer()
                             Button("Swap colors", systemImage: "arrow.left.arrow.right") {
                                 let first = document.studioSettings.gradientStart
@@ -42,7 +42,7 @@ struct StudioPanel: View {
                                 document.studioSettings.gradientEnd = first
                             }.labelStyle(.iconOnly).help("Swap gradient colors")
                             Spacer()
-                            gradientColor("End", $document.studioSettings.gradientEnd)
+                            studioColor("End", $document.studioSettings.gradientEnd)
                         }
                         slider("Gradient angle", value: $document.studioSettings.gradientAngle,
                                in: StudioSettings.gradientAngleRange, step: 1, suffix: "°", fractionalDigits: 0)
@@ -50,19 +50,21 @@ struct StudioPanel: View {
                     }
                 }
                 DisclosureGroup("Light Levels") {
-                    slider("Key", value: $document.studioSettings.keyIntensity,
-                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
-                    slider("Fill", value: $document.studioSettings.fillIntensity,
-                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
-                    slider("Rim", value: $document.studioSettings.rimIntensity,
-                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    light("Key", level: $document.studioSettings.keyIntensity, filter: $document.studioSettings.keyFilter)
+                    light("Fill", level: $document.studioSettings.fillIntensity, filter: $document.studioSettings.fillFilter)
+                    light("Rim", level: $document.studioSettings.rimIntensity, filter: $document.studioSettings.rimFilter)
+                    Button("Clear Color Filters") {
+                        document.studioSettings.keyFilter = SavedCameraView.Studio.clearFilter
+                        document.studioSettings.fillFilter = SavedCameraView.Studio.clearFilter
+                        document.studioSettings.rimFilter = SavedCameraView.Studio.clearFilter
+                    }.controlSize(.small)
                     Button("Reset Light Levels") {
                         document.studioSettings.keyIntensity = 100
                         document.studioSettings.fillIntensity = 100
                         document.studioSettings.rimIntensity = 100
                     }.controlSize(.small)
                 }
-                .help("100% uses the selected lighting rig. Set a source to 0% to switch it off.")
+                .help("White passes the rig color unchanged. Choose a color to filter that light, or set its level to 0% to switch it off.")
                 slider("Light Rotation", value: $document.studioSettings.lightRotation,
                        in: StudioSettings.lightRotationRange, step: 5, suffix: "°", fractionalDigits: 0)
                 slider("Softbox Reflections", value: $document.studioSettings.reflections,
@@ -150,7 +152,14 @@ struct StudioPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func gradientColor(_ title: String, _ value: Binding<OpaqueSRGB>) -> some View {
+    private func light(_ title: String, level: Binding<Double>, filter: Binding<OpaqueSRGB>) -> some View {
+        HStack(spacing: 8) {
+            slider(title, value: level, in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
+            studioColor("\(title) filter", filter).labelsHidden().accessibilityLabel("\(title) filter")
+        }
+    }
+
+    private func studioColor(_ title: String, _ value: Binding<OpaqueSRGB>) -> some View {
         ColorPicker(title, selection: Binding(get: {
             let rgb = value.wrappedValue.rgb
             return Color(.sRGB, red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))

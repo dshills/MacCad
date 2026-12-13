@@ -1254,6 +1254,14 @@ Try [Manufacturing Checks](../docs/solid-modeling.md#run-manufacturing-checks) w
 
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
 
+#### Filter the impeller lights
+
+| Fire and ice | Ultraviolet |
+| --- | --- |
+| [![Copper highlights and blue reflections on Sirius](screenshots/104-sirius-duo.png)](screenshots/104-sirius-duo.png) | [![Blue key, pink fill and cyan edge light on Sirius](screenshots/104-sirius-violet.png)](screenshots/104-sirius-violet.png) |
+
+Recall **Fire and ice** in [Sirius](104%20Sirius%20Impeller.maccad). Choose **Light Levels → Clear Color Filters** to return to the balanced lighting without moving the camera. Recall **Ultraviolet** to see the same metal surfaces under blue, pink and cyan lights. [Filter each Studio light](../docs/inspection-and-exchange.md#filter-each-studio-light) · [MCP](../docs/mcp.md#filter-studio-lights)
+
 ### 105 Castor Twin Dial
 
 [Editable controls](105%20Castor%20Twin%20Dial.maccad) · [Dimension a punch from an edge](../docs/solid-modeling.md#dimension-a-punch-from-an-edge) · [MCP](../docs/mcp.md#reference-punch-edges)

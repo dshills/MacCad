@@ -296,6 +296,16 @@ final class StudioRenderTests: XCTestCase {
         let warm = try await surface(.init(lightRig: .warm))
         var dimmed = StudioSettings()
         let baseline = dimmed.lighting
+        var amber = dimmed
+        amber.keyFilter = .init(255, 128, 0)
+        let filtered = try await surface(amber)
+        XCTAssertEqual(amber.lighting.keyTint.x, baseline.keyTint.x)
+        XCTAssertEqual(amber.lighting.keyTint.y, baseline.keyTint.y * 0.21586, accuracy: 1e-5)
+        XCTAssertEqual(amber.lighting.keyTint.z, 0)
+        XCTAssertEqual(amber.lighting.fillTint, baseline.fillTint)
+        XCTAssertEqual(amber.lighting.rimTint, baseline.rimTint)
+        XCTAssertGreaterThan(Int(facing.z) - Int(filtered.z), 12)
+        XCTAssertEqual(Float(facing.x), Float(filtered.x), accuracy: 1)
         dimmed.keyIntensity = 0
         let noKey = try await surface(dimmed)
         XCTAssertGreaterThan(Int(facing.y) - Int(noKey.y), 12)

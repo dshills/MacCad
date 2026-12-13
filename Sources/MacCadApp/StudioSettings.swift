@@ -46,6 +46,9 @@ struct StudioSettings: Equatable, Sendable {
         keyIntensity = saved.keyIntensity
         fillIntensity = saved.fillIntensity
         rimIntensity = saved.rimIntensity
+        keyFilter = saved.keyFilter
+        fillFilter = saved.fillFilter
+        rimFilter = saved.rimFilter
         gradientStart = saved.gradientStart
         gradientEnd = saved.gradientEnd
         gradientAngle = saved.gradientAngle
@@ -59,6 +62,7 @@ struct StudioSettings: Equatable, Sendable {
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality, reflectionQuality: reflectionQuality,
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
                   keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
+                  keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
                   gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle)
     }
 
@@ -90,6 +94,9 @@ struct StudioSettings: Equatable, Sendable {
     }
 
     var lightRig: LightRig
+    var keyFilter = SavedCameraView.Studio.clearFilter
+    var fillFilter = SavedCameraView.Studio.clearFilter
+    var rimFilter = SavedCameraView.Studio.clearFilter
     var keyIntensity = 100.0 {
         didSet { keyIntensity = Self.bounded(keyIntensity, to: Self.intensityRange) }
     }
@@ -203,8 +210,15 @@ struct StudioSettings: Equatable, Sendable {
         }
         // Scale after normalizing the base rig so muting one light
         // leaves the exposure and the other two sources unchanged.
-        func tint(_ light: Source, _ intensity: Double) -> SIMD4<Float> {
-            SIMD4(light.tint * (scale * light.energy * Float(intensity / 100)), 0)
+        func tint(_ light: Source, _ intensity: Double, _ filter: OpaqueSRGB) -> SIMD4<Float> {
+            // Convert sRGB once per light. Direct shading, reflected cards
+            // and traced reflections all use this same linear energy.
+            func linear(_ c: Float) -> Float {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            let rgb = filter.rgb
+            let transmission = SIMD3(linear(rgb.x), linear(rgb.y), linear(rgb.z))
+            return SIMD4(light.tint * transmission * (scale * light.energy * Float(intensity / 100)), 0)
         }
         let reflectionSamples: UInt32 = switch reflectionQuality {
         case .mirror: 1
@@ -217,8 +231,8 @@ struct StudioSettings: Equatable, Sendable {
         case .fine: 48
         }
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
-                        keyTint: tint(key, keyIntensity), fillTint: tint(fill, fillIntensity),
-                        rimTint: tint(rim, rimIntensity),
+                        keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),
+                        rimTint: tint(rim, rimIntensity, rimFilter),
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
