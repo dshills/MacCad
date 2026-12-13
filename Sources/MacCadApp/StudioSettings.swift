@@ -43,6 +43,8 @@ struct StudioSettings: Equatable, Sendable {
         shadowSoftness = saved.shadowSoftness
         shadowQuality = saved.shadowQuality
         softboxShape = saved.softboxShape
+        softboxSize = saved.softboxSize
+        softboxLift = saved.softboxLift
         reflectionQuality = saved.reflectionQuality
         occlusionRadiusMM = saved.occlusionRadiusMM
         colorBounce = saved.colorBounce
@@ -64,7 +66,8 @@ struct StudioSettings: Equatable, Sendable {
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
                   reflectionShadows: reflectionShadows,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality,
-                  softboxShape: softboxShape, reflectionQuality: reflectionQuality,
+                  softboxShape: softboxShape, softboxSize: softboxSize, softboxLift: softboxLift,
+                  reflectionQuality: reflectionQuality,
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
                   keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
                   keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
@@ -128,6 +131,14 @@ struct StudioSettings: Equatable, Sendable {
     var reflectionDepth = 1
     var reflectionShadows = false
     var softboxShape: SoftboxShape = .tall
+    static let softboxSizeRange = SavedCameraView.Studio.softboxSizeRange
+    static let softboxLiftRange = SavedCameraView.Studio.softboxLiftRange
+    var softboxSize: Double = 100 {
+        didSet { softboxSize = Self.bounded(softboxSize, to: Self.softboxSizeRange) }
+    }
+    var softboxLift: Double = 0 {
+        didSet { softboxLift = Self.bounded(softboxLift, to: Self.softboxLiftRange) }
+    }
     var reflectionQuality: ReflectionQuality = .mirror
     var occlusionRadiusMM = 0.0 {
         didSet { occlusionRadiusMM = Self.bounded(occlusionRadiusMM, to: Self.occlusionRadiusRange) }
@@ -208,6 +219,7 @@ struct StudioSettings: Equatable, Sendable {
         var colorBounce: Float = 0
         var reflectedShadowSamples: UInt32 = 0
         var softboxExtents = SIMD4<Float>.zero
+        var softboxDirection = SIMD2<Float>(0.8944, -0.4472)
     }
 
     var lighting: Lighting {
@@ -237,6 +249,11 @@ struct StudioSettings: Equatable, Sendable {
         case .square: SIMD4(0.56, 0.56, 0.46, 0.46)
         case .wide: SIMD4(0.88, 0.26, 0.76, 0.21)
         }
+        // Rotate the reflection cards upward independently of the lights.
+        // Preserve the original shader inputs at zero lift.
+        let lift = Float(softboxLift * .pi / 180)
+        let directionRZ = SIMD2<Float>(0.8944, -0.4472)
+        let card = directionRZ * cos(lift) + SIMD2(-directionRZ.y, directionRZ.x) * sin(lift)
         let reflectionSamples: UInt32 = switch reflectionQuality {
         case .mirror: 1
         case .standard: 8
@@ -256,7 +273,7 @@ struct StudioSettings: Equatable, Sendable {
                         occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
                         colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0,
                         reflectedShadowSamples: reflectionShadows ? (shadowSoftness == 0 ? 1 : max(1, samples / reflectionSamples)) : 0,
-                        softboxExtents: extents)
+                        softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

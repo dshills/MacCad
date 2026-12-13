@@ -34,6 +34,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let colorBounce: Double
         public let shadowSoftness: Double
         public let softboxShape: SoftboxShape
+        public static let softboxSizeRange = 25.0...200.0
+        public static let softboxLiftRange = -45.0...105.0
+        public let softboxSize: Double
+        public let softboxLift: Double
         public let reflectionQuality: ReflectionQuality
         public let shadowQuality: ShadowQuality
         public let transparentPNG: Bool
@@ -44,7 +48,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
                     rayTracing: Bool = false, reflectionDepth: Int = 1, reflectionShadows: Bool = false,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
-                    softboxShape: SoftboxShape = .tall, reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
+                    softboxShape: SoftboxShape = .tall, softboxSize: Double = 100, softboxLift: Double = 0,
+                    reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
                     colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
                     rimIntensity: Double = 100, keyFilter: OpaqueSRGB = Self.clearFilter,
                     fillFilter: OpaqueSRGB = Self.clearFilter, rimFilter: OpaqueSRGB = Self.clearFilter,
@@ -59,7 +64,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             guard (1...2).contains(reflectionDepth) else {
                 throw SketchError.invalid("Choose one or two reflection bounces.")
             }
-            guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections),
+            guard Self.softboxSizeRange.contains(softboxSize), Self.softboxLiftRange.contains(softboxLift),
+                  (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections),
                   (0...200).contains(shadowSoftness), (0...100).contains(occlusionRadiusMM),
                   (0...100).contains(colorBounce), (0...300).contains(keyIntensity),
                   (0...300).contains(fillIntensity), (0...300).contains(rimIntensity) else {
@@ -86,6 +92,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.shadowSoftness = shadowSoftness
             self.shadowQuality = shadowQuality
             self.softboxShape = softboxShape
+            self.softboxSize = softboxSize
+            self.softboxLift = softboxLift
             self.reflectionQuality = reflectionQuality
             self.occlusionRadiusMM = occlusionRadiusMM
             self.colorBounce = colorBounce
@@ -96,7 +104,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
-                "shadowSoftness", "shadowQuality", "softboxShape", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
+                "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
@@ -109,6 +117,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,
                           softboxShape: object.getPresent("softboxShape") ?? .tall,
+                          softboxSize: object.getPresent("softboxSize") ?? 100,
+                          softboxLift: object.getPresent("softboxLift") ?? 0,
                           reflectionQuality: object.getPresent("reflectionQuality") ?? .mirror,
                           occlusionRadiusMM: object.getPresent("occlusionRadiusMM") ?? 0,
                           colorBounce: object.getPresent("colorBounce") ?? 0,

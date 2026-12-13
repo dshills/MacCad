@@ -1030,6 +1030,8 @@ Colors use six hexadecimal sRGB digits after the #. Set the angle between −180
 
 Pass `softboxShape` in `maccad_studio` settings. Choose `tall` (default), `strip`, `square` or `wide`. The choice affects the reflected key and fill lights, including in ray-traced views. Saved Studio views retain it. Older views use `tall`.
 
+Set `softboxSize` from 25 to 200 percent and `softboxLift` from −45° to 105°. The defaults are 100 and 0. These settings affect the reflection cards without turning the lights. After recalling **Edge highlights** on [Polaris](../Examples/README.md#move-the-reflections-on-polaris), pass `action: "show"` and `settings: {"softboxLift":85,"softboxSize":135}` to `maccad_studio` to match **Crown highlights**. The existing camera, light rotation and backdrop stay in place.
+
 Recall **Tall softbox** on [Aster](../Examples/README.md#compare-the-softboxes-on-aster). Send the following fields with its document ID to narrow the highlight without moving the camera.
 
 ```json

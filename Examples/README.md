@@ -1505,3 +1505,11 @@ Change `notch_depth` from **15 to 24 mm**. All six axles, collars and rollers dr
 | [![Teal hemispherical canopy on a finned sensor barrel with a copper trim ring](screenshots/124-polaris-canopy.png)](screenshots/124-polaris-canopy.png) | [![Cut through the dome and finned base showing the thicker curved wall](screenshots/124-polaris-inside.png)](screenshots/124-polaris-inside.png) |
 
 Change `skin` from **2 to 5 mm**. Set **Section** to **Y = 0 mm**. In **Measure → Diameter → Face**, select the curved inside wall to see its diameter shrink from **68 to 62 mm**. The outer face stays at **72 mm**. Pick a point halfway up the dome in **Wall Thickness** to check the new **5 mm** radial span.
+
+#### Move the reflections on Polaris
+
+| Edge highlights | Crown highlights |
+| --- | --- |
+| [![Small reflected lights along the rim of the dome](screenshots/124-polaris-edge.png)](screenshots/124-polaris-edge.png) | [![Two broad reflections across the upper surface of the same dome](screenshots/124-polaris-crown.png)](screenshots/124-polaris-crown.png) |
+
+Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspection-and-exchange.md#photo-studio), raise **Softbox Lift** from **0° to 85°** and **Softbox Size** from **65% to 135%**. Compare with **Crown highlights**. The camera and light directions match in both views.

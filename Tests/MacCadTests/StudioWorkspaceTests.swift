@@ -109,6 +109,8 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.shadowSoftness = 165
         document.studioSettings.shadowQuality = .fine
         document.studioSettings.softboxShape = .wide
+        document.studioSettings.softboxSize = 145
+        document.studioSettings.softboxLift = 65
         document.studioSettings.reflectionShadows = true
         document.studioSettings.reflectionQuality = .standard
         document.studioSettings.occlusionRadiusMM = 25

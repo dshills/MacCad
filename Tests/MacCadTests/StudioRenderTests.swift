@@ -501,6 +501,17 @@ final class StudioRenderTests: XCTestCase {
             }.count
         }
         XCTAssertLessThan(highlightWidth(strip), highlightWidth(after))
+        let rig = document.studioSettings.lighting
+        document.studioSettings.softboxSize = 200
+        let wider = try await renderAster(document, viewport: viewport, preset: .aluminum,
+                                     output: folder.appendingPathComponent("Aster - wider.png"))
+        XCTAssertGreaterThan(highlightWidth(wider), highlightWidth(strip))
+        document.studioSettings.softboxLift = 105
+        let lifted = try await renderAster(document, viewport: viewport, preset: .aluminum,
+                                     output: folder.appendingPathComponent("Aster - lifted.png"))
+        XCTAssertLessThan(highlightWidth(lifted), highlightWidth(wider))
+        XCTAssertEqual(document.studioSettings.lighting.keyDirection, rig.keyDirection)
+        XCTAssertEqual(document.studioSettings.lighting.fillTint, rig.fillTint)
         XCTAssertEqual(strip.pixel(atX: 0, y: 0), after.pixel(atX: 0, y: 0))
     }
 

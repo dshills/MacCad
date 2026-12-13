@@ -77,6 +77,14 @@ struct StudioPanel: View {
                 }
                 .disabled(document.studioSettings.reflections == 0)
                 .help("Change the reflected highlights on metal without changing the direct lights or shadows.")
+                slider("Softbox Size", value: $document.studioSettings.softboxSize,
+                       in: StudioSettings.softboxSizeRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    .disabled(document.studioSettings.reflections == 0)
+                    .help("Scale the width and height of both reflected lights.")
+                slider("Softbox Lift", value: $document.studioSettings.softboxLift,
+                       in: StudioSettings.softboxLiftRange, step: 5, suffix: "°", fractionalDigits: 0)
+                    .disabled(document.studioSettings.reflections == 0)
+                    .help("Raise the highlights toward the crown of a curved part, or lower them into a bore.")
                 slider("Exposure", value: $document.studioSettings.exposure,
                        in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
                 HStack(spacing: 5) {

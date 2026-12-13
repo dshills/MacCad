@@ -41,6 +41,7 @@ struct StudioLighting {
     float colorBounce;
     uint reflectedShadowSamples;
     float4 softboxExtents;
+    float2 softboxDirection;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -61,11 +62,11 @@ static float3 studioLight(float3 normal, float3 eye, float3 base, float3 reflect
     return tint * (base * diffuse * (1.0 - 0.50 * surface.x) + reflectedColor * (0.9 - 0.45 * surface.y) * highlight);
 }
 
-static float studioSoftbox(float3 ray, float3 light, float2 extent, float feather) {
-    // Put a vertical reflection card at the light's azimuth. Its lower center
-    // lets a rising view reflect it on vertical walls and inside bores.
+static float studioSoftbox(float3 ray, float3 light, float2 extent, float2 directionRZ, float feather) {
+    // Keep the card at the light's azimuth. Lift rotates its center
+    // and vertical basis together, preserving the projected aspect ratio.
     const float2 heading = normalize(light.xy);
-    const float3 center = float3(heading * 0.8944, -0.4472);
+    const float3 center = float3(heading * directionRZ.x, directionRZ.y);
     const float3 horizontal = float3(-heading.y, heading.x, 0.0);
     const float3 vertical = cross(center, horizontal);
     const float forward = dot(ray, center);
@@ -86,8 +87,8 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 sur
     if (lighting.reflections > 0.0) {
         const float3 ray = reflect(-eye, normal);
         const float feather = mix(0.04, 0.39, surface.y);
-        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, lighting.softboxExtents.xy, feather);
-        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw, feather);
+        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, lighting.softboxExtents.xy, lighting.softboxDirection, feather);
+        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw, lighting.softboxDirection, feather);
         const float grazing = 1.0 - saturate(dot(normal, eye));
         const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
         const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
