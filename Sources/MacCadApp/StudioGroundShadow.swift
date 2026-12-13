@@ -85,6 +85,7 @@ final class StudioGroundShadow {
     private let pipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
+    let multisampledReceiver: MTLRenderPipelineState?
     private let depth: MTLDepthStencilState
     private let mask: MTLTexture
     private let blur: MTLTexture
@@ -94,9 +95,10 @@ final class StudioGroundShadow {
     init?(device: MTLDevice) {
         guard let library = try? device.makeDefaultLibrary(bundle: .main) else { return nil }
         func makePipeline(_ vertex: String, _ fragment: String, output: MTLPixelFormat,
-                          keepsMaximum: Bool = false, blendsOverScene: Bool = false) -> MTLRenderPipelineState? {
+                          keepsMaximum: Bool = false, blendsOverScene: Bool = false, samples: Int = 1) -> MTLRenderPipelineState? {
             let descriptor = MTLRenderPipelineDescriptor()
             guard let vertex = library.makeFunction(name: vertex), let fragment = library.makeFunction(name: fragment) else { return nil }
+            descriptor.rasterSampleCount = samples
             descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = output
@@ -126,6 +128,10 @@ final class StudioGroundShadow {
                                                 blendsOverScene: true),
               let depth = device.makeDepthStencilState(descriptor: depthDescriptor),
               let mask = device.makeTexture(descriptor: texture), let blur = device.makeTexture(descriptor: texture) else { return nil }
+        let samples = ViewportRenderer.coverageSamples
+        multisampledReceiver = device.supportsTextureSampleCount(samples)
+            ? makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
+                           blendsOverScene: true, samples: samples) : nil
         self.device = device; self.pipeline = pipeline; self.blurPipeline = blurPipeline
         self.groundPipeline = groundPipeline; self.depth = depth; self.mask = mask; self.blur = blur
     }
@@ -234,8 +240,9 @@ final class StudioGroundShadow {
         return true
     }
 
-    func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4, in encoder: MTLRenderCommandEncoder) {
-        encoder.setRenderPipelineState(groundPipeline)
+    func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4,
+              pipeline: MTLRenderPipelineState?, in encoder: MTLRenderCommandEncoder) {
+        encoder.setRenderPipelineState(pipeline ?? groundPipeline)
         encoder.setDepthStencilState(depth)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
         var center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)

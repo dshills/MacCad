@@ -13,7 +13,9 @@ struct Varying {
     float pointSize [[point_size]];
     float3 normal;
     float4 color;
-    float3 cameraRelative;
+    // Start shadow and reflection rays on the covered part of an edge
+    // pixel. Its center may be outside the triangle, inside another face.
+    float3 cameraRelative [[centroid_perspective]];
     float grainCoordinate;
 };
 

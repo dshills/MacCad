@@ -266,6 +266,8 @@ Choose **Fill HD Frame** to center visible solids at your current angle and enab
 
 Enable **Preview HD Frame** to see the 16∶9 area that will appear in HD and 4K images. Orbit, zoom or pan inside the frame. The dark margins stay outside the image. Save the view with this option enabled to repeat the composition at another window size. Choosing a new preset resets the frame.
 
+On Apple silicon, Studio smooths silhouettes and fine details such as gear teeth with four coverage samples per pixel. This works in the preview and on transparent or opaque PNGs, with or without ray tracing. Draft and zebra inspection keep their original diagnostic colors.
+
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
 
 ## Save or Export

@@ -24,7 +24,7 @@ final class StudioGroundShadowTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
         let output = try Pixels(XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)))
         XCTAssertEqual(output.alpha(x: 0, y: 0), 0)
-        XCTAssertGreaterThan(output.partialAlphaCount(), 100)
+        XCTAssertGreaterThan(output.shadowPixelCount(), 100)
         var changedSolidPixels = 0
         for pixel in stride(from: 0, to: before.bytes.count, by: 4) where before.bytes[pixel + 3] == 255 {
             let matches = (0..<3).allSatisfy { abs(Int(before.bytes[pixel + $0]) - Int(output.bytes[pixel + $0])) <= 1 }
@@ -42,12 +42,12 @@ final class StudioGroundShadowTests: XCTestCase {
         var studio = StudioSettings(transparentPNG: true, showsGroundShadow: true)
         let first = try await render(renderer, camera: camera, studio: studio)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 1)
-        XCTAssertGreaterThan(first.partialAlphaCount(), 100)
+        XCTAssertGreaterThan(first.shadowPixelCount(), 100)
 
         camera.orbit(horizontal: 16, vertical: -9)
         studio.exposure = 1
         let orbited = try await render(renderer, camera: camera, studio: studio)
-        XCTAssertGreaterThan(orbited.partialAlphaCount(), 100)
+        XCTAssertGreaterThan(orbited.shadowPixelCount(), 100)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 1)
 
         renderer.setBodyOffsets([SIMD3(2, 3, 1)])
@@ -56,7 +56,9 @@ final class StudioGroundShadowTests: XCTestCase {
 
         camera.angles = Camera.Orientation.bottom.angles
         let below = try await render(renderer, camera: camera, studio: studio)
-        XCTAssertEqual(below.partialAlphaCount(), 0)
+        studio.showsGroundShadow = false
+        let unshadowed = try await render(renderer, camera: camera, studio: studio)
+        XCTAssertEqual(below.bytes, unshadowed.bytes)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
     }
 
@@ -76,8 +78,7 @@ final class StudioGroundShadowTests: XCTestCase {
             var moment = 0, mass = 0
             for y in 0..<pixels.height {
                 for x in 0..<pixels.width {
-                    let opacity = Int(pixels.alpha(x: x, y: y))
-                    guard opacity < 255 else { continue }
+                    let opacity = Int(pixels.shadowAlpha(x: x, y: y))
                     moment += opacity * (2 * x + 1 - pixels.width)
                     mass += opacity
                 }
@@ -116,9 +117,11 @@ final class StudioGroundShadowTests: XCTestCase {
         studio.fillIntensity = 0
         studio.rimIntensity = 0
         let pixels = try await render(renderer, camera: camera, studio: studio)
+        studio.showsGroundShadow = false
+        let silhouette = try await render(renderer, camera: camera, studio: studio)
         let row = pixels.height / 2
         func edgeAlpha(_ columns: Range<Int>) throws -> Int {
-            let last = try XCTUnwrap(columns.last { pixels.alpha(x: $0, y: row) == 255 })
+            let last = try XCTUnwrap(columns.last { silhouette.alpha(x: $0, y: row) > 0 })
             let next = try XCTUnwrap(columns.first { $0 > last })
             return Int(pixels.alpha(x: next, y: row))
         }
@@ -145,7 +148,7 @@ final class StudioGroundShadowTests: XCTestCase {
         let matrix = camera.matrix(aspect: 1, relativeTo: camera.center)
         let probe = scene.properties.maximum + offset - SIMD3<Double>(2, 0, 0)
         let right = try XCTUnwrap(camera.screenPoint(probe, matrix: matrix, size: CGSize(width: all.width, height: all.height)))
-        XCTAssertGreaterThan(all.partialAlphaCount(startingAtX: Int(right.x)), 10)
+        XCTAssertGreaterThan(all.shadowPixelCount(startingAtX: Int(right.x)), 10)
 
         let section = ViewportSection(axis: .x, offset: scene.properties.minimum.x + offset.x + 4, keepPositive: false)
         let surface = try await service.section(of: second, origin: section.origin, normal: section.normal)
@@ -153,14 +156,14 @@ final class StudioGroundShadowTests: XCTestCase {
         try renderer.setSection(.init(surfaces: [.init(body: BodyVersion(CADID(), CADID()), surface: cap)]))
         let cut = try await render(renderer, camera: camera, studio: studio, section: section)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
-        XCTAssertGreaterThan(cut.partialAlphaCount(), 0)
-        XCTAssertEqual(cut.partialAlphaCount(startingAtX: Int(right.x)), 0)
+        XCTAssertGreaterThan(cut.shadowPixelCount(), 0)
+        XCTAssertEqual(cut.shadowPixelCount(startingAtX: Int(right.x)), 0)
 
         try renderer.setMeshes([scene.mesh])
         try renderer.setSection(nil)
         let hidden = try await render(renderer, camera: camera, studio: studio)
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 3)
-        XCTAssertEqual(hidden.partialAlphaCount(startingAtX: Int(right.x)), 0)
+        XCTAssertEqual(hidden.shadowPixelCount(startingAtX: Int(right.x)), 0)
     }
 
     @MainActor private func render(_ renderer: ViewportRenderer, camera: Camera, studio: StudioSettings,
@@ -198,10 +201,17 @@ final class StudioGroundShadowTests: XCTestCase {
 
         func alpha(x: Int, y: Int) -> UInt8 { bytes[(y * width + x) * 4 + 3] }
 
-        func partialAlphaCount(startingAtX start: Int = 0) -> Int {
+        // The floor shadow is black. Partially covered solid edges also have
+        // fractional alpha but carry the color of the fixture.
+        func shadowAlpha(x: Int, y: Int) -> UInt8 {
+            let i = (y * width + x) * 4
+            return bytes[i] == 0 && bytes[i+1] == 0 && bytes[i+2] == 0 ? bytes[i+3] : 0
+        }
+
+        func shadowPixelCount(startingAtX start: Int = 0) -> Int {
             var count = 0
             for y in 0..<height {
-                for x in min(width, max(0, start))..<width where (1..<255).contains(alpha(x: x, y: y)) { count += 1 }
+                for x in min(width, max(0, start))..<width where (1..<255).contains(shadowAlpha(x: x, y: y)) { count += 1 }
             }
             return count
         }

@@ -629,6 +629,36 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(original.pixel(atX: steelX, y: middle), powder.pixel(atX: steelX, y: middle))
     }
 
+    @MainActor func testStudioSmoothsSilhouettesWithPremultipliedCoverage() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let size = CGSize(width: 320, height: 240)
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh])
+        try XCTSkipUnless(renderer.device.supportsFamily(.apple1))
+        for traced in [false, true] where !traced || StudioSettings.rayTracingSupported {
+            var studio = StudioSettings(transparentPNG: true)
+            studio.rayTracing = traced
+            let shot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh)], camera: camera, viewportSize: size, studio: studio)
+            let image = try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+            let live = try await Raster(renderer.captureViewport(width: 320, height: 240, camera: camera, framing: nil,
+                                                                 blueprintSplit: nil, section: nil, clearColor: .init(),
+                                                                 contourWidth: 1, studio: studio))
+            XCTAssertEqual(image.bytes, live.bytes)
+            XCTAssertEqual(image.center.w, 255)
+            XCTAssertEqual(image.pixel(atX: 0, y: 0), .zero)
+            var coverage = Set<UInt8>()
+            for i in stride(from: 0, to: image.bytes.count, by: 4) {
+                let alpha = image.bytes[i + 3]
+                guard alpha > 0, alpha < 255 else { continue }
+                coverage.insert(alpha)
+                XCTAssertLessThanOrEqual(image.bytes[i...i+2].max() ?? 0, alpha)
+            }
+            XCTAssertGreaterThanOrEqual(coverage.count, 3)
+        }
+    }
+
     @MainActor func testStudioTransparentExportPreservesOpaqueBodiesAndVisibleBackdrop() async throws {
         let scene = try await box()
         var camera = Camera()
