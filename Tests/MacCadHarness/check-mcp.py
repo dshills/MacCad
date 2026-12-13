@@ -177,6 +177,8 @@ def check(client, scratch):
     client.call("shop_drawing", document=reopened["id"], body=body_id, action="export", path=str(pdf_path))
     assert pdf_path.read_bytes().startswith(b"%PDF-")
     check_saved_view(client, reopened, model_path)
+    check_studio_zebra(client, scratch)
+    check_studio_draft_analysis(client, scratch)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -237,6 +239,7 @@ def check(client, scratch):
     check_sheet_curls(client, scratch)
     check_bend_radii(client, scratch)
     check_custom_finish(client, scratch)
+    check_body_finish_presets(client, scratch)
     check_multi_shell(client, scratch)
     check_edit_shell(client, scratch)
     check_spherical_thicken(client, scratch)
@@ -247,6 +250,7 @@ def check(client, scratch):
     check_gear_profile_shift(client, scratch)
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
+    check_gear_rack_extensions(client, scratch)
     check_gear_pressure_angle(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
@@ -2959,6 +2963,7 @@ def check_custom_finish(client, scratch):
     changed = call("apply_plan", planId=plan["planId"])["bodies"][0]
     assert changed["volumeMM3"] == stock["volumeMM3"]
     expected = dict(tint, hex="#FFA811")
+    assert plan["results"][0]["appearance"] == expected
     assert finish() == expected
     edit("history", action="undo")
     assert finish() is None
@@ -2988,6 +2993,41 @@ def check_custom_finish(client, scratch):
     doc = client.call("open_document", path=path)["id"]
     assert finish() == expected
     call("close_document")
+
+
+def check_body_finish_presets(client, scratch):
+    doc = client.call("new_document")["id"]
+    finishes = ["brushedTitanium", "satinBronze", "polishedGold", "anodizedBlack",
+                "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
+        {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
+        {"command": "maccad_set_body", "arguments": dict(body="$sample.bodyID", appearance=finishes[0])},
+        {"command": "maccad_body_pattern", "as": "row", "arguments": dict(target="$sample.bodyID", plane="XY",
+            pattern=dict(type="rectangular", columns=len(finishes) + 1, rows=1, columnSpacing=12))}]
+    # Leave the final disk with its inherited titanium finish.
+    steps.extend({"command": "maccad_set_body", "arguments": dict(body=f"$row.copyBodyIDs.{i}", appearance=finish)}
+                 for i, finish in enumerate(finishes[1:]))
+    plan = wait_for_plan(client, doc, client.call("preview_plan", document=doc, revision=0, steps=steps), "ready")
+    results = plan["results"]
+    assert [step["appearance"] for step in results if step["command"] == "maccad_set_body"] == finishes
+    ids = [results[1]["bodyID"], *results[3]["copyBodyIDs"]]
+    applied = client.call("apply_plan", document=doc, planId=plan["planId"])
+
+    def palette():
+        records = client.call("get_model", document=doc)["manifest"]["bodies"]
+        return {body["id"]: body.get("appearance") for body in records}
+
+    expected = dict(zip(ids, finishes + [finishes[0]]))
+    assert palette() == expected
+    client.call("set_body", document=doc, revision=applied["revision"], body=ids[-1], copyAppearanceFrom=ids[-2])
+    expected[ids[-1]] = finishes[-1]
+    path = str(scratch / "Finish samples.maccad")
+    client.call("save_document", document=doc, path=path)
+    client.call("close_document", document=doc)
+    doc = client.call("open_document", path=path)["id"]
+    assert palette() == expected
+    client.call("close_document", document=doc)
 
 
 def check_edit_shell(client, scratch):
@@ -3667,6 +3707,58 @@ def check_gear_rack(client, scratch):
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["type"] == "gearRack" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 6
     client.call("close_document", document=saved["id"])
+
+
+def check_gear_rack_extensions(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def pad(value):
+        return dict(name="mount_pad", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    rack = dict(teeth=9, module=2, faceWidth=8, baseThickness=4, travel=4)
+    for bad in [dict(leftExtension="-1 mm"), dict(rightExtension="1001 mm")]:
+        trial = call("gear_rack", revision=0, **rack, formulas=bad)
+        wait_for_plan(client, doc, trial, "failed")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[pad(12)])},
+        {"command": "maccad_gear_rack", "arguments": dict(rack, leftExtension=8, rightExtension=14)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    length = 18 * math.pi
+    left, right = 4 - length / 2, 4 + length / 2
+    assert record["leftExtensionMM"] == 8 and record["rightExtensionMM"] == 14
+    assert math.isclose(record["toothedLengthMM"], length) and math.isclose(record["lengthMM"], length + 22)
+    assert math.isclose(record["leftEndMM"], left - 8) and math.isclose(record["rightEndMM"], right + 14)
+    applied = call("apply_plan", planId=plan["planId"])
+    (stock,) = applied["bodies"]
+    assert_body_bounds(stock, [left - 8, -6.5, 0], [right + 14, 2, 8])
+
+    # The center tooth and its selection reference must stay put as one end grows.
+    def center_tip():
+        return call("get_topology", body=record["bodyID"], kind="face", expectedCount=1,
+                    filter=dict(surface="plane", nearPointMM=[4, 2, 4], withinMM=0.001))["items"][0]["selector"]
+
+    tip = center_tip()
+    preview = call("gear_rack", revision=applied["revision"], replace=record["featureID"], **rack,
+                   formulas=dict(leftExtension="mount_pad", rightExtension="14 mm"))
+    edit = wait_for_plan(client, doc, preview, "ready")
+    assert edit["results"][0]["leftExtensionMM"] == 12 and edit["results"][0]["rightExtensionMM"] == 14
+    call("apply_plan", planId=edit["planId"])
+    path = str(scratch / "Rack mounting extensions.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    (longer,) = call("set_parameters", revision=saved["revision"], parameters=[pad(18)])["bodies"]
+    assert longer["id"] == stock["id"] and longer["featureID"] == record["featureID"]
+    assert_body_bounds(longer, [left - 18, -6.5, 0], [right + 14, 2, 8])
+    assert math.isclose(longer["volumeMM3"] - stock["volumeMM3"], 10 * 4 * 8)
+    assert center_tip() == tip
+    call("save_document")
+    call("close_document")
 
 
 def check_gear_pressure_angle(client, scratch):
@@ -7185,6 +7277,105 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() != data
     assert not client.call("studio", document=document, action="model")["active"]
     assert client.call("get_model", document=document)["document"]["revision"] == revision
+
+
+def studio_hd_png(call, output):
+    call("export_image", subject="studio", resolution="hd", path=str(output))
+    data = output.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
+    return data
+
+
+def check_studio_zebra(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def capture(name):
+        return studio_hd_png(call, scratch / f"Zebra {name}.png")
+
+    sketch = call("create_sketch", revision=0, plane="XY", shape="circle", radius=10)
+    solid = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=22)
+    body = solid["bodies"][0]["id"]
+    stock = call("set_body", revision=solid["revision"], body=body, appearance="racingEnamel")
+    state = call("studio", action="show", preset="showcase", orientation="Isometric",
+                 projection="Orthographic", frameFill=0.82)
+    defaults = dict(zebraStripes=False, zebraAngle=0, zebraCount=16)
+    assert defaults.items() <= state["settings"].items()
+    for bad in [dict(zebraStripes=1), dict(zebraAngle=-181), dict(zebraAngle=181),
+                dict(zebraCount=3), dict(zebraCount=65), dict(zebraCount=12.5)]:
+        response = client.request("tools/call", name="maccad_studio",
+                                  arguments=dict(document=doc, action="show", settings=bad))
+        assert response["error"]["code"] == -32602
+
+    # Hold camera and lighting fixed. Each control must affect the native image.
+    normal = capture("enamel")
+    call("studio", action="show", settings=dict(zebraStripes=True))
+    horizontal = capture("horizontal")
+    call("studio", action="show", settings=dict(zebraAngle=45))
+    diagonal = capture("diagonal")
+    state = call("studio", action="show", settings=dict(zebraCount=24))
+    expected = dict(zebraStripes=True, zebraAngle=45, zebraCount=24)
+    assert expected.items() <= state["settings"].items() and state["revision"] == stock["revision"]
+    assert len({normal, horizontal, diagonal, capture("dense")}) == 4
+    saved = call("saved_view", action="save", name="Check curvature", revision=stock["revision"])
+    call("studio", action="show", settings=dict(zebraStripes=False))
+    assert capture("restored") == normal
+    path = str(scratch / "Zebra inspection.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    call("saved_view", action="recall", viewID=saved["views"][0]["id"])
+    state = call("studio", action="status")
+    assert state["active"] and expected.items() <= state["settings"].items()
+    assert call("get_model")["manifest"]["bodies"][0]["appearance"] == "racingEnamel"
+    call("close_document")
+
+
+def check_studio_draft_analysis(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def show(**settings):
+        return call("studio", action="show", settings=settings)["settings"]
+
+    sketch = call("create_sketch", revision=0, plane="XY", shape="circle", radius=12)
+    solid = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=15, draftAngle=5)
+    state = call("studio", action="show", preset="showcase", orientation="Isometric",
+                 projection="Orthographic", frameFill=0.82, settings=dict(rimIntensity=130, zebraStripes=True))
+    defaults = dict(draftAnalysis=False, draftDirection="+Z", draftAngle=3)
+    assert defaults.items() <= state["settings"].items()
+    for bad in [dict(draftAnalysis=1), dict(draftDirection="Z"), dict(draftAngle=0.09), dict(draftAngle=31)]:
+        response = client.request("tools/call", name="maccad_studio",
+                                  arguments=dict(document=doc, action="show", settings=bad))
+        assert response["error"]["code"] == -32602
+    call("studio", action="show", settings=dict(draftAnalysis=True, zebraStripes=True), error=True)
+    assert call("studio", action="status")["settings"] == state["settings"]
+
+    # A five-degree conical wall clears three degrees but falls below seven.
+    positive = show(draftAnalysis=True)
+    assert positive == dict(state["settings"], draftAnalysis=True, zebraStripes=False)
+    passes = studio_hd_png(call, scratch / "Draft positive.png")
+    show(draftAngle=7)
+    shallow = studio_hd_png(call, scratch / "Draft shallow.png")
+    negative = show(draftDirection="-Z")
+    assert negative == dict(positive, draftDirection="-Z", draftAngle=7)
+    assert len({passes, shallow, studio_hd_png(call, scratch / "Draft reversed.png")}) == 3
+
+    saved = call("saved_view", action="save", name="Negative pull", revision=solid["revision"])
+    assert show(zebraStripes=True) == dict(negative, zebraStripes=True, draftAnalysis=False)
+    assert show(zebraStripes=False) == dict(negative, draftAnalysis=False)
+    path = str(scratch / "Draft inspection.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    call("saved_view", action="recall", viewID=saved["views"][0]["id"])
+    restored = call("studio", action="status")
+    assert restored["active"] and restored["settings"] == negative
+    call("close_document")
 
 
 def check_saved_view(client, model, path):

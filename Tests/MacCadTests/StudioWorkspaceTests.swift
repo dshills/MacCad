@@ -7,6 +7,62 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testInspectionCommandsRetainStudioSetupAcrossCaptureAndRecall() async throws {
+        let (history, _, _) = try await makeStockHistory(thickness: 7)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame.size = CGSize(width: 480, height: 270)
+        viewport.drawableSize = viewport.frame.size
+        var photo = StudioSettings.Preset.workshop.settings
+        photo.finish = .powder
+        photo.showsModelEdges = true
+        photo.framesForHD = true
+        photo.rayTracing = StudioSettings.rayTracingSupported
+        document.studioSettings = photo
+        let zebra = try XCTUnwrap(CommandSearch.Command.search("Zebra Stripes", in: document).defaultCommand)
+        XCTAssertEqual(zebra, .zebraStripes)
+        zebra.run(in: document)
+        XCTAssertEqual(document.effectiveStudioSettings?.zebraStripes, true)
+        document.studioSettings.zebraCount = 31
+        document.studioSettings.zebraAngle = -45
+        document.composeStudio(.front)
+        func captureAndSave(_ name: String) throws -> CADID {
+            viewport.update(increasedContrast: false, light: false)
+            let request = try document.imageExportRequest(for: .studio)
+            guard case .solid(let snapshot) = request.content else { throw SketchError.invalid("Expected the Studio preview.") }
+            XCTAssertEqual(snapshot.studio, document.studioSettings)
+            XCTAssertFalse(snapshot.preservesViewportFraming)
+            try document.saveCameraView(named: name)
+            return try XCTUnwrap(document.part.package.manifest.savedCameraViews.last?.id)
+        }
+        let stripes = document.studioSettings
+        let zebraView = try captureAndSave("Surface continuity")
+        document.toggleStudio()
+        zebra.run(in: document)
+        XCTAssertEqual(document.effectiveStudioSettings, stripes)
+        let draft = try XCTUnwrap(CommandSearch.Command.search("Draft Analysis", in: document).defaultCommand)
+        XCTAssertEqual(draft, .draftAnalysis)
+        draft.run(in: document)
+        XCTAssertTrue(document.studioSettings.draftAnalysis)
+        XCTAssertFalse(document.studioSettings.zebraStripes)
+        document.studioSettings.draftDirection = .negativeY
+        document.studioSettings.draftAngle = 1.25
+        let analysis = document.studioSettings
+        let draftView = try captureAndSave("Side pull")
+        draft.run(in: document)
+        photo.zebraCount = 31
+        photo.zebraAngle = -45
+        photo.draftDirection = .negativeY
+        photo.draftAngle = 1.25
+        XCTAssertEqual(document.effectiveStudioSettings, photo)
+        document.studioSettings = StudioSettings.Preset.classic.settings
+        document.recallCameraView(draftView)
+        XCTAssertEqual(document.effectiveStudioSettings, analysis)
+        document.recallCameraView(zebraView)
+        XCTAssertEqual(document.effectiveStudioSettings, stripes)
+    }
+
     @MainActor func testHDFramingFitsVisibleMeshAtBothLensesAndRespectsSectionAndPlacement() async throws {
         let source = fixtures.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/01 First Plate.maccad")

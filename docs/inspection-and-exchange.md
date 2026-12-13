@@ -159,6 +159,29 @@ Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light r
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Inspect zebra stripes
+
+Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in a build after 0.5.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
+
+1. Press **⌘K** and choose **Zebra Stripes**, or open **Views → Photo Studio** and choose **Zebra Stripes**. The bands follow the reflections on the surfaces. Body appearances, lights and shadows are set aside for the inspection.
+2. Orbit slowly. Look for a stripe that jumps, changes direction abruptly or changes width as it crosses a join. Try **Stripe Angle** at **0°** and **90°** to inspect both directions. Flat faces can show a single color.
+3. Use fewer bands to see broad changes. Increase **Stripe Count** toward **64** to inspect a local transition. Zoom in if the bands start to blend at a silhouette. Switch on model edges briefly to locate the seam.
+4. Save the inspection in **Saved Views** or export a Studio PNG. Choose **Normal** to restore the finishes and lighting.
+
+This is a visual check of the displayed surface. A sharp transition can be intentional, and smooth bands alone cannot prove tangent or curvature continuity. [Inspect stripes through MCP](mcp.md#inspect-zebra-stripes).
+
+### Inspect draft angles
+
+Find the shallow wall on [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge). The five bosses narrow or widen by different amounts. Use the outside walls for this check.
+
+1. Press **⌘K** and choose **Draft Analysis**, or choose **Draft Analysis** in **Views → Photo Studio**. The inspection uses the displayed surface normals.
+2. Set **Pull Direction** to **+Z** and **Draft Angle** to **3°**. A wall parallel to the pull has zero draft. The top faces point along the pull, so their signed angle is +90°.
+3. Read the color key. **Teal** marks positive draft at or above +3°. **Coral** marks negative draft at or below −3°. **Amber** marks the range between them. The straight sides of the bores stay amber.
+4. Orbit the part. The axis stays fixed in the model. Select **−Z** to swap the positive and negative sides. Select **+Z** again and increase the threshold to **6°**. The two 4° walls join the shallow middle wall in amber.
+5. Return to **Normal** for the shaded view. To change the actual geometry, edit the [extrusion or cut](solid-modeling.md#taper-an-extrusion-or-cut). Save a view to reuse the inspection or [export it through MCP](mcp.md#inspect-draft-angles).
+
+This view classifies local surface angles. It does not check for blocked mold travel or certify that a part can be released.
+
 ### Set the camera by angle
 
 Open **Camera Angles**. Drag a slider for whole degrees or type a fractional value. **Azimuth** turns around Z from +X toward +Y, between −180° and 180°. **Elevation** runs from −90° underneath the model to 90° overhead. Front is −90° azimuth and 0° elevation.

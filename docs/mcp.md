@@ -48,17 +48,17 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
-| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
-| Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Section measurements](#measure-section-areas) |
+| Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Draft analysis](#inspect-draft-angles), [section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
-| Present a design | [Camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
+| Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
 ## Work with documents and geometry
 
@@ -824,7 +824,7 @@ Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`.
 
 ### Create and edit a gear rack
 
-Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of its midpoint. With an even tooth count a gap sits at that midpoint.
+Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of the midpoint of the toothed span. With an even tooth count a gap sits at that midpoint.
 
 This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and share a 25° [pressure angle](#match-the-pressure-angle). The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
 
@@ -848,9 +848,30 @@ In the rack's result, `circularPitchMM` is π × module, about 6.2832 mm. The ra
 
 Both previews report `basePitchMM` of about 5.6945 mm. Change `mesh_angle` to 20° using `maccad_set_parameters`. The base pitch increases to about 5.9043 mm on both parts while the pinion stays at the same center distance.
 
-Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all seven input names. Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
+Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all rack dimensions, including [mounting extensions](#extend-a-gear-rack). Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
 
 To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
+
+#### Extend a gear rack
+
+Use `leftExtension` and `rightExtension` to leave flat stock for mounting holes beyond the teeth. Each adds 0–1,000 mm of base along −X or +X, respectively. Both default to zero. The teeth stay centered at `travel` even when one end is longer.
+
+Try these steps in an empty document. The middle tooth sits at X = 4 mm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"mount_pad","kind":"length","formula":{"text":"8 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_gear_rack","as":"rack","arguments":{
+    "teeth":9,"module":2,"faceWidth":8,"baseThickness":4,"travel":4,
+    "rightExtension":14,"formulas":{"leftExtension":"mount_pad"}}}
+]
+```
+
+The preview reports `leftExtensionMM` of 8 and `rightExtensionMM` of 14. The teeth span nine pitches, so `toothedLengthMM` is about 56.549 mm and the overall `lengthMM` is about 78.549 mm. The signed X limits are `leftEndMM` ≈ −32.274 and `rightEndMM` ≈ 46.274.
+
+After applying, change `mount_pad` to 18 mm. Only the left end moves, adding 10 × 4 × 8 = 320 mm³ of stock. To remove the extensions with `replace`, resend the full rack definition, omit both extension inputs and clear their formulas. Try the editable [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) to see the mounting stock on a finished part.
 
 ### Create and edit a helical coil
 
@@ -1684,9 +1705,28 @@ Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-explode
 
 Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 256 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
 
-### Render a native Studio image
+### Compare body finishes
 
-To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.
+To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Use the exact preset name from the table or `default` to clear the override.
+
+| Look | `appearance` |
+| --- | --- |
+| Cool metals | `steel`, `polishedSteel`, `aluminum`, `brushedAluminum`, `brushedTitanium`, `castIron` |
+| Warm metals | `brass`, `copper`, `satinBronze`, `polishedGold` |
+| Anodized finishes | `anodizedBlue`, `anodizedBlack`, `anodizedRed` |
+| Ceramic and enamel | `ceramicIvory`, `racingEnamel` (glossy deep green) |
+| Plastics and rubber | `plastic`, `texturedNylon` (graphite), `rubber` |
+
+Try [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) on a copy. Open it with `maccad_open_document`, then pick two visible bodies from `maccad_get_model` under `manifest.bodies`. [Export a Studio image](#render-a-native-studio-image), then substitute the body IDs in these `maccad_preview_plan` steps.
+
+```json
+[
+  {"command":"maccad_set_body","arguments":{"body":"<first ID>","appearance":"racingEnamel"}},
+  {"command":"maccad_set_body","arguments":{"body":"<second ID>","appearance":"polishedGold"}}
+]
+```
+
+When the plan is ready, check `results[].appearance` for the proposed finishes. Apply it and export another PNG at the same camera angle and lighting. Compare the green and gold against the first image. Save the document to keep the finishes.
 
 For a custom finish, omit `appearance` and send `customFinish` with an opaque sRGB `hex`, `metallic` from 0 to 1 and `roughness` from 0.01 to 1. This plan step changes the [Pictor selector](../Examples/README.md#95-pictor-sample-dial) to gold. Substitute the body ID for `Selector` from `maccad_get_model`.
 
@@ -1694,7 +1734,7 @@ For a custom finish, omit `appearance` and send `customFinish` with an opaque sR
 {"command":"maccad_set_body","arguments":{"body":"<selector ID>","customFinish":{"hex":"#FFA811","metallic":0.9,"roughness":0.27}}}
 ```
 
-Read the result in `manifest.bodies[].appearance`. A custom finish returns the three fields together, a preset returns its name, and Default omits the field.
+Read the applied finish in `manifest.bodies[].appearance`. A custom finish returns the three fields together and a preset returns its name. Default appears as `"default"` in the plan step and omits the field in the manifest.
 
 To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
 
@@ -1703,6 +1743,8 @@ To finish a group in one edit, provide the first `body` and up to 255 distinct `
 ```
 
 Use [Pictor](../Examples/README.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
+
+### Render a native Studio image
 
 Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.
 
@@ -1737,6 +1779,56 @@ To compare shadows, recall **Hard shadows** on [Solstice](../Examples/README.md#
 Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resolution: "hd"` and an absolute local `path` ending in `.png`. Use `viewport` (default), `hd` (1920 × 1080) or `uhd` (3840 × 2160) for resolution. Set `overwrite: true` to replace a file. Other subjects are `viewport` for the current solid view, `selectedPart` for a focused body and `sketch` for a solved sketch. Omit resolution for a sketch.
 
 Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
+
+### Inspect zebra stripes
+
+Use zebra stripes to see how a reflection flows across adjacent faces. On a copy of [Merak Fairing](../Examples/README.md#169-merak-fairing), pass these arguments to `maccad_studio`. Reflected light and dark bands replace the surface lighting across all body finishes. The saved materials stay intact.
+
+```json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "orientation": "Isometric",
+  "projection": "Orthographic",
+  "frameFill": 0.88,
+  "settings": {"zebraStripes": true, "zebraAngle": 0, "zebraCount": 16}
+}
+```
+
+Follow one stripe across a seam. A sudden step or kink is a reason to inspect that join more closely. Repeat the call with just the document, `action: "show"` and `"settings":{"zebraAngle":45,"zebraCount":24}` to check the same join from a different stripe direction. This is a visual check. It cannot certify continuity.
+
+The angle ranges from −180° to 180°, with 0° horizontal. Use a whole count from 4 to 64. Higher counts make the bands narrower. The defaults are 0° and 16 bands with inspection off.
+
+[Export a Studio PNG](#render-a-native-studio-image) to share the inspection, or [save the camera](#save-and-recall-a-camera) and the document to recall the stripe settings later. Send `"settings":{"zebraStripes":false}` with `action: "show"` to restore the original lighting.
+
+### Inspect draft angles
+
+Use Draft Analysis to find shallow walls before changing a taper. Open [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) and send these arguments to `maccad_studio`.
+
+```json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "orientation": "Isometric",
+  "projection": "Orthographic",
+  "frameFill": 0.88,
+  "settings": {"draftAnalysis": true, "draftDirection": "+Z", "draftAngle": 3}
+}
+```
+
+The colors show signed draft from the surface normal relative to the selected world axis. A wall parallel to the pull has zero draft. Rotating the camera keeps the pull direction fixed.
+
+| Color | Meaning at a 3° threshold |
+| --- | --- |
+| Teal | Positive draft of +3° or more |
+| Amber | Low draft between −3° and +3° |
+| Coral | Negative draft of −3° or less |
+
+Repeat the call with the same document, `action: "show"` and `"settings":{"draftAngle":6}`. The +4° wall on **Boss 2** changes from teal to amber. Send `"settings":{"draftDirection":"-Z"}` to reverse the pull. Teal and coral swap while amber stays amber. Use any of `+X`, `-X`, `+Y`, `-Y`, `+Z` or `-Z` and a threshold from 0.1° to 30°. The defaults are +Z and 3°.
+
+Enabling Draft Analysis turns off [zebra stripes](#inspect-zebra-stripes) and vice versa. A request that enables both fails. [Save the view](#save-and-recall-a-camera) to recall the inspection later, or [export a Studio PNG](#render-a-native-studio-image). Send `"settings":{"draftAnalysis":false}` to restore the original lighting.
+
+The colors are a visual check of local slope. They cannot establish whether a part clears a mold. To change the actual shape, edit the extrusion or [draft the faces](#draft-faces-before-shell).
 
 ### Set exact camera angles
 

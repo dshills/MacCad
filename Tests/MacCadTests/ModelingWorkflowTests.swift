@@ -1,3 +1,4 @@
+import AppKit
 import MacCadCore
 import MacCadSketch
 import XCTest
@@ -43,6 +44,24 @@ final class ModelingWorkflowTests: XCTestCase {
         await destination.discardRecovery()
     }
 
+    @MainActor func testFinishPaletteIncludesEachPresetOnceAndRendersColorSwatches() throws {
+        let choices = BodyFinishPalette.families.flatMap(\.presets)
+        XCTAssertEqual(Set(choices), Set(BodyAppearancePreset.allCases).subtracting([.default]))
+        XCTAssertEqual(choices.count, Set(choices).count)
+        func sample(_ preset: BodyAppearancePreset) throws -> NSColor {
+            let image = try XCTUnwrap(BodyFinishPalette.swatch(for: preset))
+            XCTAssertFalse(image.isTemplate)
+            let rendered = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            let pixels = NSBitmapImageRep(cgImage: rendered)
+            let center = pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)
+            return try XCTUnwrap(center?.usingColorSpace(.sRGB))
+        }
+        let red = try sample(.anodizedRed)
+        XCTAssertGreaterThan(red.redComponent, red.blueComponent)
+        let blue = try sample(.custom(.init(hex: "#0866DD", metallic: 0.9, roughness: 0.2)))
+        XCTAssertGreaterThan(blue.blueComponent, blue.redComponent)
+    }
+
     @MainActor func testFilteredFinishRecordsOneStepAndRestoresDifferentMaterials() async throws {
         let history = makeHistory()
         let sketch = try Feature.rectSketch(.zero, Point2(20, 12))
@@ -53,15 +72,23 @@ final class ModelingWorkflowTests: XCTestCase {
         XCTAssertTrue(try history.setBodyAppearance(.steel, for: a.id))
         XCTAssertFalse(try history.setBodyAppearance(.brass, for: [a.id, CADID()]))
         let doc = try await saveAndOpenDocument(history)
+        func commonFinish(_ ids: Set<CADID>) -> BodyAppearancePreset? {
+            let records = Dictionary(uniqueKeysWithValues: doc.part.package.manifest.bodies.map { ($0.id, $0) })
+            return BodyFinishPalette.commonFinish(in: ids, records: records)
+        }
+        XCTAssertNil(commonFinish([a.id, b.id]))
+        XCTAssertEqual(commonFinish([a.id]), .steel)
         let gold = BodyAppearancePreset.custom(try BodyFinish(hex: "#FFA811", metallic: 0.9, roughness: 0.27))
         try doc.startWorkflowRecording()
         doc.setBodyAppearance(gold, for: [a.id, b.id])
         let steps = try doc.stopWorkflowRecording()
         XCTAssertEqual(steps.count, 1)
         XCTAssertEqual(doc.customFinishSamples.count, 1)
+        XCTAssertEqual(commonFinish([a.id, b.id]), gold)
         XCTAssertEqual(doc.bodyAppearance(for: a.id), gold)
         XCTAssertEqual(doc.bodyAppearance(for: b.id), gold)
         doc.undo()
+        XCTAssertNil(commonFinish([a.id, b.id]))
         XCTAssertEqual(doc.bodyAppearance(for: a.id), .steel)
         XCTAssertEqual(doc.bodyAppearance(for: b.id), .default)
         let workflow = try ModelingWorkflow(name: "Gold finish", steps: steps)

@@ -9,7 +9,7 @@ final class GearRackTests: XCTestCase {
     func testGearRackWireFormatAndDimensionLimits() throws {
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4,
-                                          toothThinning: 0.1, travel: -12.5)
+                                          toothThinning: 0.1, travel: -12.5, leftExtension: 7.5, rightExtension: 1000)
         let data = try encoder.encode(rack)
         XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: data), rack)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -18,6 +18,8 @@ final class GearRackTests: XCTestCase {
             ("faceWidth", 1001, .amount), ("baseThickness", 0, .rackBase), ("baseThickness", 1001, .rackBase),
             ("toothThinning", -0.01, .gearThinning), ("toothThinning", 0.51, .gearThinning),
             ("travel", -10_001, .rackTravel), ("travel", 10_001, .rackTravel),
+            ("leftExtension", -0.01, .rackLeftExtension), ("leftExtension", 1000.01, .rackLeftExtension),
+            ("rightExtension", -0.01, .rackRightExtension), ("rightExtension", 1000.01, .rackRightExtension),
             ("pressureAngleRadians", 14 * .pi / 180, .gearPressure), ("pressureAngleRadians", 26 * .pi / 180, .gearPressure)
         ]
         for (key, value, field) in invalid {
@@ -28,7 +30,7 @@ final class GearRackTests: XCTestCase {
                 XCTAssertEqual((error as? ModelInputError)?.fields, [field])
             }
         }
-        for key in ["toothThinning", "travel", "pressureAngleRadians", "extra"] {
+        for key in ["toothThinning", "travel", "pressureAngleRadians", "leftExtension", "rightExtension", "extra"] {
             var bad = record
             bad[key] = NSNull()
             let bytes = try JSONSerialization.data(withJSONObject: bad)
@@ -40,6 +42,43 @@ final class GearRackTests: XCTestCase {
         let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: defaults) as? [String: Any]).keys
         XCTAssertEqual(Set(keys), ["teeth", "module", "faceWidth", "baseThickness"])
         XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: defaults), standard)
+    }
+
+    func testRackMountingExtensionsPreserveToothGeometryAndFaceReferences() async throws {
+        let id = CADID(), service = geometry
+        let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4,
+                                          toothThinning: 0.1, travel: -12.5)
+        let raw = Feature.Parameters.gearRack(rack)
+        let left = FeatureExpression(field: .rackLeftExtension, formula: try .init("pad", unit: .mm))
+        let right = FeatureExpression(field: .rackRightExtension, formula: try .init("0.5 in", unit: .mm))
+        XCTAssertThrowsError(try raw.resolving([left], parameters: ["pad": .init(kind: .angle, value: 1)]))
+        guard case .gearRack(let first) = try raw.resolving([left], parameters: ["pad": .init(kind: .length, value: 6)]),
+              case .gearRack(let extended) = try Feature.Parameters.gearRack(first).resolving([right], parameters: [:]) else {
+            return XCTFail("Expected a gear rack.")
+        }
+        XCTAssertEqual(first.leftEnd, rack.leftEnd - 6)
+        XCTAssertEqual(first.rightEnd, rack.rightEnd)
+        XCTAssertEqual(extended.leftEnd, first.leftEnd)
+        XCTAssertEqual(extended.rightEnd, rack.rightEnd + 12.7, accuracy: 1e-12)
+        XCTAssertEqual(extended.toothedLength, 14 * .pi, accuracy: 1e-12)
+        XCTAssertEqual(extended.length, 14 * .pi + 18.7, accuracy: 1e-12)
+        let before = try rack.profile(id: id).entities, after = try extended.profile(id: id).entities
+        XCTAssertEqual(after.map(\.id), before.map(\.id))
+        // Every edge above the root plane belongs to a tooth.
+        let root = -1.25 * rack.module
+        for (a, b) in zip(before, after) {
+            guard case .line(let p, let q) = a.curve else { return XCTFail("Expected straight rack edges.") }
+            if max(p.y, q.y) > root { XCTAssertEqual(a, b) }
+        }
+        let original = try await service.scene(for: service.gearRack(rack, id: id))
+        let updated = try await service.scene(for: service.gearRack(extended, id: id))
+        let references = Set(original.mesh.faceReferences.values)
+        XCTAssertEqual(references.count, before.count + 2)
+        XCTAssertEqual(Set(updated.mesh.faceReferences.values), references)
+        let addedVolume = 18.7 * rack.baseThickness * rack.faceWidth
+        assertSolid(updated.properties, volume: original.properties.volume + addedVolume,
+                    min: SIMD3(rack.travel - 7 * .pi - 6, root - rack.baseThickness, 0),
+                    max: SIMD3(rack.travel + 7 * .pi + 12.7, rack.module, rack.faceWidth))
     }
 
     func testGearRackPressureFormulaMovesFlanksWithoutChangingPitchOrCurveReferences() throws {

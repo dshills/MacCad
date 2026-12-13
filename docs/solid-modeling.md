@@ -150,7 +150,21 @@ On large assemblies the interference check can rule out separated pins, bores an
 
 ## Solid appearance
 
-Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
+To compare finishes, open [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) and recall **Emerald dial**. Return to the model, select **Chapter ring**, then choose **Appearance → Anodized Blue** in the inspector. Recall **Emerald dial** again. The same light now falls on a blue metal ring. The green bridge inlays keep their original finish.
+
+The swatches show the color and a preview of the highlights. Choose **Default** to restore the original model or imported color. The assigned finish stays with the body after geometry edits and reopening. Use Mass Properties to enter density separately.
+
+| Finish family | Choices |
+| --- | --- |
+| Steel, iron and light metals | Steel, Polished Steel, Cast Iron, Aluminum, Brushed Aluminum, Brushed Titanium |
+| Warm metals | Brass, Copper, Satin Bronze, Polished Gold |
+| Anodized | Black, Blue, Red |
+| Ceramic and enamel | Ceramic Ivory, Racing Enamel |
+| Polymers | Plastic, Textured Nylon, Rubber |
+
+![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
+
+**Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require a build after 0.5.0. [Compare finishes through MCP](mcp.md#compare-body-finishes).
 
 Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
@@ -158,7 +172,7 @@ Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to com
 
 ### Match a finish across bodies
 
-Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
+Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. A checkmark shows the shared finish. **Mixed finishes** means the bodies have different appearances. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
 
 The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/README.md#match-the-pictor-samples).
 
@@ -291,13 +305,23 @@ In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), thr
 ## Build a gear rack
 
 1. Press **Command-K** and choose **Gear Rack**. The rack lies along X with the pitch line at Y = 0. The teeth face +Y. **Face Width** extends along +Z.
-2. Set **Teeth** (2–120) and **Module** (0.5–5 mm). Each pitch is π times the module. The total length is the tooth count times the pitch. Even counts center a gap and odd counts center a tooth.
+2. Set **Teeth** (2–120) and **Module** (0.5–5 mm). Each pitch is π times the module. **Toothed Length** is the tooth count times the pitch. Even counts center a gap and odd counts center a tooth.
 3. Enter **Base Thickness** for the material below the roots. The tooth tips sit one module above the pitch line and the roots sit 1.25 modules below it. **Tooth Thinning** reduces the tooth width at the pitch line.
-4. Enter **Travel** to shift the rack midpoint along X. A positive value moves it right in Top view. Preview and apply.
+4. Enter **Travel** to shift the center of the toothed span along X. A positive value moves it right in Top view. Preview and apply.
 
 Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and [pressure angle](#match-pressure-angles). Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
 
 The rack has straight flanks and sharp roots. A parameter edit sets one position. Check for collisions at the positions you need. See the [MCP example](mcp.md#create-and-edit-a-gear-rack) for the same setup with one rack.
+
+### Extend a gear rack
+
+Leave space for screws without shifting the teeth. In [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide), the left end holds a round hole and the right end holds a slot.
+
+1. Edit **Gear Rack** and find **Mounting Extensions** below **Travel**. Enter **Left Extension** and **Right Extension** independently, from 0 to 1,000 mm. Each adds flat stock below the tooth roots.
+2. Check **Toothed Length** and **Overall Length**. For 16 teeth at module 2, the teeth occupy about 100.531 mm. Extensions of 18 and 26 mm give 144.531 mm overall. With **Travel** at zero, **Left End X** is −68.265 mm and **Right End X** is +76.265 mm.
+3. Make the hole or slot as a separate cut. To adjust it with the rack, share a length parameter between the extension and the sketch. Rasalas sets the slot’s center distance to `right_pad - 12 mm`, leaving each end center 6 mm from its edge of the pad. Keep `right_pad` above 12 mm for this slot.
+
+Set an extension to zero to remove the extra stock. Check downstream cuts still fit before applying. [Extend a rack through MCP](mcp.md#extend-a-gear-rack).
 
 ## Wind a helical coil
 

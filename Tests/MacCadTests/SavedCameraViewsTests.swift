@@ -6,6 +6,48 @@ import XCTest
 @testable import MacCadCore
 
 final class SavedCameraViewsTests: XCTestCase {
+    func testSavedSurfaceInspectionPreservesLightingAndDefaultsToOffForOlderViews() throws {
+        let view = try SavedCameraView.Studio(lightRig: .rim, finish: .metallic, backdrop: .midnight,
+                                              lightRotation: 75, exposure: 0.5, reflections: 90, showsModelEdges: true,
+                                              showsGroundShadow: true, showsAmbientOcclusion: true, transparentPNG: false,
+                                              rayTracing: true, zebraStripes: true, zebraAngle: -45, zebraCount: 24)
+        let data = try JSONEncoder().encode(view)
+        XCTAssertEqual(try JSONDecoder().decode(SavedCameraView.Studio.self, from: data), view)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        func decode(_ json: [String: Any]) throws -> SavedCameraView.Studio {
+            try JSONDecoder().decode(SavedCameraView.Studio.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        for (key, value) in [("zebraCount", 3), ("zebraCount", 65), ("zebraAngle", -181), ("zebraAngle", 181),
+                             ("draftAngle", 0), ("draftAngle", 31)] {
+            var invalid = fields
+            invalid[key] = value
+            XCTAssertThrowsError(try decode(invalid))
+        }
+        fields["draftAnalysis"] = true
+        XCTAssertThrowsError(try decode(fields))
+        fields["zebraStripes"] = false
+        fields["draftDirection"] = "-Y"
+        fields["draftAngle"] = 0.75
+        let draft = try decode(fields)
+        XCTAssertTrue(draft.draftAnalysis)
+        XCTAssertEqual(draft.draftDirection.vector, SIMD3(0, -1, 0))
+        XCTAssertEqual(draft.draftAngle, 0.75)
+        fields["draftDirection"] = "Y"
+        XCTAssertThrowsError(try decode(fields))
+        for key in ["zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle"] {
+            fields.removeValue(forKey: key)
+        }
+        let legacy = try decode(fields)
+        XCTAssertFalse(legacy.zebraStripes)
+        XCTAssertEqual(legacy.zebraAngle, 0)
+        XCTAssertEqual(legacy.zebraCount, 16)
+        XCTAssertFalse(legacy.draftAnalysis)
+        XCTAssertEqual(legacy.draftDirection, .positiveZ)
+        XCTAssertEqual(legacy.draftAngle, 3)
+        XCTAssertTrue(legacy.rayTracing)
+        XCTAssertEqual(legacy.lightRotation, 75)
+    }
+
     @MainActor func testMetadataEditsRetainExactNativeGeometryAndUseOneUndoEach() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 6)
         let initial = history.current

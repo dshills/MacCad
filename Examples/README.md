@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
 | Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
 | Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
 | Change a part family | [Compare Atlas configurations](#25-atlas-radial-cooler) | [Skip two Libra sockets](#leave-two-sockets-empty) |
@@ -28,6 +29,7 @@
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
+| Compare materials | [Recolor the Kitalpha dial](#168-kitalpha-regulator) | [Body finishes](../docs/solid-modeling.md#solid-appearance) |
 | Wind flat stock | [Change the gauge on Hamal](#167-hamal-strip-spring) | [Rectangular strip](../docs/solid-modeling.md#wind-a-rectangular-strip) |
 | Spread parts through a bend | [Vary the gaps on Tarazed](#166-tarazed-spacing-track) | [Vary Pitch](../docs/solid-modeling.md#vary-path-pattern-pitch) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
@@ -55,6 +57,8 @@
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
+| Check draft | [Compare five tapers on Ascella](#170-ascella-draft-gauge) | [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) |
+| Inspect surface joins | [Follow reflected stripes on Merak](#169-merak-fairing) | [Zebra Stripes](../docs/inspection-and-exchange.md#inspect-zebra-stripes) |
 | Set up a Studio shot | [Aim the Alcyone camera](#aim-the-camera-on-alcyone) | [Project light in Mirach’s mirror](#121-mirach-shadow-theater) |
 
 ## First models
@@ -2092,3 +2096,51 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. On a copy, recall **Saved Views → Copper winding**. Look for the flat end of the copper strip just above the lower saddle.
 2. Return to the model and change `gauge` from **2 mm** to **3.5 mm** in **Model → Parameters…**. Recall the saved view again. The gaps narrow while the width stays **8 mm** and the pitch stays **6 mm**.
 3. Use **Measure → Interference** on **Flat winding** and **Retainer**. Clearance falls from about **1.001 mm** to **0.252 mm**. The sleeve still has **1.3 mm** of radial clearance.
+
+### 168 Kitalpha Regulator
+
+[Editable regulator](168%20Kitalpha%20Regulator.maccad) · [Body finishes](../docs/solid-modeling.md#solid-appearance) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [MCP](../docs/mcp.md#compare-body-finishes)
+
+| Racing Enamel | Anodized Blue |
+| --- | --- |
+| [![Green enamel ring around five exposed gears with gold indices and a red sweep hand](screenshots/168-kitalpha.png)](screenshots/168-kitalpha.png) | [![The same regulator with a blue chapter ring and green bridge inlays](screenshots/168-kitalpha-blue.png)](screenshots/168-kitalpha-blue.png) |
+
+1. Open a copy and recall **Saved Views → Emerald dial**. Compare the polished gold center wheel with the satin bronze wheels above and below it.
+2. Return to the model and select **Chapter ring** in the body list. In **Appearance**, choose **Anodized Blue**. Recall **Emerald dial**. Only the ring beneath the minute marks changes color.
+3. Try the **Crown detail** view to see the brushed titanium case and the fluted crown. **Chapter ring** gives a nearly straight-on view of all 60 minute marks.
+
+### 169 Merak Fairing
+
+[Editable intake](169%20Merak%20Fairing.maccad) · [Zebra Stripes](../docs/inspection-and-exchange.md#inspect-zebra-stripes) · [Paired guide curves](../docs/solid-modeling.md#shape-a-rounded-duct-with-two-guides) · [MCP](../docs/mcp.md#inspect-zebra-stripes)
+
+| Candy red | Inspect crown · 45° | Horizontal bands · 0° |
+| --- | --- | --- |
+| [![Red intake fairing with metal vanes and a dark mounting flange](screenshots/169-merak.png)](screenshots/169-merak.png) | [![Reflected bands following the crown of the fairing](screenshots/169-merak-stripes.png)](screenshots/169-merak-stripes.png) | [![The same surface with the reflected bands rotated to zero degrees](screenshots/169-merak-horizontal.png)](screenshots/169-merak-horizontal.png) |
+
+1. Open a copy and recall **Saved Views → Candy red**. Two spline guides shape the 2.3 mm wall between the front and rear openings.
+2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
+3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Choose **Normal** to return to the red finish with the same framing.
+
+### 170 Ascella Draft Gauge
+
+[Editable gauge](170%20Ascella%20Draft%20Gauge.maccad) · [Draft Analysis](../docs/inspection-and-exchange.md#inspect-draft-angles) · [Tapered extrusion](../docs/solid-modeling.md#taper-an-extrusion-or-cut) · [MCP](../docs/mcp.md#inspect-draft-angles)
+
+| Gauge bench | +Z pull at 3° | Middle boss after editing |
+| --- | --- | --- |
+| [![Five colored bosses with different tapers on a titanium plate](screenshots/170-ascella.png)](screenshots/170-ascella.png) | [![Two teal walls, one amber wall and two coral walls](screenshots/170-ascella-pull.png)](screenshots/170-ascella-pull.png) | [![The middle wall turns teal with a 7° taper](screenshots/170-ascella-edited.png)](screenshots/170-ascella-edited.png) |
+
+1. Open a copy and recall **Saved Views → Three degree check**. From left to right the outside walls have **+8°, +4°, +1.5°, −4° and −8°** draft. Look for two teal walls, one amber and two coral.
+2. Raise **Draft Angle** from **3°** to **6°**. The middle three walls turn amber. Change **Pull Direction** to **−Z** and watch the outer two exchange colors. These controls only change the inspection.
+3. Return to the model. In **Model → Parameters…**, set `middle_angle` to **7°**. Recall **Three degree check** again. The middle boss now narrows toward the top and its outer wall turns teal. The straight bore remains amber.
+
+### 171 Rasalas Rack Slide
+
+[Editable slide](171%20Rasalas%20Rack%20Slide.maccad) · [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) · [MCP](../docs/mcp.md#extend-a-gear-rack)
+
+| 26 mm right extension | 42 mm right extension |
+| --- | --- |
+| [![A bronze pinion driving a titanium rack with a short mounting slot](screenshots/171-rasalas.png)](screenshots/171-rasalas.png) | [![The right mounting slot grows while the left round hole stays put](screenshots/171-rasalas-extended.png)](screenshots/171-rasalas-extended.png) |
+
+1. Open a copy and recall **Rack and pinion**. Find the round hole at the left end and the slot on the right.
+2. In **Model → Parameters…**, change `right_pad` from **26 mm** to **42 mm**. The rack and the slot grow 16 mm to the right. The left end stays at **−68.265 mm**. Check **Travel rack** against **Drive pinion** for about **0.075 mm** clearance in both positions.
+3. Set `stroke` to **6 mm**. Now both ends move 6 mm to the right, the screw seats follow, and the pinion turns about **14.32°**.

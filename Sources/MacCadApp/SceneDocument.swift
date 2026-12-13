@@ -3485,13 +3485,18 @@ final class SceneDocument: ObservableObject {
     private func fileOutputImageOptions(hasRebuildIssues: Bool) -> [SaveOrExportRequest.ImageOption] {
         let selectedPart = focusedBody.map { bodyDisplayNames.label(for: $0.id) }
         let sketchName = sketchImageSource(nil)?.name
+        let studioDetail: String = switch effectiveStudioSettings?.inspection {
+        case .draft: "Capture draft colors for the chosen pull direction and angle."
+        case .zebra: "Capture reflected stripes for surface inspection."
+        default: "Capture the current Studio lighting and backdrop."
+        }
         let choices: [(ImageExportSubject, String, String, String)] = [
             (.viewport, "Viewport", "Capture the visible solids and current camera.", "Show a valid solid in the Solid workspace."),
             (.selectedPart, "Selected Part", selectedPart.map { "Capture only \($0)." } ?? "",
              "Select one part in the Solid workspace."),
             (.sketch, "Selected Sketch", sketchName.map { "Capture \($0) with its dimensions." } ?? "",
              "Select a solved sketch with geometry in the feature list."),
-            (.studio, "Photo Studio", "Capture the current Studio lighting and backdrop.", "Open Photo Studio with a visible solid.")
+            (.studio, "Photo Studio", studioDetail, "Open Photo Studio with a visible solid.")
         ]
         return choices.map { subject, title, detail, unavailable in
             let needsRebuild = subject != .sketch && hasRebuildIssues
@@ -4215,6 +4220,13 @@ final class SceneDocument: ObservableObject {
             clearEdgeInspection()
         }
         showsStudio.toggle()
+    }
+
+    func toggleStudioInspection(_ mode: StudioSettings.SurfaceInspection) {
+        guard canSwitchStudio else { return }
+        let active = effectiveStudioSettings?.inspection == mode
+        if !showsStudio { toggleStudio() }
+        studioSettings.inspection = active ? .off : mode
     }
 
     func composeStudio(_ orientation: Camera.Orientation) {

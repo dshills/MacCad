@@ -853,7 +853,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                               section: orbit == nil ? section : nil, light: light,
                               contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio,
                               allowsStudioAmbientOcclusion: allowsStudioOcclusion(studio, camera: camera)) else {
-            if studio?.rayTracing == true {
+            if studio?.rayTracing == true, studio?.inspectingSurface != true {
                 Task { @MainActor [weak document] in
                     guard let document, document.effectiveStudioSettings == studio else { return }
                     document.studioSettings.rayTracing = false
@@ -866,7 +866,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func allowsStudioOcclusion(_ studio: StudioSettings?, camera: Camera) -> Bool {
-        guard studio?.showsAmbientOcclusion == true else {
+        guard studio?.showsAmbientOcclusion == true, studio?.inspectingSurface != true else {
             pendingStudioOcclusion?.cancel()
             pendingStudioOcclusion = nil
             studioOcclusionCamera = nil

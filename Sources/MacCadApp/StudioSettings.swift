@@ -29,6 +29,8 @@ struct StudioSettings: Equatable, Sendable {
     typealias ShadowQuality = SavedCameraView.Studio.ShadowQuality
     typealias LightRig = SavedCameraView.Studio.LightRig
     typealias Finish = SavedCameraView.Studio.Finish
+    typealias PullDirection = SavedCameraView.Studio.PullDirection
+    enum SurfaceInspection: CaseIterable, Sendable { case off, zebra, draft }
     typealias Backdrop = SavedCameraView.Studio.Backdrop
 
     init(saved: SavedCameraView.Studio) {
@@ -57,6 +59,11 @@ struct StudioSettings: Equatable, Sendable {
         gradientStart = saved.gradientStart
         gradientEnd = saved.gradientEnd
         gradientAngle = saved.gradientAngle
+        inspection = saved.draftAnalysis ? .draft : (saved.zebraStripes ? .zebra : .off)
+        draftDirection = saved.draftDirection
+        draftAngle = saved.draftAngle
+        zebraAngle = saved.zebraAngle
+        zebraCount = saved.zebraCount
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -71,7 +78,9 @@ struct StudioSettings: Equatable, Sendable {
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
                   keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
                   keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
-                  gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle)
+                  gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle,
+                  zebraStripes: zebraStripes, zebraAngle: zebraAngle, zebraCount: zebraCount,
+                  draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle)
     }
 
     static let intensityRange = 0.0...300.0
@@ -127,6 +136,35 @@ struct StudioSettings: Equatable, Sendable {
     var backdrop: Backdrop
     var transparentPNG: Bool
     var framesForHD = false
+    static let zebraAngleRange = SavedCameraView.Studio.zebraAngleRange
+    static let zebraCountRange = SavedCameraView.Studio.zebraCountRange
+    var inspection = SurfaceInspection.off
+    var inspectingSurface: Bool { inspection != .off }
+    var zebraStripes: Bool {
+        get { inspection == .zebra }
+        set {
+            if newValue { inspection = .zebra }
+            else if inspection == .zebra { inspection = .off }
+        }
+    }
+    var draftAnalysis: Bool {
+        get { inspection == .draft }
+        set {
+            if newValue { inspection = .draft }
+            else if inspection == .draft { inspection = .off }
+        }
+    }
+    static let draftAngleRange = SavedCameraView.Studio.draftAngleRange
+    var draftDirection = PullDirection.positiveZ
+    var draftAngle = 3.0 {
+        didSet { draftAngle = draftAngle.isFinite ? Self.bounded(draftAngle, to: Self.draftAngleRange) : 3 }
+    }
+    var zebraAngle = 0.0 {
+        didSet { zebraAngle = Self.bounded(zebraAngle, to: Self.zebraAngleRange) }
+    }
+    var zebraCount = 16 {
+        didSet { zebraCount = min(Self.zebraCountRange.upperBound, max(Self.zebraCountRange.lowerBound, zebraCount)) }
+    }
     var rayTracing = false
     var reflectionDepth = 1
     var reflectionShadows = false
@@ -146,7 +184,7 @@ struct StudioSettings: Equatable, Sendable {
     var colorBounce = 0.0 {
         didSet { colorBounce = Self.bounded(colorBounce, to: Self.colorBounceRange) }
     }
-    var tracesOcclusion: Bool { rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
+    var tracesOcclusion: Bool { !inspectingSurface && rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
     var shadowSoftness = 100.0 {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
@@ -220,6 +258,8 @@ struct StudioSettings: Equatable, Sendable {
         var reflectedShadowSamples: UInt32 = 0
         var softboxExtents = SIMD4<Float>.zero
         var softboxDirection = SIMD2<Float>(0.8944, -0.4472)
+        var zebra = SIMD4<Float>.zero
+        var draft = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {
@@ -336,6 +376,14 @@ extension BodyAppearancePreset {
         case .polishedSteel: "Polished Steel"
         case .anodizedBlue: "Anodized Blue"
         case .castIron: "Cast Iron"
+        case .brushedTitanium: "Brushed Titanium"
+        case .satinBronze: "Satin Bronze"
+        case .polishedGold: "Polished Gold"
+        case .anodizedBlack: "Anodized Black"
+        case .anodizedRed: "Anodized Red"
+        case .ceramicIvory: "Ceramic Ivory"
+        case .racingEnamel: "Racing Enamel"
+        case .texturedNylon: "Textured Nylon"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -355,6 +403,14 @@ extension BodyAppearancePreset {
         case .copper: (SIMD3(0.94, 0.53, 0.34), 0.95, 0.27)
         case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)
+        case .brushedTitanium: (SIMD3(0.59, 0.63, 0.68), 0.90, 0.39)
+        case .satinBronze: (SIMD3(0.77, 0.50, 0.29), 0.88, 0.43)
+        case .polishedGold: (SIMD3(1.00, 0.81, 0.40), 0.99, 0.10)
+        case .anodizedBlack: (SIMD3(0.16, 0.18, 0.21), 0.61, 0.33)
+        case .anodizedRed: (SIMD3(0.78, 0.12, 0.10), 0.66, 0.32)
+        case .ceramicIvory: (SIMD3(0.95, 0.91, 0.81), 0, 0.23)
+        case .racingEnamel: (SIMD3(0.035, 0.325, 0.235), 0, 0.12)
+        case .texturedNylon: (SIMD3(0.235, 0.25, 0.27), 0, 0.86)
         case .custom(let finish): (finish.rgb, Float(finish.metallic), Float(finish.roughness))
         }
     }

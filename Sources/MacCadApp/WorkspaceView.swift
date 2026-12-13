@@ -2139,10 +2139,15 @@ struct WorkspaceView: View {
                     .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
                     .init("Travel", .length(p.travel), input: .rackTravel),
                     .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
+                    .init("Left Extension", .length(p.leftExtension), input: .rackLeftExtension),
+                    .init("Right Extension", .length(p.rightExtension), input: .rackRightExtension),
                     .init("Circular Pitch", .length(p.circularPitch)),
                     .init("Base Pitch", .length(p.basePitch)),
                     .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
-                    .init("Rack Length", .length(p.length)),
+                    .init("Toothed Length", .length(p.toothedLength)),
+                    .init("Overall Length", .length(p.length)),
+                    .init("Left End X", .length(p.leftEnd)),
+                    .init("Right End X", .length(p.rightEnd)),
                     .init("Overall Height", .length(p.overallHeight))]
         case .helicalCoil(let p):
             let section = ModelCommand.CoilSection(p)
@@ -2644,6 +2649,86 @@ struct WorkspaceView: View {
     }
 }
 
+@MainActor
+enum BodyFinishPalette {
+    struct Family: Identifiable {
+        let id: String
+        let presets: [BodyAppearancePreset]
+    }
+
+    static let families = [
+        Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
+        Family(id: "Warm Metals", presets: [.brass, .copper, .satinBronze, .polishedGold]),
+        Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
+        Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),
+        Family(id: "Polymers", presets: [.plastic, .texturedNylon, .rubber])
+    ]
+
+    static func commonFinish(in ids: Set<CADID>, records: [CADID: BodyRecord]) -> BodyAppearancePreset? {
+        guard let first = ids.first else { return nil }
+        let finish = records[first]?.appearance ?? .default
+        return ids.allSatisfy { (records[$0]?.appearance ?? .default) == finish } ? finish : nil
+    }
+
+    @ViewBuilder static func rows<Row: View>(@ViewBuilder item: @escaping (BodyAppearancePreset) -> Row) -> some View {
+        item(.default)
+        ForEach(families) { family in
+            Section(family.id) {
+                ForEach(family.presets, id: \.self, content: item)
+            }
+        }
+    }
+
+    static func label(_ preset: BodyAppearancePreset, title: String? = nil) -> some View {
+        Label {
+            Text(title ?? preset.displayName)
+        } icon: {
+            if let image = swatch(for: preset) {
+                Image(nsImage: image).renderingMode(.original)
+            } else {
+                Image(systemName: "circle.dashed")
+            }
+        }.labelStyle(.titleAndIcon)
+    }
+
+    // Cache the fixed palette. A custom finish can change on every slider tick.
+    private static let swatches: [BodyAppearancePreset: NSImage] = {
+        var images: [BodyAppearancePreset: NSImage] = [:]
+        for preset in BodyAppearancePreset.allCases { images[preset] = drawSwatch(preset) }
+        return images
+    }()
+
+    static func swatch(for preset: BodyAppearancePreset) -> NSImage? {
+        if case .custom = preset { return drawSwatch(preset) }
+        return swatches[preset]
+    }
+
+    private static func drawSwatch(_ preset: BodyAppearancePreset) -> NSImage? {
+        guard let surface = preset.surface else { return nil }
+        let gloss = CGFloat(1 - surface.roughness), metal = CGFloat(surface.metallic)
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { bounds in
+            func tint(_ scale: CGFloat, white: CGFloat = 0) -> NSColor {
+                func component(_ c: Float) -> CGFloat { CGFloat(c) * scale * (1 - white) + white }
+                return NSColor(srgbRed: component(surface.color.x), green: component(surface.color.y),
+                               blue: component(surface.color.z), alpha: 1)
+            }
+            // A tighter, brighter highlight indicates polish. Metals reflect a deeper shadow and a brighter rim.
+            let colors = [tint(1, white: 0.15 + 0.78 * gloss), tint(1, white: 0.12 + 0.15 * metal),
+                          tint(1), tint(0.64 - 0.28 * metal), tint(0.78, white: 0.10 + 0.25 * metal)]
+            let stops: [CGFloat] = [0, 0.34 - 0.21 * gloss, 0.49, 0.84, 1]
+            guard let gradient = NSGradient(colors: colors, atLocations: stops, colorSpace: .sRGB) else { return false }
+            let disk = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            gradient.draw(in: disk, relativeCenterPosition: NSPoint(x: -0.34, y: 0.42))
+            NSColor(white: 0.35, alpha: 0.5).setStroke()
+            disk.lineWidth = 0.5
+            disk.stroke()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+}
+
 private struct BodyFinishInspector: View {
     @ObservedObject var document: SceneDocument
     let bodyID: CADID
@@ -2704,18 +2789,18 @@ private struct BodyFinishInspector: View {
 
     var body: some View {
         Picker("Appearance", selection: Binding(get: { current }, set: { document.setBodyAppearance($0, for: bodyID) })) {
-            ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
-                Text(preset.displayName).tag(preset)
-            }
-            if case .custom = current { Text(current.displayName).tag(current) }
+            BodyFinishPalette.rows { preset in BodyFinishPalette.label(preset).tag(preset) }
+            if case .custom = current { BodyFinishPalette.label(current).tag(current) }
         }
+        .pickerStyle(.menu).menuOrder(.fixed)
         .disabled(!document.canStartFeature)
-        .help("Set the finish shown in the shaded viewport")
+        .help("Set the finish shown in the shaded viewport and Photo Studio")
         Button("Custom Finish…", systemImage: "paintpalette", action: start)
             .disabled(!document.canStartFeature)
             .popover(isPresented: $editing) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Custom Finish").font(.headline)
+                    BodyFinishPalette.label(finish.map(BodyAppearancePreset.custom) ?? current, title: "Custom Finish")
+                        .font(.headline)
                     HStack {
                         ColorPicker("Color", selection: color, supportsOpacity: false)
                         TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
@@ -3268,7 +3353,7 @@ private struct NavigatorSidebarView: View {
                         Spacer()
                         if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
                         if !part.bodies.isEmpty {
-                            bodyFinishMenu(matching: matchingBodyIDs, filtered: filter.isActive || componentScoped)
+                            bodyFinishMenu(matching: matchingBodyIDs, records: recordsByID, filtered: filter.isActive || componentScoped)
                             bodyVisibilityMenu(matching: matchingBodyIDs,
                                                filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
                         }
@@ -3306,30 +3391,36 @@ private struct NavigatorSidebarView: View {
         }
     }
 
-    private func bodyFinishMenu(matching ids: Set<CADID>, filtered: Bool) -> some View {
+    private func bodyFinishMenu(matching ids: Set<CADID>, records: [CADID: BodyRecord], filtered: Bool) -> some View {
         let scope = filtered ? "Matching Bodies" : "All Bodies"
         let title = "Finish \(scope) (\(ids.count))"
-        return Menu {
-            Text(title)
-            Divider()
-            ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
-                Button(preset.displayName) { document.setBodyAppearance(preset, for: ids) }
+        let current = BodyFinishPalette.commonFinish(in: ids, records: records)
+        let status = current?.displayName ?? (ids.isEmpty ? "No bodies" : "Mixed finishes")
+        let samples = document.customFinishSamples
+        func option(_ preset: BodyAppearancePreset, named name: String? = nil) -> some View {
+            Toggle(isOn: Binding(get: { current == preset }, set: { selected in
+                if selected { document.setBodyAppearance(preset, for: ids) }
+            })) {
+                BodyFinishPalette.label(preset, title: name)
             }
-            if !document.customFinishSamples.isEmpty {
+        }
+        return Menu {
+            Text("\(title) · \(status)")
+            Divider()
+            BodyFinishPalette.rows { preset in option(preset) }
+            if !samples.isEmpty {
                 Divider()
                 Menu("From Document") {
-                    ForEach(document.customFinishSamples) { sample in
-                        Button("\(sample.name) · \(sample.appearance.displayName)") {
-                            document.setBodyAppearance(sample.appearance, for: ids)
-                        }
+                    ForEach(samples) { sample in
+                        option(sample.appearance, named: "\(sample.name) · \(sample.appearance.displayName)")
                     }
                 }
             }
         } label: {
             Label(title, systemImage: "paintpalette").labelStyle(.iconOnly)
         }
-        .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
-        .help(title).accessibilityLabel(title)
+        .menuStyle(.borderlessButton).menuOrder(.fixed).fixedSize().controlSize(.small)
+        .help("\(title) · \(status)").accessibilityLabel(title).accessibilityValue(status)
         .disabled(ids.isEmpty || !document.canStartFeature)
     }
 
@@ -6153,7 +6244,15 @@ private struct ModelingInspectorView: View {
             toothThinningField
             labeledDimension("Travel (\(unit.rawValue))", label: "Rack travel", input: .rackTravel, maxWidth: 130)
                 .help("Move the rack along X. One circular pitch moves the rack by one tooth.")
-            Text("Travel sets the center’s X coordinate. The pitch line stays at Y = 0 and the teeth point along +Y.")
+            Text("Travel sets the X coordinate of the tooth run’s center. The pitch line stays at Y = 0 and the teeth point along +Y.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("Mounting Extensions").font(.subheadline.weight(.medium))
+            labeledDimension("Left Extension (\(unit.rawValue))", label: "Left extension", input: .rackLeftExtension, maxWidth: 130)
+                .help("Extend the base toward −X. Enter 0 for no extension.")
+            labeledDimension("Right Extension (\(unit.rawValue))", label: "Right extension", input: .rackRightExtension, maxWidth: 130)
+                .help("Extend the base toward +X. Enter 0 for no extension.")
+            Text("Add flat mounting surfaces at tooth-root height. The teeth stay in place.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             switch result {
@@ -6162,9 +6261,12 @@ private struct ModelingInspectorView: View {
                     LabeledContent("Circular Pitch", value: unit.formatEditableLength(rack.circularPitch))
                     LabeledContent("Base Pitch", value: unit.formatEditableLength(rack.basePitch))
                     LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(rack.pitchToothThickness))
-                    LabeledContent("Rack Length", value: unit.formatEditableLength(rack.length))
+                    LabeledContent("Toothed Length", value: unit.formatEditableLength(rack.toothedLength))
+                    LabeledContent("Overall Length", value: unit.formatEditableLength(rack.length))
+                    LabeledContent("Left End X", value: unit.formatEditableLength(rack.leftEnd))
+                    LabeledContent("Right End X", value: unit.formatEditableLength(rack.rightEnd))
                     LabeledContent("Overall Height", value: unit.formatEditableLength(rack.overallHeight))
-                    LabeledContent("Rack Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
+                    LabeledContent("Tooth Run Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
                 }.font(.caption).monospacedDigit()
             case .failure(let error):
                 if document.inputIssue == nil {

@@ -74,7 +74,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), (.rackBase, "Base Thickness", p.baseThickness),
                     (.gearThinning, "Tooth Thinning", p.toothThinning), (.rackTravel, "Travel", p.travel),
-                    (.gearPressure, "Pressure Angle", p.pressureAngleRadians)]
+                    (.gearPressure, "Pressure Angle", p.pressureAngleRadians),
+                    (.rackLeftExtension, "Left Extension", p.leftExtension),
+                    (.rackRightExtension, "Right Extension", p.rightExtension)]
         case .helicalCoil(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [
                 (.coilDiameter, p.endMeanDiameter == nil ? "Mean Diameter" : "Start Mean Diameter", p.meanDiameter)

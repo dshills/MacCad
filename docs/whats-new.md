@@ -15,6 +15,10 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
 - [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) uses [variable path pattern pitch](solid-modeling.md#vary-path-pattern-pitch). Reverse the spacing of 17 carriers around a U-turn while both ends stay in place.
 - [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) winds [rectangular stock](solid-modeling.md#wind-a-rectangular-strip) around a guide. Change the gauge, measure the gap under the retainer and compare the saved Studio view.
+- [Kitalpha Regulator](../Examples/README.md#168-kitalpha-regulator) combines [eight new finishes](solid-modeling.md#solid-appearance) on one dial. Recall its three Studio views to compare the brushed case, enamel ring and polished gears.
+- [Merak Fairing](../Examples/README.md#169-merak-fairing) pairs a Studio portrait with [Zebra Stripes](inspection-and-exchange.md#inspect-zebra-stripes). Rotate the bands to inspect changes in surface direction along the fairing.
+- [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
+- [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
 
 ## Check a planetary drive
 

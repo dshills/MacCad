@@ -3455,11 +3455,15 @@ public struct BodyFinish: Hashable, Codable, Sendable {
 public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case `default`, plastic, steel, aluminum
     case brushedAluminum, polishedSteel, anodizedBlue, brass, copper, castIron, rubber
+    case brushedTitanium, satinBronze, polishedGold, anodizedBlack, anodizedRed, ceramicIvory, racingEnamel, texturedNylon
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
     // travel with the body and need no external palette.
-    public static let allCases: [Self] = [.default, .plastic, .steel, .aluminum, .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber]
+    public static let allCases: [Self] = [
+        .default, .plastic, .steel, .aluminum, .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber,
+        .brushedTitanium, .satinBronze, .polishedGold, .anodizedBlack, .anodizedRed, .ceramicIvory, .racingEnamel, .texturedNylon
+    ]
 
     public var rawValue: String {
         switch self {
@@ -3474,6 +3478,14 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         case .copper: "copper"
         case .castIron: "castIron"
         case .rubber: "rubber"
+        case .brushedTitanium: "brushedTitanium"
+        case .satinBronze: "satinBronze"
+        case .polishedGold: "polishedGold"
+        case .anodizedBlack: "anodizedBlack"
+        case .anodizedRed: "anodizedRed"
+        case .ceramicIvory: "ceramicIvory"
+        case .racingEnamel: "racingEnamel"
+        case .texturedNylon: "texturedNylon"
         case .custom: "custom"
         }
     }

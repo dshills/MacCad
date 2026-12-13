@@ -102,6 +102,11 @@ struct MacCadMCP {
             "reflections": range(StudioSettings.reflectionsRange),
             "softboxShape": choice(StudioSettings.SoftboxShape.allCases.map(\.rawValue)),
             "softboxSize": range(StudioSettings.softboxSizeRange), "softboxLift": range(StudioSettings.softboxLiftRange),
+            "zebraStripes": boolean, "zebraAngle": range(StudioSettings.zebraAngleRange),
+            "zebraCount": ["type": "integer", "minimum": Double(StudioSettings.zebraCountRange.lowerBound),
+                           "maximum": Double(StudioSettings.zebraCountRange.upperBound)] as Object,
+            "draftAnalysis": boolean, "draftAngle": range(StudioSettings.draftAngleRange),
+            "draftDirection": choice(StudioSettings.PullDirection.allCases.map(\.rawValue)),
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
             "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean, "rayTracing": boolean, "reflectionShadows": boolean,
             "occlusionRadiusMM": range(StudioSettings.occlusionRadiusRange),
@@ -111,7 +116,7 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
@@ -240,7 +245,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset.",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose appearance or customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish.",
+        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report the resulting appearance. Read saved body finishes in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
               "copyAppearanceFrom": string, "additionalBodies": ["type": "array", "items": string, "maxItems": 255] as Object],
@@ -1794,6 +1799,10 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
+        if command == .setBody, let id = edit.bodyID,
+           let record = part.package.manifest.bodies.first(where: { $0.id == id }) {
+            receipt["appearance"] = try? json(record.appearance)
+        }
         if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
             let live = declaredOutputs.filter { published.contains($0.bodyId) }
@@ -1915,7 +1924,12 @@ struct MacCadMCP {
             receipt["circularPitchMM"] = rack.circularPitch
             receipt["basePitchMM"] = rack.basePitch
             receipt["pitchToothThicknessMM"] = rack.pitchToothThickness
+            receipt["leftExtensionMM"] = rack.leftExtension
+            receipt["rightExtensionMM"] = rack.rightExtension
+            receipt["toothedLengthMM"] = rack.toothedLength
             receipt["lengthMM"] = rack.length
+            receipt["leftEndMM"] = rack.leftEnd
+            receipt["rightEndMM"] = rack.rightEnd
             receipt["overallHeightMM"] = rack.overallHeight
             receipt["pressureAngleDegrees"] = rack.pressureAngleRadians * 180 / .pi
         }
@@ -2225,7 +2239,15 @@ struct MacCadMCP {
             var settings = preset?.settings ?? doc.studioSettings
             if args.values["settings"] != nil {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
-                let updated = try current.merging(args.object("settings")) { _, override in override }
+                var overrides = try args.object("settings")
+                let draft = overrides["draftAnalysis"] as? Bool == true
+                let zebra = overrides["zebraStripes"] as? Bool == true
+                guard !(draft && zebra) else {
+                    throw MCPFailure("Enable only one inspection at a time. Choose Draft Analysis or Zebra Stripes.")
+                }
+                if draft { overrides["zebraStripes"] = false }
+                if zebra { overrides["draftAnalysis"] = false }
+                let updated = current.merging(overrides) { _, override in override }
                 settings = try StudioSettings(saved: Arguments.decode(updated))
             }
             if settings.rayTracing && !StudioSettings.rayTracingSupported {

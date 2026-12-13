@@ -4,8 +4,28 @@ import MacCadCore
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
     let export: () -> Void
+    private var inspecting: Bool { document.studioSettings.inspectingSurface }
+
+    // Lighting presets and inspection settings are independent.
+    private func settings(for preset: StudioSettings.Preset) -> StudioSettings {
+        var settings = preset.settings
+        settings.zebraCount = document.studioSettings.zebraCount
+        settings.zebraAngle = document.studioSettings.zebraAngle
+        settings.draftDirection = document.studioSettings.draftDirection
+        settings.draftAngle = document.studioSettings.draftAngle
+        return settings
+    }
+
     private var presetName: String {
-        StudioSettings.Preset.allCases.first { $0.settings == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+        StudioSettings.Preset.allCases.first { settings(for: $0) == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+    }
+
+    private var surfacePicker: some View {
+        Picker("Surface", selection: $document.studioSettings.inspection) {
+            Text("Normal").tag(StudioSettings.SurfaceInspection.off)
+            Text("Zebra Stripes").tag(StudioSettings.SurfaceInspection.zebra)
+            Text("Draft Analysis").tag(StudioSettings.SurfaceInspection.draft)
+        }
     }
 
     var body: some View {
@@ -17,20 +37,31 @@ struct StudioPanel: View {
                 Button("Model", systemImage: "cube", action: document.toggleStudio)
                     .help("Return to the modeling view")
             }
-            Menu {
-                ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
-                    Button { document.studioSettings = preset.settings } label: {
-                        if document.studioSettings == preset.settings {
-                            Label(preset.rawValue.capitalized, systemImage: "checkmark")
-                        } else { Text(preset.rawValue.capitalized) }
+            ViewThatFits(in: .horizontal) {
+                surfacePicker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                surfacePicker.pickerStyle(.menu)
+            }.help("Inspect surface seams or draft angles. Choose Normal to restore Studio lighting and finishes.")
+            switch document.studioSettings.inspection {
+            case .zebra: stripeControls
+            case .draft: draftControls
+            case .off:
+                Menu {
+                    ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
+                        Button { document.studioSettings = settings(for: preset) } label: {
+                            if document.studioSettings == settings(for: preset) {
+                                Label(preset.rawValue.capitalized, systemImage: "checkmark")
+                            } else { Text(preset.rawValue.capitalized) }
+                        }
                     }
-                }
-            } label: { Label("Preset · " + presetName, systemImage: "slider.horizontal.3") }
+                } label: { Label("Preset · " + presetName, systemImage: "slider.horizontal.3") }
+            }
             Divider()
             Group {
                 VStack(spacing: 7) {
-                    enumPicker("Lighting", selection: $document.studioSettings.lightRig)
-                    enumPicker("Finish", selection: $document.studioSettings.finish)
+                    if !inspecting {
+                        enumPicker("Lighting", selection: $document.studioSettings.lightRig)
+                        enumPicker("Finish", selection: $document.studioSettings.finish)
+                    }
                     enumPicker("Backdrop", selection: $document.studioSettings.backdrop)
                     if document.studioSettings.backdrop == .customGradient {
                         HStack {
@@ -49,44 +80,7 @@ struct StudioPanel: View {
                             .help("At 0° the colors run from top to bottom. At 90° they run from left to right.")
                     }
                 }
-                DisclosureGroup("Light Levels") {
-                    light("Key", level: $document.studioSettings.keyIntensity, filter: $document.studioSettings.keyFilter)
-                    light("Fill", level: $document.studioSettings.fillIntensity, filter: $document.studioSettings.fillFilter)
-                    light("Rim", level: $document.studioSettings.rimIntensity, filter: $document.studioSettings.rimFilter)
-                    Button("Clear Color Filters") {
-                        document.studioSettings.keyFilter = SavedCameraView.Studio.clearFilter
-                        document.studioSettings.fillFilter = SavedCameraView.Studio.clearFilter
-                        document.studioSettings.rimFilter = SavedCameraView.Studio.clearFilter
-                    }.controlSize(.small)
-                    Button("Reset Light Levels") {
-                        document.studioSettings.keyIntensity = 100
-                        document.studioSettings.fillIntensity = 100
-                        document.studioSettings.rimIntensity = 100
-                    }.controlSize(.small)
-                }
-                .help("White passes the rig color unchanged. Choose a color to filter that light, or set its level to 0% to switch it off.")
-                slider("Light Rotation", value: $document.studioSettings.lightRotation,
-                       in: StudioSettings.lightRotationRange, step: 5, suffix: "°", fractionalDigits: 0)
-                slider("Softbox Reflections", value: $document.studioSettings.reflections,
-                       in: StudioSettings.reflectionsRange, step: 5, suffix: "%", fractionalDigits: 0)
-                    .help("Adjust the broad light reflections in the Studio preview and exported PNG.")
-                Picker("Softbox Shape", selection: $document.studioSettings.softboxShape) {
-                    ForEach(StudioSettings.SoftboxShape.allCases, id: \.self) { shape in
-                        Text(shape.rawValue.capitalized).tag(shape)
-                    }
-                }
-                .disabled(document.studioSettings.reflections == 0)
-                .help("Change the reflected highlights on metal without changing the direct lights or shadows.")
-                slider("Softbox Size", value: $document.studioSettings.softboxSize,
-                       in: StudioSettings.softboxSizeRange, step: 5, suffix: "%", fractionalDigits: 0)
-                    .disabled(document.studioSettings.reflections == 0)
-                    .help("Scale the width and height of both reflected lights.")
-                slider("Softbox Lift", value: $document.studioSettings.softboxLift,
-                       in: StudioSettings.softboxLiftRange, step: 5, suffix: "°", fractionalDigits: 0)
-                    .disabled(document.studioSettings.reflections == 0)
-                    .help("Raise the highlights toward the crown of a curved part, or lower them into a bore.")
-                slider("Exposure", value: $document.studioSettings.exposure,
-                       in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
+                if !inspecting { lightingControls }
                 HStack(spacing: 5) {
                     composition("Hero", orientation: .isometric)
                     composition("Top", orientation: .top)
@@ -99,61 +93,10 @@ struct StudioPanel: View {
                         document.orient(to: $0, animated: false)
                     }
                 }
-                Toggle("Ray Tracing", isOn: $document.studioSettings.rayTracing)
-                    .toggleStyle(.checkbox)
-                    .disabled(!StudioSettings.rayTracingSupported)
-                    .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
-                if document.studioSettings.rayTracing {
-                    slider("Shadow Softness", value: $document.studioSettings.shadowSoftness,
-                           in: StudioSettings.shadowSoftnessRange, step: 5, suffix: "%", fractionalDigits: 0)
-                        .help("Adjust the spread of cast shadows. Choose 0% for crisp edges or 100% for the original lights.")
-                    Picker("Shadow Quality", selection: $document.studioSettings.shadowQuality) {
-                        Text("Fast").tag(StudioSettings.ShadowQuality.fast)
-                        Text("Standard").tag(StudioSettings.ShadowQuality.standard)
-                        Text("Fine").tag(StudioSettings.ShadowQuality.fine)
-                    }.pickerStyle(.segmented)
-                        .disabled(document.studioSettings.shadowSoftness == 0)
-                        .help("Fast, Standard and Fine trace 4, 12 and 48 rays per light. Fine reduces grain and uses more GPU time.")
-                    Picker("Reflections", selection: $document.studioSettings.reflectionDepth) {
-                        Text("1 Bounce").tag(1)
-                        Text("2 Bounces").tag(2)
-                    }.pickerStyle(.segmented)
-                        .disabled(document.studioSettings.reflections == 0)
-                        .help("Two bounces show reflections inside polished reflections and use more GPU time.")
-                    Toggle("Shadows in Reflections", isOn: $document.studioSettings.reflectionShadows)
-                        .disabled(document.studioSettings.reflections == 0)
-                        .help("Trace shadows on reflected parts, including the second bounce. Uses more GPU time.")
-                    Picker("Reflection Quality", selection: $document.studioSettings.reflectionQuality) {
-                        Text("Mirror").tag(StudioSettings.ReflectionQuality.mirror)
-                        Text("Standard").tag(StudioSettings.ReflectionQuality.standard)
-                        Text("Fine").tag(StudioSettings.ReflectionQuality.fine)
-                    }.pickerStyle(.segmented)
-                        .disabled(document.studioSettings.reflections == 0)
-                        .help("Mirror is sharp. Standard and Fine soften reflected parts based on the metal finish using 8 or 32 rays.")
-                }
-                if !StudioSettings.rayTracingSupported {
-                    Text("This Mac requires standard lighting.").font(.caption).foregroundStyle(.secondary)
-                }
+                if !inspecting { rayTracingControls }
                 Toggle("Show Model Edges", isOn: $document.studioSettings.showsModelEdges)
                     .toggleStyle(.checkbox)
-                Toggle("Ground Shadow", isOn: $document.studioSettings.showsGroundShadow)
-                    .toggleStyle(.checkbox)
-                    .help("Cast a soft shadow beneath the visible solids in Studio and in the exported PNG.")
-                Toggle("Ambient Occlusion", isOn: $document.studioSettings.showsAmbientOcclusion)
-                    .toggleStyle(.checkbox)
-                    .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
-                if document.studioSettings.rayTracing && document.studioSettings.showsAmbientOcclusion {
-                    slider("Occlusion Radius", value: $document.studioSettings.occlusionRadiusMM,
-                           in: StudioSettings.occlusionRadiusRange, step: 1, suffix: " mm", fractionalDigits: 0)
-                        .help("At 0 mm use screen-space shading. Raise the radius to trace nearby geometry, including parts outside the frame.")
-                    if document.studioSettings.tracesOcclusion {
-                        slider("Color Bounce", value: $document.studioSettings.colorBounce,
-                               in: StudioSettings.colorBounceRange, step: 1, suffix: "%", fractionalDigits: 0)
-                            .help("Add diffuse light from nearby surfaces within the occlusion radius.")
-                    }
-                    Text(document.studioSettings.tracesOcclusion ? "Ray traced · 32 ambient samples" : "Screen space · increase radius for ray tracing")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                if !inspecting { shadowControls }
                 Button("Fill HD Frame", systemImage: "viewfinder") {
                     if let pose = document.studioFrame() { document.applyStudioFrame(pose) }
                 }
@@ -173,6 +116,166 @@ struct StudioPanel: View {
         .controlSize(.small)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var stripeControls: some View {
+        let count = Binding<Double>(get: { Double(document.studioSettings.zebraCount) },
+                                    set: { document.studioSettings.zebraCount = Int($0.rounded()) })
+        let range = StudioSettings.zebraCountRange
+        slider("Stripe Count", value: count, in: Double(range.lowerBound)...Double(range.upperBound),
+               step: 1, suffix: "", fractionalDigits: 0)
+            .help("Use fewer stripes for broad curves or more to inspect fine transitions.")
+        slider("Stripe Angle", value: $document.studioSettings.zebraAngle, in: StudioSettings.zebraAngleRange,
+               step: 1, suffix: "°", fractionalDigits: 0)
+            .help("Use 0° for horizontal reflected bands or 90° for vertical bands.")
+        Text("Orbit the model and follow a stripe across a seam. A break or kink can reveal a change in surface direction.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var draftControls: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Pull Direction")
+            Picker("Pull Direction", selection: $document.studioSettings.draftDirection) {
+                ForEach(StudioSettings.PullDirection.allCases, id: \.self) { direction in
+                    Text(direction.rawValue).tag(direction)
+                }
+            }.pickerStyle(.segmented).labelsHidden()
+                .help("Choose the direction in which the mold opens. The axis stays fixed as you orbit.")
+        }
+        VStack(spacing: 2) {
+            HStack {
+                Text("Draft Angle")
+                Spacer()
+                TextField("Draft Angle", value: $document.studioSettings.draftAngle,
+                          format: .number.precision(.fractionLength(1...3)))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 62)
+                Text("°")
+            }
+            Slider(value: $document.studioSettings.draftAngle, in: StudioSettings.draftAngleRange, step: 0.1) {
+                Text("Draft Angle")
+            }.labelsHidden()
+        }.help("Set the minimum draft angle from 0.1° to 30°. A surface parallel to the pull direction has 0° draft.")
+        let angle = document.studioSettings.draftAngle.formatted(.number.precision(.fractionLength(1...3))) + "°"
+        VStack(spacing: 5) {
+            draftKey("Positive", .init(32, 181, 159), "≥ +\(angle)")
+            draftKey("Low Draft", .init(247, 182, 67), "−\(angle) < angle < +\(angle)")
+            draftKey("Negative", .init(241, 107, 96), "≤ −\(angle)")
+        }.font(.caption)
+        Text("Positive faces point toward the pull direction. Amber marks surfaces nearly parallel to it.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func draftKey(_ label: String, _ color: OpaqueSRGB, _ interval: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255))
+                .frame(width: 16, height: 10)
+                .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.primary.opacity(0.2), lineWidth: 0.5))
+                .accessibilityHidden(true)
+            Text(label)
+            Spacer(minLength: 4)
+            Text(interval).monospacedDigit()
+        }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var lightingControls: some View {
+        DisclosureGroup("Light Levels") {
+            light("Key", level: $document.studioSettings.keyIntensity, filter: $document.studioSettings.keyFilter)
+            light("Fill", level: $document.studioSettings.fillIntensity, filter: $document.studioSettings.fillFilter)
+            light("Rim", level: $document.studioSettings.rimIntensity, filter: $document.studioSettings.rimFilter)
+            Button("Clear Color Filters") {
+                document.studioSettings.keyFilter = SavedCameraView.Studio.clearFilter
+                document.studioSettings.fillFilter = SavedCameraView.Studio.clearFilter
+                document.studioSettings.rimFilter = SavedCameraView.Studio.clearFilter
+            }.controlSize(.small)
+            Button("Reset Light Levels") {
+                document.studioSettings.keyIntensity = 100
+                document.studioSettings.fillIntensity = 100
+                document.studioSettings.rimIntensity = 100
+            }.controlSize(.small)
+        }
+        .help("White passes the rig color unchanged. Choose a color to filter that light, or set its level to 0% to switch it off.")
+        slider("Light Rotation", value: $document.studioSettings.lightRotation,
+               in: StudioSettings.lightRotationRange, step: 5, suffix: "°", fractionalDigits: 0)
+        slider("Softbox Reflections", value: $document.studioSettings.reflections,
+               in: StudioSettings.reflectionsRange, step: 5, suffix: "%", fractionalDigits: 0)
+            .help("Adjust the broad light reflections in the Studio preview and exported PNG.")
+        Picker("Softbox Shape", selection: $document.studioSettings.softboxShape) {
+            ForEach(StudioSettings.SoftboxShape.allCases, id: \.self) { shape in
+                Text(shape.rawValue.capitalized).tag(shape)
+            }
+        }
+        .disabled(document.studioSettings.reflections == 0)
+        .help("Change the reflected highlights on metal without changing the direct lights or shadows.")
+        slider("Softbox Size", value: $document.studioSettings.softboxSize,
+               in: StudioSettings.softboxSizeRange, step: 5, suffix: "%", fractionalDigits: 0)
+            .disabled(document.studioSettings.reflections == 0)
+            .help("Scale the width and height of both reflected lights.")
+        slider("Softbox Lift", value: $document.studioSettings.softboxLift,
+               in: StudioSettings.softboxLiftRange, step: 5, suffix: "°", fractionalDigits: 0)
+            .disabled(document.studioSettings.reflections == 0)
+            .help("Raise the highlights toward the crown of a curved part, or lower them into a bore.")
+        slider("Exposure", value: $document.studioSettings.exposure,
+               in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
+    }
+
+    @ViewBuilder private var rayTracingControls: some View {
+        Toggle("Ray Tracing", isOn: $document.studioSettings.rayTracing)
+            .toggleStyle(.checkbox)
+            .disabled(!StudioSettings.rayTracingSupported)
+            .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
+        if document.studioSettings.rayTracing {
+            slider("Shadow Softness", value: $document.studioSettings.shadowSoftness,
+                   in: StudioSettings.shadowSoftnessRange, step: 5, suffix: "%", fractionalDigits: 0)
+                .help("Adjust the spread of cast shadows. Choose 0% for crisp edges or 100% for the original lights.")
+            Picker("Shadow Quality", selection: $document.studioSettings.shadowQuality) {
+                Text("Fast").tag(StudioSettings.ShadowQuality.fast)
+                Text("Standard").tag(StudioSettings.ShadowQuality.standard)
+                Text("Fine").tag(StudioSettings.ShadowQuality.fine)
+            }.pickerStyle(.segmented)
+                .disabled(document.studioSettings.shadowSoftness == 0)
+                .help("Fast, Standard and Fine trace 4, 12 and 48 rays per light. Fine reduces grain and uses more GPU time.")
+            Picker("Reflections", selection: $document.studioSettings.reflectionDepth) {
+                Text("1 Bounce").tag(1)
+                Text("2 Bounces").tag(2)
+            }.pickerStyle(.segmented)
+                .disabled(document.studioSettings.reflections == 0)
+                .help("Two bounces show reflections inside polished reflections and use more GPU time.")
+            Toggle("Shadows in Reflections", isOn: $document.studioSettings.reflectionShadows)
+                .disabled(document.studioSettings.reflections == 0)
+                .help("Trace shadows on reflected parts, including the second bounce. Uses more GPU time.")
+            Picker("Reflection Quality", selection: $document.studioSettings.reflectionQuality) {
+                Text("Mirror").tag(StudioSettings.ReflectionQuality.mirror)
+                Text("Standard").tag(StudioSettings.ReflectionQuality.standard)
+                Text("Fine").tag(StudioSettings.ReflectionQuality.fine)
+            }.pickerStyle(.segmented)
+                .disabled(document.studioSettings.reflections == 0)
+                .help("Mirror is sharp. Standard and Fine soften reflected parts based on the metal finish using 8 or 32 rays.")
+        }
+        if !StudioSettings.rayTracingSupported {
+            Text("This Mac requires standard lighting.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var shadowControls: some View {
+        Toggle("Ground Shadow", isOn: $document.studioSettings.showsGroundShadow)
+            .toggleStyle(.checkbox)
+            .help("Cast a soft shadow beneath the visible solids in Studio and in the exported PNG.")
+        Toggle("Ambient Occlusion", isOn: $document.studioSettings.showsAmbientOcclusion)
+            .toggleStyle(.checkbox)
+            .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
+        if document.studioSettings.rayTracing && document.studioSettings.showsAmbientOcclusion {
+            slider("Occlusion Radius", value: $document.studioSettings.occlusionRadiusMM,
+                   in: StudioSettings.occlusionRadiusRange, step: 1, suffix: " mm", fractionalDigits: 0)
+                .help("At 0 mm use screen-space shading. Raise the radius to trace nearby geometry, including parts outside the frame.")
+            if document.studioSettings.tracesOcclusion {
+                slider("Color Bounce", value: $document.studioSettings.colorBounce,
+                       in: StudioSettings.colorBounceRange, step: 1, suffix: "%", fractionalDigits: 0)
+                    .help("Add diffuse light from nearby surfaces within the occlusion radius.")
+            }
+            Text(document.studioSettings.tracesOcclusion ? "Ray traced · 32 ambient samples" : "Screen space · increase radius for ray tracing")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func light(_ title: String, level: Binding<Double>, filter: Binding<OpaqueSRGB>) -> some View {

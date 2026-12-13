@@ -167,6 +167,39 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(try pinion.resolvedSpurGear(unit: .inch).pressureAngleRadians, .pi / 8, accuracy: 1e-12)
     }
 
+    func testGearRackExtensionsScrubIndependentlyAndKeepToothCenterAcrossUnits() throws {
+        let values: [String: ParameterValue] = ["mount": .init(kind: .length, value: 12)]
+        var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
+        draft.loadGearRack(nil, unit: .mm)
+        draft.rackTravel = "7 mm"
+        let teeth = try draft.resolvedGearRack(unit: .mm)
+        draft.rackLeftExtension = "mount"
+        draft.rackRightExtension = "mount / 2"
+        let feature = try draft.feature(unit: .mm)
+        guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
+        let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
+        XCTAssertEqual(inline[.rackLeftExtension], 12)
+        XCTAssertEqual(inline[.rackRightExtension], 6)
+        var edit = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
+        edit.loadGearRack(rack, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        let left = try XCTUnwrap(ModelNumericInput(.rackLeftExtension, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(left.bounds(at: 12), 0...1000)
+        _ = try left.scrub(to: 14, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        let adjusted = try edit.feature(unit: .inch)
+        let updated = edit.usingParameters(["mount": .init(kind: .length, value: 16)], expressions: adjusted.expressions)
+        let result = try updated.resolvedGearRack(unit: .inch)
+        XCTAssertEqual(result.leftEnd, teeth.leftEnd - 18, accuracy: 1e-10)
+        XCTAssertEqual(result.rightEnd, teeth.rightEnd + 8, accuracy: 1e-10)
+        XCTAssertEqual(result.length, teeth.toothedLength + 26, accuracy: 1e-10)
+        XCTAssertEqual(result.travel, 7)
+        edit.rackRightExtension = "-1 mm"
+        XCTAssertThrowsError(try edit.feature(unit: .inch)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.rackRightExtension])
+        }
+    }
+
     func testGearRackScrubKeepsTravelFormulaAcrossUnits() throws {
         let values: [String: ParameterValue] = ["pitch_offset": .init(kind: .length, value: 4)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)

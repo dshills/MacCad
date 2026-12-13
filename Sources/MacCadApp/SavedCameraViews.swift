@@ -51,16 +51,23 @@ struct SavedCameraViews: View {
     }
 
     private func row(_ view: SavedCameraView) -> some View {
-        HStack(spacing: 7) {
+        let (symbol, detail): (String, String)
+        if let studio = view.pose.studio {
+            if studio.draftAnalysis { (symbol, detail) = ("angle", " with Draft Analysis") }
+            else if studio.zebraStripes { (symbol, detail) = ("rectangle.split.3x1", " with Zebra Stripes") }
+            else { (symbol, detail) = ("camera.aperture", " with Photo Studio lighting") }
+        } else {
+            (symbol, detail) = (view.pose.projection == .perspective ? "cube" : "cube.transparent", "")
+        }
+        return HStack(spacing: 7) {
             Button {
                 document.recallCameraView(view.id)
             } label: {
-                Label(view.name, systemImage: view.pose.studio != nil ? "camera.aperture" :
-                      (view.pose.projection == .perspective ? "cube" : "cube.transparent"))
+                Label(view.name, systemImage: symbol)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            .help(view.pose.studio == nil ? "Recall \(view.name)" : "Recall \(view.name) with Photo Studio lighting")
+            .help("Recall \(view.name)\(detail)")
             Menu {
                 Button("Rename…") { begin(.rename(view.id), name: view.name) }
                 Button("Update from Current View") { perform { try document.updateCameraView(view.id) } }

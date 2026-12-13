@@ -129,7 +129,14 @@ final class ViewportRenderer {
         init?(_ preset: BodyAppearancePreset) {
             guard let surface = preset.surface else { return nil }
             color = surface.color
-            response = SIMD4(surface.metallic, surface.roughness, 0, preset == .brushedAluminum ? 1 : 0)
+            // Matches the surface detail selector in viewportColor.
+            let detail: Float = switch preset {
+            case .brushedAluminum: 1
+            case .brushedTitanium: 2
+            case .texturedNylon: 3
+            default: 0
+            }
+            response = SIMD4(surface.metallic, surface.roughness, 0, detail)
         }
 
         init(_ finish: StudioSettings.Finish, base: SIMD3<Float>) {
@@ -448,7 +455,7 @@ final class ViewportRenderer {
                      blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
                      contourWidth: contourWidth, framing: framing,
                      allowsBlueprintMultisampling: width * height <= 5_000_000, studio: studio) else {
-            throw studio?.rayTracing == true ? Failure.rayTracing : Failure.viewportImage
+            throw studio?.rayTracing == true && studio?.inspectingSurface != true ? Failure.rayTracing : Failure.viewportImage
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             command.addCompletedHandler { _ in continuation.resume() }
@@ -659,7 +666,10 @@ final class ViewportRenderer {
         wire.reserveCapacity(mesh.edgePoints.count * 2)
         var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
         for (i, vertex) in mesh.vertices.enumerated() {
-            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
+            // Solid colors are per draw. Use the spare RGB channels for local material
+            // coordinates so the texture follows the body across grid cells and previews.
+            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin,
+                                                               normal: vertex.normal, color: SIMD3<Float>(vertex.position)))
             minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
         let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
@@ -1171,6 +1181,7 @@ final class ViewportRenderer {
             return framing?.transform(matrix) ?? matrix
         }
         let shadedProjection = projectionMatrix()
+        let inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
         let studioLighting = studio?.lighting ?? .init()
@@ -1183,7 +1194,23 @@ final class ViewportRenderer {
             let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
             var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
             encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            var lighting = usesStudioLighting ? studioLighting : .init()
+            var lighting = StudioSettings.Lighting()
+            if usesStudioLighting, let studio {
+                switch studio.inspection {
+                case .draft:
+                    let threshold = Float(sin(studio.draftAngle * .pi / 180))
+                    lighting.draft = SIMD4(studio.draftDirection.vector, threshold)
+                case .zebra:
+                    // Normalize the projection rows so the stripe angle is independent
+                    // of aspect ratio, zoom, and PNG framing, including at the poles.
+                    let right = simd_normalize(SIMD3(transform.columns.0.x, transform.columns.1.x, transform.columns.2.x))
+                    let up = simd_normalize(SIMD3(transform.columns.0.y, transform.columns.1.y, transform.columns.2.y))
+                    let angle = Float(studio.zebraAngle * .pi / 180)
+                    lighting.zebra = SIMD4(up * cos(angle) - right * sin(angle), Float(studio.zebraCount))
+                case .off:
+                    lighting = studioLighting
+                }
+            }
             if !allowsStudioAmbientOcclusion { lighting.occlusionRadius = 0 }
             encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
         }
@@ -1193,21 +1220,23 @@ final class ViewportRenderer {
         }
 
         let trace: TraceFrame?
-        if divider == nil, let studio, studio.rayTracing, hasSurfaces, !usesVertexColor {
+        if divider == nil, !inspecting, let studio, studio.rayTracing, hasSurfaces, !usesVertexColor {
             guard let frame = prepareTraceFrame(on: command, camera: camera, studio: studio) else { return false }
             trace = frame
         } else {
             trace = nil
-            traceGeometry = nil
+            // Temporarily inspecting a traced model should not rebuild the
+            // acceleration structure when the original finish is restored.
+            if !inspecting || studio?.rayTracing != true { traceGeometry = nil }
         }
-        let shadow = if divider == nil, studio?.showsGroundShadow == true {
+        let shadow = if divider == nil, !inspecting, studio?.showsGroundShadow == true {
             prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection,
                                       lighting: studioLighting, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
 
         let solidDepth = pass.depthAttachment.texture
         let occlusion: StudioAmbientOcclusion.Frame?
-        if divider == nil, allowsStudioAmbientOcclusion, studio?.showsAmbientOcclusion == true,
+        if divider == nil, !inspecting, allowsStudioAmbientOcclusion, studio?.showsAmbientOcclusion == true,
            trace == nil || studio?.tracesOcclusion != true,
            let colorTexture, colorTexture.pixelFormat == .bgra8Unorm, colorTexture.sampleCount == 1,
            let solidDepth, solidDepth.pixelFormat == .depth32Float, solidDepth.sampleCount == 1,
@@ -1277,7 +1306,7 @@ final class ViewportRenderer {
             if let occlusion, let colorTexture, let solidDepth, let studioAmbientOcclusion {
                 guard studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command) else { return false }
             }
-            traceGeometry = trace?.geometry
+            if let trace { traceGeometry = trace.geometry }
         }
         return true
     }
@@ -1471,6 +1500,7 @@ final class ViewportRenderer {
         sectionPlane(section ?? .zero); lineDepthOffset(0)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
+            let skipFinish = usesVertexColor || faceColor.w > 0 || studio?.inspectingSurface == true
             if let trace {
                 var offset = trace.cameraOffset
                 encoder.setRenderPipelineState(trace.surface)
@@ -1484,7 +1514,7 @@ final class ViewportRenderer {
                 setRotation(for: index)
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
-                let finish: SurfaceFinish? = if usesVertexColor || isChanged || faceColor.w > 0 || checkingInterference {
+                let finish: SurfaceFinish? = if skipFinish || isChanged || checkingInterference {
                     nil
                 } else {
                     style.presets[index].flatMap(SurfaceFinish.init) ?? studio.map { SurfaceFinish($0.finish, base: body.color ?? neutral) }
