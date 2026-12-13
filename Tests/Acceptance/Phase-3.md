@@ -3847,3 +3847,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - In [example 03](../../Examples/README.md#measure-the-countersinks-on-example-03) compare horizontal sections at 7 and 13 mm. Expect 106π and 118π mm. On Altair, the oblique plate gives 260 + 16√2 + 168π mm.
 - In `check_section_areas`, compare the plate and pin total with the pin by itself and verify no material gives zero perimeter.
 - In the 1,050 × 720 native window with **Body areas** expanded, the 13 mm cut displayed 2,792.875869 mm² and 370.707933 mm. Entering 7 mm updated both the summary and body row to 2,887.123649 mm² and 333.008821 mm. The accessibility tree exposed separate area and perimeter labels.
+
+## Local MCP sketch corners
+
+- Run `check_sketch_corners` through stdio. Review a lost driving constraint, cancel, preview an equal setback and reject invalid dimensions, missing parameters and disconnected lines.
+- Combine named fillet and chamfer edits. Verify removed spans, changed outer-boundary identity, Undo, Redo, new dimensions, volume and reopening with stable arc, bevel and body IDs.
+- In [First Plate](../../Examples/README.md#finish-opposite-corners-on-example-01) confirm a 12 mm fillet and 15 × 8 mm chamfer rebuild the plate to 18,472.779 mm³.

@@ -1348,6 +1348,11 @@ struct MacCadMCP {
                     try Task.checkCancellation()
                     try history.acceptModelingPlanStep(candidate)
                     result.merge(editReceipt(edit, command: step.command, in: history.current)) { _, native in native }
+                    if step.command == .editSketchGeometry {
+                        let before = Set(part.active.keys), after = Set(history.current.active.keys)
+                        result["newBodyIDs"] = after.subtracting(before).sorted().map(\.description)
+                        result["inactiveBodyIDs"] = before.subtracting(after).sorted().map(\.description)
+                    }
                 } else {
                     // The outer plan reports the accepted revision. This query sees its private prefix.
                     result.removeValue(forKey: "revision")

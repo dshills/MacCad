@@ -250,6 +250,23 @@ Use `translate`, `rotate` and `scale` in `maccad_edit_sketch_geometry`. Select w
 
 Here `$slots` is the source sketch and `$windows` is the result of adding its circular pattern. For a saved sketch, take the IDs from its pattern’s `sourceIDs`. The original IDs survive a transform. Compatible dimensions and formulas follow the changed geometry. Linked offsets keep their authored distances. Select the complete source boundary of an offset and release projections before moving them. If a constraint prevents a move, review that constraint before trying again.
 
+### Round or bevel a sketch corner
+
+Choose two straight profile lines meeting at a corner. Use their ordered IDs in `entities`. A fillet takes a `radius`. For a chamfer, specify `firstSetback` along the first line and optionally `secondSetback` along the second line. Omitting the second uses equal setbacks. Each field accepts millimeters or a length expression.
+
+For [First Plate](../Examples/README.md#finish-opposite-corners-on-example-01), use the four line IDs in **Dimensioned Rectangle** from `maccad_get_model`. Call `maccad_edit_sketch_geometry` with the live document, revision, sketch ID and these edits.
+
+```json
+[
+  {"type":"filletCorner","entities":["<top>","<left>"],"radius":12},
+  {"type":"chamferCorner","entities":["<bottom>","<right>"],"firstSetback":15,"secondSetback":8}
+]
+```
+
+Review `corners` in the preview. Each entry lists the new `entityID`, the ordered source lines, the two `removedSpansMM`, the new driving `constraintIDs` and any `releasedConstraints` with their formulas. Use the returned dimension IDs for subsequent `setDimension` edits.
+
+Changing the outer boundary can give a New Body extrusion a new identity. Check the sketch edit’s `inactiveBodyIDs` and `newBodyIDs` before referencing that body again. A later step in the same plan can use `$corners.newBodyIDs.0` if the step has alias `corners` and produced one new body. Review the rebuilt solid and apply or cancel.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

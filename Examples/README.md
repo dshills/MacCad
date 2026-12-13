@@ -14,6 +14,16 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | [08 Split Transition Duct](08%20Split%20Transition%20Duct.maccad)<br><a href="screenshots/08-split-transition-duct.png"><img src="screenshots/08-split-transition-duct.png" width="420" alt="Blue hollow duct lofted between offset round and rounded rectangular profiles"></a> | Very complex | Inspect the four loft profiles, including a rounded rectangle and an offset round outlet. Change `duct_wall` from 2.5 to 3 mm to rebuild both halves of the split duct. |
 | [09 100-Body STEP Assembly](09%20100-Body%20STEP%20Assembly.maccad)<br><a href="screenshots/09-100-body-step-assembly.png"><img src="screenshots/09-100-body-step-assembly.png" width="420" alt="Isometric view of the 100 imported solids arranged in a ten-by-ten grid"></a> | Very complex | Switch the body navigator to **By Assembly**. Search for `Plate-r6` and isolate or hide matching bodies. The STEP solids and assembly hierarchy are embedded in the package. |
 
+### Finish opposite corners on example 01
+
+[Editable plate](01%20First%20Plate.maccad) · [Sketch corners](../docs/sketching.md#trim-extend-and-finish-corners) · [Corner edits through MCP](../docs/mcp.md#round-or-bevel-a-sketch-corner)
+
+[![The plate with one rounded corner and a two-distance bevel](screenshots/01-plate-corners.png)](screenshots/01-plate-corners.png)
+
+1. On a copy, edit **Dimensioned Rectangle**. Use **Sketch Fillet** on the upper and left sides at **(0, 40) mm**. Enter a **12 mm** radius, preview and apply.
+2. Use **Sketch Chamfer** at the opposite corner **(60, 0) mm**. Pick the bottom line first, then the right line. Choose **Two Distances**, enter **15 mm** and **8 mm**, preview and apply.
+3. Finish the sketch. The 8 mm extrusion now has a rounded upper left and a slanted lower right. Its volume is **18,472.779 mm³**.
+
 ### Reverse the counterbores on example 02
 
 Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad). Select **Four Counterbored Holes** in History and choose **Replace Face**. Pick the underside, then choose **Preview Repair → Apply Repair**. The four 10 mm recesses move to the bottom of the plate. Each shaft stays **5.2 mm** across and the pattern stays **56 × 31 mm**. Undo returns the recesses to the top.
