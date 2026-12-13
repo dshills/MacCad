@@ -2749,6 +2749,16 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Uses the planar seat's outward normal so the fastener head sits on the exposed side.
+    public func fastenerSeat(ofEdge key: String, on solid: Solid) async throws
+        -> (centroid: SIMD3<Double>, normal: SIMD3<Double>) {
+        try await runWithCString(key) { name in
+            var plane = MCGPlane()
+            try Self.check(mcg_fastener_seat(solid.pointer, name, &plane))
+            return (plane.origin.vector, plane.normal.vector)
+        }
+    }
+
     /// Returns one unit direction along an analytic straight edge in world coordinates.
     public func lineDirection(ofEdge key: String, on solid: Solid, meshOrdinal: UInt32? = nil) async throws -> SIMD3<Double> {
         try await runWithCString(key) { name in

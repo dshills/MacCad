@@ -6,6 +6,126 @@ import XCTest
 @testable import MacCadCore
 
 final class HardwareCatalogTests: XCTestCase {
+    private func seatEdge(_ body: EvaluatedBody, z: Double, radius: Double) throws -> FeatureInput {
+        let mesh = body.scene.mesh
+        let rim = try XCTUnwrap(mesh.circularEdges.first {
+            abs(mesh.worldPoint($0.center).z - z) < 1e-7 && abs($0.radius - radius) < 1e-7
+        })
+        return .edge(body.version, try XCTUnwrap(mesh.edgeReferences[rim.key]))
+    }
+
+    @MainActor func testSeatedFastenerFollowsCounterboreWithGapAndTwistThroughReplay() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
+        let top = try await stock.topFace(at: 12, geometry: service)
+        func bore(x: Double, depth: Double) throws -> Feature.Parameters {
+            .hole(try .init(frame: top.frame, center: local(SIMD3(x, 20, 12), on: top.frame), diameter: 4.5,
+                            depth: .throughAll, entrance: .counterbore(diameter: 7.5, depth: depth)))
+        }
+        let hole = try await add(bore(x: 20, depth: 4), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let support = try bodyFor(hole.id, in: history)
+        let seat = try seatEdge(support, z: 8, radius: 3.75)
+        try await setParameters([.init(name: "lift", kind: .length, formula: .init("1.5 mm", unit: .mm)),
+                                 .init(name: "clocking", kind: .angle, formula: .init("30 deg", unit: .mm))], in: history)
+        let blank = try SocketHeadFastenerParameters(size: .m4, length: 10, seatAlignment: .init(referenceKind: .circularEdge))
+        let fastener = try await add(.socketHeadFastener(blank), inputs: [seat], expressions: [
+            .init(field: .alignmentGap, formula: ParameterFormula("lift", unit: .mm)),
+            .init(field: .alignmentTwist, formula: ParameterFormula("clocking", unit: .mm))
+        ], to: history)
+        let version = try bodyFor(fastener.id, in: history).version
+        func verify(_ part: PartEvaluation, at origin: SIMD3<Double>) throws {
+            XCTAssertEqual(part.active[support.id], support.version)
+            XCTAssertEqual(part.active[version.bodyId], version)
+            let posed = part.authoredPlacement(for: version)
+            assertDistance(posed.translation, origin)
+            assertDistance(posed.rotation.act(SIMD3(1, 0, 0)), SIMD3(sqrt(3.0) / 2, 0.5, 0))
+            let bounds = try XCTUnwrap(part.versions[version]).scene.properties
+            assertDistance(bounds.minimum, origin - SIMD3(3.5, 3.5, 10), accuracy: 1e-6)
+            assertDistance(bounds.maximum, origin + SIMD3(3.5, 3.5, 4), accuracy: 1e-6)
+        }
+        try verify(history.current, at: SIMD3(20, 20, 9.5))
+        try await editFeature(hole.id, in: history, checkDownstream: true) { $0.parameters = try bore(x: 32, depth: 6) }
+        try verify(history.current, at: SIMD3(32, 20, 7.5))
+        let replay = try await roundTrip(history, named: "Seated socket head.maccad")
+        XCTAssertEqual(replay.package.manifest.features.last?.inputs, [seat])
+        try verify(replay, at: SIMD3(32, 20, 7.5))
+
+        // Inserting a new operation before the fastener consumes its saved
+        // support version even when the plate and hole themselves are cached.
+        var stale = replay.package
+        let moved = Feature(.transform(.init(translation: SIMD3(4, 0, 0))), inputs: [.target(support.version)])
+        let index = try XCTUnwrap(stale.manifest.features.firstIndex { $0.id == fastener.id })
+        stale.manifest.features.insert(moved, at: index)
+        let result = try await PartEvaluator(geometry: service).evaluate(stale, reusing: replay)
+        let failure = try XCTUnwrap(result.geometryFailures[fastener.id])
+        XCTAssertEqual(failure.blockingReference, BlockingReference(featureID: moved.id, field: .support, reason: .consumedBody))
+        XCTAssertNil(result.active[version.bodyId])
+    }
+
+    @MainActor func testFastenerSeatFollowsComponentAndFlipsOnBottomRim() async throws {
+        let history = makeHistory()
+        let (creation, component) = try await history.prepareCreateComponent(name: "Sleeve")
+        try history.commit(creation)
+        var outline = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 12)),
+                                                            SketchEntity(.circle(center: .zero, radius: 2.25))]))
+        outline.componentID = component
+        var sleeve = Feature.extrude(outline.id, distance: 6)
+        sleeve.componentID = component
+        try await append([outline, sleeve], to: history)
+        let seat = try seatEdge(bodyFor(sleeve.id, in: history), z: 0, radius: 2.25)
+        func fastener(_ facing: RigidTransform.FaceAlignment.NormalRelation) throws -> Feature.Parameters {
+            let alignment = try RigidTransform.FaceAlignment(gap: 1, normalRelation: facing, referenceKind: .circularEdge)
+            return .socketHeadFastener(try .init(size: .m4, length: 8, seatAlignment: alignment))
+        }
+        let blank = try await add(fastener(.opposed), inputs: [seat], to: history)
+        let version = try bodyFor(blank.id, in: history).version
+        let initial = history.current.authoredPlacement(for: version)
+        assertDistance(initial.translation, SIMD3(0, 0, -1))
+        assertDistance(initial.rotation.act(SIMD3(0, 0, 1)), SIMD3(0, 0, -1))
+        let pose = ComponentPlacement(translation: SIMD3(5, 20, 30), rotation: SIMD3(.pi / 2, 0, 0))
+        try history.commit(await history.prepareComponentPlacement(component, placement: pose))
+        let moved = history.current.authoredPlacement(for: version)
+        assertDistance(moved.translation, SIMD3(5, 21, 30))
+        assertDistance(moved.rotation.act(SIMD3(0, 0, 1)), SIMD3(0, 1, 0))
+        try await editFeature(blank.id, in: history) { $0.parameters = try fastener(.same) }
+        let flipped = history.current.authoredPlacement(for: version)
+        assertDistance(flipped.translation, moved.translation)
+        assertDistance(flipped.rotation.act(SIMD3(0, 0, 1)), SIMD3(0, -1, 0))
+        let body = try XCTUnwrap(history.current.versions[version])
+        XCTAssertEqual(body.scene.properties.minimum.y, 17, accuracy: 1e-6)
+        XCTAssertEqual(body.scene.properties.maximum.y, 29, accuracy: 1e-6)
+    }
+
+    @MainActor func testFastenerSeatRejectsInvalidRolesAndLostEdges() async throws {
+        let plain = try SocketHeadFastenerParameters(size: .m3, length: 6)
+        let saved = try JSONEncoder().encode(plain)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertNil(record["seatAlignment"])
+        XCTAssertEqual(try JSONDecoder().decode(SocketHeadFastenerParameters.self, from: saved), plain)
+        XCTAssertThrowsError(try SocketHeadFastenerParameters(size: .m3, length: 6, seatAlignment: .init()))
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 8, geometry: service)
+        let placed = try SocketHeadFastenerParameters(size: .m3, length: 6, seatAlignment: .init(referenceKind: .circularEdge))
+        let missing = FeatureInput.edge(stock.version, "missing-seat")
+        for inputs: [FeatureInput] in [[], [.face(stock.version, "face")], [missing, missing], [.target(stock.version)]] {
+            var manifest = history.current.package.manifest
+            manifest.features.append(Feature(.socketHeadFastener(placed), inputs: inputs))
+            XCTAssertThrowsError(try manifest.validateResolved())
+        }
+        var package = history.current.package
+        package.manifest.features.append(Feature(.socketHeadFastener(plain), inputs: [missing]))
+        XCTAssertThrowsError(try package.manifest.validateResolved())
+        let feature = Feature(.socketHeadFastener(placed), inputs: [missing])
+        package.manifest.features[package.manifest.features.count - 1] = feature
+        let result = try await PartEvaluator(geometry: service).evaluate(package)
+        let failure = try XCTUnwrap(result.geometryFailures[feature.id])
+        XCTAssertEqual(failure.kind, .reference)
+        XCTAssertEqual(failure.fields, [.support])
+        XCTAssertEqual(failure.blockingReference?.featureID, stock.version.featureId)
+        XCTAssertEqual(failure.blockingReference?.reason, .missingReference)
+        XCTAssertEqual(result.active, history.current.active)
+    }
+
     func testSocketHeadClearanceMatchesEveryCatalogFastener() throws {
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         for size in HolePreset.Size.allCases {

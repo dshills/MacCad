@@ -690,7 +690,9 @@ extension Feature.Parameters {
             ]
             if !p.isInternal { fields += [(.gearProfileShift, .number), (.gearHelix, .angle)] }
             return fields
-        case .socketHeadFastener: return [(.amount, .length)]
+        case .socketHeadFastener(let p):
+            return p.seatAlignment == nil ? [(.amount, .length)] :
+                [(.amount, .length), (.alignmentGap, .length), (.alignmentTwist, .angle)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -767,6 +769,10 @@ extension Feature.Parameters {
             catch { throw ModelInputError(error.localizedDescription, fields: field) }
         }
         func value(_ field: ModelInputError.Field, _ fallback: Double) -> Double { values[field] ?? fallback }
+        func resolvedAlignment(_ alignment: RigidTransform.FaceAlignment) throws -> RigidTransform.FaceAlignment {
+            try .init(gap: value(.alignmentGap, alignment.gap), twist: value(.alignmentTwist, alignment.twist),
+                      normalRelation: alignment.normalRelation, referenceKind: alignment.referenceKind)
+        }
         func resolveOptional(_ current: Double?, _ field: ModelInputError.Field, validate: (Double) throws -> Void) throws -> Double? {
             guard let current else { return nil }
             let resolved = value(field, current)
@@ -981,7 +987,8 @@ extension Feature.Parameters {
                                                      profileShift: value(.gearProfileShift, p.profileShift),
                                                      helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .socketHeadFastener(let p):
-            return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
+            return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length),
+                                                                        seatAlignment: p.seatAlignment.map(resolvedAlignment)))
         case .leadScrew(let p):
             return .leadScrew(try LeadScrewParameters(family: p.family, nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                                                       pitch: value(.threadPitch, p.pitch),
@@ -1027,10 +1034,7 @@ extension Feature.Parameters {
         case .transform(var p), .bodyInstance(var p):
             if let alignment = p.faceAlignment {
                 guard case .transform = self else { throw SketchError.invalid("A linked instance requires a rigid placement.") }
-                return .transform(.init(faceAlignment: try .init(gap: value(.alignmentGap, alignment.gap),
-                                                                 twist: value(.alignmentTwist, alignment.twist),
-                                                                 normalRelation: alignment.normalRelation,
-                                                                 referenceKind: alignment.referenceKind)))
+                return .transform(.init(faceAlignment: try resolvedAlignment(alignment)))
             }
             for axis in 0..<3 {
                 p.rotation[axis] = value(.rotation(axis), p.rotation[axis])

@@ -2352,7 +2352,7 @@ final class SceneDocument: ObservableObject {
                    let ref = displayedSupport(.face(body.version, key)) { highlight.append(ref) }
                 return highlight
             }
-            if command.kind == .transform && command.alignsReferences {
+            if command.usesAlignmentControls {
                 return ModelCommand.AlignmentRole.allCases.compactMap { role in
                     let ref = command.alignmentReference(for: role)
                     if command.transformMode == .faces { return displayedSupport(ref) }
@@ -2795,7 +2795,7 @@ final class SceneDocument: ObservableObject {
                 let operands = Set(command.booleanTools + [command.target].compactMap { $0 })
                 return available.filter { visible.contains($0.id) || operands.contains($0.version) }
             }
-            if command.kind == .transform && command.alignsReferences && bodyPickRole == nil {
+            if command.usesAlignmentControls && bodyPickRole == nil {
                 return visibleAlignmentInputs(in: available, for: command)
             }
             let selectedSupport: BodyVersion? = if command.kind == .shell || command.kind == .draft || command.kind == .thread {
@@ -8536,7 +8536,14 @@ final class SceneDocument: ObservableObject {
             if kind == .spurGear { draft.loadSpurGear(nil, unit: unit) }
             else if kind == .gearRack { draft.loadGearRack(nil, unit: unit) }
             else if kind == .helicalCoil { draft.loadHelicalCoil(nil, unit: unit) }
-            else { draft.loadFastenerBlank(nil, unit: unit) }
+            else {
+                draft.loadFastenerBlank(nil, unit: unit)
+                if picks.count == 1, let pick = picks.first, pick.kind == .edge,
+                   let body = authoringPart.bodies(before: draft.id).first(where: { $0.version == pick.version }),
+                   let key = fastenerSeatKey(pick.key, in: body.scene.mesh) {
+                    draft.alignmentFixedReference = .edge(pick.version, key)
+                }
+            }
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
         if kind == .leadScrew || kind == .matchingNut {
@@ -9459,6 +9466,12 @@ final class SceneDocument: ObservableObject {
             if feature.isMidplaneSketch { replaceSketchMidplane(); return }
             if feature.isThreeVertexSketch { editVertexPlane(); return }
         }
+        if case .blocked = part.states[feature.id], case .socketHeadFastener(let p) = feature.parameters,
+           p.seatAlignment != nil, let draft = modelDraft(for: feature) {
+            command = draft; inputIssue = blockedInput
+            if canPickAlignmentReferenceInViewport(.fixed) { toggleAlignmentReferencePicking(.fixed) }
+            return
+        }
         if case .blocked = part.states[feature.id], case .transform(let transform) = feature.parameters,
            transform.faceAlignment?.referenceKind == .circularEdge, let draft = modelDraft(for: feature) {
             command = draft; inputIssue = blockedInput
@@ -9631,7 +9644,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .socketHeadFastener(let parameters):
             var draft = editor(.fastenerBlank)
-            draft.loadFastenerBlank(parameters, unit: unit)
+            draft.loadFastenerBlank(parameters, unit: unit, seat: feature.inputs.first)
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
@@ -10833,6 +10846,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleModelPlaneFacePicking() {
+        if command?.kind == .fastenerBlank { toggleAlignmentReferencePicking(.fixed); return }
         if let command, command.kind == .transform, command.alignsReferences {
             toggleAlignmentReferencePicking(alignmentReferencePick ?? .moving); return
         }
@@ -11068,6 +11082,31 @@ final class SceneDocument: ObservableObject {
         return mesh.circularEdges.first { mesh.edgeReferences[$0.key] == reference }
     }
 
+    func alignmentRims(in mesh: DisplayMesh, for command: ModelCommand) -> [DisplayMesh.CircularEdge] {
+        command.kind == .fastenerBlank ? fastenerSeatRims(in: mesh) : mesh.circularEdges.filter { mesh.edgeReferences[$0.key] != nil }
+    }
+
+    private func fastenerSeatRims(in mesh: DisplayMesh) -> [DisplayMesh.CircularEdge] {
+        guard !mesh.circularEdges.isEmpty, !mesh.planarFaceKeys.isEmpty else { return [] }
+        // The display mesh includes trimmed arcs. The kernel verifies the adjacent seat plane.
+        let ends = Dictionary(uniqueKeysWithValues: mesh.edges.lazy.filter(\.isCircular).map { ($0.key, $0.points) })
+        return mesh.circularEdges.filter { rim in
+            guard mesh.edgeReferences[rim.key] != nil, let points = ends[rim.key], points.count >= 3,
+                  let first = points.first, let last = points.last else { return false }
+            return simd_distance(mesh.edgePoints[first], mesh.edgePoints[last]) <= min(SketchSolver.linearTolerance, rim.radius * 1e-4)
+        }
+    }
+
+    private func fastenerSeatKey(_ key: String, in mesh: DisplayMesh) -> String? {
+        let stable = mesh.preferredEdgeReference(key)
+        return fastenerSeatRims(in: mesh).contains { mesh.edgeReferences[$0.key] == stable } ? stable : nil
+    }
+
+    func placeFastenerAtOrigin() {
+        guard command?.kind == .fastenerBlank, confirmation == nil, !isWorking || isPreviewing else { return }
+        commitPlacementChange { $0.alignmentFixedReference = nil }
+    }
+
     func alignmentReferenceLabel(_ input: FeatureInput) -> String {
         guard case .edge(let version, let key) = input else { return modelPlaneLabel(input) }
         let name = bodyDisplayNames.label(for: version.bodyId)
@@ -11077,7 +11116,10 @@ final class SceneDocument: ObservableObject {
 
     func alignmentBodies(for role: ModelCommand.AlignmentRole, command: ModelCommand) -> [EvaluatedBody] {
         authoringPart.bodies(before: command.id).filter { body in
-            (role == .moving ? body.version == command.target : body.id != command.target?.bodyId) && supportsAlignment(command.transformMode, on: body.scene.mesh)
+            if command.kind == .fastenerBlank {
+                return role == .fixed && !fastenerSeatRims(in: body.scene.mesh).isEmpty
+            }
+            return (role == .moving ? body.version == command.target : body.id != command.target?.bodyId) && supportsAlignment(command.transformMode, on: body.scene.mesh)
         }
     }
 
@@ -11096,7 +11138,7 @@ final class SceneDocument: ObservableObject {
         guard isPickingModelPlaneFace, let role = alignmentReferencePick, let command, command.transformMode == .circularEdges else { return nil }
         return Set(viewportAlignmentChoices(for: role, command: command).flatMap { body in
             let mesh = body.scene.mesh
-            return mesh.circularEdges.compactMap { edge in
+            return alignmentRims(in: mesh, for: command).compactMap { edge in
                 mesh.edgeReferences[edge.key].map { ModelCommand.EdgeSlot(body: body.version, key: $0) }
             }
         })
@@ -11143,7 +11185,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func canPickAlignmentReferenceInViewport(_ role: ModelCommand.AlignmentRole) -> Bool {
-        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsReferences else { return false }
+        guard canPickModelPlaneFace, let command, command.usesAlignmentControls else { return false }
         return !viewportAlignmentChoices(for: role, command: command).isEmpty
     }
 
@@ -11168,6 +11210,7 @@ final class SceneDocument: ObservableObject {
 
     var alignmentReferencePickPrompt: String? {
         guard let role = alignmentReferencePick, let command else { return nil }
+        if command.kind == .fastenerBlank { return "Pick a full circular rim on a planar seat for the fastener head." }
         let reference = command.transformMode == .circularEdges ? "circular rim" : "planar face"
         return role == .moving ? "Click a \(reference) on the body to move." : "Click a \(reference) on another body."
     }
@@ -11181,10 +11224,15 @@ final class SceneDocument: ObservableObject {
     }
 
     func setAlignmentReference(_ key: String, on version: BodyVersion, role: ModelCommand.AlignmentRole) {
-        guard canPickModelPlaneFace, let command, command.kind == .transform, command.alignsReferences,
+        guard canPickModelPlaneFace, let command, command.usesAlignmentControls,
               let body = alignmentBodies(for: role, command: command).first(where: { $0.version == version }) else { return }
         let reference: FeatureInput
-        if command.transformMode == .circularEdges {
+        if command.kind == .fastenerBlank {
+            guard let seat = fastenerSeatKey(key, in: body.scene.mesh) else {
+                error = "Choose a full circular rim on a planar seat."; return
+            }
+            reference = .edge(version, seat)
+        } else if command.transformMode == .circularEdges {
             let mesh = body.scene.mesh
             guard let edge = circularAlignmentEdge(key, in: mesh), let stableKey = mesh.edgeReferences[edge.key] else { return }
             reference = .edge(version, stableKey)
@@ -11518,6 +11566,11 @@ final class SceneDocument: ObservableObject {
             case .edge(let version, _) where command.kind == .revolve:
                 guard commandBodies(for: command).contains(where: { $0.version == version }) else {
                     throw ModelInputError("Replace the unavailable reference edge.", fields: .axis)
+                }
+            case .edge(let version, let key) where command.kind == .fastenerBlank:
+                guard let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
+                      fastenerSeatKey(key, in: body.scene.mesh) != nil else {
+                    throw ModelInputError("Replace the unavailable seat rim or choose Use Origin.", fields: .support)
                 }
             case .edge(let version, let key) where command.kind == .transform && command.transformMode == .circularEdges:
                 let role: ModelCommand.AlignmentRole = index == 1 ? .moving : .fixed

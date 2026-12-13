@@ -271,7 +271,7 @@ The default `continueBodyHistory: true` redirects linked instances, fitted parts
 
 Run `maccad_get_sketch`, `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations`, `maccad_compare_configurations` and `maccad_measure_geometry` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
-For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
+For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. A positive `radiusMM` selects circular edges within ±0.000001 mm of that radius. Use it to distinguish [concentric rims](#seat-a-fastener). To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
 After extruding a 20 × 12 × 8 mm block under the alias `stock`, the following steps find its top front edge and use the top cap as the primary Chamfer face.
 
@@ -1379,6 +1379,26 @@ In an empty document, pass these steps to `maccad_preview_plan`. The plate spans
 ```
 
 Apply the plan. Call `maccad_measure` with `kind: "clearance"`, the plate ID as `body` and the fastener ID as `otherBody`. Expect zero `distanceMM` at the seat floor and zero `overlapMM3`. The minimum distance measures the face contact. The radial clearance is half the difference between each opening and its matching fastener diameter.
+
+#### Seat a fastener
+
+In a copy of [Alphecca Sliding Clamp](../Examples/README.md#191-alphecca-sliding-clamp), change `station` from 22 mm to 38 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Both M6 screws on the red slide follow their counterbores by 16 mm. The [seat](solid-modeling.md#seat-a-fastener) stores an edge reference, so the original search coordinates only matter when you choose the rim.
+
+To try this on the plate from [Fit a socket head](#fit-a-socket-head), insert these two steps at the end of that plan before previewing it. The right counterbore has two concentric circular edges at [14, 0, 0] mm. Select the inner one by its 3.3 mm radius. `expectedCount` stops the plan if the selection is ambiguous.
+
+```json
+[
+  {"command":"maccad_get_topology","as":"rim","arguments":{
+    "body":"$plate.bodyID","space":"authored","kind":"edge","expectedCount":1,
+    "filter":{"curve":"circle","radiusMM":3.3,"nearPointMM":[14,0,0],"withinMM":0.001}}},
+  {"command":"maccad_socket_head_fastener","arguments":{
+    "size":"m6","length":28,"seat":"$rim.items.0.selector","twistDegrees":15}}
+]
+```
+
+Choose a full circular edge adjoining a planar face. A new bolt inherits the support's component unless you supply `componentID`. Review `seat`, `gapMM`, `twistDegrees` and `flip` in the result. A positive `gap` lifts the head in millimeters. `twistDegrees` rotates the socket about the seat normal. `flip: true` reverses the bolt. For a driven seat, pass `"formulas":{"gap":"lift","twist":"clocking"}` with length and angle parameters.
+
+To edit, pass `replace` with the fastener feature ID, `size` and `length`. Resend `lengthFormula` to keep it. Omitted seat settings persist. A literal offset replaces that offset's formula, and an explicit `formulas` object replaces both offset bindings. Use `formulas: {}` to clear both. To move the bolt to another hole, query topology with `beforeFeatureID` set to the fastener ID and pass the new selector as `seat`. To return the bolt to its local origin, send `detach: true` and omit all seat settings.
 
 ### Model a thread from a cylindrical wall
 

@@ -10,9 +10,13 @@ extension MacCadMCP {
     }
 
     static var fastenerTool: Tool {
-        tool("socket_head_fastener", "Preview a socket-head blank. The head seats at local Z=0 with a blind hex recess. The smooth nominal shank extends along -Z. Length below the head is in mm. Supply replace with the saved feature ID to edit, resending lengthFormula to keep it.",
+        let seat = modelingObject(["body": string, "featureID": string, "reference": string],
+                                  requiring: ["body", "featureID", "reference"])
+        return tool("socket_head_fastener", "Preview a socket-head blank with smooth shank, length below the head in mm. The free blank seats at local Z=0 and extends along -Z. For an attached bolt pass seat from get_topology, a full circular edge on a planar face in authored space. Positive gap lifts the head in mm. Use twistDegrees about the seat normal, flip to reverse, or formulas keyed by gap and twist. Supply replace with the saved feature ID to edit, resending lengthFormula to keep it. Omit seat to retain attachment, supply a selector from beforeFeatureID to reseat, or use detach true to return to the origin. Omitted offsets persist. An explicit formulas object replaces both offset bindings.",
              ["revision": integer, "name": string, "componentID": string, "replace": string,
-              "size": choice(HolePreset.Size.allCases.map(\.rawValue)), "length": number, "lengthFormula": string],
+              "size": choice(HolePreset.Size.allCases.map(\.rawValue)), "length": number, "lengthFormula": string,
+              "seat": seat, "detach": boolean, "gap": number, "twistDegrees": number, "flip": boolean,
+              "formulas": modelingObject(["gap": string, "twist": string], requiring: [])],
              requiring: ["revision", "size", "length"])
     }
 
@@ -202,23 +206,77 @@ extension MacCadMCP {
         return ["total": items.count, "items": items]
     }
 
+    private func fastenerSeat(_ selector: Arguments, in stock: PartEvaluation) throws -> FeatureInput {
+        let body = try activeBody(selector.required("body"), in: stock, authored: true)
+        let mesh = body.scene.mesh
+        let producer: CADID = try selector.required("featureID")
+        let key = try mesh.preferredEdgeReference(selector.required("reference"))
+        guard producer == body.version.featureId,
+              mesh.circularEdges.contains(where: { mesh.edgeReferences[$0.key] == key }) else {
+            throw MCPFailure("Choose a circular seat edge from the stock immediately before the fastener.")
+        }
+        return .edge(body.version, key)
+    }
+
     func fastener(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
-        let blank = try SocketHeadFastenerParameters(size: args.required("size"), length: args.required("length"))
-        var feature: Feature
+        var saved: Feature?
+        var previous: RigidTransform.FaceAlignment?
+        let stock: PartEvaluation
         if let id: CADID = try args.optional("replace") {
             guard args.values["componentID"] == nil, let prior = part.package.manifest.features.first(where: { $0.id == id }),
-                  prior.enabled, case .socketHeadFastener = prior.parameters else {
+                  prior.enabled, case .socketHeadFastener(let blank) = prior.parameters,
+                  let prefix = part.historyPrefix(before: id) else {
                 throw MCPFailure("Choose an enabled socket-head fastener and omit componentID during replacement.")
             }
-            feature = prior
-            feature.parameters = .socketHeadFastener(blank)
+            saved = prior
+            previous = blank.seatAlignment
+            stock = prefix
         } else {
-            let owner = try componentOwner(args, in: part, fallback: componentID)
-            feature = Feature(.socketHeadFastener(blank), inputs: [], componentID: owner)
+            stock = part
         }
-        feature.expressions = []
+
+        var inputs = saved?.inputs ?? []
+        if try args.optional("detach") ?? false {
+            guard previous != nil, args.values["seat"] == nil else {
+                throw MCPFailure("Detach only a seated fastener and omit seat.")
+            }
+            inputs = []
+        } else if args.values["seat"] != nil {
+            inputs = [try fastenerSeat(Arguments(values: args.object("seat")), in: stock)]
+        }
+
+        var alignment: RigidTransform.FaceAlignment?
+        if !inputs.isEmpty {
+            let gap: Double? = try args.optional("gap")
+            let degrees: Double? = try args.optional("twistDegrees")
+            let flip: Bool = try args.optional("flip") ?? (previous?.normalRelation == .same)
+            alignment = try .init(gap: gap ?? previous?.gap ?? 0, twist: degrees.map { $0 * .pi / 180 } ?? previous?.twist ?? 0,
+                                  normalRelation: flip ? .same : .opposed, referenceKind: .circularEdge)
+        } else if ["gap", "twistDegrees", "flip", "formulas"].contains(where: { args.values[$0] != nil }) {
+            throw MCPFailure("Set gap, twistDegrees, flip and offset formulas only on a seated fastener.")
+        }
+        let blank = try SocketHeadFastenerParameters(size: args.required("size"), length: args.required("length"),
+                                                     seatAlignment: alignment)
+        var feature: Feature
+        if let saved {
+            feature = saved
+            feature.parameters = .socketHeadFastener(blank)
+            feature.inputs = inputs
+        } else {
+            let fallback = inputs.isEmpty ? componentID : stock.package.manifest.componentOwner(of: inputs[0])
+            let owner = try componentOwner(args, in: part, fallback: fallback)
+            feature = Feature(.socketHeadFastener(blank), inputs: inputs, componentID: owner)
+        }
+        feature.expressions = try dimensionExpressions(args, parameters: feature.parameters,
+                                                       fields: ["gap": .alignmentGap, "twist": .alignmentTwist])
+        if let saved, alignment != nil, args.values["formulas"] == nil {
+            feature.expressions += saved.expressions.filter {
+                ($0.field == .alignmentGap && args.values["gap"] == nil)
+                    || ($0.field == .alignmentTwist && args.values["twistDegrees"] == nil)
+            }
+        }
         if let formula: String = try args.optional("lengthFormula") {
-            feature.expressions = [try .init(field: .amount, formula: ParameterFormula(formula, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))]
+            feature.expressions.insert(try .init(field: .amount, formula: sketchFormula(formula)), at: 0)
         }
         if let name: String = try args.optional("name") { feature.name = name }
         return feature

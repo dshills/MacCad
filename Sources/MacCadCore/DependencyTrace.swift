@@ -472,7 +472,12 @@ private extension FeatureInput {
             case .hole: index == 2 ? "End face" : "Entry face"
             default: "Support face"
             }
-        case .edge: if case .revolve = feature.parameters { "Axis edge" } else { "Edge reference" }
+        case .edge:
+            switch feature.parameters {
+            case .revolve: "Axis edge"
+            case .socketHeadFastener: "Fastener seat"
+            default: "Edge reference"
+            }
         case .vertex: "Sketch plane vertex"
         case .projectedEdge: "Projected edge"
         }

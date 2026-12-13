@@ -2215,13 +2215,20 @@ struct WorkspaceView: View {
                     .init("Bends", .text(String(p.bendDegrees.count))), .init("Punches", .text(String(p.cutouts.count))),
                     .init("Flat Length", .length(p.flatLength))]
         case .socketHeadFastener(let p):
-            return [.init("Fastener Size", .text(p.size.label)),
+            var values: [FeatureValue] = [.init("Fastener Size", .text(p.size.label)),
                     .init("Length Below Head", .length(p.length), input: .amount),
                     .init("Shaft Diameter", .length(p.size.nominalDiameter)),
                     .init("Head Diameter", .length(p.size.socketHead.diameter)),
                     .init("Head Height", .length(p.size.socketHead.height)),
                     .init("Hex Across Flats", .length(p.size.socketHead.socketAcrossFlats)),
                     .init("Socket Depth", .length(p.size.socketHead.socketDepth))]
+            if let seat = p.seatAlignment {
+                values += [.init("Seat Rim", .text(feature.inputs.first.map(document.alignmentReferenceLabel) ?? "Unavailable rim")),
+                           .init("Axial Offset", .length(seat.gap), input: .alignmentGap),
+                           .init("Rotation", .angle(seat.twist), input: .alignmentTwist),
+                           .init("Flipped", .text(seat.normalRelation == .same ? "Yes" : "No"))]
+            }
+            return values
         case .matchingNut(let p):
             var values: [FeatureValue] = [.init("Nut Length", .length(p.length), input: .threadLength),
                                           .init("Radial Clearance", .length(p.radialClearance), input: .nutClearance)]
@@ -5844,10 +5851,11 @@ private struct ModelingInspectorView: View {
     }
 
     private func alignmentReferenceField(_ role: ModelCommand.AlignmentRole) -> some View {
-        let circular = command.transformMode == .circularEdges, title = role.title(for: command.transformMode)
+        let circular = command.transformMode == .circularEdges, fastener = command.kind == .fastenerBlank
+        let title = fastener ? "Seat Rim" : role.title(for: command.transformMode)
         let active = document.isPickingAlignmentReference(role), bodies = document.alignmentBodies(for: role, command: command)
         let reference = command.alignmentReference(for: role).map(document.alignmentReferenceLabel)
-            ?? (circular ? "Select a circular edge" : "Select a planar face")
+            ?? (fastener ? "At origin" : circular ? "Select a circular edge" : "Select a planar face")
         return VStack(alignment: .leading, spacing: 5) {
             LabeledContent(title, value: reference)
             HStack(spacing: 8) {
@@ -5872,7 +5880,7 @@ private struct ModelingInspectorView: View {
                                         select: @escaping (BodyVersion, String) -> Void) -> some View {
         Menu(title) {
             ForEach(bodies) { body in
-                let mesh = body.scene.mesh, edges = mesh.circularEdges.filter { mesh.edgeReferences[$0.key] != nil }.sorted { $0.key < $1.key }
+                let mesh = body.scene.mesh, edges = document.alignmentRims(in: mesh, for: command).sorted { $0.key < $1.key }
                 if !edges.isEmpty {
                     Menu(document.bodyDisplayNames.label(for: body.id, includingVisibility: true)) {
                         ForEach(edges, id: \.key) { edge in
@@ -6677,6 +6685,23 @@ private struct ModelingInspectorView: View {
             LabeledContent("Hex Across Flats", value: unit.formatEditableLength(dims.socketAcrossFlats))
             LabeledContent("Socket Depth", value: unit.formatEditableLength(dims.socketDepth))
             Text("Smooth shaft with a blind hex socket.").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            alignmentReferenceField(.fixed)
+            if command.alignmentFixedReference != nil {
+                labeledDimension("Axial Offset (\(document.unit.rawValue))", label: "Fastener axial offset",
+                                 input: .alignmentGap, maxWidth: 130)
+                labeledDimension("Rotation (°)", label: "Fastener rotation", input: .alignmentTwist, maxWidth: 130)
+                Toggle("Flip Fastener", isOn: Binding(get: { command.alignmentNormalRelation == .same }, set: { flipped in
+                    document.changeCommand { $0.alignmentNormalRelation = flipped ? .same : .opposed }
+                }))
+                Text("The head follows the rim. Positive offset moves outward from the seat.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Use Origin", action: document.placeFastenerAtOrigin)
+                    .help("Detach the fastener from the rim and place it at the origin.")
+            } else {
+                Text("Pick a full circular rim on a flat face. For a recessed head, choose a rim on the counterbore floor.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

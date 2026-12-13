@@ -661,6 +661,8 @@ MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const ch
 MCGStatus mcg_edge_circle_center(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out);
 // Returns the world-space center and supporting circle axis of a circular edge.
 MCGStatus mcg_edge_circle_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out);
+/// Locates a complete circular rim and orients the seat using its adjoining planar stock face.
+MCGStatus mcg_fastener_seat(const MCGShape *shape, const char *key, MCGPlane *out);
 // Returns a unit vector along an analytic straight edge in world coordinates.
 MCGStatus mcg_edge_line_direction(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out);
 // Returns the exact trim endpoints in the edge's oriented traversal, in world coordinates.

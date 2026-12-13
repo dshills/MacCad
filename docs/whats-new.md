@@ -40,6 +40,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/README.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
 - Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies. Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
 - Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/README.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
+- [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/README.md#191-alphecca-sliding-clamp).
 
 ## Check a planetary drive
 

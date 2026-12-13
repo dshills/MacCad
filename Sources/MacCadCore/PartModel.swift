@@ -2928,6 +2928,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case (_, .projectedEdge), (.boolean, .tool),
              (.bodyInstance, .target), (.fittedPart, .target), (.matchingNut, .target): true
         case (.sketch(let sketch), .face): sketch.usesPlacedFaceSupport && index == 0
+        case (.socketHeadFastener(let blank), .edge): blank.seatAlignment != nil && index == 0
         case (.transform(let transform), .face), (.transform(let transform), .edge), (.transform(let transform), .vertex):
             transform.faceAlignment != nil && index == 2
         default: false
@@ -3200,6 +3201,20 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             throw GeometryFailure(.invalidInput, "Choose the circular starting rim of the wall.", fields: .edges)
         }
         return (target, wall, rim)
+    }
+
+    func validatedFastenerSeat(_ parameters: SocketHeadFastenerParameters) throws
+        -> (version: BodyVersion, key: String, alignment: RigidTransform.FaceAlignment)? {
+        guard let alignment = parameters.seatAlignment else {
+            guard inputs.isEmpty else {
+                throw GeometryFailure(.invalidInput, "Remove the seat reference or enable fastener placement.", fields: .support)
+            }
+            return nil
+        }
+        guard inputs.count == 1, case .edge(let version, let key) = inputs[0], key.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Select one persistent circular edge for the fastener seat.", fields: .support)
+        }
+        return (version, key, alignment)
     }
 
     func validatedAlignmentInputs(for kind: RigidTransform.FaceAlignment.ReferenceKind) throws

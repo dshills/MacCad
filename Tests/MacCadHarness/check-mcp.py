@@ -261,6 +261,7 @@ def check(client, scratch):
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_socket_clearance(client, scratch)
+    check_fastener_seat(client, scratch)
     check_spur_gear(client, scratch)
     check_helical_gears(client, scratch)
     check_herringbone_gears(client, scratch)
@@ -4058,6 +4059,92 @@ def check_socket_clearance(client, scratch):
     assert math.isclose(stock["maximumMM"][2], screw["maximumMM"][2], abs_tol=1e-6)
     contact = call("measure", kind="clearance", body=stock["id"], otherBody=screw["id"])
     assert contact["distanceMM"] < 1e-6 and contact["overlapMM3"] < 1e-6
+    call("close_document")
+
+
+def check_fastener_seat(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(station, lift):
+        return [dict(name=name, kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+                for name, value in [("station", station), ("lift", lift)]]
+
+    def rim(x):
+        return dict(curve="circle", radiusMM=3.3, nearPointMM=[x, 0, 6], withinMM=0.001)
+
+    def drill(point):
+        return {"command": "maccad_hole", "arguments": dict(targets=["$plate.bodyID"],
+                depth=dict(type="throughAll"), preset=dict(size="m6", kind="socketHeadClearance"),
+                placement=dict(type="sketchPlane", sketch="$layout", direction="reverse",
+                               centers=[f"$layout.entityIDs.{point}"]))}
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(22, 0))},
+        {"command": "maccad_create_sketch", "as": "base",
+         "arguments": dict(plane="XY", shape="rectangle", origin=[0, -12], width=60, height=24)},
+        {"command": "maccad_extrude", "as": "plate", "arguments": dict(sketch="$base", distance=12)},
+        {"command": "maccad_create_sketch_geometry", "as": "layout", "arguments": dict(plane="XY", offset=12,
+            entities=[dict(id="moving", type="point", position=[22, 0]), dict(id="fixed", type="point", position=[8, 0])],
+            constraints=[dict(id="stop", type="fixPoint", references=[dict(entity="moving", role="point")],
+                              value=[22, 0], xFormula="station")])},
+        drill("moving"),
+        {"command": "maccad_get_topology", "as": "rim", "arguments": dict(
+            body="$plate.bodyID", kind="edge", space="authored", filter=rim(22), expectedCount=1)},
+        {"command": "maccad_socket_head_fastener", "arguments": dict(size="m6", length=20,
+            seat="$rim.items.0.selector", formulas=dict(gap="lift", twist="15 deg"))},
+        drill("fixed"),  # The latest plate version is now too late to use for a replacement seat.
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    stock, query, bolt, latest = plan["results"][-4:]
+    seat = bolt["seat"]
+    assert seat == query["items"][0]["selector"] and seat["featureID"] == stock["featureID"]
+    assert not bolt["flip"] and bolt["gapMM"] == 0 and math.isclose(bolt["twistDegrees"], 15)
+
+    def screw(model):
+        return next(body for body in model["bodies"] if body["id"] == bolt["bodyID"])
+
+    model = call("apply_plan", planId=plan["planId"])
+    assert_body_bounds(screw(model), [17, -5, -14], [27, 5, 12])
+    plate = seat["body"]
+    contact = call("measure", kind="clearance", body=plate, otherBody=bolt["bodyID"])
+    assert contact["distanceMM"] < 1e-6 and contact["overlapMM3"] < 1e-6
+    history = dict(body=plate, kind="edge", beforeFeatureID=bolt["featureID"])
+    pair = call("get_topology", **history, filter=dict(nearPointMM=[22, 0, 6], withinMM=0.001, curve="circle"), expectedCount=2)
+    assert sorted(round(item["radiusMM"], 5) for item in pair["items"]) == [3.3, 5.3]
+    assert call("get_topology", **history, filter=rim(22), expectedCount=1)["items"][0]["selector"] == seat
+    for invalid in [dict(radiusMM=0), dict(curve="line", radiusMM=3.3)]:
+        call("get_topology", **history, filter=invalid, error=True)
+
+    def replace(status="ready", **args):
+        rev = call("get_model")["document"]["revision"]
+        plan = call("socket_head_fastener", revision=rev, size="m6", length=28, replace=bolt["featureID"], **args)
+        return wait_for_plan(client, doc, plan, status)
+
+    replace("failed", seat=dict(seat, featureID=latest["featureID"]))
+    replace("failed", detach=True, seat=seat)
+    replace("failed", detach=True, gap=1)
+    flipped = replace(seat=seat, flip=True, formulas={})
+    assert_body_bounds(screw(flipped), [17, -5, 0], [27, 5, 34])
+    call("cancel_plan", planId=flipped["planId"])
+    longer = replace()
+    receipt, = longer["results"]
+    assert receipt["seat"] == seat and math.isclose(receipt["twistDegrees"], 15)
+    call("apply_plan", planId=longer["planId"])
+    path = str(scratch / "Sliding clamp.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    assert_body_bounds(screw(opened), [17, -5, -22], [27, 5, 12])
+    moved = call("set_parameters", revision=opened["revision"], parameters=parameters(38, 3))
+    assert_body_bounds(screw(moved), [33, -5, -19], [43, 5, 15])
+    free = replace(detach=True)
+    assert "seat" not in free["results"][0]
+    assert_body_bounds(screw(call("apply_plan", planId=free["planId"])), [-5, -5, -28], [5, 5, 6])
+    call("save_document")
     call("close_document")
 
 

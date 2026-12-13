@@ -21,15 +21,23 @@ extension MacCadMCP {
 
     private struct TopologyFilter {
         var curve: String?
+        var radius: Double?
         var surface: String?
         var extrusionCap: String?
         var proximity: (point: SIMD3<Double>, tolerance: Double)?
 
         init(_ args: Arguments, for kind: TopologyKind) throws {
             curve = try args.optional("curve")
+            radius = try args.optional("radiusMM")
             surface = try args.optional("surface")
             extrusionCap = try args.optional("extrusionCap")
             guard curve == nil || kind == .edge else { throw MCPFailure("Curve filters require kind edge.") }
+            if let radius {
+                guard kind == .edge, curve == nil || curve == "circle", radius.isFinite, radius > 0 else {
+                    throw MCPFailure("Use a positive radiusMM for circular edges only.")
+                }
+                curve = "circle"
+            }
             guard (surface == nil && extrusionCap == nil) || kind == .face else {
                 throw MCPFailure("Surface and extrusionCap filters require kind face.")
             }
@@ -46,11 +54,11 @@ extension MacCadMCP {
 
     static var topologyTool: Tool {
         let filter = modelingObject([
-            "curve": choice(["line", "circle", "spline", "other"]),
+            "curve": choice(["line", "circle", "spline", "other"]), "radiusMM": number,
             "surface": choice(["plane", "cylinder", "cone", "torus", "sphere", "freeform", "other"]), "extrusionCap": choice(["start", "end"]),
             "nearPointMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3], "withinMM": number
         ], requiring: [])
-        return tool("get_topology", "Read persistent B-rep face, edge, or vertex references from an active body. Use beforeFeatureID for historical stock in authored space. Filter by geometry type, extrusion cap, or proximity to the exact edge or face centroid or vertex position in the selected coordinate space. Use expectedCount to require the full filtered count before pagination.",
+        return tool("get_topology", "Read persistent B-rep face, edge, or vertex references from an active body. Use beforeFeatureID for historical stock in authored space. Filter by geometry type, circular edge radiusMM (±0.000001 mm), extrusion cap, or proximity to the exact edge or face centroid or vertex position in the selected coordinate space. Use expectedCount to require the full filtered count before pagination.",
                     ["body": string, "featureID": string, "beforeFeatureID": string, "kind": choice(TopologyKind.allCases.map(\.rawValue)),
                      "space": choice(TopologySpace.allCases.map(\.rawValue)), "filter": filter, "expectedCount": integer,
                      "offset": integer, "limit": ["type": "integer", "minimum": 1, "maximum": 500]],
@@ -102,6 +110,9 @@ extension MacCadMCP {
             guard filter.curve == nil || filter.curve == curve,
                   filter.surface == nil || filter.surface == surface,
                   filter.extrusionCap == nil || filter.extrusionCap == cap else { continue }
+            if let radius = filter.radius {
+                guard let circle = circles[ordinal], abs(circle.radius - radius) <= 1e-6 else { continue }
+            }
 
             var proximityMatch: (point: SIMD3<Double>, distance: Double)?
             if let proximity = filter.proximity {

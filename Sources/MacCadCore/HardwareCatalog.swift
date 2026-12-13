@@ -149,15 +149,22 @@ public struct SocketHeadFastenerParameters: Codable, Equatable, Sendable {
     public let size: HolePreset.Size
     /// Shaft length below the head in millimeters.
     public let length: Double
+    /// Align the underside of the head to the plane adjoining the feature's circular edge.
+    /// An unplaced blank keeps its underside at Z = 0 and its shaft along −Z.
+    public let seatAlignment: RigidTransform.FaceAlignment?
 
-    public init(size: HolePreset.Size, length: Double) throws {
+    public init(size: HolePreset.Size, length: Double, seatAlignment: RigidTransform.FaceAlignment? = nil) throws {
+        if let seatAlignment, seatAlignment.referenceKind != .circularEdge {
+            throw ModelInputError("Choose a circular seat edge for the socket head.", fields: .support)
+        }
         self.size = size
         self.length = try requireInRange(length, Self.lengthRange,
                                          "Enter a length below the head from 0.1 to 1000 mm.", fields: .amount)
+        self.seatAlignment = seatAlignment
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["size", "length"])
-        try self.init(size: object.get("size"), length: object.get("length"))
+        let object = try decoder.wireContainer(requiring: ["size", "length", "seatAlignment"])
+        try self.init(size: object.get("size"), length: object.get("length"), seatAlignment: object.getPresent("seatAlignment"))
     }
 }

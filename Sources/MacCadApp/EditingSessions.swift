@@ -1537,9 +1537,14 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.pitch ?? 2, for: .threadPitch, unit: unit)
         fields.setLoaded(parameters?.length ?? 18, for: .threadLength, unit: unit)
     }
-    mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit) {
+    mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit, seat: FeatureInput? = nil) {
         fastenerSize = parameters?.size ?? .m3
         fields.setLoaded(parameters?.length ?? 12, for: .amount, unit: unit)
+        transformMode = .circularEdges
+        alignmentFixedReference = seat
+        alignmentNormalRelation = parameters?.seatAlignment?.normalRelation ?? .opposed
+        fields.setLoaded(parameters?.seatAlignment?.gap ?? 0, for: .alignmentGap, unit: unit)
+        fields.setLoaded(parameters?.seatAlignment?.twist ?? 0, for: .alignmentTwist, ofAngle: true, unit: unit)
     }
 
     var gearTeeth: String { get { fields[.gearTeeth] } set { fields[.gearTeeth] = newValue } }
@@ -1989,6 +1994,7 @@ struct ModelCommand: Equatable {
     var joinsMirrorSource: Bool { kind == .bodyMirror && mirrorResult == .joinSource }
     var joinsCopySource: Bool { joinsMirrorSource || joinsPatternSource }
     var alignsReferences: Bool { transformMode != .axes }
+    var usesAlignmentControls: Bool { alignsReferences && (kind == .transform || kind == .fastenerBlank) }
     var solidPlaneDatum: DatumPlane? { if case .datum(let plane) = solidPlane { plane } else { nil } }
     var splitSketchPlane: CADID? {
         guard kind == .bodySplit, case .profile(let sketch) = solidPlane else { return nil }
@@ -2060,7 +2066,7 @@ struct ModelCommand: Equatable {
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || (kind == .shell && !sealedShell) || kind == .draft || isToFace
-            || (kind == .transform && alignsReferences) || usesChamferReferenceFace
+            || usesAlignmentControls || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
     var isSketchPlaneHole: Bool { kind == .hole && hole?.sketchDirection != nil }
@@ -2583,7 +2589,18 @@ struct ModelCommand: Equatable {
             return .matchingNut(try .init(length: dimensionValue(.threadLength, unit: unit),
                                          radialClearance: dimensionValue(.nutClearance, unit: unit)))
         case .fastenerBlank:
-            return .socketHeadFastener(try .init(size: fastenerSize, length: dimensionValue(.amount, unit: unit)))
+            var seat: RigidTransform.FaceAlignment?
+            if let rim = alignmentFixedReference {
+                guard case .edge = rim, alignmentSelection(rim) != nil else {
+                    throw ModelInputError("Choose a persistent circular rim for the fastener seat.", fields: .support)
+                }
+                inputs.append(rim)
+                seat = try .init(gap: dimensionValue(.alignmentGap, unit: unit),
+                                 twist: dimensionValue(.alignmentTwist, unit: unit),
+                                 normalRelation: alignmentNormalRelation, referenceKind: .circularEdge)
+            }
+            return .socketHeadFastener(try .init(size: fastenerSize, length: dimensionValue(.amount, unit: unit),
+                                                seatAlignment: seat))
         case .loft:
             let wall = loftHollow ? try length(unit) : nil
             if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
@@ -3500,12 +3517,10 @@ struct ModelNumericInput {
         case .pivot:
             guard command.usesTransformPivot, command.transformPivot == .custom else { return nil }
             self.init(field, .length, RigidTransform.pivotRange)
-        case .alignmentGap:
-            guard command.kind == .transform, command.alignsReferences else { return nil }
-            self.init(field, .length, RigidTransform.FaceAlignment.gapRange)
-        case .alignmentTwist:
-            guard command.kind == .transform, command.alignsReferences else { return nil }
-            self.init(field, .angle, RigidTransform.FaceAlignment.twistRange)
+        case .alignmentGap, .alignmentTwist:
+            guard command.usesAlignmentControls, command.kind != .fastenerBlank || command.alignmentFixedReference != nil else { return nil }
+            if field == .alignmentGap { self.init(field, .length, RigidTransform.FaceAlignment.gapRange) }
+            else { self.init(field, .angle, RigidTransform.FaceAlignment.twistRange) }
         case .fitClearance:
             guard command.kind == .fittedPart else { return nil }
             self.init(field, .length, FittedPartParameters.clearanceRange)

@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Keep screws aligned as a jaw moves | [Open Alphecca’s jaws](#191-alphecca-sliding-clamp) | [Seat a fastener](../docs/solid-modeling.md#seat-a-fastener) |
 | Fit a screw flush in a split clamp | [Raise Marfik’s front screw](#190-marfik-clamp) | [Socket Head Clearance](../docs/solid-modeling.md#fit-a-socket-head) |
 | Drill two plates from a shared layout | [Widen Sulafat’s seats](#189-sulafat-lens-mount) | [Sketch-plane entrances](../docs/solid-modeling.md#drill-from-a-sketch-plane) |
 | Fit a square tab into a milled pocket | [Change Talitha’s cutter](#188-talitha-tab-fixture) | [Dogbone Pocket](../docs/sketching.md#cut-a-dogbone-pocket) |
@@ -2397,3 +2398,13 @@ Open a copy and recall **Lens**. In **Model → Parameters…**, change `seat_di
 | [![Blue bearing clamp with flush steel screws](screenshots/190-marfik.png)](screenshots/190-marfik.png) | [![Front screw lifted out of the counterbore](screenshots/190-marfik-lift.png)](screenshots/190-marfik-lift.png) |
 
 Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lift` from **0 mm** to **12 mm**, then **Preview** and **Apply**. Measure **Lift screw** against **Cap**. Seated contact changes to a **0.30 mm** radial gap. The other three heads stay flush. Inspect **M6 socket head seats** to see the **Ø6.6 mm** shaft hole and **Ø10.6 × 6 mm** counterbore.
+
+### 191 Alphecca Sliding Clamp
+
+[Editable clamp](191%20Alphecca%20Sliding%20Clamp.maccad) · [Fastener placement](../docs/solid-modeling.md#seat-a-fastener) · [MCP](../docs/mcp.md#seat-a-fastener)
+
+| 27 mm opening | 43 mm opening |
+| --- | --- |
+| [![Alphecca with the red slide at 22 mm](screenshots/191-alphecca.png)](screenshots/191-alphecca.png) | [![Red slide at 38 mm with both screws still seated](screenshots/191-alphecca-38.png)](screenshots/191-alphecca-38.png) |
+
+Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station` from **22 mm** to **38 mm**, then **Preview** and **Apply**. The two screws on the red slide follow their counterbore floors. Both screws on the black jaw stay put. Measure **Fixed shoe** against **Slide shoe** to see the opening increase from **27 mm** to **43 mm**.

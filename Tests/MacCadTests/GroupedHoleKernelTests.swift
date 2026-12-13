@@ -3,6 +3,43 @@ import XCTest
 @testable import MacCadCore
 
 final class GroupedHoleKernelTests: XCTestCase {
+    func testFastenerRimsUseTheStockSideAndRejectOpenArcsAndConicalShoulders() async throws {
+        var outline = SketchDraft()
+        _ = try outline.rectangle(.zero, Point2(20, 20))
+        let blanks = try await geometry.extrude(outline, frame: SketchFrame(.xy), distance: 10)
+        let stock = try XCTUnwrap(blanks.first?.solid)
+        func drilled(_ x: Double, _ entry: HoleParameters.Entrance) async throws -> Solid {
+            let tool = try await hole(at: SIMD3(x, 10, 10), depth: .throughAll, entrance: entry, length: 11)
+            return try await geometry.cut(stock, with: [tool])
+        }
+        func rim(_ solid: Solid, at height: Double, radius: Double) async throws -> String {
+            let mesh = try await geometry.mesh(for: solid)
+            let edge = try XCTUnwrap(mesh.circularEdges.first {
+                abs(mesh.worldPoint($0.center).z - height) < 1e-7 && abs($0.radius - radius) < 1e-7
+            })
+            return try XCTUnwrap(mesh.edgeReferences[edge.key], "Missing reference for radius \(radius) at Z=\(height)")
+        }
+
+        let recessed = try await drilled(10, .counterbore(diameter: 8, depth: 3))
+        for (z, radius, normal) in [(7.0, 2.0, 1.0), (7, 4, 1), (0, 2, -1)] {
+            let key = try await rim(recessed, at: z, radius: radius)
+            let seat = try await geometry.fastenerSeat(ofEdge: key, on: recessed)
+            assertDistance(seat.centroid, SIMD3(10, 10, z), accuracy: 1e-7)
+            assertDistance(seat.normal, SIMD3(0, 0, normal), accuracy: 1e-7)
+        }
+        let open = try await drilled(20, .standard)
+        let cone = try await drilled(10, .countersink(diameter: 8, angle: .pi / 2))
+        for (solid, z) in [(open, 10.0), (cone, 8.0)] {
+            let key = try await rim(solid, at: z, radius: 2)
+            do {
+                _ = try await geometry.fastenerSeat(ofEdge: key, on: solid)
+                XCTFail("A partial circle or the cone-to-shaft transition cannot supply a flat seat.")
+            } catch let failure as GeometryFailure {
+                XCTAssertEqual(failure.kind, .reference)
+            }
+        }
+    }
+
     func testStackedStockSharesOneEntranceAndBlindPoint() async throws {
         let base = try await geometry.box(width: 20, depth: 20, height: 4)
         let upper = try await geometry.transform(base, by: .init(translation: SIMD3(0, 0, 8)))

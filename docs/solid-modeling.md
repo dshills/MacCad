@@ -280,8 +280,19 @@ These dimensions describe a nominal fit to [MacCad’s socket-head blank](#inser
 ## Insert a socket-head fastener blank
 
 1. Choose **Model → Socket Head Fastener Blank** or search for it with Command-K. Choose a **Fastener Size** from the same metric and Unified inch catalog as Hole.
-2. Enter **Length Below Head**. It accepts values from 0.1 to 1000 mm and named lengths. The underside of the head sits on the XY plane. The shank extends along −Z and the head extends along +Z.
+2. Enter **Length Below Head**. It accepts values from 0.1 to 1000 mm and named lengths. With no seat selected, the underside of the head sits on the XY plane. The shank extends along −Z and the head extends along +Z.
 3. Choose **Preview**, then **Apply**. The blank is a separate solid with a nominal smooth shank, cylindrical head, and blind hex socket. Use **Edit Feature** to change the size or length. Use the blank for fit and clearance work and the **Thread** tool when the model calls for a helical cut.
+
+### Seat a fastener
+
+In [Alphecca Sliding Clamp](../Examples/README.md#191-alphecca-sliding-clamp), change `station` from **22 mm** to **38 mm**. The red jaw carries two M6 screws with it. Each screw follows a hole rim, so it needs no separate X or Y parameter.
+
+1. For a through hole, select its circular entry edge. For a counterbore, select the small circle where the shaft hole meets the flat floor. Choosing the top lip places the head on top of the plate.
+2. Choose **Model → Socket Head Fastener Blank**. Check **Seat Rim**, then choose the fastener size and length. MacCad centers the shank on the circle and puts the underside of the head on the adjoining flat face.
+3. Leave **Axial Offset** at zero for seated contact. A positive offset lifts the head away from the face. Use **Rotation** to turn the hex socket or **Flip Fastener** to reverse the shaft direction.
+4. **Preview** and **Apply**. Measure clearance against the plate to check the fit. The rim controls placement. The size and length remain independent.
+
+If an edit removes the original rim, edit the fastener and choose another full circle next to one planar face. **Use Origin** detaches the fastener. An open arc or the transition between a cone and a cylinder cannot define a flat seat. See [seated fasteners through MCP](mcp.md#seat-a-fastener).
 
 ## Model a thread
 

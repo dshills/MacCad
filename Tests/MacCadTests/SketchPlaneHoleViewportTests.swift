@@ -7,6 +7,66 @@ import XCTest
 @testable import MacCad
 
 final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testFastenerBlankSeatsOnPreselectedRimAndCanReplaceFlipOrDetach() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        try await setParameters([.init(name: "seat_lift", kind: .length, formula: .init("1 mm", unit: .mm)),
+                                 .init(name: "clock_angle", kind: .angle, formula: .init("15 deg", unit: .mm))], in: history)
+        let center = Point2(11, 7)
+        let profile = try await add(Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.circle(center: center, radius: 6)), SketchEntity(.circle(center: center, radius: 1.7))
+        ])), to: history)
+        try await add(Feature.extrude(profile.id, distance: 6), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let stock = try document.firstBody(), mesh = stock.scene.mesh
+        func rim(at z: Double) throws -> SceneDocument.Pick {
+            let edge = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - 1.7) < 1e-7 && abs(mesh.worldPoint($0.center).z - z) < 1e-7
+            })
+            return .init(kind: .edge, version: stock.version, key: try XCTUnwrap(mesh.edgeReferences[edge.key]))
+        }
+        let top = try rim(at: 6), bottom = try rim(at: 0)
+        document.picks = [top]
+        let command = try XCTUnwrap(CommandSearch.Command.search("socket rim", in: document).defaultCommand)
+        XCTAssertEqual(command, .modeling(.fastenerBlank))
+        command.run(in: document)
+        let attached = try XCTUnwrap(document.command)
+        XCTAssertEqual(attached.alignmentFixedReference, .edge(stock.version, top.key))
+        let offset = try XCTUnwrap(document.numericInput(.alignmentGap, for: attached))
+        let rotation = try XCTUnwrap(document.numericInput(.alignmentTwist, for: attached))
+        await document.applyCommand {
+            offset.setText("seat_lift", in: &$0)
+            rotation.setText("clock_angle", in: &$0)
+        }
+        let fastener = try XCTUnwrap(document.selectedRecord)
+        let blank = try bodyFor(fastener.id, in: document.part)
+        let initial = document.part.authoredPlacement(for: blank.version)
+        assertDistance(initial.translation, SIMD3(11, 7, 7))
+        XCTAssertEqual(fastener.expressions.map(\.formula.text), ["seat_lift", "clock_angle"])
+        document.editFeature(fastener.id)
+        XCTAssertEqual(document.command?.alignmentFixedReference, .edge(stock.version, top.key))
+        document.toggleAlignmentReferencePicking(.fixed)
+        XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
+        document.select(bottom, additive: false, generation: document.viewportGeneration)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.alignmentFixedReference, .edge(stock.version, bottom.key))
+        await document.applyCommand { $0.alignmentNormalRelation = .same }
+        let edited = document.part.authoredPlacement(for: blank.version)
+        assertDistance(edited.translation, SIMD3(11, 7, -1))
+        assertDistance(edited.rotation.act(SIMD3(0, 0, 1)), SIMD3(0, 0, 1))
+        XCTAssertEqual(document.selectedRecord?.expressions, fastener.expressions)
+        document.editFeature(fastener.id)
+        document.placeFastenerAtOrigin()
+        let detached = try XCTUnwrap(document.command)
+        XCTAssertNil(document.numericInput(.alignmentGap, for: detached))
+        XCTAssertNil(document.numericInput(.alignmentTwist, for: detached))
+        let free = try detached.feature(unit: document.unit)
+        XCTAssertTrue(free.inputs.isEmpty)
+        XCTAssertTrue(free.expressions.isEmpty)
+        guard case .socketHeadFastener(let parameters) = free.parameters else { return XCTFail("Expected fastener.") }
+        XCTAssertNil(parameters.seatAlignment)
+    }
+
     @MainActor func testSocketHeadDrawingFindsBothRearEntriesOnSplitClampLedges() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         func half(startingAt z: Double) async throws -> BodyVersion {

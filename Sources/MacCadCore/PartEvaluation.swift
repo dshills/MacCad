@@ -837,6 +837,8 @@ public struct PartEvaluation: Sendable {
                 }
             case .edge(let version, _):
                 switch feature.parameters {
+                case .socketHeadFastener:
+                    guard active[version.bodyId] == version else { return false }
                 case .transform(let t) where t.faceAlignment?.referenceKind == .circularEdge:
                     guard active[version.bodyId] == version else { return false }
                 case .revolve(let r) where r.axis == .referenceEdge:
@@ -901,7 +903,9 @@ public struct PartEvaluation: Sendable {
         for output in feature.outputs {
             let version = BodyVersion(output.bodyId, featureID)
             guard versions[version] != nil else { continue }
-            if case .fittedPart(let fit) = feature.parameters, let input {
+            if case .socketHeadFastener = feature.parameters, let seat = resolvedFaceMoves[featureID] {
+                authoredPlacements[version] = AssemblyRigidPose(rotation: seat.rotation, translation: seat.translation)
+            } else if case .fittedPart(let fit) = feature.parameters, let input {
                 authoredPlacements[version] = fit.fixedPlacement?.pose ?? relativeComponentPlacement(from: input, to: feature.componentID)
                     .composed(with: authoredPlacement(for: input))
             } else if case .matchingNut = feature.parameters, let input, let screw = leadScrewParameters(for: input) {
@@ -1073,6 +1077,24 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.reference, "Replace the \(position) \(label). \(failure.message)", fields: role,
                                   blockingReference: .init(featureID: producer, field: role, reason: .missingReference))
         }
+    }
+
+    private func fastenerPlacement(_ parameters: SocketHeadFastenerParameters, feature: Feature,
+                                   in result: PartEvaluation) async throws -> ResolvedFaceMove? {
+        guard let seat = try feature.validatedFastenerSeat(parameters) else { return nil }
+        let support = try result.targetBody(seat.version, role: .support)
+        let frame: (centroid: SIMD3<Double>, normal: SIMD3<Double>)
+        do {
+            frame = try await geometry.fastenerSeat(ofEdge: seat.key, on: support.scene.solid)
+        } catch let failure as GeometryFailure where failure.kind == .reference || failure.kind == .invalidInput
+            || failure.kind == .unsupportedTopology {
+            throw GeometryFailure(.reference, "Replace the fastener seat edge. \(failure.message)", fields: .support,
+                                  blockingReference: .init(featureID: seat.version.featureId, field: .support, reason: .missingReference))
+        }
+        let relative = result.relativeComponentPlacement(from: seat.version, to: feature.componentID)
+        let fixed = (centroid: relative.point(frame.centroid), normal: relative.rotation.act(frame.normal))
+        // The underside of the blank is at the origin, facing down the shaft.
+        return ResolvedFaceMove(moving: (.zero, SIMD3(0, 0, -1)), fixed: fixed, alignment: seat.alignment)
     }
 
     /// Resolve the base plane independently of the sketch's projected edges so a blocked link can be repaired.
@@ -1600,9 +1622,12 @@ public struct PartEvaluator: Sendable {
             try publishBodies([(Feature.helicalCoilOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
                               initialName: "Helical Coil", for: feature, at: index, result: &result)
         case .socketHeadFastener(let parameters):
-            let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
+            let placement = try await fastenerPlacement(parameters, feature: feature, in: result)
+            var solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
+            if let placement { solid = try await geometry.transform(solid, by: placement) }
             try publishBodies([(Feature.socketHeadFastenerOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
                               initialName: "\(parameters.size.label) Socket Head Blank", for: feature, at: index, result: &result)
+            result.resolvedFaceMoves[feature.id] = placement
         case .leadScrew(let parameters):
             let solid = try await geometry.leadScrew(parameters, id: feature.id)
             try publishBodies([(Feature.leadScrewOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],

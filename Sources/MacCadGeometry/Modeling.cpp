@@ -15318,6 +15318,44 @@ MCGStatus mcg_edge_circle_plane(const MCGShape *shape, const char *key, uint32_t
     });
 }
 
+MCGStatus mcg_fastener_seat(const MCGShape *shape, const char *key, MCGPlane *out) {
+    if (!shape || !out) { return status(MCG_INVALID_INPUT, "A solid and a fastener seat output are required."); }
+    *out = {};
+    return guarded([&] {
+        const auto selected = inspectionSubshape(shape, TopAbs_EDGE, key, 0);
+        if (selected.IsNull()) {
+            return status(MCG_REFERENCE_ERROR, "The fastener rim is missing or ambiguous.", MCG_INPUT_SUPPORT);
+        }
+        const auto edge = TopoDS::Edge(selected);
+        const auto circle = completeCircle(edge);
+        if (!circle) {
+            return status(MCG_REFERENCE_ERROR, "Choose one complete circular edge for the fastener.", MCG_INPUT_SUPPORT);
+        }
+        // The curve axis may point either way. Read the material side from the
+        // oriented face in the solid, including for a recessed or inverted seat.
+        const auto owners = edgeFaceMap(shape->solid);
+        const auto *faces = owners.Seek(edge);
+        std::optional<gp_Dir> outward;
+        if (faces && faces->Size() == 2) {
+            for (const auto &owner : *faces) {
+                gp_Pln plane;
+                if (!isOriented(owner) || !supportPlane(TopoDS::Face(owner), plane)) { continue; }
+                const auto normal = plane.Axis().Direction();
+                if (!normal.IsParallel(circle->Axis().Direction(), Precision::Angular())) { continue; }
+                if (outward) {
+                    return status(MCG_REFERENCE_ERROR, "Choose a rim with a single flat seat.", MCG_INPUT_SUPPORT);
+                }
+                outward = normal;
+            }
+        }
+        if (!outward || !isFinite(toPoint(circle->Location()))) {
+            return status(MCG_REFERENCE_ERROR, "Choose a circular rim bordering a flat seat.", MCG_INPUT_SUPPORT);
+        }
+        *out = {toPoint(circle->Location()), toPoint(*outward)};
+        return status();
+    });
+}
+
 MCGStatus mcg_edge_line_direction(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPoint *out) {
     if (!shape || !out) { return status(MCG_INVALID_INPUT, "A solid and a direction output are required."); }
     return guarded([&] {

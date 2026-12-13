@@ -1928,6 +1928,12 @@ struct MacCadMCP {
         if command == .fastener, let editedFeature, case .socketHeadFastener(let blank) = editedFeature.parameters {
             receipt["size"] = blank.size.rawValue
             receipt["lengthMM"] = blank.length
+            if let alignment = blank.seatAlignment, case .edge(let stock, let key)? = editedFeature.inputs.first {
+                receipt["seat"] = ["body": stock.bodyId.description, "featureID": stock.featureId.description, "reference": key]
+                receipt["gapMM"] = alignment.gap
+                receipt["twistDegrees"] = alignment.twist * 180 / .pi
+                receipt["flip"] = alignment.normalRelation == .same
+            }
         }
         if command == .spurGear, let editedFeature, case .spurGear(let gear) = editedFeature.parameters {
             receipt["style"] = gear.isInternal ? "internal" : "external"

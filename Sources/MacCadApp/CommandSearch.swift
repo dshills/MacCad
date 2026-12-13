@@ -78,7 +78,7 @@ struct CommandSearch: View {
             case .helicalCoil: ("spring helix spiral winding cylindrical conical cone tapered expanding narrowing solid round wire hollow tube pipe tubing wall thickness bore rectangular strip width flat ribbon square wire constant variable pitch progressive spacing turns fractional phase rise start end mean diameter right left hand", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch keyhole mounting slot perforation", "Finish the current edit")
-            case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
+            case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware seat circular edge rim counterbore", "Finish the current edit")
             case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius stations multiple radii taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
