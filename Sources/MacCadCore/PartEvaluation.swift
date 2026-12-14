@@ -358,7 +358,7 @@ public struct PartEvaluation: Sendable {
         return "One or more enabled features could not be rebuilt."
     }
 
-    var rebuildIssues: [String] {
+    public var rebuildIssues: [String] {
         var reasons = [String]()
         if let featureRebuildIssue { reasons.append(featureRebuildIssue) }
         if !assembly.diagnostics.isEmpty || !assembly.fittedDiagnostics.isEmpty || !assembly.screwDriveDiagnostics.isEmpty {

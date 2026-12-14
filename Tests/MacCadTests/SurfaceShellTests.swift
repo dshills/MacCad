@@ -562,7 +562,41 @@ extension SurfaceShellTests {
         binary[130] = 128
         binary[131] = 63
         XCTAssertEqual(try MeshReference(data: binary, scale: 25.4, offset: SIMD3(1,2,3)).points, mesh.points)
+        var malformed = binary
+        malformed.replaceSubrange(84..<88, with: [0, 0, 128, 127]) // infinite normal
+        XCTAssertThrowsError(try MeshReference(data: malformed, scale: 1))
         binary.removeLast()
         XCTAssertThrowsError(try MeshReference(data: binary, scale: 1))
+    }
+
+    func testSTLSectionAtRidgeAndCoplanarPatch() throws {
+        func section(_ z: Int) throws -> [InspectionLine] {
+            let ascii = """
+            solid patch
+            facet normal 0 0 0
+            outer loop
+            vertex 0 0 0
+            vertex 3 4 0
+            vertex 0 4 \(z)
+            endloop
+            endfacet
+            facet normal 0 0 0
+            outer loop
+            vertex 3 4 0
+            vertex 0 0 0
+            vertex 3 0 \(z)
+            endloop
+            endfacet
+            endsolid patch
+            """
+            return try MeshReference(data: Data(ascii.utf8), scale: 1).section(z: 0)
+        }
+        for side in [-1, 1] {
+            let ridge = try section(side)
+            XCTAssertEqual(ridge.count, 1)
+            XCTAssertEqual(ridge.map { simd_distance($0.a, $0.b) }, [5])
+        }
+        let boundary = try section(0)
+        XCTAssertEqual(boundary.map { simd_distance($0.a, $0.b) }.sorted(), [3, 3, 4, 4])
     }
 }

@@ -277,6 +277,15 @@ final class ScrewDriveTests: XCTestCase {
         let document = try await openDocument(copyOf: reopened.package, geometry: geometry)
         defer { document.cancelOperations() }
         XCTAssertTrue(document.exportScope().problems.contains { $0.contains(turned.name) && $0.contains(diagnosis) })
+        document.toggleStudio()
+        try document.saveCameraView(named: "Broken feed screw")
+        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.last)
+        do {
+            _ = try await StudioShots.prepare(document, views: [view.id], variants: [])
+            XCTFail("A shot list must not publish the fallback pose of a broken assembly.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("assembly relationships"), error.localizedDescription)
+        }
         XCTAssertNil(reopened.assembly.placements[shaft.id])
         XCTAssertNil(reopened.assembly.placements[nut.id])
         XCTAssertNil(reopened.assembledBody(fit.version))

@@ -47,11 +47,19 @@ struct StudioShots: Sendable {
         }
         var entries: [Entry] = [], frames: [ViewportPNG.Snapshot] = []
         for (configurationID, name, result) in rows {
+            let issues = result.rebuildIssues
+            guard issues.isEmpty else {
+                throw SketchError.invalid("Cannot render \(name ?? "the current model"). " + issues.joined(separator: " "))
+            }
             let records = result.package.manifest
             let presets = Dictionary(uniqueKeysWithValues: records.bodies.map { ($0.id, $0.appearance) })
             let bodies = result.visibleAssembledBodies
             guard !bodies.isEmpty else { throw ViewportPNG.Failure.invalidScene }
             for (view, settings) in cameras {
+                if let decal = settings.decal, let target = bodies.first(where: { $0.id == decal.body }),
+                   StudioDecalPlacement(decal, mesh: target.scene.mesh) == nil {
+                    throw SketchError.invalid("Replace or remove the unavailable decal in “\(view.name)” before rendering.")
+                }
                 let offsets = records.explodedView?.offsets ?? [:]
                 let meshes = bodies.map { body in
                     ViewportPNG.Body(mesh: body.scene.mesh,
@@ -192,6 +200,7 @@ extension MacCadMCP {
     private func writeShots(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument
         try requireRevision(args, in: doc)
+        let revision = doc.part.package.manifest.revision
         let url = try args.path(extensions: ["zip"])
         let resolution = try args.choice("resolution", as: ViewportPNG.Resolution.self) ?? .hd
         let overwrite: Bool = try args.optional("overwrite") ?? false
@@ -204,7 +213,7 @@ extension MacCadMCP {
                                   validate: { try Task.checkCancellation(); try ticket.validate() })
             files = shots.entries.map(\.file)
         }
-        return ["path": url.path, "shots": files, "comparison": divider != nil, "revision": doc.part.package.manifest.revision]
+        return ["path": url.path, "shots": files, "comparison": divider != nil, "revision": revision]
     }
 }
 

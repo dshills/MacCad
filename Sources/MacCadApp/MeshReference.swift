@@ -99,6 +99,8 @@ struct MeshReference: Sendable {
                 }
                 for i in 0..<count {
                     let v = 96 + i * 50
+                    let normal = point(v - 12)
+                    guard normal.x.isFinite, normal.y.isFinite, normal.z.isFinite else { throw invalid }
                     try add(point(v), point(v+12), point(v+24))
                 }
             } else {
@@ -146,19 +148,34 @@ struct MeshReference: Sendable {
         nonmanifold = crowded; winding = reversed
     }
 
-    // A half-open plane convention avoids double counting a shared vertex.
+    // Count a ridge once from either side. A patch in the plane contributes
+    // only its perimeter, never the diagonals used to triangulate it.
     func section(z: Double) -> [InspectionLine] {
         var result: [InspectionLine] = []
+        var coplanar = [Edge: Int]()
         for t in triangles {
+            let onPlane = (0..<3).reduce(0) { $0 + (points[t[$1]].z == z ? 1 : 0) }
+            if onPlane >= 2 {
+                for i in 0..<3 {
+                    let a = t[i], b = t[(i + 1) % 3]
+                    if points[a].z == z, points[b].z == z {
+                        coplanar[Edge(a, b), default: 0] += onPlane == 3 ? 1 : 0
+                    }
+                }
+                continue
+            }
             var first: Point?
             for i in 0..<3 {
                 let a = points[t[i]], b = points[t[(i+1) % 3]]
                 guard (a.z < z) != (b.z < z) else { continue }
-                let p = a + (b - a) * ((z - a.z) / (b.z - a.z))
+                let p = a.z == z ? a : b.z == z ? b : a + (b - a) * ((z - a.z) / (b.z - a.z))
                 if let first {
                     if first != p { result.append(InspectionLine(first, p)) }
                 } else { first = p }
             }
+        }
+        for (edge, count) in coplanar where count < 2 {
+            result.append(InspectionLine(points[edge.a], points[edge.b]))
         }
         return result
     }
@@ -295,6 +312,8 @@ struct MeshReferencePanel: View {
     }
 
     private func inspect() {
+        mesh = nil
+        error = ""
         job = Task {
             defer { job = nil }
             do {
