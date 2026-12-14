@@ -110,7 +110,75 @@ final class ViewportRenderer {
         let meshID: UUID, translation: SIMD3<Double>, rotation: BodyRotation?
     }
 
+    // Retain a bounded, contiguous copy for repeated full-assembly frames.
+    // Leave the original buffers intact for picking, face highlighting, trace
+    // builds, isolation, partial visibility and reduced navigation meshes.
+    private struct AssemblyBatch {
+        let vertices: MTLBuffer, indices: MTLBuffer
+        let count: Int, wireStart: Int, wireCount: Int
+
+        let preparation: MTLCommandBuffer
+
+        init?(_ bodies: [ActiveBody], device: MTLDevice, queue: MTLCommandQueue, pipeline: MTLComputePipelineState) {
+            var faces = 0, lines = 0, count = 0
+            let stride = MemoryLayout<Vertex>.stride
+            for body in bodies {
+                let mesh = body.mesh
+                guard mesh.origins.count <= 65536 else { return nil }
+                faces += mesh.vertices.length / stride
+                lines += mesh.edges?.count ?? 0
+                count += mesh.indexCount
+            }
+            let bytes = stride * (faces + lines), indexBytes = count * MemoryLayout<UInt32>.stride
+            guard bytes + indexBytes <= 24 * 1024 * 1024,
+                  let vertices = device.makeBuffer(length: bytes, options: .storageModePrivate),
+                  let indices = device.makeBuffer(length: indexBytes, options: .storageModePrivate),
+                  let command = queue.makeCommandBuffer(),
+                  let encoder = command.makeComputeCommandEncoder(dispatchType: .concurrent) else { return nil }
+            command.label = "Prepare assembly draws"
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(vertices, offset: 0, index: 3)
+            encoder.setBuffer(indices, offset: 0, index: 4)
+            let threads = MTLSize(width: min(256, pipeline.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
+            var start = SIMD4<UInt32>(0, UInt32(faces), 0, 0)
+            for (index, body) in bodies.enumerated() {
+                let mesh = body.mesh
+                var sizes = SIMD4<UInt32>(UInt32(mesh.vertices.length / stride), UInt32(mesh.edges?.count ?? 0),
+                                          UInt32(mesh.indexCount), 0)
+                start.w = UInt32(index) << 16
+                encoder.setBuffer(mesh.vertices, offset: 0, index: 0)
+                encoder.setBuffer(mesh.edges?.buffer ?? mesh.vertices, offset: 0, index: 1)
+                encoder.setBuffer(mesh.indices, offset: 0, index: 2)
+                encoder.setBytes(&start, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 5)
+                encoder.setBytes(&sizes, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 6)
+                encoder.dispatchThreads(MTLSize(width: Int(simd_reduce_max(sizes)), height: 1, depth: 1),
+                                        threadsPerThreadgroup: threads)
+                start &+= sizes
+            }
+            encoder.endEncoding()
+            command.commit()
+            self.preparation = command
+            self.vertices = vertices
+            self.indices = indices
+            self.count = count
+            self.wireStart = faces
+            self.wireCount = lines
+        }
+    }
+
+    private struct AssemblyTransform {
+        let rotation: SIMD4<Float>
+        let origin: SIMD4<UInt32>
+    }
+    private lazy var packPipeline: MTLComputePipelineState? = computePipeline("packAssembly")
+    private var assemblyBatch: AssemblyBatch?
+    private var triedBatch = false
+    var allowsAssemblyBatch = true
+    private(set) var batchDrawCount = 0
+
     private struct GeometryPipelines {
+        let batch: MTLRenderPipelineState?
+        let wires: MTLRenderPipelineState?
         let surface: MTLRenderPipelineState
         let datum: MTLRenderPipelineState
     }
@@ -395,7 +463,13 @@ final class ViewportRenderer {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
         func geometry(samples: Int) throws -> GeometryPipelines {
-            try GeometryPipelines(surface: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true),
+            let assembly = library.makeFunction(name: "assemblyVertex")
+            let shaded = library.makeFunction(name: "assemblyFragment")
+            let batch = assembly.flatMap { v in shaded.flatMap { f in
+                try? makePipeline(vertex: v, fragment: f, samples: samples, depth: true)
+            }}
+            let wires = assembly.flatMap { try? makePipeline(vertex: $0, fragment: fragment, samples: samples, depth: true) }
+            return try GeometryPipelines(batch: batch, wires: wires, surface: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true),
                                   datum: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true, blending: true))
         }
         geometryPipelines = try geometry(samples: 1)
@@ -479,16 +553,18 @@ final class ViewportRenderer {
         try drawPresentation(surfaces, on: command, pass: pass, matrix: transform, eye: SIMD3<Float>(view.towardViewer),
                              origins: origins, pipeline: multisample?.pipeline ?? geometryPipelines.surface)
 
+        var winners: MTLBuffer?
         var ownership: MTLTexture?
         if includesAnchors {
-            guard let owners = presentationTexture(.bgra8Unorm, view, storage: .shared),
+            guard let owners = presentationTexture(.bgra8Unorm, view, storage: .shared, readable: true),
                   let ownerDepth = multisample == nil ? depth : presentationTexture(.depth32Float, view, storage: .private) else {
                 throw Failure.allocation
             }
             let ownerPass = Self.presentationPass(color: owners, depth: ownerDepth)
             try drawPresentation(surfaces, on: command, pass: ownerPass, matrix: transform, eye: SIMD3<Float>(view.towardViewer),
                                  origins: origins, pipeline: geometryPipelines.surface, picking: true)
-            ownership = owners
+            winners = reduceOwners(owners, count: bodies.count, on: command)
+            if winners == nil { ownership = owners }
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             command.addCompletedHandler { _ in continuation.resume() }
@@ -499,7 +575,9 @@ final class ViewportRenderer {
 
         let image = try Self.rasterImage(from: color)
         let anchors: [SIMD2<Double>?]
-        if let ownership {
+        if let winners {
+            anchors = Self.decodeAnchors(winners, count: bodies.count, view: view, bounds: bounds)
+        } else if let ownership {
             let pixels = Self.textureBytes(ownership), count = bodies.count
             let scan = Task.detached(priority: .userInitiated) {
                 try Self.presentationAnchors(pixels, width: view.width, height: view.height, bounds: bounds, count: count)
@@ -519,7 +597,7 @@ final class ViewportRenderer {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
                                                                    height: height, mipmapped: false)
         descriptor.storageMode = .shared; descriptor.usage = .renderTarget
-        guard let color = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+        guard let color = captureTarget(descriptor) else { throw Failure.allocation }
         descriptor.pixelFormat = .depth32Float
         descriptor.storageMode = .private; descriptor.usage = [.renderTarget, .shaderRead]
         guard let depth = device.makeTexture(descriptor: descriptor), let command = queue.makeCommandBuffer() else {
@@ -540,6 +618,7 @@ final class ViewportRenderer {
         }
         try Task.checkCancellation()
         guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
+        if color.buffer != nil { return try Self.rasterImage(from: color, failure: .viewportImage) }
         let readback = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             return try Self.rasterImage(from: color, failure: .viewportImage)
@@ -552,11 +631,12 @@ final class ViewportRenderer {
     }
 
     private func presentationTexture(_ format: MTLPixelFormat, _ view: PresentationView, storage: MTLStorageMode,
-                                     samples: Int = 1) -> MTLTexture? {
+                                     samples: Int = 1, readable: Bool = false) -> MTLTexture? {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: view.width,
                                                                    height: view.height, mipmapped: false)
-        descriptor.storageMode = storage; descriptor.usage = .renderTarget
+        descriptor.storageMode = storage; descriptor.usage = readable ? [.renderTarget, .shaderRead] : .renderTarget
         if samples > 1 { descriptor.textureType = .type2DMultisample; descriptor.sampleCount = samples }
+        if storage == .shared && !readable { return captureTarget(descriptor) }
         return device.makeTexture(descriptor: descriptor)
     }
 
@@ -604,10 +684,36 @@ final class ViewportRenderer {
         }
     }
 
+    // An aligned offscreen target can be rendered into unified memory that
+    // Core Graphics owns for the lifetime of the returned image. Every capture
+    // gets distinct storage, including overlapping movie and drawing requests.
+    private func captureTarget(_ descriptor: MTLTextureDescriptor) -> MTLTexture? {
+        let row = descriptor.width * 4
+        let alignment = device.minimumLinearTextureAlignment(for: descriptor.pixelFormat)
+        if device.hasUnifiedMemory, alignment > 0, row.isMultiple(of: alignment),
+           let buffer = device.makeBuffer(length: row * descriptor.height, options: .storageModeShared),
+           let target = buffer.makeTexture(descriptor: descriptor, offset: 0, bytesPerRow: row) {
+            return target
+        }
+        return device.makeTexture(descriptor: descriptor)
+    }
+
+    private nonisolated static func imageProvider(_ texture: MTLTexture) -> CGDataProvider? {
+        if let buffer = texture.buffer, texture.bufferOffset == 0, texture.bufferBytesPerRow == texture.width * 4 {
+            let owner = Unmanaged.passRetained(buffer as AnyObject)
+            if let provider = CGDataProvider(dataInfo: owner.toOpaque(), data: buffer.contents(),
+                                             size: texture.bufferBytesPerRow * texture.height,
+                                             releaseData: { info, _, _ in
+                if let info { Unmanaged<AnyObject>.fromOpaque(info).release() }
+            }) { return provider }
+            owner.release()
+        }
+        return CGDataProvider(data: textureBytes(texture) as CFData)
+    }
+
     private nonisolated static func rasterImage(from texture: MTLTexture, failure: Failure = .presentation) throws -> CGImage {
-        let bytes = Self.textureBytes(texture)
         let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: bytes as CFData),
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = imageProvider(texture),
               let image = CGImage(width: texture.width, height: texture.height, bitsPerComponent: 8, bitsPerPixel: 32,
                                   bytesPerRow: texture.width * 4, space: space, bitmapInfo: bitmap, provider: provider,
                                   decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw failure }
@@ -622,6 +728,55 @@ final class ViewportRenderer {
                              from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
         }
         return data
+    }
+
+    // Reduce visibility while the ID texture is still on the GPU. Only one
+    // UInt32 per body crosses back. Leave the original CPU scan available for
+    // devices where this pipeline or its small output buffer is unavailable.
+    private func computePipeline(_ name: String) -> MTLComputePipelineState? {
+        guard let library = try? device.makeDefaultLibrary(bundle: .main),
+              let kernel = library.makeFunction(name: name) else { return nil }
+        return try? device.makeComputePipelineState(function: kernel)
+    }
+    private lazy var anchorPipeline: MTLComputePipelineState? = computePipeline("presentationAnchors")
+    var allowsGPUAnchors = true
+    private(set) var gpuAnchorPassCount = 0
+
+    private func reduceOwners(_ owners: MTLTexture, count: Int, on command: MTLCommandBuffer) -> MTLBuffer? {
+        guard allowsGPUAnchors, let pipeline = anchorPipeline,
+              let buffer = device.makeBuffer(length: count * MemoryLayout<UInt32>.stride, options: .storageModeShared),
+              let encoder = command.makeComputeCommandEncoder() else { return nil }
+        buffer.contents().initializeMemory(as: UInt32.self, repeating: 0, count: count)
+        var limit = UInt32(count)
+        encoder.label = "Presentation leader visibility"
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(owners, index: 0)
+        encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.setBytes(&limit, length: MemoryLayout<UInt32>.stride, index: 1)
+        let width = pipeline.threadExecutionWidth
+        let height = min(8, pipeline.maxTotalThreadsPerThreadgroup / width)
+        encoder.dispatchThreads(MTLSize(width: owners.width, height: owners.height, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: width, height: height, depth: 1))
+        encoder.endEncoding()
+        gpuAnchorPassCount += 1
+        return buffer
+    }
+
+    private static func decodeAnchors(_ buffer: MTLBuffer, count: Int, view: PresentationView,
+                                      bounds: CGRect) -> [SIMD2<Double>?] {
+        let keys = buffer.contents().assumingMemoryBound(to: UInt32.self)
+        return (0..<count).map { i in
+            let key = Int(keys[i])
+            guard key != 0 else { return nil }
+            let rank = 4095 - (key & 4095)
+            let y = view.height / 2 + (rank.isMultiple(of: 2) ? rank / 2 : -(rank + 1) / 2)
+            return anchorPixel(SIMD2((key >> 12) & 4095, y), width: view.width, height: view.height, bounds: bounds)
+        }
+    }
+
+    private nonisolated static func anchorPixel(_ pixel: SIMD2<Int>, width: Int, height: Int, bounds: CGRect) -> SIMD2<Double> {
+        let x = (Double(pixel.x) + 0.5) / Double(width), y = (Double(pixel.y) + 0.5) / Double(height)
+        return SIMD2(Double(bounds.minX) + x * Double(bounds.width), Double(bounds.maxY) - y * Double(bounds.height))
     }
 
     private nonisolated static func presentationAnchors(_ pixels: Data, width: Int, height: Int, bounds: CGRect,
@@ -646,16 +801,14 @@ final class ViewportRenderer {
                 }
             }
             return zip(interiors, edges).map { inside, edge in
-                (inside ?? edge).map { pixel in
-                    let x = (Double(pixel.x) + 0.5) / Double(width), y = (Double(pixel.y) + 0.5) / Double(height)
-                    return SIMD2(Double(bounds.minX) + x * Double(bounds.width), Double(bounds.maxY) - y * Double(bounds.height))
-                }
+                (inside ?? edge).map { anchorPixel($0, width: width, height: height, bounds: bounds) }
             }
         }
     }
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false,
                    isolationBudget: Int = 0) throws {
+        assemblyBatch = nil; triedBatch = false
         clearNavigationMeshes()
         usesVertexColor = false; selectedFaces = [:]
         bodyRotations = [:]
@@ -856,6 +1009,7 @@ final class ViewportRenderer {
               let indices = Self.buffer(device, values: fixture.indices) else { throw Failure.allocation }
         let cached = CachedMesh(vertices: vertices, indices: indices, indexCount: fixture.indices.count,
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
+        assemblyBatch = nil; triedBatch = false
         clearNavigationMeshes()
         activeBodies = [ActiveBody(id: UUID(), bufferID: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
@@ -1624,7 +1778,7 @@ final class ViewportRenderer {
             }
         } else {
             draw(with: encoder, originStarts: frame.starts, pipelines: surfaces, section: sectionEquation,
-                 studio: studio, trace: trace)
+                 studio: studio, trace: trace, allowBatch: !reduce)
             if let shadow {
                 studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection,
                                          pipeline: receiverPipeline, in: encoder)
@@ -1767,7 +1921,7 @@ final class ViewportRenderer {
     private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
                       faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
                       section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil,
-                      trace: TraceFrame? = nil) {
+                      trace: TraceFrame? = nil, allowBatch: Bool = false) {
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
         let targetTint = style.interactionColors?.accent ?? (style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97))
         let toolTint = style.interactionColors?.alternate ?? (style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10))
@@ -1783,7 +1937,7 @@ final class ViewportRenderer {
             Self.setVertexRotation(rotation, on: encoder)
             currentRotation = rotation
         }
-        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, mesh: CachedMesh? = nil, decal: StudioDecalPlacement? = nil) {
+        func surfaceStyle(_ tint: SIMD4<Float>, finish: SurfaceFinish?, mesh: CachedMesh?, decal: StudioDecalPlacement? = nil) -> SurfaceStyle {
             let turnedAxis = mesh?.turnedAxis ?? 2
             var response = finish?.response ?? .zero
             if response.w == 4 && turnedAxis != 2 { response.w = turnedAxis == 0 ? 6 : 7 }
@@ -1797,6 +1951,10 @@ final class ViewportRenderer {
             }
             var surface = SurfaceStyle(tint: tint, response: response)
             if let decal { surface.decalU = decal.u; surface.decalV = decal.v }
+            return surface
+        }
+        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, mesh: CachedMesh? = nil, decal: StudioDecalPlacement? = nil) {
+            var surface = surfaceStyle(tint, finish: finish, mesh: mesh, decal: decal)
             encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
         }
         func sectionPlane(_ e: SIMD4<Float>) { var e = e; encoder.setFragmentBytes(&e, length: MemoryLayout<SIMD4<Float>>.stride, index: 1) }
@@ -1853,6 +2011,27 @@ final class ViewportRenderer {
                 encoder.setFragmentBuffer(trace.materials, offset: 0, index: 6)
                 encoder.setFragmentBytes(&offset, length: MemoryLayout<SIMD4<Float>>.stride, index: 7)
             }
+            // Keep the per-body draw order and fall back for partial meshes, translucent
+            // sorting, decals, tracing and face-level material changes.
+            var packed: (mesh: AssemblyBatch, poses: MTLBuffer, styles: MTLBuffer, pipeline: MTLRenderPipelineState)?
+            if allowBatch, allowsAssemblyBatch, (64...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count),
+               drawIndices.count == activeBodies.count, selectedFaces.isEmpty, trace == nil,
+               studio?.decal == nil, let pipeline = pipelines.batch,
+               !style.presets.values.contains(where: { $0 == .glass || $0 == .acrylic }) {
+                if !triedBatch, let packPipeline {
+                    assemblyBatch = AssemblyBatch(activeBodies, device: device, queue: queue, pipeline: packPipeline)
+                    triedBatch = true
+                }
+                // Never block the UI or use an incomplete upload. The original
+                // mesh path also handles a failed preparation command.
+                if let mesh = assemblyBatch, mesh.preparation.status == .completed,
+                   let poses = device.makeBuffer(length: activeBodies.count * MemoryLayout<AssemblyTransform>.stride, options: .storageModeShared),
+                   let styles = device.makeBuffer(length: activeBodies.count * MemoryLayout<SurfaceStyle>.stride, options: .storageModeShared) {
+                    packed = (mesh, poses, styles, pipeline)
+                }
+            }
+            let poses = packed?.poses.contents().bindMemory(to: AssemblyTransform.self, capacity: activeBodies.count)
+            let styles = packed?.styles.contents().bindMemory(to: SurfaceStyle.self, capacity: activeBodies.count)
             var blending = false
             for index in drawIndices {
                 let body = activeBodies[index]
@@ -1860,7 +2039,6 @@ final class ViewportRenderer {
                     blending = true
                     encoder.setRenderPipelineState(pipelines.datum)
                 }
-                setRotation(for: index)
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference
                 let finish: SurfaceFinish? = if skipFinish || isChanged || checkingInterference {
@@ -1877,6 +2055,13 @@ final class ViewportRenderer {
                     else if studio == nil, style.showingRoles, style.tools.contains(index) { SIMD4(simd_mix(base, toolTint, SIMD3(repeating: 0.35)), -1) }
                     else if studio == nil, style.showingRoles, style.selectedBodies.contains(index) { SIMD4(simd_mix(base, targetTint, SIMD3(repeating: 0.35)), -1) }
                     else { SIMD4(base, -1) }
+                if let poses, let styles {
+                    poses[index] = AssemblyTransform(rotation: vertexRotations[index] ?? .zero,
+                        origin: SIMD4(bodiesOriginBase + UInt32(body.originOffset), 0, 0, 0))
+                    styles[index] = surfaceStyle(tint, finish: finish, mesh: mesh)
+                    continue
+                }
+                setRotation(for: index)
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
                 var mark: StudioDecalPlacement?
@@ -1902,7 +2087,16 @@ final class ViewportRenderer {
                 }
                 triangles(start..<mesh.indexCount, color: tint, finish: finish)
             }
-            if blending || trace != nil { encoder.setRenderPipelineState(pipelines.surface) }
+            if let packed {
+                encoder.setRenderPipelineState(packed.pipeline)
+                encoder.setVertexBuffer(packed.mesh.vertices, offset: 0, index: 0)
+                encoder.setVertexBuffer(packed.poses, offset: 0, index: 7)
+                encoder.setFragmentBuffer(packed.styles, offset: 0, index: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: packed.mesh.count, indexType: .uint32,
+                                              indexBuffer: packed.mesh.indices, indexBufferOffset: 0)
+                batchDrawCount += 1
+            }
+            if blending || trace != nil || packed != nil { encoder.setRenderPipelineState(pipelines.surface) }
             if studio?.showsModelEdges ?? true {
                 if style.showsTangentEdges {
                     let tangentColor: SIMD4<Float> = edgeColor.w > 0
@@ -1912,7 +2106,15 @@ final class ViewportRenderer {
                 }
                 let outline = edgeColor.w > 0 ? edgeColor
                     : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))
-                drawBodyLines(\.edges, bias: -0.00008) { _ in outline }
+                if let packed, let pipeline = pipelines.wires, packed.mesh.wireCount > 0 {
+                    encoder.setDepthStencilState(edgeDepth)
+                    encoder.setDepthBias(-0.00008, slopeScale: 0, clamp: 0)
+                    encoder.setRenderPipelineState(pipeline)
+                    encoder.setVertexBuffer(packed.mesh.vertices, offset: 0, index: 0)
+                    color(outline)
+                    encoder.drawPrimitives(type: .line, vertexStart: packed.mesh.wireStart, vertexCount: packed.mesh.wireCount)
+                    encoder.setRenderPipelineState(pipelines.surface)
+                } else { drawBodyLines(\.edges, bias: -0.00008) { _ in outline } }
             }
         } else if studio == nil {
             setOriginStart(originStarts[OriginBatch.world.rawValue]); color(.zero)

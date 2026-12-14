@@ -17,6 +17,7 @@ struct Varying {
     // pixel. Its center may be outside the triangle, inside another face.
     float3 cameraRelative [[centroid_perspective]];
     float grainCoordinate;
+    uint body [[flat]];
 };
 
 struct SurfaceStyle {
@@ -212,7 +213,50 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
         + origins[originStart + v.positionAndOrigin.w].xyz;
     float4 position = camera * float4(relative, 1.0);
     position.z -= lineDepthOffset * position.w;
-    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w};
+    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w, 0};
+}
+// Each occurrence writes disjoint slices. Its surface comes first, followed
+// by the wire range shared by the second draw. Preserve triangle order.
+kernel void packAssembly(const device Vertex *surface [[buffer(0)]],
+                         const device Vertex *wire [[buffer(1)]],
+                         const device uint *source [[buffer(2)]],
+                         device Vertex *vertices [[buffer(3)]],
+                         device uint *indices [[buffer(4)]],
+                         constant uint4 &start [[buffer(5)]],
+                         constant uint4 &count [[buffer(6)]],
+                         uint i [[thread_position_in_grid]]) {
+    if (i < count.x) {
+        Vertex v = surface[i];
+        v.positionAndOrigin.w |= start.w;
+        vertices[start.x + i] = v;
+    }
+    if (i < count.y) {
+        Vertex v = wire[i];
+        v.positionAndOrigin.w |= start.w;
+        vertices[start.y + i] = v;
+    }
+    if (i < count.z) indices[start.z + i] = source[i] + start.x;
+}
+
+// One draw for all full-detail opaque occurrences. The high word names the
+// occurrence, the low word retains its 64 mm grid cell for precise positioning.
+struct AssemblyTransform {
+    float4 rotation;
+    uint4 origin;
+};
+
+vertex Varying assemblyVertex(const device Vertex *vertices [[buffer(0)]],
+                              constant float4x4 &camera [[buffer(1)]],
+                              const device float4 *origins [[buffer(2)]],
+                              const device AssemblyTransform *transforms [[buffer(7)]],
+                              uint index [[vertex_id]]) {
+    const Vertex v = vertices[index];
+    const uint body = v.positionAndOrigin.w >> 16;
+    const AssemblyTransform pose = transforms[body];
+    const float3 relative = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), pose.rotation)
+        + origins[pose.origin.x + (v.positionAndOrigin.w & 65535u)].xyz;
+    return {camera * float4(relative, 1), 7.0, rotatePreview(v.normal.xyz, pose.rotation), v.color,
+            relative, v.normal.w, body};
 }
 
 // Signed lattice values are deterministic in body space. Fade each scale as
@@ -500,6 +544,12 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
                                  constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
                                  constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
     return viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe, logo);
+}
+
+fragment float4 assemblyFragment(Varying v [[stage_in]], constant SurfaceStyle *styles [[buffer(0)]],
+                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                 constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
+    return viewportColor(v, styles[v.body], section, eye, lighting, float4(1), float4(0), probe, logo);
 }
 
 // One expanded triangle list for the acceleration structure and barycentric hit shading.
@@ -1033,4 +1083,27 @@ fragment float4 studioAOCompositeFragment(float4 position [[position]],
     }
     const float opacity = total / max(coverage, 0.5);
     return float4(0, 0, 0, opacity);
+}
+
+// Three adjacent pixels of the same body give a reliable leader target.
+// Only the rightmost interior and boundary of each run can win. This avoids
+// contending on a single atomic for every pixel of a large face.
+kernel void presentationAnchors(texture2d<float, access::read> owners [[texture(0)]],
+                                device atomic_uint *winners [[buffer(0)]],
+                                constant uint &count [[buffer(1)]],
+                                uint2 p [[thread_position_in_grid]]) {
+    const float2 owner = owners.read(p).rg;
+    const uint2 channels = uint2(round(owner * 255.0f));
+    const uint id = channels.x + (channels.y << 8);
+    if (!id || id > count) return;
+    const uint width = owners.get_width();
+    const bool right = p.x + 1 < width && all(owners.read(p + uint2(1, 0)).rg == owner);
+    if (right && p.x + 2 < width && all(owners.read(p + uint2(2, 0)).rg == owner)) return;
+    const bool inside = right && p.x > 0 && all(owners.read(p - uint2(1, 0)).rg == owner);
+    // 4096 px maximum. Prefer interiors, larger x, smaller distance to
+    // center, then the earlier scanline. Bit 25 distinguishes (0,0) from nil.
+    const int dy = int(p.y) - int(owners.get_height() / 2);
+    const uint rank = 2u * abs(dy) - uint(dy < 0);
+    const uint key = (1u << 25) | (uint(inside) << 24) | (p.x << 12) | (4095u - rank);
+    atomic_fetch_max_explicit(&winners[id - 1], key, memory_order_relaxed);
 }

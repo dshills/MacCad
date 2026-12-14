@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Faster assembly rendering · local preview
+
+Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/README.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).
+
 ## Sheet nesting · local preview
 
 [Fit seven Grus trays](../Examples/README.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).

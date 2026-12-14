@@ -173,6 +173,7 @@
 		DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610600000000000003 /* ShaftProfileTests.swift */; };
 		04A211130104801C42738277 /* SheetMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087506C1070FF30A7364FF72 /* SheetMetalTests.swift */; };
 		F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605D43CD76C647898A068C54 /* SheetNestTests.swift */; };
+		503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112B635824414770B5C70DA5 /* AssemblyGPU.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
 		F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000005 /* AdvancedThreadTests.swift */; };
@@ -561,6 +562,7 @@
 		DE17A1610600000000000003 /* ShaftProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaftProfileTests.swift; sourceTree = "<group>"; };
 		087506C1070FF30A7364FF72 /* SheetMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetalTests.swift; sourceTree = "<group>"; };
 		605D43CD76C647898A068C54 /* SheetNestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNestTests.swift; sourceTree = "<group>"; };
+		112B635824414770B5C70DA5 /* AssemblyGPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyGPU.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000005 /* AdvancedThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedThreadTests.swift; sourceTree = "<group>"; };
@@ -732,6 +734,7 @@
 				DE17A1610600000000000003 /* ShaftProfileTests.swift */,
 				087506C1070FF30A7364FF72 /* SheetMetalTests.swift */,
 				605D43CD76C647898A068C54 /* SheetNestTests.swift */,
+				112B635824414770B5C70DA5 /* AssemblyGPU.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
 				F457E5010000000000000005 /* AdvancedThreadTests.swift */,
@@ -1537,6 +1540,7 @@
 				DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */,
 				04A211130104801C42738277 /* SheetMetalTests.swift in Sources */,
 				F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */,
+				503BBDE7C7324F0CB5BDBBE1 /* AssemblyGPU.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
 				F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */,

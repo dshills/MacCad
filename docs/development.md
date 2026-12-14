@@ -55,6 +55,39 @@ See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-tes
 
 ## Assembly viewport performance
 
+### Benchmark Metal rendering
+
+The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) and [Aurelia chronograph](../Examples/README.md#218-aurelia-chronograph). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.
+
+```sh
+Scripts/build-occt.sh --ensure
+TEST_RUNNER_MACCAD_GPU_REPORT="$PWD/.build/assembly-gpu.json" MACCAD_BACKGROUND_TESTS=1 \
+  python3 Scripts/with-maccad-scratch.py xcodebuild test \
+  -project MacCad.xcodeproj -scheme MacCad -configuration Release \
+  -destination platform=macOS,arch=arm64 -derivedDataPath "$PWD/.build/DerivedData-Background" \
+  ENABLE_TESTABILITY=YES SWIFT_COMPILATION_MODE=incremental CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO \
+  -only-testing:MacCadTests/AssemblyGPU
+```
+
+Each run warms up twice per view and records eleven completed captures in milliseconds. Compare medians across runs on the same Mac. The timer includes image creation through GPU completion and the handoff to Core Graphics. Model opening, initial mesh upload, image hashing, PDF layout and file encoding are outside the interval.
+
+- **Presentation** renders a 2200 × 2200 isometric view and finds visible leader targets. The GPU ranks interior pixels ahead of silhouette edges and sends back one 32-bit value per body. The CPU scan provides the reference result.
+- **Shaded** orbits the full-detail assembly at 1920 × 1080. **Studio** rotates all parts together under Gallery lights with ground shadows at the same resolution. These controlled motions isolate rendering from the joint solver.
+- **Verification** compares image hashes in Presentation, Shaded and Studio order. The first hash includes the projected leader coordinates. Check `gpuAnchors` and `batchFrames` for use of the accelerated paths.
+
+For assemblies with at least 64 visible bodies, Metal can pack opaque geometry into a surface draw and a feature-edge draw. The packed copy has a 24 MiB budget. Face selections, culled views, transparency, decals, ray tracing and reduced navigation meshes can use the individual draws. Captures with suitable row alignment share their Metal buffer with Core Graphics.
+
+On December 14, 2026, a 20-core GPU M4 Pro produced these median capture times. Each cell compares 33 timed samples on the original renderer at `afb92f6` with 33 on the accelerated renderer, across three optimized runs per build. Both used the same full-detail meshes, camera sequence and neutral material settings.
+
+| Model | Shaded orbit | Studio rotation | Presentation with leaders |
+| --- | ---: | ---: | ---: |
+| Monarch, 567 visible bodies | 2.67 → 1.40 ms | 3.18 → 2.13 ms | 18.67 → 10.51 ms |
+| Aurelia, 389 visible bodies | 2.53 → 1.17 ms | 2.83 → 1.29 ms | 17.16 → 6.48 ms |
+
+The final frame hashes matched for every view and run, including 416 visible leader positions on Monarch and 376 on Aurelia. These measurements cover warm offscreen rendering. Interactive frame rates also depend on the display, event handling, scene updates and any active simulation.
+
+### Opening, navigation and selection
+
 To measure the cost of opening repeated parts, make ten XY layers at 10 mm intervals. On each layer, extrude a Ø6 mm circle by 4 mm and pattern it into a 10 × 10 grid at 10 mm pitch. Use a running background MCP host per build. Warm each host by opening and closing the saved package once. Alternate five opens per build, timing each `maccad_open_document` request through its response. Verify 1,000 bodies and close the document outside the timed interval.
 
 On an M4 Pro with 64 GB of memory, median warm Debug open time for this fixture went from 1.649 s to 0.453 s with mesh reuse for translated copies. This measures a repeated cylinder pattern. The [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) exercises a different mix of solids, placements and finishes.
