@@ -94,7 +94,7 @@ def check(client, scratch):
             "maccad_export_library_pack", "maccad_preview_library_import", "maccad_apply_library_import",
             "maccad_cancel_library_import",
             "maccad_parts_list", "maccad_export_parts_list_csv",
-            "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
+            "maccad_assembly_drawing", "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_get_draft_walls", "maccad_draft_faces",
             "maccad_sweep", "maccad_spur_gear", "maccad_gear_rack", "maccad_helical_coil",
             "maccad_align_body",
@@ -5774,6 +5774,19 @@ def check_exploded_view(client, scratch):
     model = client.call("apply_plan", document=doc, planId=plan["planId"])
     rev = model["revision"]
     cover = ready["results"][-1]["bodyID"]
+    def drawing(action, **kwargs):
+        return client.call("assembly_drawing", document=doc, action=action, **kwargs)
+
+    assert not drawing("status")["saved"]
+    drawing("save", revision=rev, layout={"offsets": {"width": 12}}, error=True)
+    layout = drawing("save", revision=rev, layout={"number": "GA-101", "axis": "y", "offsets": {"width": -2}})
+    pdf = scratch / "Assembled.pdf"
+    drawing("export", revision=rev, path=str(pdf), error=True)
+    assert not pdf.exists()
+    package = drawing("export", revision=layout["revision"], path=str(pdf))
+    assert package["sheets"] == 3 and cover in package["cutBodyIDs"] and pdf.read_bytes().startswith(b"%PDF")
+    assert drawing("status")["layout"]["number"] == "GA-101"
+    rev = drawing("clear", revision=layout["revision"])["revision"]
     group = dict(name="Cover", bodyIDs=[cover], direction=[0, 0, 5], distanceMM=12)
     for invalid in [[group, group], [dict(group, direction=[0, 0, 0])], [dict(group, bodyIDs=[str(uuid4())])]]:
         view("preview", revision=rev, groups=invalid, error=True)

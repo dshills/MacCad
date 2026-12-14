@@ -280,6 +280,67 @@ public struct ShopDrawingPocketDimension: Codable, Equatable, Identifiable, Send
     }
 }
 
+/// Paper settings only. The drawing always measures the current assembled solids.
+public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
+    public struct Revision: Codable, Equatable, Sendable {
+        public var code = ""
+        public var date = ""
+        public var author = ""
+        public var change = ""
+        public init() {}
+    }
+
+    public enum Dimension: String, CaseIterable, Codable, Sendable {
+        case width, depth, height, positionX, positionY, detailWidth, detailHeight
+    }
+
+    public var title = ""
+    public var organization = ""
+    public var number = ""
+    public var drawnBy = ""
+    public var checkedBy = ""
+    public var revisions: [Revision] = []
+    public var axis: ShopDrawingSettings.SectionAxis = .y
+    public var fraction: Double = 0.5
+    public var detailBodyID: CADID?
+    /// Signed offsets from the default dimension lane, in paper mm.
+    public var offsets: [String: Double] = [:]
+    public init() {}
+
+    public func validate() throws {
+        guard (0...1).contains(fraction) else { throw SketchError.invalid("Section position must be between 0 and 100%.") }
+        for (key, value) in offsets {
+            guard Dimension(rawValue: key) != nil, (-6...6).contains(value) else {
+                throw SketchError.invalid("Dimension offsets must use a drawing dimension and stay within ±6 mm.")
+            }
+        }
+        func field(_ name: String, _ text: String, _ limit: Int, required: Bool = false) throws {
+            if required && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw SketchError.invalid("Enter \(name) for each revision.")
+            }
+            guard text.unicodeScalars.count <= limit, text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else {
+                throw SketchError.invalid("Use one line of up to \(limit) characters for \(name).")
+            }
+        }
+        try field("title", title, 48)
+        try field("organization", organization, 40)
+        try field("drawing number", number, 24)
+        try field("drawn by", drawnBy, 24)
+        try field("checked by", checkedBy, 24)
+        guard revisions.count <= 100 else { throw SketchError.invalid("Use up to 100 drawing revisions.") }
+        var codes = Set<String>()
+        for row in revisions {
+            try field("a code", row.code, 8, required: true)
+            try field("a date", row.date, 16, required: true)
+            try field("an author", row.author, 24, required: true)
+            try field("a description", row.change, 84, required: true)
+            guard codes.insert(row.code.trimmingCharacters(in: .whitespaces).uppercased()).inserted else {
+                throw SketchError.invalid("Use a unique code for each drawing revision.")
+            }
+        }
+    }
+}
+
 public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public enum SectionAxis: String, Codable, CaseIterable, Sendable {
         case x, y, z
@@ -897,6 +958,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var sketchVisibility: [String: Bool]
     public var payloads: [PayloadRecord]
     public var writtenWithOCCT: String
+    public internal(set) var assemblyDrawing: AssemblyDrawingSettings?
     private var drawingLayouts: [ShopDrawingSettings]?
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
     private var cameraViews: [SavedCameraView]?
@@ -916,6 +978,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, documentId, revision, displayLengthUnit, features, parameters
         case bodies, sketchVisibility, payloads, writtenWithOCCT
+        case assemblyDrawing
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
         case motorDrive
@@ -1046,7 +1109,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings", "motorDrive", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "explodedView", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -1063,6 +1126,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedComponents = components?.isEmpty == false ? components : nil
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
         writtenWithOCCT = try object.get("writtenWithOCCT")
+        assemblyDrawing = try object.getPresent("assemblyDrawing")
+        try assemblyDrawing?.validate()
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
         drawingLayouts = drawings?.isEmpty == false ? drawings : nil
         let views: [SavedCameraView]? = try object.getPresent("savedCameraViews")

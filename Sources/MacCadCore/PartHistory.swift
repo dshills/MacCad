@@ -1131,6 +1131,18 @@ public final class PartHistory {
         advance(to: candidate.result)
     }
 
+    public func saveAssemblyDrawing(_ layout: AssemblyDrawingSettings?) throws -> Bool {
+        try layout?.validate()
+        if let id = layout?.detailBodyID, !current.visibleAssembledBodies.contains(where: { $0.id == id }) {
+            throw SketchError.invalid("Show the detail component or choose another body.")
+        }
+        guard current.package.manifest.assemblyDrawing != layout else { return false }
+        var result = current
+        result.setAssemblyDrawing(layout)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func saveShopDrawing(_ settings: ShopDrawingSettings) throws -> Bool {
         guard current.active[settings.bodyID] != nil else {
             throw SketchError.invalid("This drawing's body is unavailable.")

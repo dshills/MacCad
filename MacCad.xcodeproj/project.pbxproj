@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		76A930DA7A314DACB5669C8A /* AssemblyDrawingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35EABC7868564F42829275C8 /* AssemblyDrawingTests.swift */; };
 		18217578E617E0B7C03D9444 /* InlineSolidDimensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */; };
 		32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */; };
 		DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */; };
@@ -98,6 +99,8 @@
 		7EFFDF645BFC0FE8EC432C7A /* ExportOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E024B5411C465E0871F4431D /* ExportOptionsView.swift */; };
 		80A573A68CDBFA3C113C2DB4 /* DocumentParametersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */; };
 		35B87FFB591C4852962E2041 /* ExplodedViewEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */; };
+		8B3006011ED7417B8702A563 /* AssemblyDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51C0A5C1264A4B71AD14A7F2 /* AssemblyDrawing.swift */; };
+		5864BE93834E41F295FEA753 /* AssemblyDrawingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6FCD18E23154FFBA066B4CD /* AssemblyDrawingPanel.swift */; };
 		35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */; };
 		35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */; };
 		51A74C170000000000000282 /* RepeatArrangement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000281 /* RepeatArrangement.swift */; };
@@ -339,6 +342,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		35EABC7868564F42829275C8 /* AssemblyDrawingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyDrawingTests.swift; sourceTree = "<group>"; };
 		E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineSolidDimensionTests.swift; sourceTree = "<group>"; };
 		87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRelationPreviewTests.swift; sourceTree = "<group>"; };
 		98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangleResizeTests.swift; sourceTree = "<group>"; };
@@ -422,6 +426,8 @@
 		6C8DA4BA84794FD6CB77D371 /* Modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modeling.cpp; sourceTree = "<group>"; };
 		6D1DB3408512E6B3F4857BD9 /* DocumentParametersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentParametersView.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2042 /* ExplodedViewEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedViewEditor.swift; sourceTree = "<group>"; };
+		51C0A5C1264A4B71AD14A7F2 /* AssemblyDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyDrawing.swift; sourceTree = "<group>"; };
+		B6FCD18E23154FFBA066B4CD /* AssemblyDrawingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyDrawingPanel.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedAssemblyDrawing.swift; sourceTree = "<group>"; };
 		35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplodedAssemblyPresentation.swift; sourceTree = "<group>"; };
 		51A74C170000000000000281 /* RepeatArrangement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepeatArrangement.swift; sourceTree = "<group>"; };
@@ -697,6 +703,7 @@
 				C0F160010000000000000007 /* ModelConfigurationTests.swift */,
 				57A100010000000000000005 /* ConfigurationSTLArchiveTests.swift */,
 				57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */,
+				35EABC7868564F42829275C8 /* AssemblyDrawingTests.swift */,
 				E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */,
 				87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */,
 				98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */,
@@ -906,6 +913,8 @@
 				505918B2DC95F3C9BC04A945 /* InlineSolidDimension.swift */,
 				DC98278F75B84C97B4709C68 /* DirectModeling.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
+				51C0A5C1264A4B71AD14A7F2 /* AssemblyDrawing.swift */,
+				B6FCD18E23154FFBA066B4CD /* AssemblyDrawingPanel.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
 				51A74C170000000000000281 /* RepeatArrangement.swift */,
@@ -1313,6 +1322,8 @@
 				AD58994C39B329B54AE58A28 /* InlineSolidDimension.swift in Sources */,
 				1BC2A0160997478EB632CF37 /* DirectModeling.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
+				8B3006011ED7417B8702A563 /* AssemblyDrawing.swift in Sources */,
+				5864BE93834E41F295FEA753 /* AssemblyDrawingPanel.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
 				51A74C170000000000000282 /* RepeatArrangement.swift in Sources */,
@@ -1471,6 +1482,7 @@
 				C0F160010000000000000008 /* ModelConfigurationTests.swift in Sources */,
 				57A100010000000000000006 /* ConfigurationSTLArchiveTests.swift in Sources */,
 				57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */,
+				76A930DA7A314DACB5669C8A /* AssemblyDrawingTests.swift in Sources */,
 				18217578E617E0B7C03D9444 /* InlineSolidDimensionTests.swift in Sources */,
 				32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */,
 				DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */,

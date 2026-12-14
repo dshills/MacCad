@@ -48,7 +48,7 @@ Take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or
 
 **Check the fit before you cut.** [Drive a screw lift](Examples/README.md#try-the-meridian-screw-lift), [find a tight spot between positions](docs/whats-new.md#catch-a-tight-spot-between-sampled-positions), or [compare two configurations](docs/whats-new.md#compare-two-versions-of-a-part).
 
-**Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. See the [Cyclone exploded assembly PDF](Examples/drawings/cyclone-presentation.pdf).
+**Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. Look inside [Riverton’s 228-part spindle](Examples/drawings/199-riverton-assembly.pdf) or see [Cyclone exploded](Examples/drawings/cyclone-presentation.pdf).
 
 ## AI automation with MCP
 
@@ -70,5 +70,5 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 | <a name="build-an-editable-bracket"></a>Start | [First part](docs/getting-started.md) · [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Example gallery](Examples/README.md) |
 | Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
 | <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
-| Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) |
+| Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Assembly drawings](docs/shop-drawings.md#draw-an-assembly) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |

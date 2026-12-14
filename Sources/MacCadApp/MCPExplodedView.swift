@@ -11,7 +11,17 @@ extension MacCadMCP {
             "direction": ["type": "array", "items": number, "minItems": 3, "maxItems": 3],
             "distanceMM": ["type": "number", "minimum": 0, "maximum": ExplodedViewLayout.Group.distanceRange.upperBound]
         ], requiring: ["name", "bodyIDs", "direction", "distanceMM"])
+        let issue = modelingObject(["code": string, "date": string, "author": string, "change": string],
+                                   requiring: ["code", "date", "author", "change"])
+        let offsets = modelingObject(Dictionary(uniqueKeysWithValues: AssemblyDrawingSettings.Dimension.allCases.map { ($0.rawValue, number) }), requiring: [])
+        let layout = modelingObject(["axis": choice(["x", "y", "z"]), "fraction": number, "detailBodyID": string,
+                                     "title": string, "organization": string, "number": string, "drawnBy": string,
+                                     "checkedBy": string, "offsets": offsets, "revisions": ["type": "array", "items": issue]],
+                                    requiring: [])
         return [
+            tool("assembly_drawing", "Get status, save a replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. Save requires layout. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. Export uses the saved or default layout and needs an absolute PDF path.",
+                 ["action": choice(["status", "save", "clear", "export"]), "revision": integer, "layout": layout,
+                  "path": string, "overwrite": boolean], requiring: ["action"]),
             tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
                  ["action": choice(["status", "show", "play", "pause", "model", "preview", "apply", "cancel"]), "revision": integer,
                   "fraction": ["type": "number", "minimum": 0, "maximum": 1] as Object,
@@ -109,6 +119,78 @@ extension MacCadMCP {
                     "offsetMM": vector(offset), "minimumMM": vector(body.scene.properties.minimum + offset),
                     "maximumMM": vector(body.scene.properties.maximum + offset)]
         }
+        return result
+    }
+
+    func assemblyDrawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument
+        let part = doc.part
+        let manifest = part.package.manifest
+        let action: String = try args.required("action")
+        guard ["status", "clear", "save", "export"].contains(action),
+              (args.values["layout"] != nil) == (action == "save"),
+              (args.values["path"] != nil) == (action == "export"),
+              action == "export" || args.values["overwrite"] == nil else {
+            throw MCPFailure("Supply a layout only for save and a path only for export.")
+        }
+        let revision: UInt64? = try args.optional("revision")
+        guard revision == manifest.revision || (revision == nil && action == "status") else {
+            throw MCPFailure("Supply the current model revision.")
+        }
+        guard action == "status" || (doc.canShowAssemblyDrawing && !doc.saving) else {
+            throw MCPFailure("Finish editing and show the assembled components.")
+        }
+        var result: Object = [:]
+        if action == "clear" {
+            guard doc.saveAssemblyDrawing(nil) else { throw MCPFailure(doc.error ?? "Could not clear layout.") }
+        } else if action == "save" || action == "export" {
+            var selected = manifest.assemblyDrawing ?? AssemblyDrawingSettings()
+            if action == "save" {
+                let input = Arguments(values: try args.object("layout"))
+                selected = AssemblyDrawingSettings()
+                selected.axis = try input.choice("axis", as: ShopDrawingSettings.SectionAxis.self) ?? .y
+                selected.fraction = try input.optional("fraction") ?? 0.5
+                selected.detailBodyID = try input.optional("detailBodyID")
+                selected.title = try input.optional("title") ?? ""
+                selected.organization = try input.optional("organization") ?? ""
+                selected.number = try input.optional("number") ?? ""
+                selected.drawnBy = try input.optional("drawnBy") ?? ""
+                selected.checkedBy = try input.optional("checkedBy") ?? ""
+                selected.offsets = try input.optional("offsets") ?? [:]
+                selected.revisions = try input.optional("revisions") ?? []
+            }
+            let settings = selected
+            let title = doc.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
+            try await withModelExportTicket(in: window) { ticket in
+                let drawing = try await AssemblyDrawing.prepare(for: part, geometry: doc.geometry, settings: settings)
+                try ticket.validate()
+                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(settings, title: title) }
+                try ticket.validate()
+                guard let pages = PDFDocument(data: pdf.data), pages.pageCount > 0 else { throw MCPFailure("Cannot open the drawing.") }
+                result["sheets"] = pages.pageCount
+                result["cutPositionMM"] = drawing.cutPosition
+                result["cutBodyIDs"] = drawing.items.filter { $0.cut != nil }.map { $0.id.description }
+                if action == "export" {
+                    let url = try args.path(extensions: ["pdf"])
+                    let overwrite = try args.optional("overwrite") ?? false
+                    try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                        try pdf.data.write(to: staged)
+                    }
+                    result["path"] = url.path
+                }
+            }
+            if action == "save" {
+                guard doc.canShowAssemblyDrawing, doc.part.evaluationID == part.evaluationID,
+                      doc.part.package.manifest.revision == revision, doc.saveAssemblyDrawing(settings) else {
+                    throw MCPFailure(doc.error ?? "Refresh the model before applying the layout.")
+                }
+            }
+        }
+        let current = doc.part.package.manifest
+        result["revision"] = current.revision
+        result["saved"] = current.assemblyDrawing != nil
+        let data = try JSONEncoder().encode(current.assemblyDrawing ?? AssemblyDrawingSettings())
+        result["layout"] = try JSONSerialization.jsonObject(with: data)
         return result
     }
 

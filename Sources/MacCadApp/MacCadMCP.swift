@@ -531,6 +531,7 @@ struct MacCadMCP {
         case "maccad_motor": return try await motor(args, in: doc)
         case "maccad_export_animation": return try await exportAnimation(args, in: window)
         case "maccad_exploded_view": return try explodedView(args, in: doc)
+        case "maccad_assembly_drawing": return try await assemblyDrawing(args, in: window)
         case "maccad_export_exploded_pdf": return try await exportExplodedPDF(args, in: window)
         case "maccad_save_library_part":
             try requireRevision(args, in: doc)

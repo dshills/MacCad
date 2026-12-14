@@ -12823,6 +12823,24 @@ final class SceneDocument: ObservableObject {
         error = nil
     }
 
+    var canShowAssemblyDrawing: Bool { !part.bodies.isEmpty && !fileFinalizing && !isWorking && !editing }
+
+    func saveAssemblyDrawing(_ settings: AssemblyDrawingSettings?) -> Bool {
+        guard !editing, !saving else {
+            error = "Finish the current operation before saving the assembly drawing."
+            return false
+        }
+        do {
+            let changed = try history.saveAssemblyDrawing(settings)
+            error = nil
+            if changed { refresh() }
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
     func saveShopDrawing(_ settings: ShopDrawingSettings) -> Bool {
         guard !editing, !saving else {
             error = "Finish the current operation before saving the shop drawing."

@@ -541,6 +541,7 @@ struct WorkspaceView: View {
     let openSTEP: () -> Void
     let exportToFile: (SceneDocument.ExchangeSaveJob) -> Void
     let openShopDrawing: () -> Void
+    var openAssemblyDrawing: () -> Void = {}
     let openExplodedDrawing: () -> Void
     let openPartsList: () -> Void
     let openModelingWorkflows: () -> Void
@@ -1023,6 +1024,7 @@ struct WorkspaceView: View {
                 .disabled(!studio && !document.canSwitchStudio)
             Menu {
                 Button("Shop Drawing…", action: openShopDrawing).disabled(!document.canShowShopDrawing)
+                Button("Assembly Drawing…", action: openAssemblyDrawing).disabled(!document.canShowAssemblyDrawing)
                 Button("Exploded Assembly Drawing…", action: openExplodedDrawing).disabled(!document.canShowExplodedDrawing)
                 Button("Parts List…", action: openPartsList).disabled(!document.canShowPartsList)
             } label: { modeLabel("Drawing", "doc.richtext", false) }
@@ -1210,6 +1212,7 @@ struct WorkspaceView: View {
             }
             Section("Drawings") {
                 Button("Shop Drawing…", action: openShopDrawing).disabled(!document.canShowShopDrawing)
+                Button("Assembly Drawing…", action: openAssemblyDrawing).disabled(!document.canShowAssemblyDrawing)
                 Button("Exploded Assembly Drawing…", action: openExplodedDrawing).disabled(!document.canShowExplodedDrawing)
             }
         } label: {

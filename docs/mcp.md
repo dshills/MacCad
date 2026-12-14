@@ -2441,6 +2441,16 @@ Only the latest successful pack preview is available. Apply uses the reviewed co
 
 If a listing reports damage, export the readable copies first. To remove one damaged row, use `maccad_remove_damaged_library_part` with its latest `id` as `damagedID` and its exact `label` as `confirmLabel`. List again after each change. **Reset permanently deletes all copies, including readable ones.** Only a library needing recovery offers a `recoveryID`. The last-resort `maccad_reset_library` call requires that current ID and `confirmDeleteAll: true`.
 
+### Export a dimensioned assembly
+
+Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Call `maccad_assembly_drawing` with its `document` and `action` set to `status`. The result includes the current `revision`, whether a layout is `saved` and the complete `layout`.
+
+1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"B","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID`.
+2. Send `action` set to `save` with the complete replacement `layout` and current `revision`. Check `sheets`, `cutPositionMM` and `cutBodyIDs` in the result. Use `maccad_save_document` to persist the changed model.
+3. Send `action` set to `export` with the new `revision` and an absolute `.pdf` path in `path`. Existing files require `overwrite` set to `true`. The PDF uses the saved [assembly layout](shop-drawings.md#draw-an-assembly) or the defaults when the model has none.
+
+For a new layout, `axis` is the section normal (`x`, `y` or `z`) and `fraction` runs from 0 to 1 across the visible bodies. Defaults are `y` and 0.5. Omit `detailBodyID` to leave out Detail B. The optional title fields are `title`, `organization`, `number`, `drawnBy` and `checkedBy`. Each of `width`, `height`, `depth`, `positionX`, `positionY`, `detailWidth` and `detailHeight` in `offsets` accepts −6 to +6 paper mm. Send `clear` with the current revision to remove the saved layout.
+
 ### Edit an exploded layout and export a PDF
 
 Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-exploded-assembly). Use `maccad_exploded_view` with the open `document` and the following actions.

@@ -2522,6 +2522,8 @@ Open a copy and recall **Fins**. In **Model → Parameters…**, set `slope` to 
 
 [![Riverton cutaway with a stepped spindle nose, tapered rollers and a cobalt blue finned housing](screenshots/199-riverton.png)](screenshots/199-riverton.png)
 
+[Inspect the 16-sheet assembly PDF](drawings/199-riverton-assembly.pdf). In [Assembly Drawing](../docs/shop-drawings.md#draw-an-assembly), compare the 75 cut components on sheet 2 with the 8:1 bearing detail on sheet 3. Switch **Detail B** from **Front A roller 05** to **Front A roller 13**. The highlight moves below the spindle axis and the vertical center dimension changes from **134.694** to **43.106 mm**.
+
 Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Saved Views → Bearing train**, look at the two rows nearest the nose. Their rollers taper in opposite directions. A third row sits behind the brass index wheel. All 46 rollers are separate solids.
 
 | Bearing train | Drive end |
@@ -2728,10 +2730,14 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
-[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints)
+[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Five-sheet assembly PDF](drawings/217-capella-assembly.pdf)
 
 | [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
 | --- | --- |
 | ![Capella carrier with a steel spindle, brass sleeve and two socket screws](screenshots/217-capella.png) | ![The gold index ring lifted clear of the blue carrier](screenshots/217-capella-raised.png) |
+
+[![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.png)](drawings/217-capella-assembly.pdf)
+
+Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. After applying the 2 mm lift described below, the register on sheet 4 should show the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
 
 Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).

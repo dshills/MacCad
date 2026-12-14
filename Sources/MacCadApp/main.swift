@@ -142,13 +142,14 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var checkingClose = false
     private let drawingBodyRequests = PassthroughSubject<ShopDrawingPanel.BodyRequest, Never>()
     private(set) var drawingPanel: NSPanel?
+    private var assemblyDrawingPanel: NSPanel?
     private var explodedDrawingPanel: NSPanel?
     private var partsListPanel: NSPanel?
     private var modelingWorkflowsPanel: NSPanel?
     private(set) var dependencyInspectorPanel: NSPanel?
     private(set) var dependencyBrowser: DependencyInspectorBrowser?
     var activeDocumentPanel: NSPanel? {
-        [drawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel, dependencyInspectorPanel]
+        [drawingPanel, assemblyDrawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel, dependencyInspectorPanel]
             .compactMap { $0 }.first { $0 === NSApp.keyWindow }
     }
 
@@ -186,6 +187,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.contentViewController = NSHostingController(rootView:
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
+                          openAssemblyDrawing: { [weak self] in self?.showAssemblyDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openPartsList: { [weak self] in self?.showPartsList() }, openModelingWorkflows: openModelingWorkflows,
                           chooseImageExport: { [weak self] in self?.chooseImageExport($0) },
@@ -338,6 +340,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow {
             if closing === drawingPanel { drawingPanel = nil; return }
+            if closing === assemblyDrawingPanel { assemblyDrawingPanel = nil; return }
             if closing === explodedDrawingPanel { explodedDrawingPanel = nil; return }
             if closing === partsListPanel { partsListPanel = nil; return }
             if closing === modelingWorkflowsPanel { modelingWorkflowsPanel = nil; return }
@@ -346,6 +349,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             }
         }
         drawingPanel?.close()
+        assemblyDrawingPanel?.close()
         explodedDrawingPanel?.close()
         partsListPanel?.close()
         modelingWorkflowsPanel?.close()
@@ -383,6 +387,15 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                                                                initialRequest: request,
                                                                openPartsList: { [weak self] in self?.showPartsList() }))
         drawingPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func showAssemblyDrawing() {
+        guard sceneDocument.canShowAssemblyDrawing else { return }
+        if let assemblyDrawingPanel { assemblyDrawingPanel.makeKeyAndOrderFront(nil); return }
+        let panel = makeDrawingPanel(title: "Assembly Drawing", content: AssemblyDrawingPanel(document: sceneDocument),
+                                     preferredSize: NSSize(width: 1380, height: 880), minimumSize: NSSize(width: 900, height: 600))
+        assemblyDrawingPanel = panel
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -470,7 +483,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === drawingPanel || sender === explodedDrawingPanel || sender === partsListPanel
+        if sender === drawingPanel || sender === assemblyDrawingPanel || sender === explodedDrawingPanel || sender === partsListPanel
             || sender === modelingWorkflowsPanel || sender === dependencyInspectorPanel {
             return sender.attachedSheet == nil
         }
@@ -1194,6 +1207,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func exportStudioPNG() { current?.chooseImageExport(.studio) }
     @objc private func toggleStudio() { current?.sceneDocument.toggleStudio() }
     @objc private func showShopDrawing() { current?.showShopDrawing() }
+    @objc private func showAssemblyDrawing() { current?.showAssemblyDrawing() }
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func showPartsList() { current?.showPartsList() }
     @objc private func showSavedCameraViews() {
@@ -1364,6 +1378,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = doc?.showsStudio == true ? "Switch to Model" : "Photo Studio"
             return doc?.showsStudio == true || doc?.canSwitchStudio == true
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
+        case #selector(showAssemblyDrawing): return doc?.canShowAssemblyDrawing == true
         case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
         case #selector(showPartsList): return doc?.canShowPartsList == true
         case #selector(showSavedCameraViews): return doc?.canManageSavedCameraViews == true
@@ -1468,7 +1483,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),
                   ("Export Studio PNG…", #selector(exportStudioPNG), ""),
                   ("Export Animation…", #selector(exportMotionMovie), ""),
-                  ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
+                  ("Shop Drawing…", #selector(showShopDrawing), ""), ("Assembly Drawing…", #selector(showAssemblyDrawing), ""),
+                  ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
                   ("Parts List…", #selector(showPartsList), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: file)
 

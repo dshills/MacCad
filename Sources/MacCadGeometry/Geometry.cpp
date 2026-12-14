@@ -2667,26 +2667,35 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             }
         }
     }
-    const double deflection = std::max(0.005, diagonal * 0.00005);
-    BRepMesh_IncrementalMesh mesh(input, deflection, false, 0.18);
-    if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
-    // Assembly projections share a single occlusion pass across all placed bodies.
-    // Give that pass a larger bounded mesh without reducing drawing resolution.
-    size_t remainingTriangles = assembly ? 300000 : 150000;
-    for (const auto &item : mapShapes(input, TopAbs_FACE)) {
-        TopLoc_Location location;
-        const auto &triangulation = BRep_Tool::Triangulation(TopoDS::Face(item), location);
-        if (triangulation.IsNull() || triangulation->NbTriangles() <= 0) {
-            return status(MCG_INVALID_SHAPE, "A face has no drawing triangulation.");
-        }
-        const auto count = static_cast<size_t>(triangulation->NbTriangles());
-        if (count > remainingTriangles) {
-            if (assembly) {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "The assembly drawing mesh is too detailed. Hide some bodies or simplify their geometry.");
+    // Keep a bounded occlusion pass even for assemblies with many small curved
+    // parts. Retry only their private drawing mesh at a coarser angular tolerance.
+    // Neither model dimensions nor the kernel's section surfaces use this mesh.
+    double deflection = std::max(0.005, diagonal * 0.00005);
+    double angle = 0.18;
+    const auto faces = mapShapes(input, TopAbs_FACE);
+    for (int attempt = 0; ; ++attempt) {
+        BRepMesh_IncrementalMesh mesh(input, deflection, false, angle);
+        if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
+        size_t remainingTriangles = assembly ? 300000 : 150000;
+        bool fits = true;
+        for (const auto &item : faces) {
+            TopLoc_Location location;
+            const auto &triangulation = BRep_Tool::Triangulation(TopoDS::Face(item), location);
+            if (triangulation.IsNull() || triangulation->NbTriangles() <= 0) {
+                return status(MCG_INVALID_SHAPE, "A face has no drawing triangulation.");
             }
-            return drawingDetailLimit();
+            const auto count = static_cast<size_t>(triangulation->NbTriangles());
+            if (count > remainingTriangles) { fits = false; break; }
+            remainingTriangles -= count;
         }
-        remainingTriangles -= count;
+        if (fits) { break; }
+        if (!assembly) { return drawingDetailLimit(); }
+        if (attempt == 2) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "The assembly drawing mesh is too detailed. Hide some bodies or simplify their geometry.");
+        }
+        BRepTools::Clean(input);
+        angle *= 1.5;
+        deflection *= 2;
     }
 
     HLRBRep_PolyAlgo algorithm;

@@ -4,7 +4,7 @@
 
 ## Choose an output
 
-In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), finish any active edit, select a body and choose **Drawing → Shop Drawing…** in the title bar. For the whole model, choose **Drawing → Parts List…**. **Exploded Assembly Drawing…** requires a [saved exploded layout](inspection-and-exchange.md#exploded-views). In 0.7.0, use **Views** for drawings and **File → Parts List…** for the list.
+In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), finish any active edit, select a body and choose **Drawing → Shop Drawing…** in the title bar. Use **Drawing → Assembly Drawing…** for a set of assembled sheets or **Drawing → Parts List…** for a parts table. **Exploded Assembly Drawing…** requires a [saved exploded layout](inspection-and-exchange.md#exploded-views). In 0.7.0, use **Views** for drawings and **File → Parts List…** for the list.
 
 | What you need | Where to export it |
 | --- | --- |
@@ -12,8 +12,29 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 | Axial shoulder positions and concentric diameters | [Turning Schedule](#draw-a-turning-schedule) on additional PDF sheets |
 | A full-size sheet-metal outline with optional bend lines | [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal) for DXF or [Blank Layout](solid-modeling.md#inspect-the-blank-layout) for SVG |
 | Bend locations and punch coordinates | [Bend Table](solid-modeling.md#read-a-bend-table) and [Blank Layout](solid-modeling.md#export-punch-coordinates) as separate CSV files |
+| Assembled views, a cut through the stack and an enlarged component | [Assembly Drawing](#draw-an-assembly) as a multi-sheet A3 PDF |
 | Assembly instructions or a presentation sheet | [Exploded assembly drawing](#export-an-exploded-assembly-drawing) as PDF |
 | A drawing, editable model, STEP, STL and parts list for one variant | [Product Configurations → Export Fabrication Package](solid-modeling.md#export-one-configuration-for-fabrication) as a ZIP |
+
+## Draw an assembly
+
+[Open the five-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and follow the east screw through the carrier. The same component appears in the plan, the hatched axial section, the enlarged detail and the component register.
+
+Each model stores one assembly layout. A package includes one principal-plane section and an optional enlarged detail. To issue several cuts, export each setup under a separate file name. **Revert** returns to the layout saved in the document.
+
+1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
+2. On sheet 1, compare the top, front and right views. They share a scale. The isometric view is for orientation. The three automatic dimensions measure the overall width, height and depth in the model’s display units.
+3. Set **Section A–A** to **XZ** and press **Center**. The plane moves along Y from the minimum to the maximum of the visible assembly. The arrows on sheet 1 show the viewing direction. On sheet 2, look for separate hatch patterns where the spindle meets the sleeve. Only material intersecting the plane is shown.
+4. Choose **East screw** for **Detail B**. Sheet 2 locates the center of its bounding box from the left and bottom of the assembly. Sheet 3 enlarges the box marked B. The dimensions measure the full component along the two view axes. Adjacent cut material gives context. If the component is hidden, misses the plane or cannot be enlarged, change the selection or choose **None**.
+5. Under **Dimension placement**, choose a dimension and move the slider to shift its label and dimension line together. Adjust any of the three overall dimensions, the two section positions or the two detail sizes by up to 6 mm in either direction on paper. **Auto** restores the calculated position. The measured value always comes from the model.
+6. Enter the title, organization, drawing number, preparer and checker. Add a revision with **+** and enter its code, date, author and description. The newest entry appears in every title block. The history sheet lists entries oldest first. Model changes update the model revision separately.
+7. Click **Save Layout** and save the model with **⌘S**. In **Model → Assembly Motion…**, set **Index lift** to **2 mm**, preview and apply. Return to sheet 2 to see the gap under the ring. Detail B stays on the screw. Export again with **Export PDF…** to capture the new pose.
+
+The register gives each visible component’s X, Y and Z extents and bounding box center in assembly coordinates. It identifies the bodies cut by A–A. The register and revision history continue onto extra sheets as needed. Save a PDF for each issued revision. The history records the changes you enter and does not archive old geometry.
+
+For a larger example, [inspect Riverton’s front bearing](../Examples/README.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
+
+Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. Projected linework is sampled. On very dense assemblies MacCad can reduce the projection mesh resolution to fit the drawing budget. This leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
 
 ## Update a bolt circle on a saved sheet
 
