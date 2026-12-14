@@ -106,7 +106,7 @@ def check(client, scratch):
             "maccad_measure_section",
             "maccad_get_sketch",
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
-            "maccad_check_clearances",
+            "maccad_check_clearances", "maccad_nest_sheet", "maccad_export_nested_dxf",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern",
             "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_point_pattern", "maccad_list_motions", "maccad_set_motion", "maccad_joint_playback",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
@@ -10497,7 +10497,70 @@ def check_edge_flanges(client, scratch):
     call("close_document")
 
 
+def check_sheet_nest(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "221 Grus Instrument Tray.maccad"
+    path = shutil.copytree(source, scratch / "Grus nesting.maccad")
+    document = client.call("open_document", path=str(path))["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def entities(dxf):
+        lines = iter(dxf.read_text().splitlines())
+        records = []
+        for code, value in zip(lines, lines):
+            if code == "0" and value in ("CIRCLE", "LINE"):
+                records.append({"type": value})
+            elif records and code in ("8", "10", "20", "11", "21", "40"):
+                records[-1][code] = value if code == "8" else float(value)
+        return records
+
+    baseline = call("get_model")["manifest"]
+    ref = dict(featureID=baseline["features"][0]["id"], revision=baseline["revision"])
+    stock = dict(**ref, stockWidthMM=600, stockHeightMM=350, marginMM=10, gapMM=4)
+    assert call("nest_sheet", **stock)["quantity"] == 6
+    stock["allowRotation"] = True
+    layout = call("nest_sheet", **stock)
+    assert layout["quantity"] == 7 and len(layout["placements"]) == 7
+    assert [p["rotationDegrees"] for p in layout["placements"]] == [0] * 3 + [90] * 4
+    flat_plan = call("edit_sheet_metal", **ref, flat=True)
+    preview = wait_for_plan(client, document, flat_plan, "ready")
+    assert math.isclose(layout["blankAreaMM2"], preview["bodies"][0]["volumeMM3"] / 1.6, rel_tol=1e-8)
+    call("cancel_plan", planId=flat_plan["planId"])
+    dxf, flat = scratch / "seven.dxf", scratch / "single.dxf"
+    call("export_flat_dxf", **ref, path=str(flat), includeBends=True)
+    result = call("export_nested_dxf", **stock, path=str(dxf), includeBends=True)
+    assert layout["placements"] == result["placements"]
+    single, nested = entities(flat), entities(dxf)
+    assert len(single) == 81 and len(nested) == 7 * len(single)
+    assert sum(e["8"] == "BEND_UP" for e in nested) == 28
+    assert sum(e["type"] == "CIRCLE" and e["8"] == "CUT" for e in nested) == 399
+    # Compute the stock coordinates independently from the tray dimensions.
+    allowance = math.pi * (2 + 0.42 * 1.6)
+    width, height = 170 + allowance, 120 + allowance
+    for i in range(7):
+        x = 10 + (i * (width + 4) if i < 3 else (i - 3) * (height + 4))
+        y = 10 if i < 3 else 10 + height + 4
+        for j, a in enumerate(single):
+            b = nested[i * len(single) + j]
+            assert a["type"] == b["type"] and a["8"] == b["8"] and a.get("40") == b.get("40")
+            for u, v in [("10", "20"), ("11", "21")]:
+                if u in a:
+                    expected = (x + a[u], y + a[v]) if i < 3 else (x + height - a[v], y + a[u])
+                    assert math.dist(expected, (b[u], b[v])) < 1e-7
+    original = dxf.read_bytes()
+    call("export_nested_dxf", **stock, path=str(dxf), error=True)
+    call("export_nested_dxf", **stock, path=str(dxf), overwrite=True, quantity=8, error=True)
+    call("export_nested_dxf", **dict(stock, revision=ref["revision"]+1), path=str(dxf), overwrite=True, error=True)
+    assert dxf.read_bytes() == original
+    call("export_nested_dxf", **stock, path=str(dxf), quantity=5, overwrite=True)
+    assert [e["8"] for e in entities(dxf)] == ["CUT"] * (5 * 77)
+    assert call("get_model")["manifest"] == baseline
+    call("close_document")
+
+
 def check_sheet_metal(client, scratch):
+    check_sheet_nest(client, scratch)
     check_edge_flanges(client, scratch)
     document = client.call("new_document")["id"]
     sheet = dict(width=30, thickness=2, insideRadius=2,

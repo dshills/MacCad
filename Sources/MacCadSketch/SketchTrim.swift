@@ -2222,3 +2222,11 @@ private extension TrimSpline {
         return false
     }
 }
+
+extension Curve {
+    /// Area inside one closed line/arc contour or a single circle.
+    public static func enclosedArea(_ boundary: [Curve]) -> Double {
+        if boundary.count == 1, case .circle(_, let radius) = boundary[0] { return .pi * radius * radius }
+        return abs(OffsetOutline.signedArea(boundary))
+    }
+}

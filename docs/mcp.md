@@ -3167,6 +3167,23 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Nest and export sheet blanks
+
+Open the original [Grus tray](../Examples/README.md#221-grus-instrument-tray). Call `maccad_nest_sheet` with the document, current `revision`, sheet metal `featureID` and these arguments in millimeters.
+
+```json
+{
+  "stockWidthMM": 600, "stockHeightMM": 350,
+  "marginMM": 10, "gapMM": 4, "allowRotation": true
+}
+```
+
+Expect `quantity` 7, `blankAreaMM2` about 18100.44 and `utilizationPercent` about 60.33. Omit `allowRotation` to keep every blank aligned and fit six. Omit `quantity` to fill up to the returned `limit` of 64, or request an exact count from 1 to 64. An oversized batch fails without exporting a partial layout.
+
+Each entry in `placements` gives its `number`, lower-left envelope corner `originMM` and envelope dimensions `sizeMM`. To place a point from the flat DXF, rotate it about the blank origin by `rotationDegrees` (0 or 90 counterclockwise), then add `translationMM`. Coordinates start at the lower-left corner of the stock.
+
+Call `maccad_export_nested_dxf` with the same arguments and an absolute `.dxf` file `path`. Set `includeBends` to true for bend layers alongside CUT. Both `includeBends` and `overwrite` default to false. The tools use the saved sheet feature before later machining and leave the document unchanged. See [Nest blanks on stock](solid-modeling.md#nest-blanks-on-stock) for layout limits and layer names.
+
 ### Automate edge flanges
 
 Create a simplified [Grus tray](solid-modeling.md#fold-an-instrument-tray) with `maccad_sheet_metal`. Add the current document and revision to these arguments. Each selected edge turns up 90°. Use a single tangent run, no strip bends and numeric millimeters for the flange fields.

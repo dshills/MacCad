@@ -1,5 +1,6 @@
 import Foundation
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 
 extension MacCadMCP {
@@ -35,6 +36,54 @@ extension MacCadMCP {
                     ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
                      "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
                      "flanges": flangeArray, "runBasis": choice(["tangent", "outside"]), "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
+    }
+
+    static func sheetNestTool(export: Bool) -> Tool {
+        var fields: Object = ["featureID": string, "revision": integer, "stockWidthMM": number, "stockHeightMM": number,
+                              "gapMM": number, "marginMM": number, "allowRotation": boolean,
+                              "quantity": ["type": "integer", "minimum": 1, "maximum": SheetNest.limit]]
+        var required = ["featureID", "revision", "stockWidthMM", "stockHeightMM", "gapMM", "marginMM"]
+        if export {
+            fields["path"] = string
+            fields["overwrite"] = boolean
+            fields["includeBends"] = boolean
+            required.append("path")
+        }
+        let action = export ? "Export the nested CUT layer to an absolute .dxf path with optional bend layers."
+                            : "Preview a sheet layout without editing the document."
+        return tool(export ? "export_nested_dxf" : "nest_sheet",
+                    action + " Repeat one developed feature before downstream cuts. Use rectangular spacing on one sheet. Omit quantity to fill up to 64. Rotation defaults off. Origins are lower-left envelope corners in mm. Rotate the blank first, then apply translationMM.",
+                    fields, requiring: required, readOnly: !export)
+    }
+
+    func sheetNest(_ args: Arguments, in window: DocumentWindow, export: Bool) async throws -> Object {
+        let part = window.sceneDocument.part
+        let sheet = try savedSheet(args, in: part)
+        let plan = try SheetNest(sheet: sheet, stock: Point2(args.required("stockWidthMM"), args.required("stockHeightMM")),
+                                 margin: args.required("marginMM"), gap: args.required("gapMM"),
+                                 allowRotation: args.optional("allowRotation") ?? false, quantity: args.optional("quantity"))
+        let rows: [Object] = plan.placements.enumerated().map { index, item in
+            ["number": index + 1, "originMM": [item.origin.x, item.origin.y], "sizeMM": [item.size.x, item.size.y],
+             "rotationDegrees": item.quarterTurn ? 90 : 0, "translationMM": [item.offset.x, item.offset.y]]
+        }
+        var result: Object = ["revision": part.package.manifest.revision, "featureID": try args.required("featureID") as String,
+                              "stockWidthMM": plan.stock.x, "stockHeightMM": plan.stock.y, "gapMM": plan.gap,
+                              "marginMM": plan.margin, "allowRotation": plan.allowRotation, "quantity": rows.count,
+                              "blankAreaMM2": plan.blankArea, "utilizationPercent": 100 * plan.utilization,
+                              "placements": rows, "limit": SheetNest.limit]
+        if export {
+            let url = try args.path(extensions: ["dxf"])
+            let overwrite: Bool = try args.optional("overwrite") ?? false
+            let bends: Bool = try args.optional("includeBends") ?? false
+            try await withModelExportTicket(in: window) { ticket in
+                try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                    try plan.dxf(includeBends: bends).write(to: staged)
+                }
+            }
+            result["path"] = url.path
+            result["includeBends"] = bends
+        }
+        return result
     }
 
     func savedSheet(_ args: Arguments, in part: PartEvaluation) throws -> SheetMetalParameters {

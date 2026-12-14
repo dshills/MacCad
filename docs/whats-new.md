@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Sheet nesting · local preview
+
+[Fit seven Grus trays](../Examples/README.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).
+
 ## Design History · local preview
 
 [Save a named snapshot](getting-started.md#compare-and-restore-designs), shorten Mirzam’s crank throw and compare both assemblies side by side. Drag the split across the grip, inspect the eight bodies that moved and restore the long throw as a separate editable design. [Use the same workflow through MCP](mcp.md#compare-and-restore-design-snapshots).

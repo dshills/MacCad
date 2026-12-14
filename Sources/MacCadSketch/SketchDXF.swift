@@ -5,6 +5,8 @@ import simd
 public enum SketchDXF {
     public static let maximumFileSize = 512 * 1024
     public static let maximumCurveCount = 180
+    public static let maximumNestedBlanks = 64
+    private static let blankCurveLimit = 4 + 8 * 64 + 16
 
     public enum Unit: String, CaseIterable, Sendable {
         case mm, cm, m, inch = "in", foot = "ft"
@@ -59,7 +61,30 @@ public enum SketchDXF {
     /// A developed blank needs four edges, up to eight curves per punch, and one line per bend.
     /// The fabrication file is independent of the constrained sketch import limit.
     public static func encodeFlatBlank(_ curves: [Curve], layers: [Layer]) throws -> Data {
-        try encode(curves, unit: .mm, layers: layers, limit: 4 + 8 * 64 + 16)
+        try encode(curves, unit: .mm, layers: layers, limit: blankCurveLimit)
+    }
+
+    /// Repeat one analytic blank at translated origins, optionally rotating
+    /// counterclockwise around its local origin before applying the offset.
+    public static func encodeSheetNest(_ curves: [Curve], layers: [Layer],
+                                       copies: [(offset: Point2, quarterTurn: Bool)]) throws -> Data {
+        guard (1...maximumNestedBlanks).contains(copies.count), layers.count == curves.count, curves.count <= blankCurveLimit else {
+            throw SketchError.invalid("Choose 1–64 copies of a valid sheet blank.")
+        }
+        var entities = [Curve](), repeatedLayers = [Layer]()
+        for copy in copies {
+            try Task.checkCancellation()
+            for curve in curves {
+                if copy.quarterTurn {
+                    entities.append(curve.transformed(point: { Point2(-$0.y, $0.x) + copy.offset },
+                                                      arcAngle: { $0 + .pi / 2 }))
+                } else {
+                    entities.append(curve.translated(by: copy.offset))
+                }
+            }
+            repeatedLayers += layers
+        }
+        return try encode(entities, unit: .mm, layers: repeatedLayers, limit: maximumNestedBlanks * blankCurveLimit)
     }
 
     private static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]?, limit: Int) throws -> Data {

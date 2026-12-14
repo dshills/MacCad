@@ -49,6 +49,7 @@
 		F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000001 /* FittedPartGeometry.swift */; };
 		1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */; };
 		4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */; };
+		ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */; };
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
 		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		DE17A1610300000000000002 /* GearRack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610300000000000001 /* GearRack.swift */; };
@@ -128,6 +129,7 @@
 		1459017235A49ACD21A76761 /* MCPMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1459017235A49ACD21A76760 /* MCPMeasurements.swift */; };
 		ADAA330F21397EAAC178DEF1 /* GroupClearancePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADAA330F21397EAAC178DEF0 /* GroupClearancePanel.swift */; };
 		ADAA330F21397EAAC178ABC1 /* SheetBlankLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADAA330F21397EAAC178ABC0 /* SheetBlankLayout.swift */; };
+		036C5BF5C91F478795D0F41A /* SheetNestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A5F71039CED4A46AC181212 /* SheetNestView.swift */; };
 		CA5E11124DAF283867C4ED01 /* MCPSheetMetal.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA5E11124DAF283867C4ED00 /* MCPSheetMetal.swift */; };
 		6D6B64C92CE8475B53718531 /* MCPSketchProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D6B64C92CE8475B53718530 /* MCPSketchProfiles.swift */; };
 		87CC7F87ECFABE321AF69341 /* MCPSketchInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87CC7F87ECFABE321AF69340 /* MCPSketchInspection.swift */; };
@@ -170,6 +172,7 @@
 		DE17A1610500000000000004 /* ArcSlotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610500000000000003 /* ArcSlotTests.swift */; };
 		DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610600000000000003 /* ShaftProfileTests.swift */; };
 		04A211130104801C42738277 /* SheetMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087506C1070FF30A7364FF72 /* SheetMetalTests.swift */; };
+		F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605D43CD76C647898A068C54 /* SheetNestTests.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
 		F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000005 /* AdvancedThreadTests.swift */; };
@@ -397,6 +400,7 @@
 		F110A7101C23400000000001 /* FittedPartGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartGeometry.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewParameters.swift; sourceTree = "<group>"; };
 		CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetal.swift; sourceTree = "<group>"; };
+		4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNest.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
 		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		DE17A1610300000000000001 /* GearRack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GearRack.swift; sourceTree = "<group>"; };
@@ -513,6 +517,7 @@
 		1459017235A49ACD21A76760 /* MCPMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMeasurements.swift; sourceTree = "<group>"; };
 		ADAA330F21397EAAC178DEF0 /* GroupClearancePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupClearancePanel.swift; sourceTree = "<group>"; };
 		ADAA330F21397EAAC178ABC0 /* SheetBlankLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetBlankLayout.swift; sourceTree = "<group>"; };
+		8A5F71039CED4A46AC181212 /* SheetNestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNestView.swift; sourceTree = "<group>"; };
 		CA5E11124DAF283867C4ED00 /* MCPSheetMetal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSheetMetal.swift; sourceTree = "<group>"; };
 		6D6B64C92CE8475B53718530 /* MCPSketchProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSketchProfiles.swift; sourceTree = "<group>"; };
 		87CC7F87ECFABE321AF69340 /* MCPSketchInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSketchInspection.swift; sourceTree = "<group>"; };
@@ -555,6 +560,7 @@
 		DE17A1610500000000000003 /* ArcSlotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcSlotTests.swift; sourceTree = "<group>"; };
 		DE17A1610600000000000003 /* ShaftProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaftProfileTests.swift; sourceTree = "<group>"; };
 		087506C1070FF30A7364FF72 /* SheetMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetalTests.swift; sourceTree = "<group>"; };
+		605D43CD76C647898A068C54 /* SheetNestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetNestTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000005 /* AdvancedThreadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedThreadTests.swift; sourceTree = "<group>"; };
@@ -725,6 +731,7 @@
 				DE17A1610500000000000003 /* ArcSlotTests.swift */,
 				DE17A1610600000000000003 /* ShaftProfileTests.swift */,
 				087506C1070FF30A7364FF72 /* SheetMetalTests.swift */,
+				605D43CD76C647898A068C54 /* SheetNestTests.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
 				F457E5010000000000000005 /* AdvancedThreadTests.swift */,
@@ -869,6 +876,7 @@
 				F110A7101C23400000000001 /* FittedPartGeometry.swift */,
 				1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */,
 				CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */,
+				4663AEF0F8794D85A3FC11E7 /* SheetNest.swift */,
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
 				DE17A1610200000000000001 /* SpurGear.swift */,
 				DE17A1610300000000000001 /* GearRack.swift */,
@@ -976,6 +984,7 @@
 				1459017235A49ACD21A76760 /* MCPMeasurements.swift */,
 				ADAA330F21397EAAC178DEF0 /* GroupClearancePanel.swift */,
 				ADAA330F21397EAAC178ABC0 /* SheetBlankLayout.swift */,
+				8A5F71039CED4A46AC181212 /* SheetNestView.swift */,
 				CA5E11124DAF283867C4ED00 /* MCPSheetMetal.swift */,
 				6D6B64C92CE8475B53718530 /* MCPSketchProfiles.swift */,
 				87CC7F87ECFABE321AF69340 /* MCPSketchInspection.swift */,
@@ -1429,6 +1438,7 @@
 				1459017235A49ACD21A76761 /* MCPMeasurements.swift in Sources */,
 				ADAA330F21397EAAC178DEF1 /* GroupClearancePanel.swift in Sources */,
 				ADAA330F21397EAAC178ABC1 /* SheetBlankLayout.swift in Sources */,
+				036C5BF5C91F478795D0F41A /* SheetNestView.swift in Sources */,
 				CA5E11124DAF283867C4ED01 /* MCPSheetMetal.swift in Sources */,
 				6D6B64C92CE8475B53718531 /* MCPSketchProfiles.swift in Sources */,
 				87CC7F87ECFABE321AF69341 /* MCPSketchInspection.swift in Sources */,
@@ -1486,6 +1496,7 @@
 				F110A7101C23400000000002 /* FittedPartGeometry.swift in Sources */,
 				1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */,
 				4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */,
+				ADFE3A0017854B47A04F4795 /* SheetNest.swift in Sources */,
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
 				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				DE17A1610300000000000002 /* GearRack.swift in Sources */,
@@ -1525,6 +1536,7 @@
 				DE17A1610500000000000004 /* ArcSlotTests.swift in Sources */,
 				DE17A1610600000000000004 /* ShaftProfileTests.swift in Sources */,
 				04A211130104801C42738277 /* SheetMetalTests.swift in Sources */,
+				F1C2CB644174427FB1429136 /* SheetNestTests.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,
 				F457E5010000000000000006 /* AdvancedThreadTests.swift in Sources */,

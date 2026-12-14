@@ -1034,30 +1034,36 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 
-    public func flatDXF(includeBends: Bool) throws -> Data {
-        var curves = blankPerimeter
-        var layers = Array(repeating: SketchDXF.Layer.cut, count: curves.count)
-        for (punch, center) in zip(cutouts, flatPunchCenters) where !punch.kind.isNotch {
-            let outline = punch.boundary(at: center)
-            curves += outline
-            layers += Array(repeating: .cut, count: outline.count)
+    public var blankCutouts: [[Curve]] {
+        var holes = zip(cutouts, flatPunchCenters).compactMap { punch, center in
+            punch.kind.isNotch ? nil : punch.boundary(at: center)
         }
         for row in flangeLayout {
             for (h, center) in zip(row.flange.holes ?? [], row.holes) {
-                curves.append(.circle(center: center, radius: h.diameter / 2))
-                layers.append(.cut)
+                holes.append([.circle(center: center, radius: h.diameter / 2)])
             }
-            if includeBends {
+        }
+        return holes
+    }
+
+    func flatGeometry(includeBends: Bool) -> (curves: [Curve], layers: [SketchDXF.Layer]) {
+        var curves = blankPerimeter + blankCutouts.flatMap { $0 }
+        var layers = Array(repeating: SketchDXF.Layer.cut, count: curves.count)
+        if includeBends {
+            for row in flangeLayout {
                 curves.append(.line(row.start, row.end))
                 layers.append(.up)
             }
-        }
-        if includeBends {
             for (x, degrees) in zip(bendCenters, bendDegrees) {
                 curves.append(.line(Point2(x, 0), Point2(x, width)))
                 layers.append(degrees > 0 ? .up : .down)
             }
         }
+        return (curves, layers)
+    }
+
+    public func flatDXF(includeBends: Bool) throws -> Data {
+        let (curves, layers) = flatGeometry(includeBends: includeBends)
         return try SketchDXF.encodeFlatBlank(curves, layers: layers)
     }
 }

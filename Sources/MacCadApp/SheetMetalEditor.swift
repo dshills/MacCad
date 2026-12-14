@@ -374,6 +374,8 @@ struct SheetMetalEditor: View {
     }
     @State private var showsFlanges = false
     @State private var showsLayout = false
+    @State private var showsNest = false
+    @State private var nestOptions = SheetNestOptions()
 
     var body: some View {
         Picker("Stock", selection: $draft.tray) {
@@ -410,6 +412,16 @@ struct SheetMetalEditor: View {
                     } exportPunches: {
                         showsLayout = false
                         save("Sheet Metal Punches", extension: "csv") { sheet.punchCSV() }
+                    }
+                }
+            }
+        Button("Nest Blanks…", systemImage: "rectangle.split.3x3") { showsNest = true }
+            .disabled(sheet == nil)
+            .popover(isPresented: $showsNest, arrowEdge: .leading) {
+                if let sheet {
+                    SheetNestView(sheet: sheet, options: $nestOptions) { nest, bends in
+                        showsNest = false
+                        save("Nested Blanks", extension: "dxf") { try nest.dxf(includeBends: bends) }
                     }
                 }
             }

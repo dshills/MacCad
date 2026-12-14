@@ -2798,6 +2798,14 @@ Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**
 
 Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat** and change **Thickness** from **1.6 mm** to **2 mm**. In **Blank Layout…**, check that the blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Select the first front hole. Its center stays 9 mm above the lower edge. Export the DXF with bend lines and check for four lines on BEND_UP and 57 circles on CUT.
 
+**Fit a seventh tray on the same sheet**
+
+On a fresh copy of the **1.6 mm** tray, edit **Grus • Folded chassis** and open **Nest Blanks…**. Use **600 × 350 mm** stock, a **10 mm** margin and a **4 mm** gap. Leave **Copies** empty. Six trays fit. Turn on **Allow 90° turns** to fit seven. The four amber blanks turn across the sheet, bringing net area to **60.3%**.
+
+[![MacCad Nest Blanks preview with three cyan trays and four turned amber trays](screenshots/221-grus-nest.png)](screenshots/221-grus-nest.png)
+
+[Cut DXF](drawings/grus-seven-cut.dxf) · [DXF with bend lines](drawings/grus-seven-bends.dxf) · [Nest blanks on stock](../docs/solid-modeling.md#nest-blanks-on-stock) · [MCP](../docs/mcp.md#nest-and-export-sheet-blanks)
+
 ### 222 Errai Control Housing
 
 [Editable control housing](222%20Errai%20Control%20Housing.maccad) · [Add mounting bosses](../docs/solid-modeling.md#add-mounting-bosses) · [MCP](../docs/mcp.md#automate-mounting-bosses)

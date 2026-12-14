@@ -267,6 +267,7 @@ struct MacCadMCP {
         tool("export_flat_svg", "Write the developed sheet with millimeter dimensions. CUT includes the outline and punches. Optionally include BEND_UP and BEND_DOWN centerlines.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
              requiring: ["revision", "featureID", "path"]),
+        sheetNestTool(export: false), sheetNestTool(export: true),
         tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
              requiring: ["revision", "featureID", "path"]),
@@ -577,6 +578,9 @@ struct MacCadMCP {
         case "maccad_get_sheet_metal":
             let sheet = try savedSheet(args, in: doc.part)
             return sheetTable(sheet, revision: doc.part.package.manifest.revision)
+        case "maccad_nest_sheet", "maccad_export_nested_dxf":
+            try requireRevision(args, in: doc)
+            return try await sheetNest(args, in: window, export: name == "maccad_export_nested_dxf")
         case "maccad_export_flat_dxf", "maccad_export_flat_svg", "maccad_export_bend_csv", "maccad_export_punch_csv":
             try requireRevision(args, in: doc)
             let sheet = try savedSheet(args, in: doc.part)

@@ -1139,6 +1139,17 @@ Open a copy of [Grus](../Examples/README.md#221-grus-instrument-tray) and recall
 4. Open **Blank Layout…**. Click a cyan line to check the edge and its allowance, or a hole for its flat coordinates. Switch to **Flat** and change thickness to 2 mm. The blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Each folded edge contributes its straight height plus π/2 × (inside radius + K × thickness) to the corresponding span.
 5. Use **Export Flat DXF… → Outline and Bend Lines…** to separate cuts from bends. **Export Bend CSV…** lists each edge by name with centerline endpoints. **Blank Layout…** offers SVG and punch CSV. The CSV uses the edge name in **Run** and the rise in **Across** for wall holes.
 
+### Nest blanks on stock
+
+Make seven [Grus instrument trays](../Examples/README.md#221-grus-instrument-tray) from one 600 × 350 mm sheet. Start with the original 1.6 mm model.
+
+1. Edit **Grus • Folded chassis** and choose **Nest Blanks…** below **Blank Layout…**. The preview develops the current sheet feature even while the model stays folded. Later machining features are excluded.
+2. Set **Width** to 600, **Height** to 350, **Margin** to 10 and **Gap** to 4. All dimensions here use millimeters. Margin can be zero. Leave at least 0.01 mm between blanks.
+3. Leave **Copies** empty to fill one sheet with up to 64 blanks. Six fit in the original direction. Keep rotation off for directional stock. If grain permits, enable **Allow 90° turns**. Four amber blanks turn counterclockwise above three cyan blanks. Net area rises from **51.7%** to **60.3%**. This measures the material left after holes and reliefs as a fraction of the whole sheet.
+4. Choose **Export Nested DXF…** for full-scale outlines on CUT. Enable **Include bend lines** to add BEND_UP and BEND_DOWN layers where applicable. For Grus, expect 399 circles on CUT and 28 lines on BEND_UP. The stock border and dashed margin stay in the preview.
+
+For a fixed batch, enter **1–64** copies. If the requested batch cannot fit, the preview reports the shortfall and disables export. MacCad compares rows and columns of one repeated blank using its full rectangular bounds. It leaves space around recessed corners, so tighter layouts may be possible. Set kerf compensation and toolpaths in your CAM software. Previewing and exporting leave the model unchanged.
+
 ### Fold an open hem
 
 Enter **180°** or **−180°** in a sheet metal bend row. The next leg returns parallel to the previous leg. Its clear gap is twice the inside radius. Set the return length in **Next run** and select the bend in **Blank Layout…** to read its gap. Keep enough room between legs and any other bends. This models an open semicircular return. A flattened, zero-gap hem is outside its scope.
