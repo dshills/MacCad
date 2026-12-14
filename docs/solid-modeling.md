@@ -330,6 +330,16 @@ Open [Alphard Keyed Gear](../Examples/README.md#211-alphard-keyed-gear) and reca
 
 The slot stays straight on spur, helical and herringbone gears. Width and depth must each be at least 0.001 mm. Keep the width at least 0.001 mm below the bore diameter and both outer corners at least 0.1 mm inside the tooth roots. To return to a round bore, edit the gear, turn off **Bore Keyway** and apply.
 
+### Extend a gear hub
+
+Use an **Integral Hub** to give a gear more contact with the shaft without widening its teeth. [Thuban Hub Drive](../Examples/README.md#212-thuban-hub-drive) pairs a steel pinion with a brass wheel. The pinion extends on both sides. The wheel sits flush on one side.
+
+1. Press **Command-K**, search for **Integral Hub**, choose **Spur Gear** and select **External**. To match the pinion, enter **22 teeth**, a **2.5 mm** module, a **16 mm** face width, a **24°** helix angle, **0.15 mm** tooth thinning and a **14 mm** bore.
+2. Turn on **Integral Hub**. Enter **26 mm** for **Hub Diameter**, **3 mm** for **Start Extension** and **12 mm** for **End Extension**. The pinion now spans 31 mm from Z = −3 to Z = 28. The teeth still run from Z = 0 to Z = 16.
+3. For the matching [bore keyway](#cut-a-bore-keyway), use **4 mm** width, **2 mm** radial depth and **60°**. Choose **Preview**, then **Apply**. The bore and slot pass through both ends.
+
+Set either extension to zero for a flush face. Each nonzero extension can be 0.1–1,000 mm. Keep the outside of the hub at least 0.1 mm inside the tooth roots and leave at least 0.1 mm around the bore and the outer corners of the keyway. Turn off **Integral Hub** to return to two flush faces.
+
 ### Mesh two helical gears
 
 [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.

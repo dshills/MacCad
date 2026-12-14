@@ -2205,6 +2205,12 @@ struct WorkspaceView: View {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+                if let hub = p.hub {
+                    values.append(.init("Hub Diameter", .length(hub.diameter), input: .gearHubDiameter))
+                    values.append(.init("Start Extension", .length(hub.start), input: .gearHubStart))
+                    values.append(.init("End Extension", .length(hub.end), input: .gearHubEnd))
+                    values.append(.init("Overall Width", .length(p.overallWidth)))
+                }
                 if let key = p.keyway {
                     values.append(.init("Keyway Width", .length(key.width), input: .gearKeyWidth))
                     values.append(.init("Keyway Depth", .length(key.depth), input: .gearKeyDepth))
@@ -6804,6 +6810,20 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var gearHubFields: some View {
+        let unit = document.unit
+        Toggle("Integral Hub", isOn: Binding(get: { command.gearHub }, set: { enabled in
+            document.changeCommand(livePreview: true) { $0.gearHub = enabled }
+        })).help("Extend a cylindrical hub beyond either tooth face.")
+        if command.gearHub {
+            labeledDimension("Hub Diameter (\(unit.rawValue))", label: "Hub diameter", input: .gearHubDiameter, maxWidth: 130)
+            labeledDimension("Start Extension (\(unit.rawValue))", label: "Start extension", input: .gearHubStart, maxWidth: 130)
+            labeledDimension("End Extension (\(unit.rawValue))", label: "End extension", input: .gearHubEnd, maxWidth: 130)
+            Text("Start extends toward −Z and end toward +Z. Use zero for a flush face.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder private var gearKeywayFields: some View {
         let unit = document.unit
         Toggle("Bore Keyway", isOn: Binding(get: { command.gearKeyway }, set: { enabled in
@@ -6841,6 +6861,7 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                     .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
                 Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+                gearHubFields
                 gearKeywayFields
             }
             toothThinningField
@@ -6864,6 +6885,9 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
                             .help("Radial shift at the tooth root and tip.")
                         LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
+                        if blank.hub != nil {
+                            LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth))
+                        }
                     }
                 }.font(.caption).monospacedDigit()
             case .failure(let error):
@@ -6871,7 +6895,7 @@ private struct ModelingInspectorView: View {
                     ErrorBanner(message: error.localizedDescription, tint: style.invalid)
                 }
             }
-            Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z.")
+            Text("Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

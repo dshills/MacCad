@@ -48,6 +48,7 @@ private extension ModelInputError.Field {
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
              .gearKeyWidth, .gearKeyDepth, .gearKeyAngle,
+             .gearHubDiameter, .gearHubStart, .gearHubEnd,
              .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilStripThickness, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
@@ -1441,6 +1442,7 @@ struct ModelCommand: Equatable {
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var internalGear = false
     var gearKeyway = false
+    var gearHub = false
     private(set) var herringbone = false
     private var suggestedHelix: String?
     private struct RingSeed: Equatable {
@@ -1588,6 +1590,10 @@ struct ModelCommand: Equatable {
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
         gearKeyway = parameters?.keyway != nil
+        gearHub = parameters?.hub != nil
+        fields.setLoaded(parameters?.hub?.diameter ?? 20, for: .gearHubDiameter, unit: unit)
+        fields.setLoaded(parameters?.hub?.start ?? 0, for: .gearHubStart, unit: unit)
+        fields.setLoaded(parameters?.hub?.end ?? 5, for: .gearHubEnd, unit: unit)
         fields.setLoaded(parameters?.keyway?.width ?? 3, for: .gearKeyWidth, unit: unit)
         fields.setLoaded(parameters?.keyway?.depth ?? 1.5, for: .gearKeyDepth, unit: unit)
         fields.setLoaded(parameters?.keyway?.angle ?? 0, for: .gearKeyAngle, ofAngle: true, unit: unit)
@@ -1648,6 +1654,12 @@ struct ModelCommand: Equatable {
     }
 
     func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
+        var hub: SpurGearParameters.Hub?
+        if !internalGear && gearHub {
+            hub = try .init(diameter: dimensionValue(.gearHubDiameter, unit: unit),
+                            start: dimensionValue(.gearHubStart, unit: unit),
+                            end: dimensionValue(.gearHubEnd, unit: unit))
+        }
         var keyway: SpurGearParameters.Keyway?
         if includeBore && !internalGear && gearKeyway {
             keyway = try .init(width: dimensionValue(.gearKeyWidth, unit: unit),
@@ -1664,7 +1676,7 @@ struct ModelCommand: Equatable {
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
-                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone, keyway: keyway)
+                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone, keyway: keyway, hub: hub)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3459,6 +3471,9 @@ struct ModelNumericInput {
             guard command.kind == .spurGear, !command.internalGear else { return nil }
             let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
             self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearHubDiameter, .gearHubStart, .gearHubEnd:
+            guard command.kind == .spurGear, !command.internalGear, command.gearHub else { return nil }
+            self.init(field, .length, field == .gearHubDiameter ? 0.2...diameter.upperBound : 0...SpurGearParameters.faceWidthRange.upperBound)
         case .gearKeyWidth, .gearKeyDepth, .gearKeyAngle:
             guard command.kind == .spurGear, !command.internalGear, command.gearKeyway else { return nil }
             if field == .gearKeyAngle { self.init(field, .angle, SpurGearParameters.phaseRange) }

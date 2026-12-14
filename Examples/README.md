@@ -11,6 +11,7 @@
 | I want to… | Start with | Then try |
 | --- | --- | --- |
 | Rotate a gear keyway | [Alphard](#211-alphard-keyed-gear) | [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) |
+| Extend a pinion hub | [Thuban](#212-thuban-hub-drive) | [Extend a gear hub](../docs/solid-modeling.md#extend-a-gear-hub) |
 | Run a powered lathe | [Open Drive](#209-monarch-open-drive) | [Export a motor animation](../docs/assembly-motion.md#export-a-movie) |
 | Photograph an assembly | [Spica](#210-spica-bearing-showcase) | [Light an exploded view](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly) |
 | Explore a toolroom lathe | [Monarch](#204-monarch-toolroom-lathe) | [Animate an exploded view](../docs/inspection-and-exchange.md#exploded-views) |
@@ -2656,3 +2657,11 @@ Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The a
 [![Turned brass herringbone gear with a straight keyway in its central bore](screenshots/211-alphard-keyed-gear.png)](screenshots/211-alphard-keyed-gear.png)
 
 Use the [development build](../docs/development.md#build-and-test) for this example. Recall **Keyway**. In **Model → Parameters…**, change `key_angle` from **55 deg** to **145 deg**, then preview and apply. The slot rotates a quarter turn while the teeth and balancing holes stay put. Increase `key_depth` from **3 mm** to **4 mm** to cut another 108 mm³ from the hub. Recall **Tooth detail** to inspect the change of helix direction.
+
+### 212 Thuban Hub Drive
+
+[Editable drive](212%20Thuban%20Hub%20Drive.maccad) · [Extend a gear hub](../docs/solid-modeling.md#extend-a-gear-hub) · [Build the pinion blank with MCP](../docs/mcp.md#extend-a-gear-hub)
+
+[![Thuban’s steel helical pinion with a raised keyed hub beside the brass driven wheel](screenshots/212-thuban-hub-drive.png)](screenshots/212-thuban-hub-drive.png)
+
+Open the drive in the [development build](../docs/development.md#build-and-test) and recall **Hub shoulders**. In **Model → Parameters…**, change `reach` from **12 mm** to **6 mm**, then preview and apply. The steel hub now stands level with the brass hub. Set `back` from **3 mm** to **0 mm** to make the pinion flush underneath. Its overall width drops from the original 31 mm to 22 mm while the teeth remain 16 mm wide. Recall **Raised pinion** to see the keyways.

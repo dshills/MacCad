@@ -12,6 +12,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case coilDiameter, coilEndDiameter, coilWire, coilPitch, coilEndPitch, coilTurns, coilPhase, coilWall, coilStripThickness
         case gearTeeth, gearModule, gearBore, gearRim, gearThinning, gearPhase, gearPressure, gearProfileShift, gearHelix
         case gearKeyWidth, gearKeyDepth, gearKeyAngle
+        case gearHubDiameter, gearHubStart, gearHubEnd
         case rackBase, rackTravel, rackLeftExtension, rackRightExtension
         case filletMiddleRadius, filletMiddlePercent, filletStationRadius(Int), filletStationPercent(Int)
 

@@ -79,6 +79,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
             ]
             if !p.isInternal {
                 fields.append((.gearProfileShift, "Profile Shift", p.profileShift))
+                if let hub = p.hub {
+                    fields += [(.gearHubDiameter, "Hub Diameter", hub.diameter), (.gearHubStart, "Start Extension", hub.start),
+                               (.gearHubEnd, "End Extension", hub.end)]
+                }
                 if let key = p.keyway {
                     fields += [(.gearKeyWidth, "Keyway Width", key.width), (.gearKeyDepth, "Keyway Depth", key.depth),
                                (.gearKeyAngle, "Keyway Angle", key.angle)]

@@ -4274,6 +4274,14 @@ def check_spur_gear(client, scratch):
     assert result["keywayWidthMM"] == 5 and result["keywayDepthMM"] == 2
     assert math.isclose(result["keywayAngleDegrees"], -45)
     call("cancel_plan", planId=slot["planId"])
+    preview("spur_gear", "failed", **keyed, hubDiameter=16, hubStart=3)
+    preview("spur_gear", "failed", **keyed, hubEnd=4)
+    boss = preview("spur_gear", **keyed, hubDiameter=24, hubEnd=5,
+                   formulas={"hubStart": "1 mm + 2 mm", "hubDiameter": "2 * 11 mm"})
+    result = boss["results"][0]
+    assert result["hubDiameterMM"] == 22 and result["maximumBoreDiameterMM"] == 21.8
+    assert result["hubStartMM"] == 3 and result["hubEndMM"] == 5 and result["overallWidthMM"] == 16
+    call("cancel_plan", planId=boss["planId"])
     for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"}),
                     dict(toothThinning=0.51), dict(formulas={"phaseDegrees": "-361 deg"})):
         preview("spur_gear", "failed", **dict(solid, **invalid))

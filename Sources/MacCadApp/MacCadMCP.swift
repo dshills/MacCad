@@ -2041,6 +2041,12 @@ struct MacCadMCP {
                 receipt["rimThicknessMM"] = rim
             } else {
                 receipt["boreDiameterMM"] = gear.boreDiameter
+                if let hub = gear.hub {
+                    receipt["hubDiameterMM"] = hub.diameter
+                    receipt["hubStartMM"] = hub.start
+                    receipt["hubEndMM"] = hub.end
+                    receipt["overallWidthMM"] = gear.overallWidth
+                }
                 if let key = gear.keyway {
                     receipt["keywayWidthMM"] = key.width
                     receipt["keywayDepthMM"] = key.depth

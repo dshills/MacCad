@@ -6,6 +6,81 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testHubAddsOnlyTheExtensionsAndCarriesTheKeywayThroughBothFaces() async throws {
+        let service = geometry, id = CADID()
+        let key = SpurGearParameters.Keyway(width: 4, depth: 2)
+        func gear(_ hub: SpurGearParameters.Hub?) throws -> SpurGearParameters {
+            try .init(teeth: 18, module: 2, faceWidth: 8, boreDiameter: 10, helixAngle: 0.35,
+                      herringbone: true, keyway: key, hub: hub)
+        }
+        let flat = try gear(nil)
+        let raised = try gear(.init(diameter: 20, start: 3, end: 5))
+        XCTAssertEqual(raised.centerTwist, flat.centerTwist)
+        XCTAssertEqual(raised.overallWidth, 16)
+        XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: JSONEncoder().encode(raised)), raised)
+        let original = try await service.spurGear(flat, id: id)
+        let base = try await service.properties(of: original)
+        let body = try await service.spurGear(raised, id: id)
+        let bounds = try await service.properties(of: body)
+        let slotArea = 4 * 7.0 - 2 * sqrt(21.0) - 25 * asin(2.0 / 5)
+        let volume = base.volume + 8 * (Double.pi * 75 - slotArea)
+        assertSolid(bounds, volume: volume, volumeAccuracy: 0.001)
+        XCTAssertEqual(bounds.minimum.z, -3, accuracy: 1e-4)
+        XCTAssertEqual(bounds.maximum.z, 13, accuracy: 1e-4)
+        for z in [-2.0, 12.0] {
+            let slice = try await service.section(of: body, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+            let mesh = try XCTUnwrap(slice).mesh
+            for y in [-2.0, 2.0] {
+                XCTAssertTrue(mesh.vertices.contains { simd_distance($0.position + mesh.origin, SIMD3(7, y, z)) < 1e-5 })
+            }
+        }
+        let copy = try await roundTripSTEP(body, geometry: service)
+        let imported = try await service.properties(of: copy)
+        assertSolid(imported, volume: volume, volumeAccuracy: 0.001)
+    }
+
+    func testHubRequiresExtensionAndStockAtKeyCornersAndRoots() throws {
+        func gear(_ diameter: Double, _ start: Double, _ end: Double) throws -> SpurGearParameters {
+            try .init(teeth: 20, module: 2, faceWidth: 8, boreDiameter: 10, keyway: .init(width: 4, depth: 2),
+                      hub: .init(diameter: diameter, start: start, end: end))
+        }
+        XCTAssertThrowsError(try gear(20, 0, 0))
+        XCTAssertThrowsError(try gear(20, -1, 2))
+        XCTAssertThrowsError(try gear(20, 3, 0.05))
+        XCTAssertThrowsError(try gear(20, .nan, 2))
+        XCTAssertThrowsError(try gear(14.5, 0, 5))
+        XCTAssertThrowsError(try gear(34.9, 0, 5))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 48, module: 2, faceWidth: 8, rimThickness: 4,
+                                                   hub: .init(diameter: 20, end: 5)))
+        XCTAssertEqual(try gear(15, 2, 0).maximumBoreDiameter, 14.8)
+    }
+
+    @MainActor func testHubEditorPreservesLinkedExtensionThenReturnsToFlushFaces() async throws {
+        let history = makeHistory()
+        try await setParameters([.init(name: "reach", kind: .length, formula: .init("6 mm", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.beginCommand(.spurGear)
+        await doc.applyCommand {
+            $0.gearBore = "0"
+            $0.gearHub = true
+            ModelNumericInput(.gearHubEnd, for: $0, sketchSpace: .datum)?.setText("reach", in: &$0)
+        }
+        let feature = try XCTUnwrap(doc.selectedRecord)
+        let extended = try doc.firstBody()
+        XCTAssertEqual(extended.scene.properties.maximum.z, 14, accuracy: 1e-4)
+        XCTAssertEqual(feature.expressions.map(\.field), [.gearHubEnd])
+        doc.editFeature(feature.id)
+        let command = try XCTUnwrap(doc.command)
+        XCTAssertTrue(command.gearHub)
+        XCTAssertEqual(ModelNumericInput(.gearHubEnd, for: command, sketchSpace: .datum)?.text(in: command), "reach")
+        await doc.applyCommand { $0.gearHub = false }
+        let flat = try doc.firstBody()
+        XCTAssertEqual(extended.id, flat.id)
+        XCTAssertEqual(extended.scene.properties.volume - flat.scene.properties.volume, 600 * Double.pi, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(doc.selectedRecord).expressions.map(\.field), [])
+    }
+
     func testKeywayCutsStraightThroughEveryToothStyleAndSurvivesSTEP() async throws {
         let service = geometry, id = CADID()
         let key = SpurGearParameters.Keyway(width: 4, depth: 2, angle: .pi / 2)

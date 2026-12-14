@@ -2154,9 +2154,21 @@ public final class GeometryService: Sendable {
     }
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
-        let gear = try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
+        var gear = try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
                                        keyPrefix: Feature.spurGearOutputKey(for: id),
                                        path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
+        if let hub = parameters.hub {
+            // Span the web so the join has positive overlap even for a
+            // one-sided extension. Leave the original helix span unchanged.
+            let curves = [hub.diameter, parameters.boreDiameter].enumerated().compactMap { index, diameter -> SketchEntity? in
+                guard diameter > 0 else { return nil }
+                return SketchEntity(.circle(center: .zero, radius: diameter / 2),
+                                    id: .derived(from: "org.maccad.spur-gear/\(id)/hub/\(index)"))
+            }
+            let stock = try await extrude(SketchDraft(entities: curves), frame: SketchFrame(.xy), start: -hub.start,
+                                          distance: parameters.overallWidth)
+            gear = try await cut(gear, with: stock.map(\.solid), joining: true)
+        }
         guard let key = parameters.keyway else { return gear }
         // Cut after the sweep so even helical and herringbone teeth have a
         // straight slot. Start inside the bore and clear both end faces.
@@ -2168,7 +2180,8 @@ public final class GeometryService: Sendable {
             SketchEntity(.line(corners[index], corners[(index + 1) % 4]),
                          id: .derived(from: "org.maccad.spur-gear/\(id)/keyway/\(index)"))
         })
-        let tools = try await extrude(profile, frame: SketchFrame(.xy), start: -1, distance: parameters.faceWidth + 2)
+        let tools = try await extrude(profile, frame: SketchFrame(.xy), start: -(parameters.hub?.start ?? 0) - 1,
+                                      distance: parameters.overallWidth + 2)
         return try await cut(gear, with: tools.map(\.solid))
     }
 

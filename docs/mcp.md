@@ -1079,6 +1079,21 @@ Supply `keywayWidth` and `keywayDepth` together for an external gear with a bore
 
 Check `keywayWidthMM`, `keywayDepthMM` and `keywayAngleDegrees` in the ready plan. On a copy of Alphard, set `key_angle` to `145 deg` with [`maccad_edit_parameter`](#edit-a-single-parameter) and apply. The slot turns a quarter turn. To restore a plain bore, replace the gear with the keyway fields and their formulas omitted.
 
+#### Extend a gear hub
+
+Use this step to make the steel pinion blank from [Thuban Hub Drive](../Examples/README.md#212-thuban-hub-drive).
+
+```json
+{"command":"maccad_spur_gear","as":"pinion",
+ "arguments":{"teeth":22,"module":2.5,"faceWidth":16,"helixAngleDegrees":24,
+              "toothThinning":0.15,"boreDiameter":14,"hubDiameter":26,
+              "hubStart":3,"hubEnd":12,"keywayWidth":4,"keywayDepth":2,"keywayAngleDegrees":60}}
+```
+
+For an external gear, supply `hubDiameter` and at least one positive extension. `hubStart` projects toward −Z and `hubEnd` toward +Z. An omitted side stays flush. All three lengths accept `formulas`. See [hub dimensions](solid-modeling.md#extend-a-gear-hub) for limits.
+
+Check `hubDiameterMM`, `hubStartMM`, `hubEndMM` and `overallWidthMM` in the preview. The overall width is 31 mm here. `faceWidthMM` remains 16 mm and sets the tooth twist. With a hub, `maximumBoreDiameterMM` accounts for the hub wall. The keyway corners must also clear that wall.
+
 #### Mesh two helical gears
 
 Open a copy of [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.
