@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Metal
 import QuartzCore
 import SwiftUI
 import simd
@@ -41,9 +42,25 @@ struct QualificationOptions {
     let fixtures: URL
     let report: URL
     let launchedAt: Double
+    static let background = CommandLine.arguments.dropFirst().first == "--background-timings"
+
+    /// A fully occluded Metal layer may never present. Leave a small
+    /// corner visible without activating the app or intercepting clicks.
+    @MainActor static func showInCorner(_ window: NSWindow) {
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+        window.alphaValue = 0.04
+        window.level = .floating
+        if let screen = window.screen ?? NSScreen.main {
+            let edge = screen.visibleFrame
+            window.setFrameOrigin(NSPoint(x: edge.maxX - min(370, window.frame.width * 0.45),
+                                          y: edge.minY + 175 - window.frame.height))
+        }
+        window.orderFrontRegardless()
+    }
 
     static func from(_ arguments: [String]) -> Self? {
-        guard arguments.count == 5, arguments[1] == "--qualify-release",
+        guard arguments.count == 5, ["--qualify-release", "--background-timings"].contains(arguments[1]),
               let launchedAt = Double(arguments[4]), launchedAt.isFinite else { return nil }
         return Self(fixtures: URL(fileURLWithPath: arguments[2], isDirectory: true),
                     report: URL(fileURLWithPath: arguments[3]), launchedAt: launchedAt)
@@ -54,6 +71,22 @@ final class ViewportPresentations: @unchecked Sendable {
     private let lock = NSLock()
     private var firstByGeneration: [UUID: TimeInterval] = [:]
     private var orbit: [TimeInterval] = []
+
+    /// Background windows can receive only dropped-drawable callbacks. Time
+    /// command completion explicitly for that separate, non-qualifying run.
+    func track(_ drawable: MTLDrawable, command: MTLCommandBuffer, generation: UUID? = nil) {
+        let sample: @Sendable (TimeInterval) -> Void = { [self] timestamp in
+            if let generation { record(generation: generation, presented: timestamp) }
+            else { recordOrbit(presented: timestamp) }
+        }
+        if QualificationOptions.background {
+            command.addCompletedHandler { buffer in
+                if buffer.status == .completed { sample(CACurrentMediaTime()) }
+            }
+        } else {
+            drawable.addPresentedHandler { sample($0.presentedTime) }
+        }
+    }
 
     func record(generation: UUID, presented: TimeInterval) {
         guard presented > 0 else { return }
@@ -150,6 +183,7 @@ enum QualificationFailure: String, Error {
 }
 
 struct QualificationResult: Codable {
+    var frameTiming = QualificationOptions.background ? "commandCompletion" : "presentation"
     let launchMilliseconds: Double
     let plateMilliseconds: Double
     let assemblyMilliseconds: Double
@@ -254,7 +288,8 @@ enum ReleaseQualification {
         window.contentView = viewport
         window.setFrame(frame, display: true)
         try viewport.startOrbit(fixture, presentations: presentations)
-        window.orderFrontRegardless()
+        if QualificationOptions.background { QualificationOptions.showInCorner(window) }
+        else { window.orderFrontRegardless() }
         defer {
             viewport.isPaused = true
             window.close()

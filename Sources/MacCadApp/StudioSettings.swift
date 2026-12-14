@@ -1,4 +1,6 @@
 import Foundation
+import CoreImage
+import MacCadSketch
 import MacCadCore
 import Metal
 import simd
@@ -34,6 +36,50 @@ struct StudioSettings: Equatable, Sendable {
         }
     }
 
+    typealias Environment = SavedCameraView.Studio.Environment
+    var environment = Environment.off
+    var environmentIntensity = 100.0
+    var environmentRotation = 0.0
+    var environmentMap: Data?
+    var focalLengthMM = 37.0
+    var depthOfField = false
+    var aperture = 4.0
+    var focusOffsetMM = 0.0
+    var explodedPercent = 0.0
+
+    /// Decode a local Radiance panorama in linear light. Store a low resolution
+    /// lighting probe, never the external URL or the original multi-megabyte file.
+    mutating func importEnvironment(_ url: URL) throws {
+        guard url.isFileURL, url.pathExtension.lowercased() == "hdr",
+              let file = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+              file.isRegularFile == true, let bytes = file.fileSize, (1...100_000_000).contains(bytes),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              (2...8192).contains(width), (1...4096).contains(height), width == height * 2,
+              let color = CGColorSpace(name: CGColorSpace.extendedLinearSRGB),
+              let image = CIImage(contentsOf: url, options: [.colorSpace: color]) else {
+            throw SketchError.invalid("Choose a 2∶1 Radiance .hdr panorama up to 8192 × 4096 and 100 MB.")
+        }
+        let w = SavedCameraView.Studio.environmentWidth, h = SavedCameraView.Studio.environmentHeight
+        let filtered = image.clampedToExtent().applyingFilter("CILanczosScaleTransform",
+            parameters: [kCIInputScaleKey: Double(w) / Double(width)])
+        var samples = [Float16](repeating: 0, count: w * h * 4)
+        let context = CIContext(options: [.workingColorSpace: color])
+        samples.withUnsafeMutableBytes { buffer in
+            context.render(filtered, toBitmap: buffer.baseAddress!, rowBytes: w * 8,
+                           bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBAh, colorSpace: color)
+        }
+        // Lanczos can undershoot at the edge of a very bright light.
+        for i in samples.indices { samples[i] = min(65504, max(0, samples[i])) }
+        guard samples.enumerated().contains(where: { $0.offset % 4 != 3 && $0.element > 0 }) else {
+            throw SketchError.invalid("The panorama contains no readable lighting.")
+        }
+        environmentMap = samples.withUnsafeBytes { Data($0) }
+        environment = .imported
+    }
+
     typealias SoftboxShape = SavedCameraView.Studio.SoftboxShape
     typealias ReflectionQuality = SavedCameraView.Studio.ReflectionQuality
     typealias ShadowQuality = SavedCameraView.Studio.ShadowQuality
@@ -48,6 +94,15 @@ struct StudioSettings: Equatable, Sendable {
                   finish: saved.finish, backdrop: saved.backdrop, transparentPNG: saved.transparentPNG,
                   showsModelEdges: saved.showsModelEdges, showsGroundShadow: saved.showsGroundShadow,
                   showsAmbientOcclusion: saved.showsAmbientOcclusion, reflections: saved.reflections)
+        environment = saved.environment
+        environmentRotation = saved.environmentRotation
+        environmentIntensity = saved.environmentIntensity
+        environmentMap = saved.environmentMap
+        focalLengthMM = saved.focalLengthMM
+        depthOfField = saved.depthOfField
+        aperture = saved.aperture
+        focusOffsetMM = saved.focusOffsetMM
+        explodedPercent = saved.explodedPercent
         framesForHD = saved.framesForHD
         rayTracing = saved.rayTracing
         reflectionDepth = saved.reflectionDepth
@@ -90,7 +145,11 @@ struct StudioSettings: Equatable, Sendable {
                   keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
                   gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle,
                   zebraStripes: zebraStripes, zebraAngle: zebraAngle, zebraCount: zebraCount,
-                  draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle)
+                  draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle,
+                  environment: environment, environmentIntensity: environmentIntensity,
+                  environmentRotation: environmentRotation, environmentMap: environmentMap,
+                  focalLengthMM: focalLengthMM, depthOfField: depthOfField, aperture: aperture,
+                  focusOffsetMM: focusOffsetMM, explodedPercent: explodedPercent)
     }
 
     static let intensityRange = 0.0...300.0
@@ -272,6 +331,7 @@ struct StudioSettings: Equatable, Sendable {
         var draft = SIMD4<Float>.zero
         // Camera-relative center and inverse diagonal of the Gallery setup.
         var gallery = SIMD4<Float>.zero
+        var environment = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {
@@ -316,6 +376,9 @@ struct StudioSettings: Equatable, Sendable {
         case .standard: 12
         case .fine: 48
         }
+        let angle = Float(environmentRotation * .pi / 180)
+        let dome = SIMD4(cos(angle), sin(angle), Float(environmentIntensity / 100),
+                         Float(Environment.allCases.firstIndex(of: environment) ?? 0))
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),
                         rimTint: tint(rim, rimIntensity, rimFilter),
@@ -325,7 +388,7 @@ struct StudioSettings: Equatable, Sendable {
                         occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
                         colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0,
                         reflectedShadowSamples: reflectionShadows ? (shadowSoftness == 0 ? 1 : max(1, samples / reflectionSamples)) : 0,
-                        softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card)
+                        softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card, environment: dome)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)
@@ -407,6 +470,8 @@ extension BodyAppearancePreset {
         case .cobaltMetallic: "Cobalt Metallic"
         case .garnetMetallic: "Garnet Metallic"
         case .pearlWhite: "Pearl White"
+        case .knurledSteel: "Knurled Steel"
+        case .knurledBrass: "Knurled Brass"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -425,6 +490,10 @@ extension BodyAppearancePreset {
         case .brass: (SIMD3(0.93, 0.72, 0.32), 0.91, 0.31)
         case .copper: (SIMD3(0.94, 0.53, 0.34), 0.95, 0.27)
         case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
+        case .knurledSteel: (SIMD3(0.56, 0.61, 0.67), 0.93, 0.30)
+        case .knurledBrass: (SIMD3(0.93, 0.69, 0.31), 0.90, 0.32)
+        case .glass: (SIMD3(0.70, 0.90, 0.85), 0, 0.08)
+        case .acrylic: (SIMD3(0.28, 0.64, 0.91), 0, 0.18)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)
         case .brushedTitanium: (SIMD3(0.59, 0.63, 0.68), 0.90, 0.39)
         case .satinBronze: (SIMD3(0.77, 0.50, 0.29), 0.88, 0.43)

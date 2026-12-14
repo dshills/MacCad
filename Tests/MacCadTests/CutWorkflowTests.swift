@@ -5019,6 +5019,32 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(intactAtExit)
     }
 
+    func testISO286H7FitsUseClosedUpperDiameterBandsAndSignedShaftLimits() throws {
+        let g = try ShopShaftFit.Pair.g6.calculate(40)
+        XCTAssertEqual(g.bore.maximum, 40.025, accuracy: 1e-10)
+        XCTAssertEqual(g.shaft.maximum, 39.991, accuracy: 1e-10)
+        XCTAssertEqual(g.minimumClearance, 0.009, accuracy: 1e-10)
+        XCTAssertEqual(g.maximumClearance, 0.05, accuracy: 1e-10)
+        XCTAssertEqual(try ShopShaftFit.Pair.h6.calculate(50).maximumClearance, 0.041, accuracy: 1e-10)
+        XCTAssertEqual(try ShopShaftFit.Pair.h6.calculate(50.001).maximumClearance, 0.049, accuracy: 1e-10)
+        XCTAssertEqual(try ShopShaftFit.Pair.k6.calculate(40).kind, .transition)
+        XCTAssertEqual(try ShopShaftFit.Pair.p6.calculate(120).maximumClearance, -0.002, accuracy: 1e-10)
+        XCTAssertThrowsError(try ShopShaftFit.Pair.g6.calculate(121))
+        XCTAssertThrowsError(try ShopShaftFit.Pair.p6.calculate(0))
+    }
+
+    func testWorstCaseStackReversesSubtractedAsymmetricLimits() throws {
+        let stack = try ShopToleranceStack([
+            .init(nominal: 50, lower: -0.05, upper: 0.02, direction: .add),
+            .init(nominal: 30, lower: 0, upper: 0.01, direction: .subtract),
+            .init(nominal: 19.9, lower: -0.02, upper: 0, direction: .subtract)
+        ])
+        XCTAssertEqual(stack.nominal, 0.1, accuracy: 1e-10)
+        XCTAssertEqual(stack.minimum, 0.04, accuracy: 1e-10)
+        XCTAssertEqual(stack.maximum, 0.14, accuracy: 1e-10)
+        XCTAssertThrowsError(try ShopToleranceStack([]))
+    }
+
     func testShaftFitChecksOppositeDiameterLimitsAndSignedDeviations() throws {
         let shaft = try ShopShaftFit.Limits(diameter: 40, lower: -0.02, upper: 0.01)
         let bore = try ShopShaftFit.Limits(diameter: 40, lower: 0, upper: 0.025)
@@ -5076,7 +5102,19 @@ final class CutWorkflowTests: XCTestCase {
         try shoulder(schedule, at: 40, journal: 40)
         let rim = try XCTUnwrap(schedule.stations.first { abs($0.coordinate - 40) < 0.000001 }?.rims.first?.reference)
         let fit = try ShopDrawingSettings.DimensionTolerance(upper: 0.01, lower: 0.02)
-        let settings = try ShopDrawingSettings(bodyID: shaft.id, turningAxis: .x, turningTolerances: [rim: fit], paperSize: .a4)
+        let other = try XCTUnwrap(schedule.stations.first { abs($0.coordinate - 40) < 0.000001 }?.rims.last?.reference)
+        typealias Note = ShopDrawingSettings.RimCallout
+        let notes = try [rim: Note(datum: "A", control: .circularity, toleranceMM: 0.01, raMicrometers: 0.8),
+                         other: Note(control: .circularRunout, toleranceMM: 0.02, relativeTo: "A")]
+        XCTAssertThrowsError(try Note(control: .circularity, toleranceMM: 0.01, relativeTo: "A"))
+        XCTAssertThrowsError(try Note(control: .circularRunout, toleranceMM: 0))
+        XCTAssertThrowsError(try Note(raMicrometers: -0.8))
+        XCTAssertThrowsError(try Note.validate([rim: Note(datum: "A"), other: Note(datum: "A")]))
+        XCTAssertThrowsError(try Note.validate([other: Note(control: .circularRunout, toleranceMM: 0.02, relativeTo: "A")]))
+        XCTAssertEqual(schedule.profiles(all: false, callouts: notes, paperSize: .a3), [[9]])
+        XCTAssertEqual(schedule.profiles(all: true, callouts: notes, paperSize: .a3).count, 4)
+        let settings = try ShopDrawingSettings(bodyID: shaft.id, turningAxis: .x, turningTolerances: [rim: fit],
+                                               shaftDimensions: true, rimCallouts: notes, paperSize: .a4)
         let encoded = try JSONEncoder().encode(settings)
         let recovered = try JSONDecoder().decode(ShopDrawingSettings.self, from: encoded)
         let draft = ShopDrawingLayoutDraft(layout: recovered)
@@ -5087,12 +5125,15 @@ final class CutWorkflowTests: XCTestCase {
         let ordinary = try ShopDrawingPDF.render(first)
         XCTAssertEqual(PDFDocument(data: ordinary.data)?.pageCount, 1)
         let rendered = try ShopDrawingPDF.render(first, turningAxis: recovered.turningAxis,
-                                                 turningTolerances: recovered.turningTolerances, paperSize: .a4)
+                                                 turningTolerances: recovered.turningTolerances, shaftDimensions: recovered.shaftDimensions,
+                                                 rimCallouts: recovered.rimCallouts, paperSize: .a4)
         XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined())
         let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
         XCTAssertGreaterThan(pdf.pageCount, 2)
         let text = try XCTUnwrap(pdf.string)
         XCTAssertTrue(text.contains("TURNING SCHEDULE"))
+        XCTAssertEqual(pdf.pageCount, 8)
+        XCTAssertTrue(text.contains("SHAFT DIMENSIONS"))
         XCTAssertTrue(text.contains("Ø" + first.dimensionLabel(40, tolerance: fit, includingUnit: false)), text)
         XCTAssertTrue(text.contains("Sheet \(pdf.pageCount) of \(pdf.pageCount)"))
         let viewport = ShopDrawingPreviewViewport()
@@ -5113,9 +5154,15 @@ final class CutWorkflowTests: XCTestCase {
         try shoulder(rebuilt, at: 53, journal: 44)
         XCTAssertFalse(rebuilt.stations.contains { abs($0.coordinate - 40) < 0.000001 })
         let revised = try ShopDrawingPDF.render(next, turningAxis: recovered.turningAxis,
-                                                turningTolerances: recovered.turningTolerances, paperSize: .a3)
+                                                turningTolerances: recovered.turningTolerances, rimCallouts: recovered.rimCallouts,
+                                                paperSize: .a3)
         let replacement = try XCTUnwrap(PDFDocument(data: revised.data))
         let revisedText = try XCTUnwrap(replacement.string)
+        XCTAssertEqual(replacement.pageCount, 3)
+        let profile = try XCTUnwrap(replacement.page(at: 2)?.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for expected in ["S10", "X = 53 mm", "Ø44", "Ø38", "Ra 0.8", "0.02"] {
+            XCTAssertTrue(profile.contains(expected), profile)
+        }
         XCTAssertTrue(revisedText.contains("Ø" + next.dimensionLabel(44, tolerance: fit, includingUnit: false)), revisedText)
         viewport.show(replacement)
         XCTAssertTrue(viewport.view.currentPage === replacement.page(at: 1))
@@ -5444,6 +5491,17 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(hidden.bodies.map(\.id), [base.id, cap.id])
         XCTAssertEqual(hidden.groups.map(\.id), [capGroup.id])
         XCTAssertEqual(hidden.hiddenBodyCount, 1)
+        let inventory = PartsList.build(from: history.current)
+        XCTAssertThrowsError(try drawing.balloons(for: inventory), "Never pair balloons with an older projection.")
+        let items = try hidden.balloons(for: inventory).flatMap { $0 }
+        XCTAssertEqual(items.count, 3)
+        for entry in items {
+            XCTAssertEqual(entry.row, inventory.rows[entry.item - 1])
+            if entry.row.memberIDs.contains(pin.id) { XCTAssertNil(entry.target) }
+            else { XCTAssertNotNil(entry.target) }
+        }
+        let legend = try XCTUnwrap(PDFDocument(data: hidden.render(partsList: inventory).data)?.string)
+        XCTAssertTrue(legend.split(whereSeparator: \.isWhitespace).joined(separator: " ").contains("Item 3 · Qty 1 · Hidden"), legend)
         XCTAssertTrue(hidden.issues.isEmpty)
         XCTAssertEqual(history.current.package.manifest.explodedView, layout)
 
@@ -5548,6 +5606,11 @@ final class CutWorkflowTests: XCTestCase {
         let layout = try XCTUnwrap(part.package.manifest.explodedView)
         let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer")
         XCTAssertEqual(drawing.bodies.count, 46)
+        let inventory = PartsList.build(from: part)
+        let labelsByPage = try drawing.balloons(for: inventory)
+        XCTAssertEqual(labelsByPage.flatMap { $0.map(\.item) }.sorted(), Array(1...inventory.rows.count))
+        let parts = try XCTUnwrap(PDFDocument(data: drawing.render(partsList: inventory).data))
+        XCTAssertEqual(parts.pageCount, (inventory.rows.count + 15) / 16)
         XCTAssertEqual(drawing.groups.map(\.id), layout.groups.map(\.id))
         let rendered = try drawing.render()
         XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))

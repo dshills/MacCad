@@ -1,4 +1,5 @@
 import CoreGraphics
+import Metal
 import Foundation
 import ImageIO
 import MacCadSketch
@@ -8,6 +9,120 @@ import XCTest
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testMotorRotationKeepsStudioShadowsOcclusionAndTracingInSync() async throws {
+        let scene = try await box()
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh, scene.mesh])
+        renderer.bodyAppearance.presets = [0: .polishedSteel, 1: .brass]
+        var camera = Camera()
+        camera.angles = Camera.Orientation.isometric.angles
+        camera.fit(minimum: SIMD3(-18, -4, 0), maximum: SIMD3(51, 26, 14))
+        var studio = StudioSettings.Preset.gallery.settings
+        studio.rayTracing = StudioSettings.rayTracingSupported
+        studio.reflectionQuality = .mirror
+        func frame(_ angle: Double) async throws -> Raster {
+            renderer.setBodyTransforms(offsets: [.zero, SIMD3(26, 0, 0)],
+                                      rotations: [0: .init(pivot: .zero, axis: SIMD3(0, 0, 1), angle: angle)])
+            return try await Raster(renderer.captureViewport(width: 320, height: 216, camera: camera,
+                framing: nil, blueprintSplit: nil, section: nil, clearColor: MTLClearColorMake(0, 0, 0, 0),
+                contourWidth: 1, studio: studio))
+        }
+        let first = try await frame(.pi / 6)
+        let repeated = try await frame(.pi / 6)
+        XCTAssertEqual(first.bytes, repeated.bytes)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 1)
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 1)
+        let moved = try await frame(.pi / 2)
+        XCTAssertNotEqual(first.bytes, moved.bytes)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 2)
+        XCTAssertEqual(renderer.traceBuildCount, studio.rayTracing ? 2 : 0)
+        XCTAssertEqual(renderer.meshBuildCount, 1)
+    }
+
+    @MainActor func testPanoramaPreservesHDRLightAndLensSettingsWithoutOriginalFile() async throws {
+        let source = try temporaryFolder().appendingPathComponent("Red lamp.hdr")
+        var hdr = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 64 +X 128\n".utf8)
+        // Flat RGBE signal with a linear red channel of four stops above 1.0.
+        for _ in 0..<64 {
+            hdr.append(contentsOf: [2, 2, 0, 128])
+            for level: UInt8 in [128, 2, 1, 133] { hdr.append(contentsOf: [192, level, 192, level]) }
+        }
+        try hdr.write(to: source)
+        var studio = StudioSettings()
+        try studio.importEnvironment(source)
+        try FileManager.default.removeItem(at: source)
+        studio.focalLengthMM = 82
+        studio.depthOfField = true
+        studio.focusOffsetMM = -4
+        studio.aperture = 2.4
+        studio.explodedPercent = 71
+        let encoded = try JSONEncoder().encode(studio.snapshot())
+        let reopened = try StudioSettings(saved: JSONDecoder().decode(SavedCameraView.Studio.self, from: encoded))
+        XCTAssertEqual(reopened, studio)
+        let map = try XCTUnwrap(reopened.environmentMap)
+        XCTAssertGreaterThan(map.withUnsafeBytes { $0.loadUnaligned(as: Float16.self) }, 1)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh, preset: .polishedSteel)],
+                                             camera: camera, viewportSize: CGSize(width: 256, height: 160), studio: reopened)
+        let pixel = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        XCTAssertGreaterThan(Int(pixel.x), Int(pixel.y) + 35)
+        studio.environmentMap = Data(count: 17)
+        XCTAssertThrowsError(try studio.snapshot())
+        studio.environmentMap = nil
+        XCTAssertThrowsError(try studio.snapshot())
+    }
+
+    @MainActor func testTransparentSurfacesRevealRearBodiesInEitherDocumentOrder() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(transparentPNG: true)
+        studio.environment = .atrium
+        let window = ViewportPNG.Body(mesh: scene.mesh, preset: .glass)
+        let acrylic = ViewportPNG.Body(mesh: scene.mesh, preset: .acrylic)
+        let red = ViewportPNG.Body(mesh: scene.mesh, preset: .anodizedRed, offset: SIMD3(0, 0, -10))
+        func render(_ bodies: [ViewportPNG.Body]) async throws -> SIMD4<UInt8> {
+            let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: CGSize(width: 180, height: 120), studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let glassPixel = try await render([window]), acrylicPixel = try await render([acrylic])
+        XCTAssertGreaterThan(glassPixel.w, 0)
+        XCTAssertLessThan(glassPixel.w, acrylicPixel.w)
+        XCTAssertLessThan(acrylicPixel.w, 255)
+        let front = try await render([window, red]), back = try await render([red, window])
+        XCTAssertEqual(front, back)
+        XCTAssertEqual(front.w, 255)
+        XCTAssertGreaterThan(front.x, front.z)
+    }
+
+    @MainActor func testStudioLensChangesPerspectiveAndFocusTracksDepth() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(transparentPNG: true)
+        studio.focalLengthMM = 110
+        XCTAssertEqual(camera.matrix(aspect: 1).columns.2, camera.studioLens(studio).matrix(aspect: 1).columns.2)
+        camera.projection = .perspective
+        XCTAssertNotEqual(camera.matrix(aspect: 1).columns.2, camera.studioLens(studio).matrix(aspect: 1).columns.2)
+        studio.depthOfField = true
+        studio.aperture = 1.4
+        func sample(_ focus: Double) async throws -> Int {
+            studio.focusOffsetMM = focus
+            let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh, preset: .knurledBrass)],
+                                                  camera: camera, viewportSize: CGSize(width: 384, height: 256), studio: studio)
+            let raster = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+            return stride(from: 3, to: raster.bytes.count, by: 4).filter { (1...254).contains(raster.bytes[$0]) }.count
+        }
+        let sharp = try await sample(4.5), soft = try await sample(-20)
+        XCTAssertGreaterThan(soft, sharp + 250)
+    }
+
     @MainActor func testDraftAnalysisTracksSignedWorldSlopeThroughOrbitAndPullReversal() async throws {
         let scene = try await box(), renderer = try ViewportRenderer()
         var camera = Camera()

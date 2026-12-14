@@ -127,6 +127,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     var isometricView: Bool
     var turningAxis: ShopDrawingSettings.SectionAxis?
     var turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
+    var shaftDimensions: Bool
+    var rimCallouts: [String: ShopDrawingSettings.RimCallout]
     var detail: Detail
     var paperSize: ShopDrawingSettings.PaperSize
     var printScale: ShopDrawingSettings.PrintScale
@@ -144,6 +146,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         isometricView = layout?.isometricView ?? false
         turningAxis = layout?.turningAxis
         turningTolerances = layout?.turningTolerances ?? [:]
+        shaftDimensions = layout?.shaftDimensions ?? false
+        rimCallouts = layout?.rimCallouts ?? [:]
         detail = Detail(layout?.detailView)
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
@@ -159,7 +163,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 centerMarks: centerMarks, boltCircles: boltCircles,
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                                 isometricView: isometricView, turningAxis: turningAxis,
-                                turningTolerances: turningTolerances, paperSize: paperSize, printScale: printScale,
+                                turningTolerances: turningTolerances, shaftDimensions: shaftDimensions,
+                                rimCallouts: rimCallouts, paperSize: paperSize, printScale: printScale,
                                 dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances,
                                 detailView: detail.validatedSetting(), pocketDimensions: pocketDimensions)
     }
@@ -262,6 +267,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         update(\.isometricView)
         update(\.turningAxis)
         update(\.turningTolerances)
+        update(\.shaftDimensions)
+        update(\.rimCallouts)
         if detail.setting == old.detail.setting, old.detail.setting != saved.detail.setting { detail = saved.detail }
         update(\.paperSize)
         update(\.printScale)
@@ -373,6 +380,8 @@ struct ShopDrawingPanel: View {
         let isometricView: Bool
         let turningAxis: ShopDrawingSettings.SectionAxis?
         let turningTolerances: [String: ShopDrawingSettings.DimensionTolerance]
+        let shaftDimensions: Bool
+        let rimCallouts: [String: ShopDrawingSettings.RimCallout]
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
@@ -386,7 +395,8 @@ struct ShopDrawingPanel: View {
                                       boltCircles: boltCircles, holeDimensionGuides: holeDimensionGuides,
                                       hiddenEdges: hiddenEdges, isometricView: isometricView,
                                       turningAxis: captureVectors ? nil : turningAxis,
-                                      turningTolerances: turningTolerances, paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
+                                      turningTolerances: turningTolerances, shaftDimensions: shaftDimensions,
+                                      rimCallouts: rimCallouts, paperSize: paperSize, printScale: printScale, titleBlock: titleBlock,
                                       overallTolerances: overallTolerances, detailView: detailView,
                                       pocketDimensions: pocketDimensions, captureVectors: captureVectors)
         }
@@ -457,7 +467,8 @@ struct ShopDrawingPanel: View {
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, turningAxis: draft.turningAxis,
-                       turningTolerances: draft.turningTolerances, paperSize: draft.paperSize, printScale: draft.printScale,
+                       turningTolerances: draft.turningTolerances, shaftDimensions: draft.shaftDimensions,
+                       rimCallouts: draft.rimCallouts, paperSize: draft.paperSize, printScale: draft.printScale,
                        dimensions: draft.dimensions, pocketDimensions: draft.pocketDimensions,
                        titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
                        detailView: draft.detail.setting)
@@ -629,8 +640,10 @@ struct ShopDrawingPanel: View {
         }
         .sheet(isPresented: $showsTurningEditor) {
             if let schedule = turningSchedule {
-                ShopDrawingTurningEditor(schedule: schedule, unit: document.unit, initial: draft.turningTolerances) {
-                    draft.turningTolerances = $0
+                ShopDrawingTurningEditor(schedule: schedule, unit: document.unit, initial: draft.turningTolerances,
+                                         callouts: draft.rimCallouts) { limits, notes in
+                    draft.turningTolerances = limits
+                    draft.rimCallouts = notes
                 }
                 .id(request?.source?.meshID)
             } else {
@@ -716,10 +729,10 @@ struct ShopDrawingPanel: View {
                     .help("Choose the spindle axis to append shoulder locations and rim diameters to the PDF.")
                     Button("Check Shaft Fit…") { showsShaftFit = true }.disabled(document.editing)
                     if draft.turningAxis != nil {
-                        Button("Diameter Limits…") { showsTurningEditor = true }
+                        Button("Rim Callouts…") { showsTurningEditor = true }
                             .disabled(document.editing || turningSchedule == nil)
-                        Text("Station sheets are PDF only.")
-                            .foregroundStyle(.secondary)
+                        Toggle("Shaft Dimensions", isOn: $draft.shaftDimensions)
+                            .help("Add dimensioned profiles of every station. With this off, only annotated stations get profiles. PDF only.")
                     }
                 }
             }
@@ -1385,6 +1398,73 @@ private struct ShopShaftFitCalculator: View {
         }
     }
 
+    private enum Mode: String, CaseIterable { case custom = "Custom", iso = "ISO 286", stack = "Tolerance Stack" }
+    private struct Row: Identifiable {
+        let id = UUID()
+        var input = ShopFitInput()
+        var direction: ShopToleranceStack.Direction = .subtract
+    }
+    @State private var mode = Mode.custom
+    @State private var pair = ShopShaftFit.Pair.g6
+    @State private var terms = [Row(direction: .add), Row()]
+
+    private var stackFields: some View {
+        VStack(alignment: .leading) {
+            ScrollView {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Direction")
+                        Text("Nominal")
+                        Text("Lower deviation")
+                        Text("Upper deviation")
+                    }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach($terms) { $term in
+                        GridRow {
+                            Picker("Direction", selection: $term.direction) {
+                                Text("+").tag(ShopToleranceStack.Direction.add)
+                                Text("−").tag(ShopToleranceStack.Direction.subtract)
+                            }.labelsHidden().pickerStyle(.segmented).frame(width: 75)
+                            TextField("Length", text: $term.input.diameter).accessibilityLabel("Nominal length")
+                            TextField("0", text: $term.input.lower).accessibilityLabel("Lower deviation")
+                            TextField("0", text: $term.input.upper).accessibilityLabel("Upper deviation")
+                            Button { terms.removeAll { $0.id == term.id } } label: {
+                                Label("Remove dimension", systemImage: "minus.circle").labelStyle(.iconOnly)
+                            }.disabled(terms.count <= 2)
+                        }
+                    }
+                }.textFieldStyle(.roundedBorder).padding(.vertical, 4)
+            }.frame(height: min(235, 30 + 34 * CGFloat(terms.count)))
+            Button("Add Dimension", systemImage: "plus") { terms.append(Row()) }
+                .disabled(terms.count >= 32)
+        }
+    }
+
+    @ViewBuilder private var stackResult: some View {
+        if terms.contains(where: { $0.input.diameter.isEmpty }) {
+            Text("Add the available lengths and subtract the lengths they must accommodate.").foregroundStyle(.secondary)
+        } else {
+            let stack = Result {
+                try ShopToleranceStack(terms.enumerated().map { index, row in
+                    let input = row.input
+                    let limits = try input.limits(in: unit, name: "Dimension \(index + 1)")
+                    let nominal = try Dimensions.length(input.diameter, unit: unit)
+                    return try .init(nominal: nominal, lower: limits.minimum - nominal,
+                                     upper: limits.maximum - nominal, direction: row.direction)
+                })
+            }
+            switch stack {
+            case .success(let value):
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Worst-case stack").font(.headline)
+                    Text("\(formatted(value.minimum, signed: true)) to \(formatted(value.maximum, signed: true)) \(unit.rawValue)")
+                        .font(.title3.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Text("Nominal   \(formatted(value.nominal)) \(unit.rawValue)").font(.callout).foregroundStyle(.secondary)
+                }
+            case .failure(let error): Text(error.localizedDescription).foregroundStyle(.red)
+            }
+        }
+    }
+
     private func title(_ kind: ShopShaftFit.Kind) -> String {
         switch kind {
         case .clearance: "Clearance fit"
@@ -1395,11 +1475,16 @@ private struct ShopShaftFitCalculator: View {
     }
 
     @ViewBuilder private var result: some View {
-        if shaft.diameter.isEmpty || bore.diameter.isEmpty {
+        if mode == .stack {
+            stackResult
+        } else if mode == .iso && shaft.diameter.isEmpty {
+            Text("Enter a common nominal diameter.").foregroundStyle(.secondary)
+        } else if mode == .custom && (shaft.diameter.isEmpty || bore.diameter.isEmpty) {
             Text("Enter both diameters to see the minimum and maximum clearance.").foregroundStyle(.secondary)
         } else {
             let fit = Result {
-                try ShopShaftFit(shaft: shaft.limits(in: unit, name: "Shaft"), bore: bore.limits(in: unit, name: "Bore"))
+                if mode == .iso { return try pair.calculate(Dimensions.length(shaft.diameter, unit: unit)) }
+                return try ShopShaftFit(shaft: shaft.limits(in: unit, name: "Shaft"), bore: bore.limits(in: unit, name: "Bore"))
             }
             switch fit {
             case .success(let value):
@@ -1419,23 +1504,41 @@ private struct ShopShaftFitCalculator: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Check Shaft Fit").font(.title2.bold())
-            Text("Enter signed deviations in \(unit.rawValue), including the minus sign for values below nominal. Blank deviations count as zero.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    Text("Part")
-                    Text("Nominal Ø")
-                    Text("Lower deviation")
-                    Text("Upper deviation")
-                }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                row("Shaft", input: $shaft)
-                row("Bore", input: $bore)
-            }.textFieldStyle(.roundedBorder)
+            Picker("Calculation", selection: $mode) {
+                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            if mode == .iso {
+                Text("Selected H7 fits for nominal diameters through 120 mm. Check your drawing requirements before use.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    TextField("Nominal Ø (\(unit.rawValue))", text: $shaft.diameter).textFieldStyle(.roundedBorder)
+                    Picker("Fit", selection: $pair) {
+                        ForEach(ShopShaftFit.Pair.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.fixedSize()
+                }
+            } else {
+                Text("Enter signed deviations in \(unit.rawValue), including the minus sign for values below nominal. Blank deviations count as zero.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if mode == .stack {
+                    stackFields
+                } else {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                        GridRow {
+                            Text("Part")
+                            Text("Nominal Ø")
+                            Text("Lower deviation")
+                            Text("Upper deviation")
+                        }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        row("Shaft", input: $shaft)
+                        row("Bore", input: $bore)
+                    }.textFieldStyle(.roundedBorder)
+                }
+            }
             result.frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
                 .padding(12)
                 .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             HStack {
-                Text("Negative clearance means interference. This check leaves the drawing unchanged.")
+                Text(mode == .stack ? "Each dimension can reach either limit independently." : "Negative clearance means interference. This check leaves the drawing unchanged.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -1445,7 +1548,40 @@ private struct ShopShaftFitCalculator: View {
     }
 }
 
+private struct RimCalloutInput {
+    typealias Callout = ShopDrawingSettings.RimCallout
+    var datum: String
+    var control: Callout.Control?
+    var magnitude: String
+    var relativeTo: String
+    var finish: String
+
+    init(_ note: Callout?, unit: LengthUnit) {
+        datum = note?.datum ?? ""
+        control = note?.control
+        relativeTo = note?.relativeTo ?? ""
+        magnitude = note?.toleranceMM.map { Dimensions.formatMeasurement($0 / unit.multiplier, fractionDigits: 12, grouped: false) } ?? ""
+        finish = note?.raMicrometers.map { Dimensions.formatMeasurement($0, fractionDigits: 9, grouped: false) } ?? ""
+    }
+
+    func resolved(unit: LengthUnit) throws -> Callout? {
+        let datum = datum.trimmingCharacters(in: .whitespaces).uppercased()
+        let relative = relativeTo.trimmingCharacters(in: .whitespaces).uppercased()
+        guard !datum.isEmpty || control != nil || !finish.isEmpty else { return nil }
+        let ra = finish.trimmingCharacters(in: .whitespaces)
+        let micrometers = Double(ra.replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        guard ra.isEmpty || micrometers != nil else { throw ShopDrawingError.message("Enter the Ra value as a number in µm.") }
+        return try Callout(datum: datum.isEmpty ? nil : datum, control: control,
+                           toleranceMM: control == nil ? nil : Dimensions.length(magnitude, unit: unit),
+                           relativeTo: control == .circularRunout && !relative.isEmpty ? relative : nil,
+                           raMicrometers: micrometers)
+    }
+}
+
 private struct ShopDrawingTurningEditor: View {
+    typealias Callout = ShopDrawingSettings.RimCallout
+    @State private var notes: [String: RimCalloutInput] = [:]
+    @State private var geometric = false
     typealias Fields = ShopDrawingToleranceInput.Fields
     typealias Tolerances = [String: ShopDrawingSettings.DimensionTolerance]
 
@@ -1455,20 +1591,43 @@ private struct ShopDrawingTurningEditor: View {
     let schedule: ShopTurningSchedule
     let unit: LengthUnit
     let initial: Tolerances
-    let onApply: (Tolerances) -> Void
+    let callouts: [String: Callout]
+    let onApply: (Tolerances, [String: Callout]) -> Void
 
-    private var missing: Set<String> { Set(initial.keys).subtracting(schedule.references) }
+    private var missing: Set<String> { Set(initial.keys).union(callouts.keys).subtracting(schedule.references) }
 
-    private func resolved() throws -> Tolerances {
-        var result = initial
+    private func resolved() throws -> (Tolerances, [String: Callout]) {
+        var result = initial, updated = callouts
         if removeMissing {
-            for key in missing { result[key] = nil }
+            for key in missing { result[key] = nil; updated[key] = nil }
+        }
+        for (key, fields) in notes {
+            updated[key] = try fields.resolved(unit: unit)
         }
         for (key, fields) in edits {
             result[key] = try fields.resolved(in: unit, original: initial[key], preserving: initial[key])
         }
-        try schedule.validate(result)
-        return result
+        try schedule.validate(result, callouts: updated)
+        return (result, updated)
+    }
+
+    private func calloutBinding(_ key: String) -> Binding<RimCalloutInput> {
+        Binding(get: { notes[key] ?? RimCalloutInput(callouts[key], unit: unit) }, set: { notes[key] = $0 })
+    }
+
+    @ViewBuilder private func noteFields(_ key: String, label: String) -> some View {
+        let fields = calloutBinding(key)
+        TextField("—", text: fields.datum).accessibilityLabel("\(label) datum")
+        Picker("\(label) geometric control", selection: fields.control) {
+            Text("None").tag(Callout.Control?.none)
+            Text("Circularity").tag(Optional(Callout.Control.circularity))
+            Text("Circular runout").tag(Optional(Callout.Control.circularRunout))
+        }.labelsHidden()
+        TextField("—", text: fields.magnitude).disabled(fields.wrappedValue.control == nil)
+            .accessibilityLabel("\(label) geometric tolerance")
+        TextField("—", text: fields.relativeTo).disabled(fields.wrappedValue.control != .circularRunout)
+            .accessibilityLabel("\(label) reference datum")
+        TextField("—", text: fields.finish).accessibilityLabel("\(label) surface finish Ra in micrometers")
     }
 
     private func field(_ reference: String, key: WritableKeyPath<Fields, String>, label: String) -> some View {
@@ -1486,17 +1645,35 @@ private struct ShopDrawingTurningEditor: View {
     var body: some View {
         let validation = Result { try resolved() }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Diameter Limits").font(.title2.bold())
-            Text("Enter positive deviations in \(unit.rawValue). One blank means zero. Clear both fields to remove a tolerance.")
+            HStack {
+                Text("Rim Callouts").font(.title2.bold())
+                Spacer()
+                Picker("Annotation", selection: $geometric) {
+                    Text("Diameter Limits").tag(false)
+                    Text("Datums, GD&T & Finish").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            Text(geometric
+                 ? "Use letters A–Z for datums. Runout references another datum. Enter control tolerances in \(unit.rawValue) and surface roughness Ra in µm."
+                 : "Enter positive deviations in \(unit.rawValue). One blank means zero. Clear both fields to remove a tolerance.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            let columns = [GridItem(.fixed(60)), GridItem(.fixed(100)), GridItem(.fixed(120)),
-                           GridItem(.flexible()), GridItem(.flexible())]
+            let columns = [GridItem(.fixed(55)), GridItem(.fixed(80)), GridItem(.fixed(90))] + (geometric
+                ? [GridItem(.fixed(55)), GridItem(.fixed(150)), GridItem(.flexible()), GridItem(.fixed(50)), GridItem(.flexible())]
+                : [GridItem(.flexible()), GridItem(.flexible())])
             LazyVGrid(columns: columns, alignment: .leading) {
                 Text("Station")
                 Text("World \(schedule.axis.rawValue.uppercased())")
                 Text("Diameter")
-                Text("Upper (+)")
-                Text("Lower (−)")
+                if geometric {
+                    Text("Datum")
+                    Text("Control")
+                    Text("Tolerance")
+                    Text("Ref.")
+                    Text("Ra (µm)")
+                } else {
+                    Text("Upper (+)")
+                    Text("Lower (−)")
+                }
             }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Divider()
             ScrollView {
@@ -1511,18 +1688,21 @@ private struct ShopDrawingTurningEditor: View {
                             Text(Dimensions.format(station.coordinate, unit: unit))
                             Text(diameter)
                             if let key = rim.reference {
-                                field(key, key: \.upper, label: "\(name) \(diameter) upper tolerance")
-                                field(key, key: \.lower, label: "\(name) \(diameter) lower tolerance")
+                                if geometric {
+                                    noteFields(key, label: "\(name) \(diameter)")
+                                } else {
+                                    field(key, key: \.upper, label: "\(name) \(diameter) upper tolerance")
+                                    field(key, key: \.lower, label: "\(name) \(diameter) lower tolerance")
+                                }
                             } else {
-                                Text("No reference").font(.caption)
-                                Text("—")
+                                ForEach(0..<(geometric ? 5 : 2), id: \.self) { _ in Text("—") }
                             }
                         }
                     }
                 }.monospacedDigit()
             }
             if !missing.isEmpty {
-                Toggle("Remove limits for unavailable rims (\(missing.count))", isOn: $removeMissing)
+                Toggle("Remove callouts for unavailable rims (\(missing.count))", isOn: $removeMissing)
             }
             if case .failure(let error) = validation {
                 Text(error.localizedDescription).foregroundStyle(.red).font(.callout)
@@ -1531,14 +1711,14 @@ private struct ShopDrawingTurningEditor: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Apply") {
-                    if let values = try? validation.get() { onApply(values); dismiss() }
+                    if let values = try? validation.get() { onApply(values.0, values.1); dismiss() }
                 }
                 .disabled((try? validation.get()) == nil)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
-        .frame(width: 585, height: 490)
+        .frame(width: 795, height: 490)
     }
 }
 

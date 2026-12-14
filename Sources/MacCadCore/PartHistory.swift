@@ -1181,6 +1181,15 @@ public final class PartHistory {
         return true
     }
 
+    public func saveMotorDrive(_ drive: MotorDrive?) throws -> Bool {
+        guard current.package.manifest.motorDrive != drive else { return false }
+        _ = try drive?.resolve(in: current)
+        var result = current
+        result.setMotorDrive(drive)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     /// Explosion layout edits reuse the assembled geometry and form one undo entry.
     public func saveExplodedView(_ layout: ExplodedViewLayout?) throws -> Bool {
         var result = current

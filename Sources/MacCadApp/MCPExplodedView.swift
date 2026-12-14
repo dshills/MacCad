@@ -17,8 +17,8 @@ extension MacCadMCP {
                   "fraction": ["type": "number", "minimum": 0, "maximum": 1] as Object,
                   "groups": ["type": "array", "items": group, "maxItems": ExplodedViewLayout.maximumGroups],
                   "previewID": string], requiring: ["action"]),
-            tool("export_exploded_pdf", "Export a saved exploded layout to a native A3 PDF. Choose engineering for vector lines or presentation for a dark shaded assembly and assembled inset.",
-                 ["revision": integer, "style": choice(["engineering", "presentation"]), "path": string, "overwrite": boolean],
+            tool("export_exploded_pdf", "Export a saved exploded layout to a native A3 PDF. Choose engineering for vector lines, presentation for a dark shaded assembly, or partsList for item balloons with quantities across A3 sheets.",
+                 ["revision": integer, "style": choice(["engineering", "presentation", "partsList"]), "path": string, "overwrite": boolean],
                  requiring: ["revision", "style", "path"])
         ]
     }()
@@ -131,10 +131,11 @@ extension MacCadMCP {
                 try ticket.validate()
                 guard drawing.issues.isEmpty else { throw MCPFailure(drawing.issues.joined(separator: "\n")) }
                 let shading = style == "presentation" ? try await drawing.makePresentation(in: part) : nil
-                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: shading) }
+                let parts = style == "partsList" ? PartsList.build(from: part) : nil
+                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: shading, partsList: parts) }
                 try ticket.validate()
                 guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: "\n")) }
-                guard PDFDocument(data: pdf.data)?.pageCount == 1 else { throw MCPFailure("The exported assembly sheet could not be opened.") }
+                guard let document = PDFDocument(data: pdf.data), document.pageCount > 0 else { throw MCPFailure("The exported assembly sheet could not be opened.") }
                 try pdf.data.write(to: staged)
             }
         }

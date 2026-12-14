@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
+        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive, motorDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
@@ -153,6 +153,10 @@ struct CommandSearch: View {
             case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
                 $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
             }) { $0.beginExplodedView() }
+            case .motorDrive: Spec("Motor Drive", "rpm gear mate pulley belt rack pinion playback", {
+                guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
+                return $0.showsStudio || $0.viewportSection != nil || $0.blueprintSplit != nil ? "Return to Model" : nil
+            }) { $0.beginMotor() }
             case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical lead drive travel interference", {
                 $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
                     ? nil : "Create or import two bodies"
@@ -326,6 +330,7 @@ struct CommandSearch: View {
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .assemblyMotion: "gearshape.2"
+            case .motorDrive: "play.circle"
             case .productConfigurations: "slider.horizontal.3"
             case .fit, .fitSelection: "viewfinder"
             case .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance, .clearance,
@@ -396,7 +401,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .assemblyMotion, .screwDrive, .motorDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

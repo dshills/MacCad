@@ -9,6 +9,7 @@ final class StudioAmbientOcclusion {
         struct Body: Equatable {
             let meshID: UUID
             let offset: SIMD3<Double>
+            var rotation: ViewportRenderer.BodyRotation? = nil
         }
 
         let bodies: [Body]

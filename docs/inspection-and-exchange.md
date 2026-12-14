@@ -187,6 +187,17 @@ Use **Softbox**, **Gallery**, **Rim Highlights**, or **Warm Workshop** and adjus
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Photograph an exploded assembly
+
+Open [Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.maccad) and recall **Unpacked** in **Saved Views**. Drag **Exploded View** to 0% to seat the races, then raise it to 100% to pull them apart. Choose **Fill HD Frame** after changing separation. This slider follows the [saved explosion](#exploded-views) and leaves the assembly and its drawing layout unchanged. The section cut pauses while the parts are apart.
+
+- Open **HDR Environment** and switch between the skylights in **Atrium**, the warm panels in **Foundry** and the low sun in **Coast**. Drag **Dome rotation** to move reflections across the steel without moving the three Studio lights. Reduce **Dome brightness** if the highlights obscure the surface.
+- Choose **Import HDR…** for a local 2∶1 equirectangular Radiance `.hdr` panorama up to 8192 × 4096 and 100 MB. A saved view embeds a 128 × 64 linear half-float copy for lighting. The panorama lights the subject while the **Backdrop** remains independent.
+- Expand **Lens & Focus** and enable **Perspective**. Compare 24 mm and 100 mm with **Fill HD Frame** after each adjustment. The shorter lens exaggerates near parts. Enable **Depth of Field**, try f/2.8 and move **Focus offset** toward positive values to sharpen nearer details. **Focus at Center** returns to the camera target. Depth of field uses the rendered depth buffer, so fine edges and overlapping clear surfaces can soften together.
+- Use **Appearance** on a body to try **Glass** or **Acrylic** in Photo Studio. Glass is nearly clear and acrylic has a blue tint. Both use translucent surfaces with stronger highlights at grazing angles. They do not refract light. **Cast Iron** has a granular surface. **Knurled Steel** and **Knurled Brass** add a diamond texture around the shaft axis. The textures leave dimensions and exported solids unchanged.
+
+Choose **Saved Views** to save the lighting, lens, focus and exploded percentage. **Export Studio PNG** uses the same settings.
+
 ### Inspect zebra stripes
 
 Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in MacCad 0.6.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.

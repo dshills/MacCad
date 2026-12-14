@@ -437,6 +437,69 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         }
     }
 
+    /// A feature-control frame or finish is tied to a persistent circular edge,
+    /// independent of the station number shown on a particular drawing revision.
+    public struct RimCallout: Codable, Equatable, Sendable {
+        public enum Control: String, Codable, CaseIterable, Sendable {
+            case circularity, circularRunout
+        }
+
+        public let datum: String?
+        public let control: Control?
+        public let toleranceMM: Double?
+        public let relativeTo: String?
+        public let raMicrometers: Double?
+
+        public init(datum: String? = nil, control: Control? = nil, toleranceMM: Double? = nil,
+                    relativeTo: String? = nil, raMicrometers: Double? = nil) throws {
+            for letter in [datum, relativeTo].compactMap({ $0 }) {
+                guard letter.utf8.count == 1, let code = letter.utf8.first, (65...90).contains(code) else {
+                    throw SketchError.invalid("Use one uppercase letter A through Z for a datum.")
+                }
+            }
+            guard datum != nil || control != nil || raMicrometers != nil else {
+                throw SketchError.invalid("Add a datum, geometric control or surface finish.")
+            }
+            guard (control == nil) == (toleranceMM == nil) else {
+                throw SketchError.invalid("Choose a geometric control and enter its tolerance together.")
+            }
+            if let toleranceMM, !(0.000001...100_000).contains(toleranceMM) {
+                throw SketchError.invalid("Enter a geometric tolerance from 0.000001 to 100,000 mm.")
+            }
+            if let raMicrometers, !(0.000001...100_000).contains(raMicrometers) {
+                throw SketchError.invalid("Enter Ra from 0.000001 to 100,000 µm.")
+            }
+            guard (control == .circularRunout) == (relativeTo != nil), relativeTo == nil || relativeTo != datum else {
+                throw SketchError.invalid("Only circular runout uses a reference datum. Select a different rim as that datum.")
+            }
+            self.datum = datum
+            self.control = control
+            self.toleranceMM = toleranceMM
+            self.relativeTo = relativeTo
+            self.raMicrometers = raMicrometers
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["datum", "control", "toleranceMM", "relativeTo", "raMicrometers"])
+            try self.init(datum: object.getPresent("datum"), control: object.getPresent("control"),
+                          toleranceMM: object.getPresent("toleranceMM"), relativeTo: object.getPresent("relativeTo"),
+                          raMicrometers: object.getPresent("raMicrometers"))
+        }
+
+        public static func validate(_ values: [String: Self]) throws {
+            guard values.count <= 64, values.keys.allSatisfy({ $0.isProvenanceKey }) else {
+                throw SketchError.invalid("Use up to 64 callouts on referenced rims.")
+            }
+            let letters = values.values.compactMap(\.datum)
+            guard Set(letters).count == letters.count else {
+                throw SketchError.invalid("Each datum letter must identify a single rim.")
+            }
+            guard Set(values.values.compactMap(\.relativeTo)).isSubset(of: Set(letters)) else {
+                throw SketchError.invalid("Assign the referenced datum letter to another rim.")
+            }
+        }
+    }
+
     public struct OverallTolerances: Codable, Equatable, Sendable {
         public var x: DimensionTolerance?
         public var y: DimensionTolerance?
@@ -481,6 +544,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let turningAxis: SectionAxis?
     /// Deviations keyed by a persistent circular edge reference, independent of station order.
     public let turningTolerances: [String: DimensionTolerance]
+    public let shaftDimensions: Bool
+    public let rimCallouts: [String: RimCallout]
     public let detailView: DetailView?
     public let paperSize: PaperSize
     public let printScale: PrintScale
@@ -493,13 +558,15 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
+        case shaftDimensions, rimCallouts
         case hiddenEdges, isometricView, turningAxis, turningTolerances, titleBlock, overallTolerances, detailView, pocketDimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
-                turningTolerances: [String: DimensionTolerance] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                turningTolerances: [String: DimensionTolerance] = [:], shaftDimensions: Bool = false,
+                rimCallouts: [String: RimCallout] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
                 overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
                 pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
@@ -507,6 +574,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                       isometricView: isometricView, turningAxis: turningAxis, turningTolerances: turningTolerances,
+                      shaftDimensions: shaftDimensions, rimCallouts: rimCallouts,
                       paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
                       overallTolerances: overallTolerances, detailView: detailView, pocketDimensions: pocketDimensions)
     }
@@ -514,7 +582,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, turningAxis: SectionAxis? = nil,
-                turningTolerances: [String: DimensionTolerance] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
+                turningTolerances: [String: DimensionTolerance] = [:], shaftDimensions: Bool = false,
+                rimCallouts: [String: RimCallout] = [:], paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
                 overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
                 pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
@@ -557,6 +626,9 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         guard turningTolerances.count <= 64, turningTolerances.keys.allSatisfy({ $0.isProvenanceKey }) else {
             throw SketchError.invalid("A drawing can tolerance up to 64 turned diameters with valid edge references.")
         }
+        try RimCallout.validate(rimCallouts)
+        self.rimCallouts = rimCallouts
+        self.shaftDimensions = shaftDimensions
         self.turningAxis = turningAxis
         self.turningTolerances = turningTolerances
         self.detailView = detailView
@@ -572,7 +644,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
                                                           "holeDimensionGuides", "hiddenEdges", "isometricView", "turningAxis",
-                                                          "turningTolerances", "paperSize",
+                                                          "turningTolerances", "shaftDimensions", "rimCallouts", "paperSize",
                                                           "printScale", "dimensions", "titleBlock", "overallTolerances",
                                                           "detailView", "pocketDimensions"])
         let fraction: Double? = try object.getPresent("sectionFraction")
@@ -595,6 +667,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       isometricView: object.getPresent("isometricView") ?? false,
                       turningAxis: object.getPresent("turningAxis"),
                       turningTolerances: object.getPresent("turningTolerances") ?? [:],
+                      shaftDimensions: object.getPresent("shaftDimensions") ?? false,
+                      rimCallouts: object.getPresent("rimCallouts") ?? [:],
                       paperSize: object.getPresent("paperSize") ?? .a3,
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
@@ -618,6 +692,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if holeDimensionGuides { try object.encode(true, forKey: .holeDimensionGuides) }
         if hiddenEdges { try object.encode(true, forKey: .hiddenEdges) }
         if isometricView { try object.encode(true, forKey: .isometricView) }
+        if shaftDimensions { try object.encode(true, forKey: .shaftDimensions) }
+        if !rimCallouts.isEmpty { try object.encode(rimCallouts, forKey: .rimCallouts) }
         try object.encodeIfPresent(turningAxis, forKey: .turningAxis)
         if !turningTolerances.isEmpty { try object.encode(turningTolerances, forKey: .turningTolerances) }
         if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
@@ -825,6 +901,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
     private var cameraViews: [SavedCameraView]?
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
+    public internal(set) var motorDrive: MotorDrive?
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -841,6 +918,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case bodies, sketchVisibility, payloads, writtenWithOCCT
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
+        case motorDrive
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
@@ -968,7 +1046,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "shopDrawings", "motorDrive", "explodedView", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -990,6 +1068,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let views: [SavedCameraView]? = try object.getPresent("savedCameraViews")
         cameraViews = views?.isEmpty == false ? views : nil
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
+        motorDrive = try object.getPresent("motorDrive")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
         let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
@@ -1699,6 +1778,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
             throw SketchError.invalid("A shop drawing references an identity that is not a body.")
         }
         // An unavailable member stays in the layout for repair or Undo.
+        if let motorDrive {
+            try motorDrive.validate()
+            let motorIDs = Set(motorDrive.stages.flatMap(\.members))
+            guard motorIDs.intersection(identities).isSubset(of: bodyIds) else {
+                throw SketchError.invalid("A motor stage references an identity that is not a body.")
+            }
+        }
         let explodedBodyIDs = Set(explodedView?.groups.flatMap(\.bodyIDs) ?? [])
         guard explodedBodyIDs.intersection(identities).isSubset(of: bodyIds) else {
             throw SketchError.invalid("An exploded group references an identity that is not a body.")

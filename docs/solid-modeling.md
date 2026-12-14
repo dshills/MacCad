@@ -1744,3 +1744,33 @@ Choose **File → New from Template → Change Gear Train** and look down from *
 3. With the input still at **90°**, change `output_teeth` to **30**. The output mark now sits 60° counterclockwise from twelve o’clock. Change `idler_teeth` to **31** and watch the centers adjust while the output mark keeps its angle.
 
 The template uses [native spur gears](#build-a-spur-gear) and formula-driven placements. The idler turns by `-input_angle * input_teeth / idler_teeth`. The output turns by `input_angle * input_teeth / output_teeth`. Keep the three angles within ±360° and use 18–60 teeth at the default 20° pressure angle. Use [clearance checks](inspection-and-exchange.md#choose-a-clearance-check) after changing a ratio. Each preview shows a single position.
+
+## Turn a precision shaft
+
+Choose **File → New from Template → Precision Shaft**. The steel shaft runs along X. Its left end has a tapered nose. The right end carries a bearing seat, a split brass snap ring and a modeled right-hand drive thread.
+
+1. In **Model → Parameters…**, change `seat_length` from **24 mm** to **30 mm**. Preview the extra 6 mm between the shoulder and the snap groove. The groove, ring and threaded end move together. The first millimeter at the shoulder is an undercut controlled by `seat_relief`.
+2. Set `groove_depth` to **2 mm** and inspect a longitudinal section. The split ring follows the groove floor. The default `ring_clearance` leaves **0.1 mm** radially and at each side of the groove. Change `groove_width` to change the ring width as well.
+3. Increase `runout_width` from **3 mm** to **4 mm** and reduce `thread_diameter` to **30 mm**. Apply the edit. The thread moves 1 mm farther right, ending at X = **64.2 mm**. The undercut radius follows the thread radius minus `runout_depth`. The Thread feature reserves two pitches of the drive land for entry and exit.
+4. Open **Product Configurations** with Command-K. Compare **Taper 1:10** and **Taper 7:24**. Apply **Taper 7:24** to steepen just the nose. The edited seat, ring, runout and thread stay in place.
+
+The four presets set the change in **diameter** per unit of axial length. Choose **1:10**, **1:20**, **1:50** or **7:24**, or enter a custom `taper_ratio`. A 40 mm long taper at 1:10 runs from Ø46 mm at the base to Ø42 mm at the tip. The presets supply the slope only. Set the lengths, diameters and tolerances for the mating component separately.
+
+## Make a knurled grip
+
+Choose **File → New from Template → Straight Knurl** or **Diamond Knurl**. Each grip has a through bore, a turned hub and two end collars. The grip begins at Z = 0. The geometry stays visible in sections and solid exports.
+
+- **Straight Knurl** uses a patterned V cut. Change `flutes` from **48** to **54** in **Model → Parameters…**. The grooves get closer and narrower. The cut tracks the pitch of the new pattern.
+- **Diamond Knurl** joins five rows of 20 drafted teeth to the turned blank. Alternate rows shift by half a pitch. Reduce `knurl_height` from **2.4 mm** to **2 mm** to flatten the teeth and widen their tops. Increasing `flank_draft` narrows the tops. Keep enough material at the tip for a flat face.
+
+In either template set `grip_length` to **24 mm** and `root_diameter` to **34 mm**. The hub ends at Z = **31 mm**, and the **12 mm** bore stays fixed. The diamond array stretches with the grip. Change `bore_diameter` to fit another shaft. A section across the middle shows one connected solid.
+
+## Import the Monarch mechanical parts
+
+Build a machine from eight editable library entries in [Monarch Mechanical Parts.maccadlib](../Examples/Monarch%20Mechanical%20Parts.maccadlib). The pack includes **Precision Shaft** with its snap ring, **Roller bearing** with 36 solids, **Lip seal and carrier**, **Retaining ring**, **Slotted locknut blank**, **Input pinion**, **Straight Knurl** and **Diamond Knurl**.
+
+1. Open a blank document and choose **File → Part Library…**. In **Library Pack → Import Library Pack…**, choose the pack from **Examples**. Review the eight names and choose **Apply Import**. Importing again creates additional copies.
+2. Select **Diamond Knurl**. Confirm the destination, choose **Insert at Origin**, then **Apply**.
+3. In **Model → Parameters…**, set `grip_length` to **24 mm**. Preview and apply. The inserted hub ends at Z = **31 mm** and all 100 teeth follow the longer grip. The library copy keeps the original 20 mm grip.
+
+To save an edited diamond grip for reuse, choose **File → Save Component to Part Library…** with its component active. This preserves the seed solids and arrays used by the joins. See [Part Library](#keep-a-reusable-part-library) for placement and backup options.

@@ -4,6 +4,15 @@ import simd
 
 public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
     public struct Studio: Codable, Equatable, Sendable {
+        public enum Environment: String, Codable, CaseIterable, Sendable { case off, atrium, foundry, coast, imported }
+        public static let environmentWidth = 128, environmentHeight = 64
+        public static let lensRange = 18.0...160.0, apertureRange = 1.4...22.0, focusRange = -100_000.0...100_000.0
+        public let environment: Environment
+        public let environmentIntensity, environmentRotation: Double
+        /// Little-endian linear RGBA16F, embedded so a saved view needs no access to the source file.
+        public let environmentMap: Data?
+        public let focalLengthMM, aperture, focusOffsetMM, explodedPercent: Double
+        public let depthOfField: Bool
         public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm, gallery }
         public enum SoftboxShape: String, Codable, CaseIterable, Sendable { case tall, strip, square, wide }
         public enum ReflectionQuality: String, Codable, CaseIterable, Sendable { case mirror, standard, fine }
@@ -79,7 +88,32 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     gradientStart: OpaqueSRGB = Self.defaultStart,
                     gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0,
                     zebraStripes: Bool = false, zebraAngle: Double = 0, zebraCount: Int = 16,
-                    draftAnalysis: Bool = false, draftDirection: PullDirection = .positiveZ, draftAngle: Double = 3) throws {
+                    draftAnalysis: Bool = false, draftDirection: PullDirection = .positiveZ, draftAngle: Double = 3,
+                    environment: Environment = .off, environmentIntensity: Double = 100, environmentRotation: Double = 0,
+                    environmentMap: Data? = nil, focalLengthMM: Double = 37, depthOfField: Bool = false,
+                    aperture: Double = 4, focusOffsetMM: Double = 0, explodedPercent: Double = 0) throws {
+            guard Self.lensRange.contains(focalLengthMM), Self.apertureRange.contains(aperture),
+                  Self.focusRange.contains(focusOffsetMM), (0...100).contains(explodedPercent),
+                  (0...300).contains(environmentIntensity), (-180...180).contains(environmentRotation) else {
+                throw SketchError.invalid("Choose supported Studio lens, environment and assembly settings.")
+            }
+            if let map = environmentMap {
+                guard map.count == Self.environmentWidth * Self.environmentHeight * 8,
+                      map.withUnsafeBytes({ $0.bindMemory(to: UInt16.self).allSatisfy { $0 <= 0x7bff } }) else {
+                    throw SketchError.invalid("The Studio panorama must contain finite, nonnegative HDR values.")
+                }
+            } else if environment == .imported {
+                throw SketchError.invalid("Import an HDR panorama before choosing the imported environment.")
+            }
+            self.environment = environment
+            self.environmentIntensity = environmentIntensity
+            self.environmentRotation = environmentRotation
+            self.environmentMap = environmentMap
+            self.focalLengthMM = focalLengthMM
+            self.depthOfField = depthOfField
+            self.aperture = aperture
+            self.focusOffsetMM = focusOffsetMM
+            self.explodedPercent = explodedPercent
             guard !(zebraStripes && draftAnalysis) else {
                 throw SketchError.invalid("Choose one surface inspection at a time.")
             }
@@ -146,7 +180,9 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
                 "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle",
-                "zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle"])
+                "zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle",
+                "environment", "environmentIntensity", "environmentRotation", "environmentMap",
+                "focalLengthMM", "depthOfField", "aperture", "focusOffsetMM", "explodedPercent"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -177,7 +213,16 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           zebraCount: object.getPresent("zebraCount") ?? 16,
                           draftAnalysis: object.getPresent("draftAnalysis") ?? false,
                           draftDirection: object.getPresent("draftDirection") ?? .positiveZ,
-                          draftAngle: object.getPresent("draftAngle") ?? 3)
+                          draftAngle: object.getPresent("draftAngle") ?? 3,
+                          environment: object.getPresent("environment") ?? .off,
+                          environmentIntensity: object.getPresent("environmentIntensity") ?? 100,
+                          environmentRotation: object.getPresent("environmentRotation") ?? 0,
+                          environmentMap: object.getPresent("environmentMap"),
+                          focalLengthMM: object.getPresent("focalLengthMM") ?? 37,
+                          depthOfField: object.getPresent("depthOfField") ?? false,
+                          aperture: object.getPresent("aperture") ?? 4,
+                          focusOffsetMM: object.getPresent("focusOffsetMM") ?? 0,
+                          explodedPercent: object.getPresent("explodedPercent") ?? 0)
         }
     }
 

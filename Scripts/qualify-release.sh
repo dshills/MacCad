@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-observational=0
-if [[ "${1:-}" == "--observational" ]]; then
-    observational=1
+mode=reference
+if [[ "${1:-}" == "--observational" || "${1:-}" == "--background" ]]; then
+    mode="${1#--}"
     shift
 fi
 if [[ $# != 1 ]]; then
-    echo "Usage: $0 [--observational] MacCad.app" >&2
+    echo "Usage: $0 [--observational|--background] MacCad.app" >&2
     exit 2
 fi
 app="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
@@ -16,7 +16,7 @@ root="$PWD/Tests/Fixtures/Performance"
 (cd "$root" && shasum -a 256 -c SHA256SUMS)
 directory="$(mktemp -d "$PWD/.build/qualification.XXXXXX")"
 printf 'Qualification records: %s\n' "$directory"
-python3 - "$app/Contents/MacOS/MacCad" "$root" "$directory" "$observational" <<'PY'
+python3 - "$app/Contents/MacOS/MacCad" "$root" "$directory" "$mode" <<'PY'
 import hashlib
 import json
 import platform
@@ -26,7 +26,10 @@ import sys
 import time
 
 binary, fixtures, directory = (Path(path).resolve() for path in sys.argv[1:4])
-observational = sys.argv[4] == "1"
+background = sys.argv[4] == "background"
+observational = sys.argv[4] != "reference"
+frame_timing = "commandCompletion" if background else "presentation"
+print(f"Frame timing: {frame_timing}", flush=True)
 digest = hashlib.sha256(binary.read_bytes()).hexdigest()
 runs = []
 for index in range(6):
@@ -35,13 +38,15 @@ for index in range(6):
     app = binary.parents[2]
     log = directory / f"{label}.log"
     subprocess.run(
-        ["/usr/bin/open", "-n", "-W", "-a", app, "--stdout", log, "--stderr", log,
-         "--args", "--qualify-release", fixtures, report, f"{time.time():.6f}"],
+        ["/usr/bin/open", *(["-g"] if background else []), "-n", "-W", "-a", app, "--stdout", log, "--stderr", log,
+         "--args", "--background-timings" if background else "--qualify-release", fixtures, report, f"{time.time():.6f}"],
         timeout=55, check=True,
     )
     if not report.is_file():
         raise SystemExit(f"{label} did not produce a report. See {log.name}.")
     run = json.loads(report.read_text())
+    if run.get("frameTiming", "presentation") != frame_timing:
+        raise SystemExit(f"{label} reported an unexpected timing source.")
     if index:
         runs.append(run)
     print(f"{label}: launch {run['launchMilliseconds']:.1f} ms, plate {run['plateMilliseconds']:.1f} ms, "
@@ -70,7 +75,8 @@ summary = {
     "fixtureDigests": (fixtures / "SHA256SUMS").read_text().splitlines(),
     "worst": worst,
     "allRunsOnBuiltInViewport": reference_display,
-    "referenceSetup": reference,
+    "referenceSetup": reference and not background,
+    "frameTiming": frame_timing,
     "observational": observational,
     "host": {"chip": chip, "memoryBytes": memory, "macOS": macos, "acPower": on_ac_power},
     "observedThresholdsMet": observed_thresholds_met,

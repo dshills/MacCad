@@ -119,6 +119,10 @@ struct MacCadMCP {
         }
         let settings: Object = [
             "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
+            "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
+            "environmentIntensity": range(0...300), "environmentRotation": range(-180...180),
+            "focalLengthMM": range(SavedCameraView.Studio.lensRange), "aperture": range(SavedCameraView.Studio.apertureRange),
+            "focusOffsetMM": range(SavedCameraView.Studio.focusRange), "depthOfField": boolean, "explodedPercent": range(0...100),
             "finish": choice(StudioSettings.Finish.allCases.map(\.rawValue)),
             "backdrop": choice(StudioSettings.Backdrop.allCases.map(\.rawValue)),
             "gradientStart": string, "gradientEnd": string, "gradientAngle": range(StudioSettings.gradientAngleRange),
@@ -144,9 +148,9 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
-                     "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
+                     "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96), "environmentPath": string,
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
                      "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
     }()
@@ -372,12 +376,20 @@ struct MacCadMCP {
         tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge, helical joint or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
+        .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
+              ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
+              requiring: ["diameterMM", "pair"], readOnly: true),
+        .init("maccad_tolerance_stack", "Calculate the nominal and worst-case min/max of a signed linear stack. Use 2–32 add or subtract terms. Deviations from nominal are signed in mm and default to zero.",
+              ["terms": ["type": "array", "minItems": 2, "maxItems": 32,
+                         "items": modelingObject(["direction": choice(["add", "subtract"]), "nominalMM": number,
+                                                  "lowerMM": number, "upperMM": number], requiring: ["direction", "nominalMM"])] as Object],
+              requiring: ["terms"], readOnly: true),
         .init("maccad_shaft_fit", "Compare a shaft and bore using diameterMM and signed lowerMM and upperMM deviations (default zero). Return signed diametral clearance limits in mm and fit type. Negative clearance means interference. No document needed.",
               ["shaft": fitDiameter, "bore": fitDiameter], requiring: ["shaft", "bore"], readOnly: true),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances to an object keyed by rim reference with upper and lower deviation magnitudes in mm.",
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools
+    ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         var pngs: [Data] = []
@@ -393,6 +405,26 @@ struct MacCadMCP {
              "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",
              "maccad_apply_library_import", "maccad_cancel_library_import":
             return try await libraryCall(name, args: args)
+        case "maccad_iso_fit":
+            let name: String = try args.required("pair")
+            guard let pair = ShopShaftFit.Pair(rawValue: name) else { throw MCPFailure("Unknown shaft fit pair.") }
+            let diameter: Double = try args.required("diameterMM")
+            var result = fitReport(try pair.calculate(diameter))
+            result["pair"] = name
+            result["diameterMM"] = diameter
+            return result
+        case "maccad_tolerance_stack":
+            let terms = try args.array("terms").map { raw -> ShopToleranceStack.Term in
+                guard let object = raw as? Object else { throw MCPFailure("Supply one object per stack term.") }
+                let item = Arguments(values: object)
+                guard let direction = ShopToleranceStack.Direction(rawValue: try item.required("direction")) else {
+                    throw MCPFailure("Choose add or subtract for each dimension.")
+                }
+                return try .init(nominal: item.required("nominalMM"), lower: item.optional("lowerMM") ?? 0,
+                                 upper: item.optional("upperMM") ?? 0, direction: direction)
+            }
+            let stack = try ShopToleranceStack(terms)
+            return ["nominalMM": stack.nominal, "minimumMM": stack.minimum, "maximumMM": stack.maximum]
         case "maccad_shaft_fit":
             func limits(_ name: String) throws -> ShopShaftFit.Limits {
                 let input = Arguments(values: try args.object(name))
@@ -402,10 +434,7 @@ struct MacCadMCP {
                 } catch { throw MCPFailure("\(name.capitalized). \(error.localizedDescription)") }
             }
             let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
-            return ["fit": fit.kind.rawValue, "minimumClearanceMM": fit.minimumClearance,
-                    "maximumClearanceMM": fit.maximumClearance,
-                    "shaft": ["minimumMM": fit.shaft.minimum, "maximumMM": fit.shaft.maximum],
-                    "bore": ["minimumMM": fit.bore.minimum, "maximumMM": fit.bore.maximum]]
+            return fitReport(fit)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
         case "maccad_new_document":
@@ -498,6 +527,8 @@ struct MacCadMCP {
         case "maccad_export_parts_list_csv":
             try requireRevision(args, in: doc)
             return try await exportPartsListCSV(args, in: window)
+        case "maccad_motor": return try await motor(args, in: doc)
+        case "maccad_export_animation": return try await exportAnimation(args, in: window)
         case "maccad_exploded_view": return try explodedView(args, in: doc)
         case "maccad_export_exploded_pdf": return try await exportExplodedPDF(args, in: window)
         case "maccad_save_library_part":
@@ -2126,7 +2157,7 @@ struct MacCadMCP {
                 "bodies": candidate?.result.assembledBodies.map(Self.bodySummary) ?? []]
     }
 
-    private func requireRevision(_ args: Arguments, in doc: SceneDocument) throws {
+    func requireRevision(_ args: Arguments, in doc: SceneDocument) throws {
         let revision: UInt64 = try args.required("revision")
         guard revision == doc.part.package.manifest.revision, !doc.editing, !doc.saving else {
             throw MCPFailure("Read the current revision and finish any active operation before editing.")
@@ -2459,9 +2490,14 @@ struct MacCadMCP {
             let orientation = try args.choice("orientation", as: Camera.Orientation.self)
             let angles = try orbitAngles(args)
             var settings = preset?.settings ?? doc.studioSettings
+            if let path: String = try args.optional("environmentPath") {
+                let url = try Arguments(values: ["path": path]).path(extensions: ["hdr"])
+                try settings.importEnvironment(url)
+            }
             if args.values["settings"] != nil {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
                 var overrides = try args.object("settings")
+                guard overrides["environmentMap"] == nil else { throw MCPFailure("Choose an HDR panorama with environmentPath.") }
                 let draft = overrides["draftAnalysis"] as? Bool == true
                 let zebra = overrides["zebraStripes"] as? Bool == true
                 guard !(draft && zebra) else {
@@ -2472,6 +2508,9 @@ struct MacCadMCP {
                 let updated = current.merging(overrides) { _, override in override }
                 settings = try StudioSettings(saved: Arguments.decode(updated))
             }
+            if settings.explodedPercent > 0 && doc.part.package.manifest.explodedView == nil {
+                throw MCPFailure("Save an exploded layout before separating Studio bodies.")
+            }
             if settings.rayTracing && !StudioSettings.rayTracingSupported {
                 throw MCPFailure("Ray tracing requires a Metal device that supports tracing rays from render shaders.")
             }
@@ -2480,7 +2519,7 @@ struct MacCadMCP {
                 guard (args.values["settings"] as? Object)?["framesForHD"] as? Bool != false else {
                     throw MCPFailure("Omit framesForHD or set it to true when using frameFill.")
                 }
-                guard let pose = doc.studioFrame(orientation: orientation, angles: angles, projection: projection, fill: fill) else {
+                guard let pose = doc.studioFrame(orientation: orientation, angles: angles, projection: projection, fill: fill, settings: settings) else {
                     throw MCPFailure("Show a solid inside the section and use a frameFill from 0.50 to 0.96.")
                 }
                 framed = pose
@@ -2502,7 +2541,10 @@ struct MacCadMCP {
         }
         let settings = doc.studioSettings
         let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
-        return try ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": json(settings.snapshot()),
+        var values = try json(settings.snapshot()) as? Object ?? [:]
+        values.removeValue(forKey: "environmentMap")
+        return ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": values,
+                "hasImportedEnvironment": settings.environmentMap != nil,
                 "rayTracingSupported": StudioSettings.rayTracingSupported,
                 "cameraAngles": orbitSummary(doc.camera),
                 "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
@@ -2549,7 +2591,7 @@ struct MacCadMCP {
             viewport.drawableSize = viewport.bounds.size
         }
         let generation = doc.viewportGeneration
-        let section = doc.isShowingExplodedView || doc.visibleGeometry.isEmpty ? nil : doc.viewportSection
+        let section = doc.isShowingExplodedView || doc.showsStudioExplosion || doc.visibleGeometry.isEmpty ? nil : doc.viewportSection
         var geometry: ViewportSectionGeometry?
         if let section {
             var slices: [ViewportSectionGeometry.Slice] = []
@@ -2676,6 +2718,13 @@ struct MacCadMCP {
                 "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
     }
 
+    private func fitReport(_ fit: ShopShaftFit) -> Object {
+        return ["fit": fit.kind.rawValue, "minimumClearanceMM": fit.minimumClearance,
+                "maximumClearanceMM": fit.maximumClearance,
+                "shaft": ["minimumMM": fit.shaft.minimum, "maximumMM": fit.shaft.maximum],
+                "bore": ["minimumMM": fit.bore.minimum, "maximumMM": fit.bore.maximum]]
+    }
+
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument, part = doc.part
         let bodyID: CADID = try args.required("body")
@@ -2707,12 +2756,13 @@ struct MacCadMCP {
             let properties = body.scene.properties
             let center = properties.minimum + (properties.maximum - properties.minimum) / 2
             let schedule = try ShopTurningSchedule(axis: axis, mesh: body.scene.mesh, origin: center)
-            try schedule.validate(settings.turningTolerances)
-            let stations: [Object] = schedule.stations.enumerated().map { index, station in
-                let rims: [Object] = station.rims.map { rim in
+            try schedule.validate(settings.turningTolerances, callouts: settings.rimCallouts)
+            let stations: [Object] = try schedule.stations.enumerated().map { index, station in
+                let rims: [Object] = try station.rims.map { rim in
                     var info: Object = ["diameterMM": rim.diameter]
                     if let reference = rim.reference {
                         info["reference"] = reference
+                        if let note = settings.rimCallouts[reference] { info["callout"] = try json(note) }
                         if let tolerance = settings.turningTolerances[reference] {
                             info["upperMM"] = tolerance.upper
                             info["lowerMM"] = tolerance.lower
@@ -2767,6 +2817,7 @@ struct MacCadMCP {
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
                                                      turningAxis: format == .pdf ? settings.turningAxis : nil,
                                                      turningTolerances: settings.turningTolerances,
+                                                     shaftDimensions: settings.shaftDimensions, rimCallouts: settings.rimCallouts,
                                                      paperSize: settings.paperSize, printScale: settings.printScale,
                                                      titleBlock: settings.titleBlock, overallTolerances: settings.overallTolerances,
                                                      detailView: settings.detailView, pocketDimensions: settings.pocketDimensions,
@@ -2784,7 +2835,7 @@ struct MacCadMCP {
         }
     }
 
-    private func json<T: Encodable>(_ value: T) throws -> Any {
+    func json<T: Encodable>(_ value: T) throws -> Any {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed)
     }
 

@@ -1,0 +1,198 @@
+import AppKit
+@preconcurrency import AVFoundation
+import Combine
+import MacCadCore
+import MacCadPersistence
+import MacCadSketch
+import UniformTypeIdentifiers
+
+/// Freeze the geometry, finish and camera before the first frame. Upload the meshes once.
+@MainActor
+struct MotionMovie {
+    enum Mode: String, CaseIterable, Codable {
+        case motor, turntable, exploded
+        var title: String {
+            switch self {
+            case .motor: "Motor drive"
+            case .turntable: "Turntable"
+            case .exploded: "Explode and assemble"
+            }
+        }
+    }
+
+    let mode: Mode
+    let frameCount: Int
+    let fps: Int
+    let camera: Camera
+    let bodies: [EvaluatedBody]
+    let offsets: [CADID: SIMD3<Double>]
+    let renderer: ViewportRenderer
+    let studio: StudioSettings?
+    let drive: MotorDrive.Resolved?
+    let light: Bool
+
+    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int) throws {
+        guard document.canExportMovie else { throw SketchError.invalid("Show a solid without a section or Blueprint and finish editing.") }
+        self.mode = mode
+        let manifest = document.part.package.manifest
+        let motor = mode == .motor ? try manifest.motorDrive?.resolve(in: document.part) : nil
+        if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
+        drive = motor
+        let duration = seconds ?? motor?.duration ?? 6
+        guard (0.25...60).contains(duration), [12,24,30].contains(fps) else {
+            throw SketchError.invalid("Choose 0.25–60 seconds at 12, 24 or 30 fps. Adjust motor speed or turns if needed.")
+        }
+        self.fps = fps
+        frameCount = Int((duration * Double(fps)).rounded())
+        bodies = document.visibleGeometry
+        guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
+        var settings = document.effectiveStudioSettings
+        settings?.transparentPNG = false
+        studio = settings
+        let lens = document.camera.studioLens(settings)
+        if mode == .exploded {
+            guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
+            offsets = layout.offsets
+            camera = lens.framedForExplosion(bodies, offsets: offsets, viewport: CGSize(width: 1920, height: 1080)) ?? lens
+        } else if mode == .turntable {
+            offsets = document.studioOffsets(settings)
+            camera = lens.framedForTurntable(bodies, offsets: offsets)
+        } else if let motor, settings == nil {
+            offsets = [:]
+            camera = lens.framedForExplosion(bodies, offsets: motor.pose(at: 1).mapValues(\.translation),
+                                              viewport: CGSize(width: 1920, height: 1080)) ?? lens
+        } else {
+            offsets = document.studioOffsets(settings)
+            camera = lens
+        }
+        let viewport = try ViewportRenderer()
+        light = WorkspaceTheme.systemIsLight
+        let colors = bodies.map { body -> SIMD3<Float>? in
+            guard let c = body.rgba, c.count >= 3 else { return nil }
+            return SIMD3(Float(c[0]), Float(c[1]), Float(c[2]))
+        }
+        try viewport.setMeshes(bodies.map(\.scene.mesh), colors: colors, light: light)
+        let presets = document.viewportAppearancePresets
+        viewport.bodyAppearance = .init(increasedContrast: false, light: light, showsTangentEdges: document.viewportShowsTangentEdges,
+            presets: Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, presets[$0.element.id] ?? .default) }))
+        renderer = viewport
+    }
+
+    func image(at frame: Int) async throws -> CGImage {
+        let position = Double(frame) / Double(frameCount - 1)
+        let motions = drive?.pose(at: position) ?? [:]
+        let spread = mode == .exploded ? 0.5 - 0.5 * cos(position * 2 * .pi) : 1.0
+        var rotations: [Int: ViewportRenderer.BodyRotation] = [:]
+        var translations = [SIMD3<Double>]()
+        for (index, body) in bodies.enumerated() {
+            let pose = motions[body.id]
+            translations.append((offsets[body.id] ?? .zero) * spread + (pose?.translation ?? .zero))
+            if let pose, pose.angle != 0 { rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle) }
+        }
+        var view = camera
+        if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
+        renderer.setBodyTransforms(offsets: translations, rotations: rotations)
+        let background = StudioSettings.clearColor(studio, light: light, increasedContrast: false, forPNG: false)
+        return try await renderer.captureViewport(width: 1920, height: 1080, camera: view, framing: nil,
+            blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1, studio: studio)
+    }
+
+    func encode(to url: URL, ticket: ShopDrawingExportTicket, progress: @MainActor (Double) -> Void) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 14_000_000]])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 1920, kCVPixelBufferHeightKey as String: 1080,
+            kCVPixelBufferCGImageCompatibilityKey as String: true, kCVPixelBufferCGBitmapContextCompatibilityKey as String: true])
+        guard writer.canAdd(input) else { throw ViewportPNG.Failure.encode }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? MovieFailure() }
+        writer.startSession(atSourceTime: .zero)
+        defer { if writer.status == .writing { writer.cancelWriting() } }
+        guard let pool = adaptor.pixelBufferPool else { throw MovieFailure() }
+        for i in 0..<frameCount {
+            try Task.checkCancellation()
+            try ticket.validate()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, ContinuousClock.now < deadline else { throw writer.error ?? MovieFailure() }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let image = try await image(at: i)
+            try autoreleasepool {
+                var buffer: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer else { throw MovieFailure() }
+                try Self.draw(image, into: buffer)
+                let time = CMTime(value: Int64(i), timescale: CMTimeScale(fps))
+                guard adaptor.append(buffer, withPresentationTime: time) else { throw writer.error ?? MovieFailure() }
+            }
+            progress(Double(i + 1) / Double(frameCount))
+            await Task.yield()
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: Int64(frameCount), timescale: CMTimeScale(fps)))
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? MovieFailure() }
+    }
+    struct MovieFailure: LocalizedError {
+        var errorDescription: String? { "The H.264 movie could not be encoded." }
+    }
+    private static func draw(_ image: CGImage, into buffer: CVPixelBuffer) throws {
+        guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw MovieFailure() }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: 1920, height: 1080,
+            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: flags) else { throw MovieFailure() }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    }
+}
+
+extension SceneDocument {
+    var canExportMovie: Bool {
+        !editing && !saving && !isExporting && !showsSketchCanvas && !visibleGeometry.isEmpty &&
+            viewportSection == nil && blueprintSplit == nil
+    }
+    func writeMovie(_ movie: MotionMovie, to url: URL, overwrite: Bool, ticket: ShopDrawingExportTicket) async throws {
+        guard canExportMovie else { throw MotionMovie.MovieFailure() }
+        movieTicket = ticket
+        movieProgress = 0
+        defer { movieProgress = nil; movieTicket = nil }
+        let observer = $part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
+        defer { observer.cancel() }
+        try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+            try await movie.encode(to: staged, ticket: ticket) { self.movieProgress = $0 }
+        }
+    }
+    func chooseMovie() {
+        guard canExportMovie else { return }
+        let panel = NSSavePanel()
+        let manifest = part.package.manifest
+        let modes = MotionMovie.Mode.allCases.filter {
+            switch $0 {
+            case .motor: manifest.motorDrive != nil
+            case .turntable: true
+            case .exploded: manifest.explodedView != nil
+            }
+        }
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 28))
+        picker.addItems(withTitles: modes.map(\.title))
+        panel.accessoryView = picker
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.title = "Export Animation"
+        panel.message = "Full HD · 24 fps · Motor speed or six seconds for camera and layout moves"
+        panel.nameFieldStringValue = "MacCad Animation.mp4"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let mode = modes[picker.indexOfSelectedItem]
+        movieTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.movieTask = nil }
+            do {
+                let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24)
+                try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
+            } catch is CancellationError {} catch { self.report(error) }
+        }
+    }
+}

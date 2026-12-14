@@ -606,7 +606,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let options = QualificationOptions.from(CommandLine.arguments) {
             let tracker = ViewportPresentations()
             let document = createWindow(presentations: tracker).sceneDocument
-            NSApp.activate(ignoringOtherApps: true)
+            if !QualificationOptions.background { NSApp.activate(ignoringOtherApps: true) }
             Task {
                 do {
                     let result = try await ReleaseQualification.run(options, document: document, presentations: tracker) {
@@ -765,7 +765,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.opening = self.opening.filter { $0.value.window !== controller }
         }
         windows.append(controller)
-        if attachWorkspace {
+        if presentations != nil, QualificationOptions.background, let window = controller.window {
+            QualificationOptions.showInCorner(window)
+        } else if attachWorkspace {
             controller.present(in: mode, beside: target, identifier: documentTabIdentifier)
         }
         return controller
@@ -1196,6 +1198,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         current.sceneDocument.showSavedCameraViews()
     }
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
+    @objc private func editMotor() { current?.sceneDocument.beginMotor() }
+    @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
     @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
@@ -1360,6 +1364,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showPartsList): return doc?.canShowPartsList == true
         case #selector(showSavedCameraViews): return doc?.canManageSavedCameraViews == true
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
+        case #selector(editMotor): return doc?.canBeginMotor == true
+        case #selector(exportMotionMovie): return doc?.canExportMovie == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
         case #selector(toggleExplodedView):
             menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
@@ -1457,6 +1463,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
                   ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),
                   ("Export Studio PNG…", #selector(exportStudioPNG), ""),
+                  ("Export Animation…", #selector(exportMotionMovie), ""),
                   ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
                   ("Parts List…", #selector(showPartsList), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: file)
@@ -1486,6 +1493,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         modeling.addItem(.separator())
         add("Capture Intersecting Targets", #selector(captureIntersectingProfileTargets), to: modeling)
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
+        add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
         add("Measure", #selector(measure), to: modeling)
@@ -1544,5 +1552,5 @@ if CommandLine.arguments.contains("--mcp") {
 }
 let app = NSApplication.shared
 app.delegate = application
-app.setActivationPolicy(Application.backgroundTests ? .accessory : .regular)
+app.setActivationPolicy(Application.backgroundTests || QualificationOptions.background ? .accessory : .regular)
 app.run()

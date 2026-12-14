@@ -2,7 +2,9 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
-Open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.
+To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require the development build.
+
+For joints, open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.
 
 | Relationship | Motion | Example |
 | --- | --- | --- |
@@ -56,3 +58,41 @@ For a read-only check, send these arguments to `maccad_check_travel` on a freshl
 The first and last samples report `axialOffsetMM` of 3 and 6. Review `travelStatus` and `intervals`. To preview the new pose, use the same arguments without `adaptive` in `maccad_set_motion`. Inspect the proposed bodies and [apply or cancel the plan](mcp.md#preview-and-apply-a-modeling-plan).
 
 To define the relationship, use [joint face selectors](mcp.md#define-and-edit-assembly-joints) and supply `"kind": "helical"` and a signed `leadMMPerTurn` in `maccad_create_joint`. The same two fields convert an existing joint using `maccad_edit_joint`. To change an existing helical lead, supply only `leadMMPerTurn` alongside the document, revision and joint ID.
+
+## Run a motor drive
+
+Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) in Model. Close any section, Blueprint or active edit. Choose **Model → Motor Drive…** and press **Play**. Drag the slider to stop at any position. **Close** returns you to the original assembly.
+
+[![Monarch Open Drive](../Examples/screenshots/209-monarch-open-drive.png)](../Examples/videos/monarch-power-feed.mp4)
+
+The spindle makes three turns in six seconds. The 20-tooth input drives a 30-tooth idler and a 40-tooth output. At 30 RPM the output turns at 15 RPM. Its feed moves 16 mm per output turn, so the carriage travels 24 mm. Double the RPM and replay. **Save Drive** keeps the new timing as one undoable edit. Save the document to keep the study between sessions.
+
+### Build a transmission
+
+1. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
+2. Expand **Move together** and filter by name to include a chuck, its jaws or a timing mark. A moving body can belong to only one stage.
+3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver.
+4. Check the signed RPM or mm/min below the stage settings. Use **Reverse direction** to flip one branch. A native gear supplies its pitch diameter. For other wheels, enable **Manual pulley diameter** and enter the pitch diameter in millimeters. Update manual values when you resize a pulley.
+
+| Link | Result for one turn of its driver |
+| --- | --- |
+| [Gear mate](../Examples/README.md#205-monarch-change-gear-train) | Driving pitch diameter divided by driven pitch diameter, in turns. Two external gears turn in opposite directions. A pinion and an internal ring turn together. |
+| [Open belt or Crossed belt](../Examples/README.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
+| [Rack and pinion](../Examples/README.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
+| [Linear feed](../Examples/README.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
+
+Use parallel axes for wheels and matching modules for meshing teeth. MacCad applies motion to the starting arrangement. Place the parts, phase the teeth and model the belt path before playing. The study preserves the modeled geometry and does not calculate forces, slip or belt deformation.
+
+### Check for collisions
+
+Choose **2–61 sample positions** and press **Check for Collisions**. The check includes both endpoints, tests solid overlaps and pauses at the first overlap or incomplete check. Close the preview to return to the assembled pose. A clear result applies only at the sampled positions. Closely spaced samples can help find brief contacts. An incomplete check leaves some pairs unresolved.
+
+## Export a movie
+
+Close the motor editor. Choose Model or recall a Photo Studio view, then choose **File → Export Animation…**. Select a mode in the save panel and save the MP4. MacCad renders 1920 × 1080 H.264 at 24 fps with an opaque background.
+
+- **Motor drive** uses the saved turns and RPM. Keep the duration between 0.25 and 60 seconds. For the [Monarch movie](../Examples/videos/monarch-power-feed.mp4), recall **Power feed** first.
+- **Turntable** orbits the subject once and keeps the Studio separation. [Watch Spica rotate](../Examples/videos/spica-turntable.mp4).
+- **Explode and assemble** follows the [saved layout](inspection-and-exchange.md#exploded-views) out and back. [Watch Spica come apart](../Examples/videos/spica-exploded.mp4).
+
+The two camera and assembly exports default to six seconds. [MCP](mcp.md#run-a-motor-and-export-a-movie) can override timing and frame rate. The Spica movies use five and four seconds respectively.

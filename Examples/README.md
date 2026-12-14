@@ -10,6 +10,8 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Run a powered lathe | [Open Drive](#209-monarch-open-drive) | [Export a motor animation](../docs/assembly-motion.md#export-a-movie) |
+| Photograph an assembly | [Spica](#210-spica-bearing-showcase) | [Light an exploded view](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly) |
 | Explore a toolroom lathe | [Monarch](#204-monarch-toolroom-lathe) | [Animate an exploded view](../docs/inspection-and-exchange.md#exploded-views) |
 | Drive three gears with one angle | [Change Gear Train](#205-monarch-change-gear-train) | [Change the gear ratio](../docs/solid-modeling.md#drive-a-change-gear-train) |
 | Dimension a turned shaft | [Stepped Shaft](#201-monarch-stepped-shaft) | [Shaft Hardware](#203-monarch-shaft-hardware) |
@@ -1839,6 +1841,8 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 ### 144 Mintaka Opposed Racks
 
+In the development build, open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy and drag to the end. The pinion turns 45° and the racks move **18.85 mm** each in opposite directions.
+
 [Editable rack drive](144%20Mintaka%20Opposed%20Racks.maccad) · [Build a gear rack](../docs/solid-modeling.md#build-a-gear-rack) · [MCP](../docs/mcp.md#create-and-edit-a-gear-rack)
 
 | Centered | 20 mm stroke |
@@ -2212,6 +2216,8 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 ### 174 Algedi Belt Drive
 
+In the development build, open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2 and change **Open belt** to **Crossed belt**. The small pulley changes from +37.78 to −37.78 RPM. The belt sketch stays put. If you change either radius below, update the corresponding pitch diameter in the drive.
+
 [Editable drive](174%20Algedi%20Belt%20Drive.maccad) · [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) · [MCP](../docs/mcp.md#sketch-a-belt-path)
 
 | Larger driver | Equal pulleys | Larger follower |
@@ -2528,7 +2534,7 @@ Riverton is a study model. Its clearances and bearing arrangement are illustrati
 
 ## Project Monarch
 
-Use the [current development build](../docs/development.md#build-and-test) for these six models. Duplicate a package before editing it. You can also start fresh from **File → New from Template** for the three shaft examples and the change gears.
+Use the [current development build](../docs/development.md#build-and-test) for these ten models. Duplicate a package before editing it. You can also start fresh from **File → New from Template** for the three shaft examples and the change gears.
 
 ### 200 Monarch Pin Bed
 
@@ -2540,13 +2546,13 @@ Recall **Tooling bed**. Ten rectangular patterns each carry 100 pins. Change `li
 
 ### 201 Monarch Stepped Shaft
 
-[Editable shaft](201%20Monarch%20Stepped%20Shaft.maccad) · [Two-sheet PDF](drawings/monarch-turning.pdf) · [Turning schedules](../docs/shop-drawings.md#draw-a-turning-schedule)
+[Editable shaft](201%20Monarch%20Stepped%20Shaft.maccad) · [Six-sheet PDF](drawings/monarch-turning.pdf) · [Turning schedules](../docs/shop-drawings.md#draw-a-turning-schedule)
 
 [![Turned steel shaft with tapered nose, flange, relieved shoulders and hollow journal](screenshots/201-monarch-stepped-shaft.png)](screenshots/201-monarch-stepped-shaft.png)
 
 Before editing, open **Shop Drawing → Check Shaft Fit…**. Use the Ø40 rim at X = 40 mm for the shaft and enter a 40 mm bore with deviations of 0 and +0.025 mm. The [fit check](../docs/shop-drawings.md#check-a-shaft-and-bore-fit) should report a transition fit with diametral clearance from −0.010 to +0.045 mm.
 
-Recall **Journal**. Set `journal_diameter` to **46 mm** and `journal_length` to **48 mm**. Open **Shop Drawing** for **Stepped shaft** and check the schedule on page 2. The shoulder moves from X = 40 to X = 48 mm. The Ø40 rim becomes Ø46 and keeps the example's +0.01/−0.02 mm deviations, giving limits of 45.98 and 46.01 mm.
+Recall **Journal**. Set `journal_diameter` to **44 mm** and `journal_length` to **53 mm**. Open **Shop Drawing** for **Stepped shaft**. On page 2 the shoulder moves to X = 53 mm, with limits of 43.98 and 44.01 mm. On page 5, find [datum A, circularity and the finish mark](../docs/shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements) on the resized journal. Try a [standard fit or tolerance stack](../docs/shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack).
 
 ### 202 Monarch Bearing Cartridge
 
@@ -2577,7 +2583,10 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 
 [![Monarch from the drive end, showing the rear spindle cover and graduated handwheels](screenshots/204-monarch-drive.png)](screenshots/204-monarch-drive.png)
 
-The video uses MacCad viewport frames captured through MCP and encoded with FFmpeg. It plays the layout forward, orbits the separated groups and brings them back together. In the editor, drag the slider left to reassemble.
+5. Close the exploded view and open **Model → Motor Drive…**. Press **Play**. The spindle turns three times while the carriage advances **24 mm**. Close the preview to restore the starting position.
+6. In **Views → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](drawings/monarch-parts-list.pdf).
+
+The 11-second video uses MacCad viewport frames captured through MCP and encoded with FFmpeg. It plays the layout forward, orbits the separated groups and brings them back together. In the editor, drag the slider left to reassemble.
 
 The 567 solids form a visual assembly study. The controls and gearbox exterior illustrate the machine layout. The model does not simulate the internal gear train, powered cutting or a scroll mechanism. The example dimensions and tolerances are for practicing CAD.
 
@@ -2587,6 +2596,52 @@ The 567 solids form a visual assembly study. The controls and gearbox exterior i
 
 [![Brass input, turned steel idler and bronze output wheels with red timing marks](screenshots/205-monarch-change-gears.png)](screenshots/205-monarch-change-gears.png)
 
+On a fresh copy, choose **Model → Motor Drive…**. Play two revolutions in six seconds. Try the [same motion at 12.5% through MCP](../docs/mcp.md#run-a-motor-and-export-a-movie) to compare with the parameter edit below. Close the preview.
+
 Recall **Timing marks**. The three red dots start at twelve o’clock. Return to **Model** and set `input_angle` to **90°**. Recall the same view. The small wheel turns 90° counterclockwise, the idler turns 60° clockwise and the large wheel turns 45° counterclockwise.
 
 Change `gear_module` from **2 mm** to **2.5 mm**. The two shaft spacings increase from 50 and 70 mm to 62.5 and 87.5 mm. The timing marks keep their angles.
+
+### 206 Monarch Precision Shaft
+
+[Editable shaft](206%20Monarch%20Precision%20Shaft.maccad) · [Tapers, reliefs and snap grooves](../docs/solid-modeling.md#turn-a-precision-shaft)
+
+[![Precision shaft with a shoulder, split retaining ring and threaded end](screenshots/206-monarch-precision-shaft.png)](screenshots/206-monarch-precision-shaft.png)
+
+Set `seat_length` to **30 mm**. The groove and snap ring shift 6 mm toward the drive end. In **Product Configurations**, apply **Taper 7:24**. The nose steepens while the longer seat stays in place.
+
+### 207 Monarch Straight Knurl
+
+[Editable straight knurl](207%20Monarch%20Straight%20Knurl.maccad) · [Make a knurled grip](../docs/solid-modeling.md#make-a-knurled-grip)
+
+[![Straight grooves along a turned grip](screenshots/207-monarch-straight-knurl.png)](screenshots/207-monarch-straight-knurl.png)
+
+Set `flutes` to **54** and `grip_length` to **24 mm**. Recall **Machined**. Six more grooves fit around the hub and the grip extends 4 mm.
+
+### 208 Monarch Diamond Knurl
+
+[Editable diamond knurl](208%20Monarch%20Diamond%20Knurl.maccad) · [Make a knurled grip](../docs/solid-modeling.md#make-a-knurled-grip)
+
+[![Staggered diamond teeth between turned collars](screenshots/208-monarch-diamond-knurl.png)](screenshots/208-monarch-diamond-knurl.png)
+
+Set `knurl_height` to **2 mm** and `grip_length` to **24 mm**. Recall **Machined**. The five staggered rows spread along the hub and all 100 teeth have wider tops.
+
+To reuse these parts, [import the eight-part library](../docs/solid-modeling.md#import-the-monarch-mechanical-parts) from [Monarch Mechanical Parts](Monarch%20Mechanical%20Parts.maccadlib) with **File → Part Library… → Library Pack → Import Library Pack…**.
+
+### 209 Monarch Open Drive
+
+[Editable lathe](209%20Monarch%20Open%20Drive.maccad) · [Power feed movie](videos/monarch-power-feed.mp4) · [Set up a drive](../docs/assembly-motion.md#run-a-motor-drive)
+
+[![Monarch with the change gears exposed on the headstock](screenshots/209-monarch-open-drive.png)](screenshots/209-monarch-open-drive.png)
+
+Recall **Power feed** for the whole machine or **Gear quadrant** for the transmission. Return to Model and open **Model → Motor Drive…**. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed. This 597-solid model illustrates the motion of a lathe.
+
+## Studio studies
+
+### 210 Spica Bearing Showcase
+
+[Editable bearing](210%20Spica%20Bearing%20Showcase.maccad) · [Turntable](videos/spica-turntable.mp4) · [Explode and assemble](videos/spica-exploded.mp4) · [Photograph an exploded assembly](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly)
+
+[![Spica bearing and housing separated in Photo Studio](screenshots/210-spica-bearing-showcase.png)](screenshots/210-spica-bearing-showcase.png)
+
+In the development build, recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.

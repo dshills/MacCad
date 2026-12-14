@@ -1,0 +1,111 @@
+import Foundation
+import MacCadCore
+import MacCadSketch
+
+extension MacCadMCP {
+    static let motorTools: [Tool] = {
+        let stage = modelingObject(["body": string, "driver": string, "followers": strings, "reverse": boolean,
+            "kind": choice(MotorDrive.Kind.allCases.map(\.rawValue)), "axis": choice(["x", "y", "z"]),
+            "pivot": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
+            "diameterMM": number, "feedMM": number], requiring: ["body", "kind", "axis"])
+        let drive = modelingObject(["rpm": number, "turns": number,
+            "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
+        return [
+            tool("motor", "Use status to read a saved kinematic drive. Resolve or save a drive in transmission order. First stage motor, then gear, belt, crossedBelt, rack or feed with driver body ID. Native gears supply pitch, otherwise set diameterMM. Feed needs feedMM per turn. Optional pivot is world mm. Check samples OCCT overlaps, not continuous contact. Show a saved fraction, play, pause, or close the preview. Save and remove require revision.",
+                 ["action": choice(["status","resolve","save","remove","show","play","pause","close","check"]),
+                  "revision": integer, "drive": drive, "fraction": number, "samples": integer], requiring: ["action"]),
+            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds.",
+                 ["path": string, "mode": choice(["motor","turntable","exploded"]), "revision": integer,
+                  "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision","mode","path"])
+        ]
+    }()
+
+    func motor(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let action: String = try args.required("action")
+        let part = doc.part
+        let manifest = part.package.manifest
+        let drive: MotorDrive? = try args.optional("drive")
+        let fraction: Double? = try args.optional("fraction")
+        guard (drive == nil || ["resolve","save","check"].contains(action)),
+              (fraction == nil || action == "show" && (0...1).contains(fraction ?? -1)),
+              (args.values["samples"] == nil || action == "check") else { throw MCPFailure("Check the motor action and arguments.") }
+        if let rev: UInt64 = try args.optional("revision"), rev != manifest.revision { throw MCPFailure("Refresh the model revision.") }
+        let definition = drive ?? manifest.motorDrive
+        var result: Object = [:]
+        switch action {
+        case "save", "remove":
+            try requireRevision(args, in: doc)
+            guard doc.motorEditorID == nil else { throw MCPFailure("Close the motor preview before changing the drive.") }
+            if action == "save", drive == nil { throw MCPFailure("Supply the drive to save.") }
+            try doc.saveMotor(drive)
+        case "resolve":
+            guard drive != nil else { throw MCPFailure("Supply the drive to resolve.") }
+        case "show", "play":
+            guard let motion = try definition?.resolve(in: part) else { throw MCPFailure("Save a motor first.") }
+            if doc.motorEditorID == nil {
+                guard doc.canBeginMotor else { throw MCPFailure("Return to Model and finish editing first.") }
+                doc.beginMotor()
+                doc.automatedMotor = true
+            }
+            guard doc.automatedMotor else { throw MCPFailure("Close the manual drive editor first.") }
+            if action == "play" { doc.playMotor(motion) }
+            else { doc.pauseMotor(); doc.positionMotor(motion, at: fraction ?? 0) }
+        case "pause", "close":
+            guard doc.automatedMotor else { throw MCPFailure("Start a motor preview first.") }
+            if action == "pause" { doc.pauseMotor() } else { doc.closeMotor() }
+        case "check":
+            let samples: Int = try args.optional("samples") ?? 9
+            guard (2...61).contains(samples), let motion = try definition?.resolve(in: part) else {
+                throw MCPFailure("Choose a drive and 2–61 sample positions.")
+            }
+            var checks = [Object]()
+            for index in 0..<samples {
+                let f = Double(index) / Double(samples - 1)
+                let report = try await motion.check(at: f, in: part, using: doc.geometry)
+                guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed during the check.") }
+                checks.append(["fraction":f, "complete":report.isComplete, "issueCount":report.issues.count,
+                    "overlaps": report.overlaps.map { ["first":$0.firstBodyID.description,"second":$0.secondBodyID.description,
+                                                       "volumeMM3":$0.volume] as Object }])
+                if !report.isComplete || !report.overlaps.isEmpty { break }
+            }
+            result["checks"] = checks
+            result["sampledOnly"] = true
+        case "status": break
+        default: throw MCPFailure("Unknown motor action.")
+        }
+        result["revision"] = doc.part.package.manifest.revision
+        result["fraction"] = doc.motorFraction
+        result["playing"] = doc.motorPlaying
+        result["shown"] = doc.motorEditorID != nil
+        if let definition, action != "remove" {
+            result["drive"] = try json(definition)
+            do {
+                let motion = try definition.resolve(in: part)
+                result["durationSeconds"] = motion.duration
+                result["stages"] = motion.steps.map { step -> Object in
+                    var info: Object = ["body":step.stage.body.description, "ratio":step.ratio, "pivot":vector(step.pivot),
+                                        "unit":step.stage.kind.linear ? "mm/turn" : "turn/turn"]
+                    info["pitchDiameterMM"] = step.pitch
+                    return info
+                }
+            } catch {
+                if action != "status" && action != "close" { throw error }
+                result["diagnostic"] = error.localizedDescription
+            }
+        }
+        return result
+    }
+
+    func exportAnimation(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument
+        try requireRevision(args, in: doc)
+        let url = try args.path(extensions: ["mp4"])
+        let movie = try MotionMovie(document: doc, mode: args.required("mode"), seconds: args.optional("seconds"),
+                                    fps: args.optional("fps") ?? 24)
+        let overwrite: Bool = try args.optional("overwrite") ?? false
+        try await withModelExportTicket(in: window) { ticket in
+            try await doc.writeMovie(movie, to: url, overwrite: overwrite, ticket: ticket)
+        }
+        return ["path":url.path, "frames":movie.frameCount, "fps":movie.fps, "mode":movie.mode.rawValue]
+    }
+}

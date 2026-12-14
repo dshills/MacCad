@@ -4,11 +4,16 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, drive an assembly with a single dimension, and see how the light catches a machined edge. Your geometry, saved views and shop drawings live in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.6.0](docs/whats-new.md) · [Explore 205 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.6.0](docs/whats-new.md) · [Explore 210 editable models](Examples/README.md)
 
-[![Monarch toolroom lathe in green enamel with a three-jaw chuck and a brass arbor](Examples/screenshots/204-monarch-lathe.png)](Examples/README.md#204-monarch-toolroom-lathe)
+[![Monarch Open Drive with its three change gears, chuck and live center in Photo Studio](Examples/screenshots/209-monarch-open-drive.png)](Examples/videos/monarch-power-feed.mp4)
 
-**On the workbench in the development build** · [Explore Monarch](Examples/README.md#204-monarch-toolroom-lathe). Change the stock diameter and watch all three jaws follow. Take the lathe apart in [15 groups](Examples/drawings/monarch-presentation.pdf), then read the shoulders and tolerances on a [shaft drawing](Examples/drawings/monarch-turning.pdf).
+**On the workbench in the development build** · [Watch the lathe run](Examples/videos/monarch-power-feed.mp4). One motor drives three gears, the chuck and the carriage across [597 editable solids](Examples/README.md#209-monarch-open-drive). Double the RPM, [check for collisions](docs/assembly-motion.md#check-for-collisions) and export the motion straight from MacCad.
+
+| [Take apart a bearing in Photo Studio](Examples/videos/spica-exploded.mp4) | [Inspect a turned shaft](Examples/drawings/monarch-turning.pdf) |
+| --- | --- |
+| [![Spica's roller bearing under HDR lighting](Examples/screenshots/210-spica-bearing-showcase.png)](Examples/README.md#210-spica-bearing-showcase) | [![Machined shaft with a split retaining ring](Examples/screenshots/206-monarch-precision-shaft.png)](Examples/README.md#206-monarch-precision-shaft) |
+| [Orbit the separated parts](Examples/videos/spica-turntable.mp4) and bring the rollers into focus. | Change a taper, [check a fit](docs/shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack) or [dimension a journal](docs/shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements). |
 
 [![Kitalpha Regulator in MacCad Photo Studio, with five exposed gears, polished gold minute marks and a red sweep hand on an emerald dial](Examples/screenshots/168-kitalpha.png)](Examples/README.md#168-kitalpha-regulator)
 

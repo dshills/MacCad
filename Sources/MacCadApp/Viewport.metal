@@ -47,6 +47,7 @@ struct StudioLighting {
     float4 zebra;
     float4 draft;
     float4 gallery;
+    float4 environment; // azimuth cosine/sine, radiance multiplier, dome
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -307,9 +308,48 @@ static float3 draftColor(float3 normal, float4 draft) {
     return tint * (tone / 255.0);
 }
 
+// Linear incident radiance. The built-in skies have window and sun
+// luminances well above diffuse white. The same response takes a half-float
+// equirectangular panorama and samples wider mip levels as the lobe spreads.
+static float3 incidentLight(float3 direction, float blur, float4 dome, texture2d<half> probe) {
+    const float3 d = float3(dot(direction.xy, dome.xy), dot(direction.xy, float2(-dome.y, dome.x)), direction.z);
+    if (dome.w == 4.0) {
+        if (is_null_texture(probe)) return 0;
+        constexpr sampler linearHDR(s_address::repeat, t_address::clamp_to_edge, filter::linear, mip_filter::linear);
+        const float2 uv = float2(atan2(d.y, d.x) * (0.5 / M_PI_F) + 0.5, asin(clamp(d.z,-1.f,1.f)) / M_PI_F + 0.5);
+        return float3(probe.sample(linearHDR, uv, level(blur * 5.2)).rgb);
+    }
+    const float width = 0.01 + 0.36 * blur;
+    const float sky = smoothstep(-width, width, d.z);
+    if (dome.w == 3.0) {
+        const float sun = saturate(dot(d, normalize(float3(-1, -0.28, 0.32))));
+        const float exponent = 9.0 + 1.0 / (0.0008 + 0.10 * blur * blur);
+        return mix(float3(0.10, 0.16, 0.20), mix(float3(1.35, 1.15, 1.0), float3(0.24, 0.53, 1.0), saturate(d.z)), sky)
+             + float3(1, 0.72, 0.39) * (0.046 * exponent * powr(sun, exponent));
+    }
+    const bool warm = dome.w == 2.0;
+    const float window = smoothstep(0.32 - width, 0.32 + width, abs(d.y)) *
+        (1.0 - smoothstep(0.32 - width, 0.32 + width, abs(d.z - 0.31)));
+    const float mullion = smoothstep(0.012 - width, 0.046 + width, abs(fract(d.x * 3.0) - 0.5));
+    const float ceiling = smoothstep(0.89 - width, 0.89 + width, d.z);
+    const float3 lamp = warm ? float3(6.5, 2.1, 0.50) : float3(2.6, 3.3, 4.5);
+    const float3 roof = warm ? float3(0.42, 0.6, 1.0) : float3(3.2, 3.0, 2.8);
+    return mix(float3(0.035), float3(0.17), sky) + roof * ceiling +
+           lamp * window * mix(mullion, 0.86, blur) * (d.y < 0 ? 1.0 : 0.32);
+}
+
+// Height derivatives in millimeters perturb the shading normal without changing
+// the part silhouette, picks, dimensions, or the triangle mesh sent to export.
+static float3 relief(float3 p, float3 n, float height) {
+    const float3 u = cross(dfdy(p), n), v = cross(n, dfdx(p));
+    const float det = dot(dfdx(p), u);
+    const float3 grad = (dfdx(height) * u + dfdy(height) * v) * (sign(det) / max(1e-10, abs(det)));
+    return normalize(n - grad);
+}
+
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
-                            float4 visibility, float4 reflectedScene, float3 indirect = float3(0)) {
+                            float4 visibility, float4 reflectedScene, texture2d<half> probe, float3 indirect = float3(0)) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -371,6 +411,27 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         color *= 1.0 + 0.16 * flake;
         surface.y -= 0.10 * flake;
     }
+    if (style.response.w == 8.0) {
+        const float3 p = v.color.rgb;
+        const float sand = volumeGrain(p * 3.7) + 0.65 * volumeGrain(p * 11.0 + 17.0);
+        const float pits = smoothstep(0.44, 0.90, volumeGrain(p * 1.8));
+        color *= 1.0 + 0.16 * sand - 0.23 * pits;
+        normal = relief(p, normal, 0.025 * sand - 0.048 * pits);
+        surface.y = clamp(surface.y + 0.1 * sand, 0.54, 0.94);
+    } else if (style.response.w >= 9.0 && style.response.w <= 11.0) {
+        const float axis = style.response.w == 9.0 ? 4.0 : style.response.w - 4.0;
+        const float3 p = latheFrame(v.color.rgb, axis);
+        const float pitch = 1.85;
+        const float turns = style.response.z;
+        const float angle = atan2(p.y, p.x) * (0.5 / M_PI_F) * turns;
+        const float2 grooves = abs(fract(angle + float2(1, -1) * p.z / pitch) - 0.5);
+        const float crest = min(grooves.x, grooves.y);
+        const float footprint = max3(fwidth(p.x), fwidth(p.y), fwidth(p.z));
+        const float side = (1.0 - smoothstep(0.26, 0.64, abs(latheFrame(normal, axis).z)))
+                         * (1.0 - smoothstep(0.19, 0.75, footprint));
+        color *= mix(1.0, 0.71 + 0.32 * smoothstep(0.0, 0.19, crest), side);
+        normal = relief(v.color.rgb, normal, side * 0.38 * min(0.40, crest));
+    }
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
@@ -379,7 +440,26 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
                                         lighting, visibility, reflectedScene.a, style.response.w);
         }
-        return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
+        const float grazing = 1.0 - saturate(dot(normal, towardEye));
+        const float4 dome = lighting.environment;
+        if (dome.w > 0.0 && dome.z > 0.0) {
+            const float3 base = linearFromSRGB(color);
+            const float3 diffuse = incidentLight(normal, 1.0, dome, probe);
+            const float3 specular = incidentLight(reflect(-towardEye, normal), surface.y * surface.y, dome, probe);
+            const float3 fresnel = mix(mix(float3(0.04), base, surface.x), float3(1), powr(grazing, 5.f));
+            radiance += dome.z * visibility.w * (0.26 * diffuse * base * (1.0 - surface.x)
+                + 0.52 * lighting.reflections * specular * fresnel * (1 - reflectedScene.a));
+        }
+        float alpha = v.color.a;
+        if (style.response.w == 12.0 || style.response.w == 13.0) {
+            if (dot(normal, towardEye) <= 0) discard_fragment();
+            const bool acrylic = style.response.w == 13.0;
+            const float edge = powr(grazing, 3.0);
+            const float glint = saturate(max3(radiance.x, radiance.y, radiance.z) - 0.72);
+            alpha = saturate((acrylic ? 0.36 : 0.14) + 0.86 * edge + 0.5 * glint);
+            radiance += float3(0.76, 0.92, 1.0) * edge;
+        }
+        return float4(studioDisplayColor(radiance * lighting.exposure), alpha);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
@@ -395,14 +475,14 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     float3 shaded = color * (0.42 + mix(0.55, 0.34, metallic) * diffuse)
         + reflectance * (0.55 * highlight + 0.20 * grazing * grazing);
     // Presentation captures add a broad camera-facing fill to the fixed viewport key light.
-    shaded += style.response.z * color * (0.35 + 0.65 * saturate(dot(normal, towardEye)));
+    if (style.response.w == 0.0) shaded += style.response.z * color * (0.35 + 0.65 * saturate(dot(normal, towardEye)));
     return float4(saturate(shaded), v.color.a);
 }
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
                                  constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
-                                 constant StudioLighting &lighting [[buffer(3)]]) {
-    return viewportColor(v, style, section, eye, lighting, float4(1), float4(0));
+                                 constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]]) {
+    return viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe);
 }
 
 // One expanded triangle list for the acceleration structure and barycentric hit shading.
@@ -476,7 +556,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                                     raytracing::primitive_acceleration_structure scene [[buffer(4)]],
                                     const device StudioTraceVertex *vertices [[buffer(5)]],
                                     const device SurfaceStyle *materials [[buffer(6)]],
-                                    constant float4 &relativeOrigin [[buffer(7)]]) {
+                                    constant float4 &relativeOrigin [[buffer(7)]], texture2d<half> probe [[texture(1)]]) {
     if (dot(section, float4(v.cameraRelative, 1)) < 0) { discard_fragment(); }
     const float3 n = normalize(v.normal);
     const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
@@ -599,12 +679,46 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         bounce.rgb /= max(bounce.a, 1.0);
         bounce.a /= max(valid, 1.0);
     }
-    return viewportColor(v, style, section, eye, lighting, visibility, bounce, indirect);
+    return viewportColor(v, style, section, eye, lighting, visibility, bounce, probe, indirect);
 }
 
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {
     const float2 triangle[] = {float2(-1, -1), float2(3, -1), float2(-1, 3)};
     return float4(triangle[index], 0, 1);
+}
+
+// Convert Metal depth to signed millimeters from the camera target. The
+// perspective row accounts for magnification at each point in front of the lens.
+static float studioDefocus(float depth, float4 projection, float4 lens) {
+    if (depth >= 1.0) return 0;
+    const float z = (depth - projection.y) / (projection.x - depth * projection.z);
+    return min(lens.z, abs(z - lens.x) * lens.y / max(0.01, 1.0 + z * projection.z));
+}
+
+fragment float4 studioFocusFragment(float4 position [[position]], texture2d<float> image [[texture(0)]],
+                                    depth2d<float> depth [[texture(1)]],
+                                    constant float4 &projection [[buffer(0)]], constant float4 &lens [[buffer(1)]]) {
+    const uint2 size(image.get_width(), image.get_height());
+    const uint2 pixel = uint2(position.xy);
+    const float center = depth.read(pixel);
+    const float radius = studioDefocus(center, projection, lens);
+    float4 accumulated = image.read(pixel);
+    float total = 1.0;
+    // Sample a disk rather than a square kernel. The depth test stops sharp
+    // near silhouettes from bleeding into an out-of-focus rear surface.
+    for (int i = 0; i < 36; ++i) {
+        const float angle = i * 2.39996323;
+        const float distance = max(radius, lens.z * 0.25) * sqrt((i + 0.5) / 36.0);
+        const uint2 p = uint2(clamp(position.xy + distance * float2(cos(angle), sin(angle)),
+                                    float2(0), float2(size) - 1.0));
+        const float d = depth.read(p);
+        const float other = studioDefocus(d, projection, lens);
+        float reach = d < center - 0.0001 ? other : radius;
+        const float weight = smoothstep(distance - 0.6, distance + 0.6, reach) * smoothstep(0.25, 1.0, reach);
+        accumulated += image.read(p) * weight;
+        total += weight;
+    }
+    return accumulated / total;
 }
 
 fragment float4 studioBackdropFragment(float4 position [[position]],
@@ -763,9 +877,11 @@ vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices
                                                     const device float4 *origins [[buffer(1)]],
                                                     constant float4 &footprint [[buffer(2)]],
                                                     constant uint &originStart [[buffer(3)]],
+                                                    constant float4 &rotation [[buffer(4)]],
                                                     uint index [[vertex_id]]) {
     const Vertex v = vertices[index];
-    const float3 original = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
+    const float3 original = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), rotation)
+                          + origins[originStart + v.positionAndOrigin.w].xyz;
     const float2 projected = original.xy + footprint.zw * original.z;
     return {float4(projected * footprint.xy, 0, 1), original, original.z * footprint.x * 0.5};
 }

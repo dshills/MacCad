@@ -343,6 +343,7 @@ struct IndependentInstance {
                 sectionAxis: drawing.sectionAxis, sectionReversed: drawing.sectionReversed, centerMarks: drawing.centerMarks,
                 boltCircles: drawing.boltCircles, holeDimensionGuides: drawing.holeDimensionGuides, hiddenEdges: drawing.hiddenEdges,
                 isometricView: drawing.isometricView, turningAxis: drawing.turningAxis, turningTolerances: drawing.turningTolerances,
+                shaftDimensions: drawing.shaftDimensions, rimCallouts: drawing.rimCallouts,
                 paperSize: drawing.paperSize, printScale: drawing.printScale,
                 dimensions: dimensions, titleBlock: drawing.titleBlock, overallTolerances: drawing.overallTolerances,
                 detailView: drawing.detailView, pocketDimensions: drawing.pocketDimensions))

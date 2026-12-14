@@ -91,6 +91,8 @@ Scripts/qualify-release.sh /path/to/MacCad.app
 
 The first script reports the internal candidate directory. It contains the application, its archive, the build and dependency inventory, the corresponding OCCT source archive, and SHA-256 checksums. The second script records launch, part recompute, assembly import, cancel acknowledgment, and presented-frame timings against the fixed fixtures.
 
+Use `--observational` before the app path for displayed-frame timings on a different Mac. To work while it runs, use `Scripts/qualify-release.sh --background /path/to/MacCad.app`. The app leaves a small click-through corner visible without taking focus. Background reports use Metal command completion (`commandCompletion`) for the launch, recompute, import and orbit measurements. Display presentation can happen later. Only the standard foreground check on the reference setup qualifies a release.
+
 The distribution path uses the release owner's Developer ID Application identity and notarization profile. Before distribution, retain the OCCT redistribution record with the candidate and complete the reference-hardware and clean-Mac checks. [Phase 4 release evidence](../Tests/Acceptance/Phase-4.md) · [OCCT distribution guidance](https://github.com/Open-Cascade-SAS/OCCT/discussions/1748)
 
 [Phase 3 acceptance evidence](../Tests/Acceptance/Phase-3.md)

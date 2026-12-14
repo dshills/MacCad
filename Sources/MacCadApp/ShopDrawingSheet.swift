@@ -412,11 +412,13 @@ struct ShopTurningSchedule: Sendable {
     var datum: Double { stations[0].coordinate }
     var references: Set<String> { Set(stations.flatMap { $0.rims.compactMap(\.reference) }) }
 
-    func validate(_ tolerances: [String: ShopDrawingSettings.DimensionTolerance]) throws {
-        guard !tolerances.isEmpty else { return }
+    func validate(_ tolerances: [String: ShopDrawingSettings.DimensionTolerance],
+                  callouts: [String: ShopDrawingSettings.RimCallout] = [:]) throws {
+        guard !tolerances.isEmpty || !callouts.isEmpty else { return }
+        try ShopDrawingSettings.RimCallout.validate(callouts)
         guard tolerances.count <= 64 else { throw ShopDrawingError.message("Limit the drawing to 64 diameter tolerances.") }
-        guard Set(tolerances.keys).isSubset(of: references) else {
-            throw ShopDrawingError.message("A toleranced rim is no longer available on this axis. Check the axis or remove the missing rim in Diameter Limits.")
+        guard Set(tolerances.keys).union(callouts.keys).isSubset(of: references) else {
+            throw ShopDrawingError.message("An annotated rim is no longer available on this axis. Check the axis or remove the missing rim in Rim Callouts.")
         }
         for (index, station) in stations.enumerated() {
             for rim in station.rims {
@@ -475,6 +477,14 @@ struct ShopTurningSchedule: Sendable {
         stations = grouped
     }
 
+    func profiles(all: Bool, callouts: [String: ShopDrawingSettings.RimCallout], paperSize: ShopDrawingSettings.PaperSize) -> [[Int]] {
+        let indices = stations.indices.filter { i in
+            all || stations[i].rims.contains { rim in rim.reference.map { callouts[$0] != nil } ?? false }
+        }
+        let count = paperSize == .letter || paperSize == .a4 ? 3 : 4
+        return stride(from: 0, to: indices.count, by: count).map { Array(indices[$0..<min($0 + count, indices.count)]) }
+    }
+
     func ranges(on paperSize: ShopDrawingSettings.PaperSize) -> [Range<Int>] {
         let count = paperSize == .letter || paperSize == .a4 ? 12 : 17
         return stride(from: 0, to: stations.count, by: count).map { $0..<min(stations.count, $0 + count) }
@@ -483,6 +493,29 @@ struct ShopTurningSchedule: Sendable {
 
 /// Signed diametral deviations. Both boundaries may lie on the same side of nominal.
 struct ShopShaftFit {
+    // Selected ISO 286-2 deviations in micrometers, through nominal Ø120.
+    // Source: STEINEL, Guide units, "Tolerances according to DIN EN ISO 286-2".
+    enum Pair: String, CaseIterable {
+        case g6 = "H7/g6", h6 = "H7/h6", k6 = "H7/k6", p6 = "H7/p6"
+
+        func calculate(_ diameter: Double) throws -> ShopShaftFit {
+            let bounds = [3.0, 6, 10, 18, 30, 50, 80, 120]
+            guard diameter > 0, let i = bounds.firstIndex(where: { diameter <= $0 }) else {
+                throw ShopDrawingError.message("Select a nominal diameter above 0 and through 120 mm.")
+            }
+            let boreUpper = [10.0, 12, 15, 18, 21, 25, 30, 35][i]
+            let width = [6.0, 8, 9, 11, 13, 16, 19, 22][i]
+            let lower: Double = switch self {
+            case .g6: -[2.0, 4, 5, 6, 7, 9, 10, 12][i] - width
+            case .h6: -width
+            case .k6: [0.0, 1, 1, 1, 2, 2, 2, 3][i]
+            case .p6: [6.0, 12, 15, 18, 22, 26, 32, 37][i]
+            }
+            return try ShopShaftFit(shaft: .init(diameter: diameter, lower: lower / 1000, upper: (lower + width) / 1000),
+                                    bore: .init(diameter: diameter, upper: boreUpper / 1000))
+        }
+    }
+
     enum Kind: String { case clearance, interference, transition, lineToLine }
 
     struct Limits {
@@ -530,6 +563,49 @@ struct ShopShaftFit {
     }
 }
 
+/// Independent dimensional extremes along a single measurement chain.
+struct ShopToleranceStack {
+    enum Direction: String { case add, subtract }
+
+    struct Term {
+        let nominal: Double
+        let limits: ShopShaftFit.Limits
+        let direction: Direction
+
+        init(nominal: Double, lower: Double, upper: Double, direction: Direction) throws {
+            self.nominal = nominal
+            self.direction = direction
+            limits = try .init(diameter: nominal, lower: lower, upper: upper)
+        }
+    }
+
+    let nominal: Double
+    let minimum: Double
+    let maximum: Double
+
+    init(_ terms: [Term]) throws {
+        guard (2...32).contains(terms.count) else {
+            throw ShopDrawingError.message("Use 2 to 32 dimensions in a stack.")
+        }
+        var nominal = 0.0, low = 0.0, high = 0.0
+        for term in terms {
+            switch term.direction {
+            case .add:
+                nominal += term.nominal
+                low += term.limits.minimum
+                high += term.limits.maximum
+            case .subtract:
+                nominal -= term.nominal
+                low -= term.limits.maximum
+                high -= term.limits.minimum
+            }
+        }
+        self.nominal = nominal
+        minimum = low
+        maximum = high
+    }
+}
+
 enum ShopDrawingError: LocalizedError {
     case message(String)
 
@@ -563,7 +639,8 @@ struct ShopDrawingPDF: Sendable {
     static func render(_ sheet: ShopDrawingSheet, dimensions: [ShopDrawingDimension] = [],
                        centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false, hiddenEdges: Bool = false,
                        isometricView: Bool = false, turningAxis: ShopDrawingSettings.SectionAxis? = nil,
-                       turningTolerances: [String: ShopDrawingSettings.DimensionTolerance] = [:],
+                       turningTolerances: [String: ShopDrawingSettings.DimensionTolerance] = [:], shaftDimensions: Bool = false,
+                       rimCallouts: [String: ShopDrawingSettings.RimCallout] = [:],
                        paperSize: ShopDrawingSettings.PaperSize = .a3,
                        printScale: ShopDrawingSettings.PrintScale = .automatic,
                        titleBlock: ShopDrawingSettings.TitleBlock = .init(),
@@ -579,7 +656,8 @@ struct ShopDrawingPDF: Sendable {
             throw ShopDrawingError.message("The isometric linework has not been prepared.")
         }
         let schedule = try turningAxis.map { try ShopTurningSchedule(axis: $0, mesh: sheet.mesh, origin: sheet.origin) }
-        try schedule?.validate(turningTolerances)
+        try schedule?.validate(turningTolerances, callouts: rimCallouts)
+        let profiles = schedule?.profiles(all: shaftDimensions, callouts: rimCallouts, paperSize: paperSize) ?? []
         let ranges = schedule?.ranges(on: paperSize) ?? []
         let pointsPerMillimeter = ShopDrawingVectorPage.pointsPerMillimeter
         let sheetSize: CGSize = switch paperSize {
@@ -610,7 +688,7 @@ struct ShopDrawingPDF: Sendable {
                                            hiddenEdges: hiddenEdges, isometricView: isometricView, detailView: detailView,
                                            paperSize: paperSize, printScale: printScale,
                                            titleBlock: titleBlock, overallTolerances: overallTolerances,
-                                           page: page, pointsPerMillimeter: pointsPerMillimeter, pageCount: 1 + ranges.count)
+                                           page: page, pointsPerMillimeter: pointsPerMillimeter, pageCount: 1 + ranges.count + profiles.count)
             }
             if let schedule {
                 let pages = Designer(context: ShopDrawingCanvas(pdf: context, captureVectors: false))
@@ -619,7 +697,15 @@ struct ShopDrawingPDF: Sendable {
                     context.beginPDFPage(nil)
                     defer { context.endPDFPage() }
                     try pages.drawSchedule(sheet, schedule: schedule, stations: range, tolerances: turningTolerances, paperSize: paperSize,
-                                           page: page, pageNumber: index + 2, pageCount: 1 + ranges.count)
+                                           page: page, pageNumber: index + 2, pageCount: 1 + ranges.count + profiles.count)
+                }
+                for (index, stations) in profiles.enumerated() {
+                    try Task.checkCancellation()
+                    context.beginPDFPage(nil)
+                    defer { context.endPDFPage() }
+                    try pages.drawProfiles(sheet, schedule: schedule, indices: stations, tolerances: turningTolerances,
+                                           callouts: rimCallouts, page: page, pageNumber: ranges.count + index + 2,
+                                           pageCount: 1 + ranges.count + profiles.count)
                 }
             }
         }
@@ -822,6 +908,132 @@ struct ShopDrawingPDF: Sendable {
         private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
         private let hatch = CGColor(red: 0.53, green: 0.64, blue: 0.74, alpha: 1)
+
+        func drawProfiles(_ sheet: ShopDrawingSheet, schedule: ShopTurningSchedule, indices: [Int],
+                          tolerances: [String: ShopDrawingSettings.DimensionTolerance],
+                          callouts: [String: ShopDrawingSettings.RimCallout], page: CGRect,
+                          pageNumber: Int, pageCount: Int) throws {
+            let compact = page.height < 700, margin = compact ? 22.0 : 32.0
+            let top = page.maxY - margin, right = page.maxX - margin
+            let axis = schedule.axis.rawValue.uppercased(), axial = schedule.axis.index
+            let view: ShopDrawingSheet.View = schedule.axis == .y ? .right : .front
+            let vertical = schedule.axis == .z
+            let side = right - (compact ? 340 : 455)
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(page)
+            text("SHAFT DIMENSIONS    /    \(axis) AXIS", x: margin, y: top - 9, size: 12, bold: true, color: accent)
+            text(sheet.bodyName, x: margin, y: top - 36, size: 22, bold: true, maxWidth: side - margin)
+            text("MODEL REVISION \(sheet.revision)     ·     Sheet \(pageNumber) of \(pageCount)", x: side, y: top - 9,
+                 size: 11, bold: true, color: secondary)
+            text("From S1   ·   \(axis) = \(sheet.length(schedule.datum))   ·   Dimensions in \(sheet.unit.rawValue)",
+                 x: side, y: top - 35, size: 11, color: accent)
+            let bandTop = top - 51
+            let rowHeight = (bandTop - margin - 23) / Double(max(indices.count, 2))
+            for (slot, index) in indices.enumerated() {
+                let station = schedule.stations[index]
+                let y = bandTop - Double(slot) * rowHeight
+                let base = y - rowHeight
+                let diameter = station.rims[0].diameter
+                line([CGPoint(x: margin, y: y), CGPoint(x: right, y: y)], color: rule)
+                context.setFillColor(accent)
+                context.fill(CGRect(x: margin, y: y - 28, width: 38, height: 20))
+                text("S\(index + 1)", x: margin + 5, y: y - 22, size: 11, bold: true, color: CGColor(gray: 1, alpha: 1))
+                text("\(axis) = \(sheet.length(station.coordinate))", x: margin + 49, y: y - 22, size: 11, bold: true)
+                let frame = CGRect(x: margin + 25, y: base + 35, width: side - margin - 103, height: rowHeight - 70)
+                let scale = min(frame.width / sheet.size[axial], frame.height / (vertical ? sheet.size.x : sheet.size.z))
+                let cx = frame.midX, cy = frame.midY
+                let x = cx + (station.coordinate - sheet.origin[axial]) * scale
+                let x0 = cx + (schedule.datum - sheet.origin[axial]) * scale
+                let r = diameter * scale / 2
+                for (i, span) in (sheet.outlines[view] ?? []).enumerated() {
+                    if i.isMultiple(of: 512) { try Task.checkCancellation() }
+                    line(span.map { point in
+                        CGPoint(x: cx + (vertical ? point.y : point.x) * scale,
+                                y: cy + (vertical ? -point.x : point.y) * scale)
+                    }, color: secondary, width: 0.6)
+                }
+                line([CGPoint(x: x, y: cy - r), CGPoint(x: x, y: cy + r)], color: accent, width: 1.6)
+                let extensionX = frame.maxX + 13
+                for sign in [-1.0, 1.0] {
+                    let end = CGPoint(x: extensionX, y: cy + sign * r)
+                    line([CGPoint(x: x, y: end.y), CGPoint(x: extensionX + 4, y: end.y)], color: hatch)
+                    arrow(at: end, toward: SIMD2(0, r > 7 ? sign : -sign), color: accent)
+                }
+                let end = r + (r > 7 ? 0 : 9)
+                line([CGPoint(x: extensionX, y: cy - end), CGPoint(x: extensionX, y: cy + end)], color: accent)
+                text("Ø" + Dimensions.format(diameter, unit: sheet.unit), x: extensionX + 6, y: cy - 3,
+                     size: 9, bold: true, color: accent)
+                let baseline = base + 13
+                let from = CGPoint(x: x0, y: baseline), to = CGPoint(x: x, y: baseline)
+                line([CGPoint(x: x0, y: cy), CGPoint(x: x0, y: baseline - 5)], color: hatch)
+                if index > 0 {
+                    line([CGPoint(x: x, y: cy - r), CGPoint(x: x, y: baseline - 5)], color: hatch)
+                    let outside = x - x0 < 18
+                    line([CGPoint(x: x0 - (outside ? 10 : 0), y: baseline),
+                          CGPoint(x: x + (outside ? 10 : 0), y: baseline)], color: accent)
+                    arrow(at: from, toward: SIMD2(outside ? 1 : -1, 0), color: accent)
+                    arrow(at: to, toward: SIMD2(outside ? -1 : 1, 0), color: accent)
+                }
+                let length = index == 0 ? "S1" : Dimensions.format(station.coordinate - schedule.datum, unit: sheet.unit)
+                let label = textLine(length, size: 10, bold: true, color: accent)
+                drawText(label, x: x - x0 > label.width + 15 ? (x + x0 - label.width) / 2 : x + 13, y: baseline + 3)
+
+                let pitch = min(32, (rowHeight - 24) / Double(station.rims.count))
+                let center = base + rowHeight * 0.5
+                for (offset, rim) in station.rims.enumerated() {
+                    let lineY = center + (Double(station.rims.count - 1) / 2 - Double(offset)) * pitch
+                    let tolerance = rim.reference.flatMap { tolerances[$0] }
+                    let value = "Ø" + sheet.dimensionLabel(rim.diameter, tolerance: tolerance, includingUnit: false)
+                    let note = rim.reference.flatMap { callouts[$0] }
+                    let markX = right - (compact ? 189 : 230)
+                    let measured = textLine(value, size: 12, bold: true, color: ink)
+                    let size = 12 * min(1, (markX - side - 8) / max(1, measured.width))
+                    guard size >= 8 else {
+                        throw ShopDrawingError.message("Choose a larger sheet to print the diameter at S\(index + 1).")
+                    }
+                    text(value, x: side, y: lineY - 4, size: size, bold: true)
+                    if let note { drawCallout(note, unit: sheet.unit, x: markX, y: lineY, right: right) }
+                }
+            }
+            line([CGPoint(x: margin, y: margin + 23), CGPoint(x: right, y: margin + 23)], color: rule)
+            text("Profile locators · NTS    /    Largest rim dimensioned    /    Circularity ○    /    Circular runout ↗    /    Ra in µm",
+                 x: margin, y: margin + 3, size: 10, color: secondary)
+        }
+
+        private func drawCallout(_ note: ShopDrawingSettings.RimCallout, unit: LengthUnit, x: Double, y: Double, right: Double) {
+            context.setStrokeColor(ink)
+            context.setLineWidth(0.8)
+            if let datum = note.datum {
+                context.stroke(CGRect(x: x, y: y - 9, width: 18, height: 18))
+                text(datum, x: x + 5, y: y - 4, size: 11, bold: true)
+            }
+            if let control = note.control, let tolerance = note.toleranceMM {
+                let value = Dimensions.formatMeasurement(tolerance / unit.multiplier, fractionDigits: 6, grouped: false)
+                let width = max(36, textLine(value, size: 9, bold: false, color: ink).width + 9)
+                let left = x + 24
+                context.stroke(CGRect(x: left, y: y - 9, width: 18, height: 18))
+                if control == .circularity {
+                    context.strokeEllipse(in: CGRect(x: left + 4, y: y - 5, width: 10, height: 10))
+                } else {
+                    let tip = CGPoint(x: left + 14, y: y + 5)
+                    line([CGPoint(x: left + 4, y: y - 5), tip], color: ink)
+                    arrow(at: tip, toward: SIMD2(0.707, 0.707), color: ink)
+                }
+                context.stroke(CGRect(x: left + 18, y: y - 9, width: width, height: 18))
+                text(value, x: left + 22, y: y - 3, size: 9)
+                if let letter = note.relativeTo {
+                    context.stroke(CGRect(x: left + 18 + width, y: y - 9, width: 18, height: 18))
+                    text(letter, x: left + 23 + width, y: y - 3, size: 10, bold: true)
+                }
+            }
+            if let ra = note.raMicrometers {
+                let start = right - 73
+                line([CGPoint(x: start, y: y), CGPoint(x: start + 5, y: y - 8),
+                      CGPoint(x: start + 14, y: y + 8), CGPoint(x: right, y: y + 8)], color: ink)
+                text("Ra " + Dimensions.formatMeasurement(ra, fractionDigits: 6, grouped: false),
+                     x: start + 16, y: y - 4, size: 9)
+            }
+        }
 
         func drawSchedule(_ sheet: ShopDrawingSheet, schedule: ShopTurningSchedule, stations range: Range<Int>,
                           tolerances: [String: ShopDrawingSettings.DimensionTolerance],

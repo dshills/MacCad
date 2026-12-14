@@ -3525,6 +3525,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case brushedTitanium, satinBronze, polishedGold, anodizedBlack, anodizedRed, ceramicIvory, racingEnamel, texturedNylon
     case turnedAluminum, turnedSteel, turnedBrass
     case cobaltMetallic, garnetMetallic, pearlWhite
+    case glass, acrylic, knurledSteel, knurledBrass
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
@@ -3533,7 +3534,8 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .default, .plastic, .steel, .aluminum, .brushedAluminum, .polishedSteel, .anodizedBlue, .brass, .copper, .castIron, .rubber,
         .brushedTitanium, .satinBronze, .polishedGold, .anodizedBlack, .anodizedRed, .ceramicIvory, .racingEnamel, .texturedNylon,
         .turnedAluminum, .turnedSteel, .turnedBrass,
-        .cobaltMetallic, .garnetMetallic, .pearlWhite
+        .cobaltMetallic, .garnetMetallic, .pearlWhite,
+        .glass, .acrylic, .knurledSteel, .knurledBrass
     ]
 
     public var rawValue: String {
@@ -3563,6 +3565,10 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         case .cobaltMetallic: "cobaltMetallic"
         case .garnetMetallic: "garnetMetallic"
         case .pearlWhite: "pearlWhite"
+        case .glass: "glass"
+        case .acrylic: "acrylic"
+        case .knurledSteel: "knurledSteel"
+        case .knurledBrass: "knurledBrass"
         case .custom: "custom"
         }
     }

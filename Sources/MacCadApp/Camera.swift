@@ -123,6 +123,32 @@ struct Camera: Equatable {
         framed(bodies, offsets: offsets, section: section, fill: fill, aspect: 16.0 / 9, includeTravel: false)
     }
 
+    /// Fit the whole swept cylinder once so a turntable never changes zoom mid-shot.
+    func framedForTurntable(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>]) -> Camera {
+        guard !bodies.isEmpty else { return self }
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for body in bodies {
+            let offset = offsets[body.id] ?? .zero
+            low = simd_min(low, body.scene.properties.minimum + offset)
+            high = simd_max(high, body.scene.properties.maximum + offset)
+        }
+        var result = self
+        result.fit(minimum: low, maximum: high)
+        var radiusXY = 0.0
+        for body in bodies {
+            let origin = body.scene.mesh.origin + (offsets[body.id] ?? .zero) - result.center
+            for vertex in body.scene.mesh.vertices {
+                let p = origin + vertex.position
+                radiusXY = max(radiusXY, p.x * p.x + p.y * p.y)
+            }
+        }
+        let r = Float(sqrt(radiusXY)), z = Float(high.z - low.z) * 0.5
+        let s = abs(sin(angles.y)), c = abs(cos(angles.y))
+        let required = max(r * 9 / 16, r * s + z * c) / 0.92 + lensSlope(nil) * (r * c + z * s)
+        result.scale = max(0.08, required / result.halfHeight(16.0 / 9, at: 1))
+        return result
+    }
+
     /// Every translated corner travels on a segment. Fitting both endpoints
     /// keeps the camera fixed while scrubbing, even if groups cross paths.
     func framedForExplosion(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>], viewport: CGSize?) -> Camera? {
@@ -249,8 +275,17 @@ struct Camera: Equatable {
         return max(Double(size.width) / Double(aspect), Double(size.height)) / (2 * height)
     }
 
+    // The CAD camera uses a 36° vertical field of view, about 37 mm on a 24 mm gate.
+    // Use a transient scale so the saved modeling camera never changes its lens.
+    private var lensScale: Float = 1
+    func studioLens(_ settings: StudioSettings?) -> Self {
+        var result = self
+        result.lensScale = Float(37 / (settings?.focalLengthMM ?? 37))
+        return result
+    }
+
     private func lensSlope(_ projection: Projection?) -> Float {
-        (projection?.perspectiveAmount ?? perspectiveAmount) * tan(Float.pi / 10)
+        (projection?.perspectiveAmount ?? perspectiveAmount) * tan(Float.pi / 10) * lensScale
     }
 
     private func clipDepthRange(inverseDistance: Float) -> ClosedRange<Float> {

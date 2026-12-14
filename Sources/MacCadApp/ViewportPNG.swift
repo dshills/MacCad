@@ -121,8 +121,10 @@ enum ViewportPNG {
         let color: SIMD3<Float>?
         let preset: BodyAppearancePreset
         let offset: SIMD3<Double>
+        let motion: MotorDrive.Motion?
 
-        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default, offset: SIMD3<Double> = .zero) {
+        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default, offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil) {
+            self.motion = motion
             self.mesh = mesh; self.color = color; self.preset = preset; self.offset = offset
         }
     }
@@ -184,7 +186,13 @@ enum ViewportPNG {
 
         let renderer = try ViewportRenderer()
         try renderer.setMeshes(snapshot.bodies.map(\.mesh), colors: snapshot.bodies.map(\.color), light: snapshot.light)
-        renderer.setBodyOffsets(snapshot.bodies.map(\.offset))
+        var rotations: [Int: ViewportRenderer.BodyRotation] = [:]
+        for (index, body) in snapshot.bodies.enumerated() {
+            if let pose = body.motion, pose.angle != 0 {
+                rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle)
+            }
+        }
+        renderer.setBodyTransforms(offsets: snapshot.bodies.map(\.offset), rotations: rotations)
         if snapshot.section != nil { try renderer.setSection(snapshot.sectionGeometry) }
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })
         renderer.bodyAppearance = .init(increasedContrast: snapshot.increasedContrast, light: snapshot.light,

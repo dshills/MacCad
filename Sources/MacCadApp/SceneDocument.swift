@@ -405,6 +405,15 @@ final class SceneDocument: ObservableObject {
     private var explosionTask: Task<Void, Never>?
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
+    @Published var motorEditorID: UUID?
+    var automatedMotor = false
+    @Published var motorPose: [CADID: MotorDrive.Motion] = [:]
+    @Published var motorFraction = 0.0
+    @Published var motorPlaying = false
+    var motorTask: Task<Void, Never>?
+    @Published var movieProgress: Double?
+    var movieTicket: ShopDrawingExportTicket?
+    var movieTask: Task<Void, Never>?
     @Published private(set) var assemblyMotionEditorID: UUID?
     @Published private var assemblyMotionCandidate: PartHistory.Candidate?
     @Published private(set) var assemblyMotionInterference: AssemblyInterference.Report?
@@ -1573,7 +1582,7 @@ final class SceneDocument: ObservableObject {
     var canStartFeature: Bool {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
-                && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil
+                && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil && motorEditorID == nil
                 && modelingPlan?.isActive != true
         }
         return false
@@ -1600,6 +1609,7 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
+        if motorEditorID != nil { return false }
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         if faceRepair?.preview != nil || hasConstructionRepairPreview { return false }
         return extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
@@ -3372,7 +3382,7 @@ final class SceneDocument: ObservableObject {
 
     enum ExchangeFormat: String, Sendable { case step = "STEP", stl = "STL" }
     enum ExportProgress { case writing, canceling }
-    var isExporting: Bool { exportProgress != nil }
+    var isExporting: Bool { exportProgress != nil || movieProgress != nil }
 
     struct ExportScope: Sendable {
         struct Body: Identifiable, Sendable {
@@ -4291,6 +4301,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelExport() {
+        if let movieTicket { movieTicket.stop(.canceled); movieTask?.cancel(); return }
         guard exportProgress == .writing else { return }
         configurationArchiveRequest?.cancel()
         exportProgress = .canceling; export?.cancel()
@@ -4311,6 +4322,7 @@ final class SceneDocument: ObservableObject {
     func toggleStudio() {
         guard showsStudio || canSwitchStudio else { return }
         if !showsStudio {
+            if isShowingExplodedView { studioSettings.explodedPercent = explodedFraction * 100 }
             finishMeasurement()
             clearEdgeInspection()
         }
@@ -4330,14 +4342,26 @@ final class SceneDocument: ObservableObject {
         fit()
     }
 
+    var showsStudioExplosion: Bool {
+        (effectiveStudioSettings?.explodedPercent ?? 0) > 0 && part.package.manifest.explodedView != nil
+    }
+
+    func studioOffsets(_ settings: StudioSettings?) -> [CADID: SIMD3<Double>] {
+        guard let settings else { return explodedPreviewOffsets }
+        guard settings.explodedPercent > 0, let layout = part.package.manifest.explodedView else { return [:] }
+        return layout.offsets.mapValues { $0 * (settings.explodedPercent / 100) }
+    }
+
     func studioFrame(orientation: Camera.Orientation? = nil, angles: SIMD2<Float>? = nil,
                      projection: Camera.Projection? = nil,
-                     fill: Double = 0.88) -> Camera? {
-        var pose = camera
+                     fill: Double = 0.88, settings: StudioSettings? = nil) -> Camera? {
+        let settings = settings ?? studioSettings
+        var pose = camera.studioLens(settings)
         pose.projection = projection ?? camera.projection
         if let target = angles ?? orientation?.angles { pose.angles = target }
-        return pose.framedForHD(visibleGeometry, offsets: explodedPreviewOffsets,
-                                section: isShowingExplodedView ? nil : viewportSection, fill: fill)
+        let offsets = studioOffsets(settings)
+        return pose.framedForHD(visibleGeometry, offsets: offsets,
+                                section: isShowingExplodedView || !offsets.isEmpty ? nil : viewportSection, fill: fill)?.studioLens(nil)
     }
 
     func applyStudioFrame(_ pose: Camera) {
@@ -4537,6 +4561,13 @@ final class SceneDocument: ObservableObject {
                 }
             }
             camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+            return
+        }
+        if showsStudioExplosion, let studio = effectiveStudioSettings {
+            if let framed = camera.studioLens(studio).framedForExplosion(visibleGeometry, offsets: studioOffsets(studio),
+                                                                        viewport: solidViewport?.bounds.size) {
+                camera = framed.studioLens(nil)
+            }
             return
         }
         if isShowingExplodedView {
@@ -4764,6 +4795,9 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelOperations() {
+        closeMotor()
+        movieTicket?.stop(.closed)
+        movieTask?.cancel()
         stopExplosion()
         timelineBuildStory.reset()
         saveOrExportRequest = nil; pendingSaveOrExport = false
@@ -12221,6 +12255,7 @@ final class SceneDocument: ObservableObject {
         guard !fileFinalizing else { return }
         if cancelCurrentModelingPlan() { return }
         if commandSearch { commandSearch = false; return }
+        if motorEditorID != nil { closeMotor(); return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if productConfigurationEditorID != nil { cancelProductConfigurations(); return }
         if manufacturingChecksEditorID != nil { cancelManufacturingChecks(); return }
@@ -12262,6 +12297,13 @@ final class SceneDocument: ObservableObject {
     }
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
+
+    func saveMotor(_ drive: MotorDrive?) throws {
+        guard !saving, !fileFinalizing, !isWorking, !isExporting, motorEditorID != nil || canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before saving the motor.")
+        }
+        if try history.saveMotorDrive(drive) { refresh(retainingVisiblePicks: true) }
+    }
 
     var canEditAssemblyMotion: Bool {
         canStartFeature && !saving && !commandSearch
@@ -12517,7 +12559,7 @@ final class SceneDocument: ObservableObject {
 
     var canEditExplodedView: Bool {
         guard case .none = editingMode else { return false }
-        return explodedEditorID == nil && assemblyMotionEditorID == nil && featureInsertion == nil && !isWorking && !saving
+        return motorEditorID == nil && explodedEditorID == nil && assemblyMotionEditorID == nil && featureInsertion == nil && !isWorking && !saving
             && !fileFinalizing && !commandSearch && confirmation == nil && pendingImport == nil && !part.bodies.isEmpty
     }
 

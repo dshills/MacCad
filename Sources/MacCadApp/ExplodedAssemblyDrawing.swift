@@ -13,6 +13,7 @@ struct ExplodedAssemblyDrawing: Sendable {
     enum Style: String, CaseIterable, Sendable {
         case engineering = "Engineering"
         case presentation = "Presentation"
+        case partsList = "Parts List"
     }
 
     struct Presentation: Sendable {
@@ -46,6 +47,7 @@ struct ExplodedAssemblyDrawing: Sendable {
     let outlines: [[SIMD2<Double>]]
     let issues: [String]
     private let evaluationID: UUID
+    private let anchors: [CADID: SIMD2<Double>]
     private let origin: SIMD3<Double>
 
     private static let orientation = ShopDrawingSheet.View.isometric
@@ -111,7 +113,7 @@ struct ExplodedAssemblyDrawing: Sendable {
         }
         return Self(title: title, revision: manifest.revision, unit: manifest.displayLengthUnit, bodies: bodies,
                     groups: groups, hiddenBodyCount: hidden.count, outlines: outlines, issues: issues,
-                    evaluationID: part.evaluationID, origin: origin)
+                    evaluationID: part.evaluationID, anchors: anchors, origin: origin)
     }
 
     @MainActor
@@ -222,7 +224,33 @@ struct ExplodedAssemblyDrawing: Sendable {
         )
     }
 
-    func render(presentation: Presentation? = nil) throws -> ShopDrawingPDF {
+    /// Item numbers come from the same design order as Parts List and its CSV.
+    /// A hidden or fully occluded part has no reliable projected target.
+    struct Balloon: Sendable {
+        let item: Int
+        let row: PartsList.Row
+        let target: SIMD2<Double>?
+    }
+
+    func balloons(for list: PartsList) throws -> [[Balloon]] {
+        guard list.evaluationID == evaluationID, list.revision == revision else {
+            throw ShopDrawingError.message("Refresh the Parts List and drawing from the same model revision.")
+        }
+        guard list.isComplete, !list.rows.isEmpty else {
+            throw ShopDrawingError.message(list.incompleteReasons.first ?? "No parts are available for this drawing.")
+        }
+        let entries = list.rows.enumerated().map { index, row in
+            Balloon(item: index + 1, row: row, target: row.memberIDs.compactMap { anchors[$0] }.max { $0.x < $1.x })
+        }
+        return stride(from: 0, to: entries.count, by: 16).map { first in
+            entries[first..<min(first + 16, entries.count)].sorted {
+                let lhs = $0.target?.y ?? -.infinity, rhs = $1.target?.y ?? -.infinity
+                return lhs == rhs ? $0.item < $1.item : lhs > rhs
+            }
+        }
+    }
+
+    func render(presentation: Presentation? = nil, partsList: PartsList? = nil) throws -> ShopDrawingPDF {
         try Task.checkCancellation()
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
@@ -233,17 +261,26 @@ struct ExplodedAssemblyDrawing: Sendable {
                                       [kCGPDFContextTitle: "\(title) - \(subtitle)"] as CFDictionary) else {
             throw ShopDrawingError.message("MacCad couldn’t create the assembly drawing PDF.")
         }
-        context.beginPDFPage(nil)
         do {
-            defer {
-                context.endPDFPage()
-                context.closePDF()
-            }
-            if let presentation {
-                try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
-                                                      in: context, page: page, featureCount: presentation.featureCount)
+            defer { context.closePDF() }
+            let designer = Designer(context: context, page: page)
+            if let partsList {
+                let pages = try balloons(for: partsList)
+                for (index, rows) in pages.enumerated() {
+                    try Task.checkCancellation()
+                    context.beginPDFPage(nil)
+                    defer { context.endPDFPage() }
+                    try designer.draw(self, labeledGroups: [], balloons: rows, number: index + 1, count: pages.count)
+                }
             } else {
-                try Designer(context: context, page: page).draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+                context.beginPDFPage(nil)
+                defer { context.endPDFPage() }
+                if let presentation {
+                    try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
+                                                          in: context, page: page, featureCount: presentation.featureCount)
+                } else {
+                    try designer.draw(self, labeledGroups: Array(groups.prefix(Self.maximumLabelCount)))
+                }
             }
         }
         return ShopDrawingPDF(data: bytes as Data, issues: issues)
@@ -257,20 +294,22 @@ struct ExplodedAssemblyDrawing: Sendable {
         private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
 
-        func draw(_ drawing: ExplodedAssemblyDrawing, labeledGroups: [Group]) throws {
+        func draw(_ drawing: ExplodedAssemblyDrawing, labeledGroups: [Group], balloons: [Balloon] = [],
+                  number: Int = 1, count pages: Int = 1) throws {
             let margin = 36.0, top = page.maxY - margin, right = page.maxX - margin
             let legendX = right - 260
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(page)
-            text("EXPLODED ASSEMBLY", x: margin, y: top - 3, size: 14, bold: true, color: accent)
+            text(balloons.isEmpty ? "EXPLODED ASSEMBLY" : "ASSEMBLY   /   PARTS LIST", x: margin, y: top - 3, size: 14, bold: true, color: accent)
             text(drawing.title, x: margin, y: top - 42, size: 30, bold: true, color: ink, width: legendX - margin - 12)
             text("MODEL REVISION \(drawing.revision)", x: legendX, y: top - 3, size: 12, bold: true, color: secondary)
-            text("A3 landscape · Sheet 1 of 1", x: legendX, y: top - 28, size: 12, color: secondary)
+            text("A3 landscape · Sheet \(number) of \(pages)", x: legendX, y: top - 28, size: 12, color: secondary)
             line([CGPoint(x: margin, y: top - 60), CGPoint(x: right, y: top - 60)], color: rule, width: 0.8)
             line([CGPoint(x: margin, y: 65), CGPoint(x: right, y: 65)], color: rule, width: 0.8)
             let bodyCount = drawing.bodies.count
             let count = bodyCount == 1 ? "1 visible body" : "\(bodyCount) visible bodies"
-            let omitted = drawing.hiddenBodyCount > 0 ? " · \(drawing.hiddenBodyCount) hidden group bodies omitted" : ""
+            let omitted = !balloons.isEmpty ? " · Quantities include hidden parts · Item numbers match Parts List"
+                : drawing.hiddenBodyCount > 0 ? " · \(drawing.hiddenBodyCount) hidden group bodies omitted" : ""
             text("Isometric (NTS) · Sampled vector linework · \(count)\(omitted)", x: margin, y: 43, size: 11, color: secondary)
             if !drawing.issues.isEmpty {
                 text("Preview · Resolve drawing issues to export", x: legendX, y: 43, size: 11, bold: true, color: accent, width: 260)
@@ -298,6 +337,32 @@ struct ExplodedAssemblyDrawing: Sendable {
                 context.addLines(between: span.map(place))
             }
             context.strokePath()
+
+            if !balloons.isEmpty {
+                let gap = min(55, (top - 192) / Double(max(1, balloons.count - 1)))
+                let first = page.midY - 12 + gap * Double(balloons.count - 1) / 2
+                for (i, entry) in balloons.enumerated() {
+                    let y = first - gap * Double(i)
+                    let centerX = legendX + 14
+                    if let anchor = entry.target.map(place) {
+                        line([anchor, CGPoint(x: legendX - 15, y: y), CGPoint(x: legendX, y: y)], color: accent, width: 0.7)
+                        context.setFillColor(accent)
+                        context.fillEllipse(in: CGRect(x: anchor.x - 2.5, y: anchor.y - 2.5, width: 5, height: 5))
+                    }
+                    let disk = CGRect(x: legendX, y: y - 14, width: 28, height: 28)
+                    context.setFillColor(accent)
+                    context.fillEllipse(in: disk)
+                    let number = String(entry.item)
+                    text(number, x: centerX - 3.1 * Double(number.count), y: y - 4, size: 11, bold: true, color: CGColor(gray: 1, alpha: 1))
+                    text(entry.row.name, x: legendX + 38, y: y + 1, size: 12, bold: true, color: ink, width: 220)
+                    let status = entry.row.hiddenQuantity == entry.row.quantity ? " · Hidden"
+                        : entry.target == nil ? " · No visible edge"
+                        : entry.row.hiddenQuantity > 0 ? " · \(entry.row.hiddenQuantity) hidden" : ""
+                    text("Item \(entry.item) · Qty \(entry.row.quantity)\(status)", x: legendX + 38, y: y - 13, size: 10,
+                         color: secondary, width: 220)
+                }
+                return
+            }
 
             let rows = labeledGroups.sorted {
                 let first = ($0.leader ?? $0.to).y, second = ($1.leader ?? $1.to).y
@@ -456,7 +521,7 @@ struct ExplodedAssemblyDrawingPanel: View {
                     }
                 }
                 .fixedSize()
-                .help("Choose white vector linework or a dark sheet with shaded parts")
+                .help("Choose Engineering, shaded Presentation or item balloons linked to the Parts List.")
                 .disabled(request == nil)
                 if let export {
                     ProgressView().controlSize(.small)
@@ -535,10 +600,11 @@ struct ExplodedAssemblyDrawingPanel: View {
                 prepared = (key.source, drawing)
             }
             let presentation = key.style == .presentation ? try await drawing.makePresentation(in: part) : nil
-            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: presentation) }
+            let parts = key.style == .partsList ? PartsList.build(from: part) : nil
+            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: presentation, partsList: parts) }
             try Task.checkCancellation()
             guard key == request else { return }
-            guard let page = PDFDocument(data: pdf.data), page.pageCount == 1 else {
+            guard let page = PDFDocument(data: pdf.data), page.pageCount > 0 else {
                 throw ShopDrawingError.message("MacCad couldn’t open the generated assembly sheet.")
             }
             failure = nil

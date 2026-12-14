@@ -79,6 +79,7 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
+            "maccad_motor", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
             "maccad_list_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
@@ -314,6 +315,7 @@ def check(client, scratch):
     check_configurations(client, scratch)
     check_turning_fit(client, scratch)
     check_exploded_view(client, scratch)
+    check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -3632,12 +3634,13 @@ def check_body_finish_presets(client, scratch):
                 "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon",
                 "turnedAluminum", "turnedSteel", "turnedBrass",
                 "cobaltMetallic", "garnetMetallic", "pearlWhite"]
+    studio_finishes = ["glass", "acrylic", "knurledSteel", "knurledBrass"]
     steps = [
         {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
         {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
         {"command": "maccad_set_body", "arguments": dict(body="$sample.bodyID", appearance=finishes[0])},
         {"command": "maccad_body_pattern", "as": "row", "arguments": dict(target="$sample.bodyID", plane="XY",
-            pattern=dict(type="rectangular", columns=len(finishes) + 1, rows=1, columnSpacing=12))}]
+            pattern=dict(type="rectangular", columns=len(finishes) + len(studio_finishes) + 1, rows=1, columnSpacing=12))}]
     # Leave the final disk with its inherited titanium finish.
     steps.extend({"command": "maccad_set_body", "arguments": dict(body=f"$row.copyBodyIDs.{i}", appearance=finish)}
                  for i, finish in enumerate(finishes[1:]))
@@ -3646,6 +3649,14 @@ def check_body_finish_presets(client, scratch):
     assert [step["appearance"] for step in results if step["command"] == "maccad_set_body"] == finishes
     ids = [results[1]["bodyID"], *results[3]["copyBodyIDs"]]
     applied = client.call("apply_plan", document=doc, planId=plan["planId"])
+
+    # Keep each plan under the 16-edit limit while solids are present.
+    steps = [{"command": "maccad_set_body", "arguments": dict(body=ids[i], appearance=finish)}
+             for i, finish in enumerate(studio_finishes, start=len(finishes))]
+    plan = wait_for_plan(client, doc, client.call("preview_plan", document=doc, revision=applied["revision"], steps=steps), "ready")
+    assert [step["appearance"] for step in plan["results"]] == studio_finishes
+    applied = client.call("apply_plan", document=doc, planId=plan["planId"])
+    finishes.extend(studio_finishes)
 
     def palette():
         records = client.call("get_model", document=doc)["manifest"]["bodies"]
@@ -5689,9 +5700,18 @@ def check_turning_fit(client, scratch):
     rim = next(r for s in schedule["stations"] if math.isclose(s["coordinateMM"], 40)
                for r in s["rims"] if math.isclose(r["diameterMM"], 40))
     layout["turningTolerances"] = {rim["reference"]: dict(upper=0.01, lower=0.02)}
+    control = dict(datum="A", control="circularity", toleranceMM=0.01, raMicrometers=0.8)
+    layout.update(shaftDimensions=True, rimCallouts={rim["reference"]: control})
     saved = client.call("shop_drawing", **drawing, action="saveLayout", settings=layout, revision=schedule["revision"])
     schedule = client.call("shop_drawing", **drawing, action="turningSchedule")
     journal, = [r for s in schedule["stations"] for r in s["rims"] if r.get("reference") == rim["reference"]]
+    assert journal["callout"] == control
+    iso = client.call("iso_fit", pair="H7/g6", diameterMM=40)
+    assert iso["fit"] == "clearance" and math.isclose(iso["minimumClearanceMM"], 0.009)
+    client.call("iso_fit", pair="H7/k6", diameterMM=121, error=True)
+    limits = client.call("tolerance_stack", terms=[dict(direction="add", nominalMM=50, lowerMM=-0.05),
+                                                   dict(direction="subtract", nominalMM=49.9, upperMM=0.01)])
+    assert math.isclose(limits["minimumMM"], 0.04) and math.isclose(limits["maximumMM"], 0.1)
     # Drawing tolerances use magnitudes. The fit tool takes signed deviations.
     shaft = dict(diameterMM=journal["diameterMM"], lowerMM=-journal["lowerMM"], upperMM=journal["upperMM"])
     fit = client.call("shaft_fit", shaft=shaft, bore=dict(diameterMM=40, upperMM=0.025))
@@ -5757,7 +5777,7 @@ def check_exploded_view(client, scratch):
     view("show", fraction=1.2, error=True)
     shown = view("show")
     assert shown["groups"] == saved["groups"] and shown["shown"] and shown["fraction"] == 1
-    for style in ["engineering", "presentation"]:
+    for style in ["engineering", "presentation", "partsList"]:
         pdf = scratch / (style + ".pdf")
         export(style, pdf, rev, error=True)
         assert not pdf.exists()
@@ -10202,6 +10222,44 @@ def check_sheet_metal(client, scratch):
     assert "punchSpan" not in json.dumps(client.call("get_model", document=reopened["id"])["manifest"])
     client.call("save_document", document=reopened["id"])
     client.call("close_document", document=reopened["id"])
+
+
+def check_motor(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "205 Monarch Change Gear Train.maccad"
+    path = shutil.copytree(source, scratch / "Motor.maccad")
+    doc = client.call("open_document", path=str(path))["id"]
+
+    def motor(action, **kwargs):
+        return client.call("motor", document=doc, action=action, **kwargs)
+
+    initial = motor("status")
+    revision = initial["revision"]
+    assert initial["durationSeconds"] == 6
+    for stage, ratio in zip(initial["stages"], [1, -2 / 3, 0.5], strict=True):
+        assert stage["unit"] == "turn/turn" and math.isclose(stage["ratio"], ratio)
+    assert motor("show", fraction=0.125)["fraction"] == 0.125
+    motor("remove", revision=revision, error=True)
+    assert motor("play")["playing"]
+    assert not motor("pause")["playing"]
+    assert not motor("close")["shown"]
+    drive = dict(initial["drive"], rpm=40)
+    assert motor("resolve", drive=drive)["durationSeconds"] == 3
+    motor("save", drive=drive, revision=revision + 1, error=True)
+    assert motor("status")["drive"] == initial["drive"]
+    updated = motor("save", drive=drive, revision=revision)
+    assert updated["revision"] == revision + 1
+    client.call("save_document", document=doc)
+    client.call("close_document", document=doc)
+    doc = client.call("open_document", path=str(path))["id"]
+    assert motor("status")["drive"] == drive
+    report = motor("check", samples=3)
+    assert report["sampledOnly"] and len(report["checks"]) == 3
+    assert all(item["complete"] and not item["overlaps"] for item in report["checks"])
+    path = scratch / "motor.mp4"
+    movie = client.call("export_animation", document=doc, revision=updated["revision"],
+                        path=str(path), mode="motor", seconds=0.25, fps=12)
+    assert movie["frames"] == 3 and path.read_bytes()[4:8] == b"ftyp"
+    client.call("close_document", document=doc)
 
 
 def check_assembly_travel(client, scratch):

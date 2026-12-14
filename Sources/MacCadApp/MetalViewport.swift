@@ -271,7 +271,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
             }
-            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset)
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.motorPose[body.id])
         }
         var camera = document.camera
         if let body {
@@ -282,7 +282,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                          backingScale: scale, preservesViewportFraming: false, studio: studio)
         }
         let split = document.isShowingExplodedView || studio != nil ? nil : document.blueprintSplit
-        let activeSection = document.isShowingExplodedView || displayedBodies.isEmpty ? nil : document.viewportSection
+        let activeSection = document.isShowingExplodedView || document.showsStudioExplosion || displayedBodies.isEmpty ? nil : document.viewportSection
         guard split == blueprintSplit, activeSection == section,
               activeSection == nil || sectionGeometry != nil || !displayedBodies.contains(where: {
                   activeSection?.intersects($0.scene.properties) == true
@@ -492,7 +492,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
                 focusedSectionBody: BodyVersion? = nil, refinements: [UUID: DisplayMesh] = [:]) {
         guard let document else { return }
-        let exploded = document.isShowingExplodedView
+        let exploded = document.isShowingExplodedView || document.showsStudioExplosion
         self.blueprintSplit = exploded ? nil : blueprintSplit; self.section = exploded ? nil : section
         if placementDrag?.movesComponent == true {
             if !document.isComponentPlacementHandleActive {
@@ -637,7 +637,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             renderer.bodyAppearance.presets = committedFinishes
             previewedBody = nil
         }
-        var bodyOffsets = exploded ? document.explodedPreviewOffsets : [:]
+        var bodyOffsets = exploded ? document.studioOffsets(document.effectiveStudioSettings) : [:]
         var rotation: ViewportRenderer.BodyRotation?, rotatedBodies: Set<CADID> = []
         if showsDirectPlacement, let visual = document.componentPlacementVisual {
             if visual.translation != .zero {
@@ -661,11 +661,19 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 self.pendingPlacement = nil
             }
         }
+        for (id, motion) in document.motorPose where motion.translation != .zero {
+            bodyOffsets[id, default: .zero] += motion.translation
+        }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
             displayedBodyOffsets = bodyOffsets
         }
-        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = if let rotation {
+        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = if !document.motorPose.isEmpty {
+            Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
+                guard let pose = document.motorPose[body.id], pose.angle != 0 else { return nil }
+                return (index, ViewportRenderer.BodyRotation(pivot: pose.pivot, axis: pose.axis, angle: pose.angle))
+            })
+        } else if let rotation {
             Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
                 rotatedBodies.contains(body.id) ? (index, rotation) : nil
             })
@@ -843,10 +851,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let now = CACurrentMediaTime(), started = playback.started ?? now
             playback.started = started; playback.camera.angles.x = Float(min(10, now - started)) * .pi / 5
             camera = playback.camera; orbit = playback
-            let presentations = playback.presentations
-            drawable.addPresentedHandler { presentations.recordOrbit(presented: $0.presentedTime) }
+            playback.presentations.track(drawable, command: command)
         } else if !renderingFailed, let tracker = document.qualificationPresentations, let generation = displayedGeneration {
-            drawable.addPresentedHandler { tracker.record(generation: generation, presented: $0.presentedTime) }
+            tracker.track(drawable, command: command, generation: generation)
         }
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,

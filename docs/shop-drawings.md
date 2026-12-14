@@ -26,7 +26,7 @@ To check the spindle fit before and after the change, use [Measure → Interfere
 
 1. Choose **File → New from Template → Stepped Shaft**. Select the shaft and choose **Views → Shop Drawing…**.
 2. Choose **Turning Schedule → X**. The arrows beside **Sheet 1** open the station sheets. Each blue tag on the side view locates a row in the table. Read the diameter change from Ø40 to Ø34 at X = 40 mm, 88 mm from S1.
-3. Choose **Diameter Limits…**. For Ø40 at X = 40 mm, enter **0.01** in **Upper (+)** and **0.02** in **Lower (−)**. Choose **Apply** and **Save Layout**. The diameter now reads **Ø40 +0.01/−0.02**. These are illustrative deviations you specify.
+3. Choose **Rim Callouts… → Diameter Limits**. For Ø40 at X = 40 mm, enter **0.01** in **Upper (+)** and **0.02** in **Lower (−)**. Choose **Apply** and **Save Layout**. The diameter now reads **Ø40 +0.01/−0.02**. These are illustrative deviations you specify.
 4. In **Model → Parameters…**, change `journal_length` to **53 mm** and `journal_diameter` to **44 mm**. Choose **Preview**, then **Apply**. The same shoulder moves to X = 53 mm, 101 mm from S1. The journal now reads **Ø44 +0.01/−0.02** (43.98 to 44.01 mm). The adjoining diameter changes to Ø38.
 5. Choose **Export → PDF…** for all sheets. **SVG** and **DXF** contain only the first sheet. Save the part to keep the axis selection and tolerances.
 
@@ -36,9 +36,22 @@ The turning axis passes through the center of the body's bounds, parallel to the
 
 Each body needs 2–192 distinct stations with at most four diameters per station. A4 and Letter fit 12 stations on each schedule sheet. A3 and Tabloid fit 17. Smaller features or model changes can add or remove stations, so use the coordinates to identify a shoulder across revisions.
 
-**Diameter Limits** follows the selected circular edge when the model changes. You can tolerance up to 64 rims. Enter positive amounts in document units. One empty field means zero. Clear both fields to remove a tolerance. If the edge disappears, check the selected axis and profile. To drop obsolete tolerances, open **Diameter Limits…** and choose **Remove limits for unavailable rims**. Only rims with unique references support tolerances.
+**Diameter Limits** follows the selected circular edge when the model changes. You can tolerance up to 64 rims. Enter positive amounts in document units. One empty field means zero. Clear both fields to remove a tolerance. If the edge disappears, check the selected axis and profile. To drop obsolete tolerances, open **Rim Callouts…** and choose **Remove callouts for unavailable rims**. Only rims with unique references support tolerances.
 
 To inspect the dimensions from MCP, call `maccad_shop_drawing` with the active body ID in `body`, `action` set to `turningSchedule` and a saved layout or full `settings` object including `turningAxis` (`x`, `y` or `z`). Each station returns `coordinateMM`, `fromDatumMM` and `diametersMM`. Use the same settings with `export` and an absolute PDF path to draw the schedule.
+
+## Dimension a shaft and mark its inspection requirements
+
+Open [Monarch Stepped Shaft](../Examples/README.md#201-monarch-stepped-shaft) and choose **Views → Shop Drawing…**. Its [six-sheet PDF](../Examples/drawings/monarch-turning.pdf) combines the views and section, a station table and four dimensioned profile sheets. Use the sheet arrows to find **S10** on sheet 5.
+
+1. Under **Turning Schedule**, select **X**. Enable **Shaft Dimensions** for every station. With this off, profiles appear only for stations that have datums, geometric controls or finishes.
+2. Open **Rim Callouts… → Datums, GD&T & Finish**. The Ø40 journal at S10 identifies datum **A**. Its circularity tolerance is **0.01 mm** and its surface finish is **Ra 0.8 µm**. The Ø34 rim at S10 has a **0.02 mm** circular runout tolerance relative to **A**. These are example requirements.
+3. Set the Ø34 rim's **Ra** to **0.4**, choose **Apply** and **Save Layout**, then check the finish mark on sheet 5. Choose **Export → PDF…** for the coordinated pages.
+4. Set `journal_diameter` to **44 mm** and `journal_length` to **53 mm**. S10 now shows Ø44 and Ø38 at X = 53 mm, 101 mm from S1. The datum, control frames and finish marks follow the same rims.
+
+Each profile locates the station, dimensions its largest rim, and lists the concentric diameters in decreasing order. The axial dimension runs from S1. The boxed datum letter belongs to the diameter in its row. A circle in a control frame means circularity. A diagonal arrow means circular runout relative to the named datum. Use each letter once. Only runout references another datum. Enter geometric tolerances in document units and Ra in micrometers.
+
+These rim annotations express design intent. They do not inspect manufactured parts or certify drawing compliance. Up to 64 referenced rims can carry callouts. If a rim disappears, review the marked row and use **Remove callouts for unavailable rims** to clear stale references.
 
 ## Check a shaft and bore fit
 
@@ -49,6 +62,20 @@ Choose **Check Shaft Fit…** in Shop Drawing. Enter nominal diameters and **sig
 3. Change the shaft upper deviation to **−0.01**. The minimum clearance becomes **+0.01 mm**.
 
 The minimum is the smallest bore minus the largest shaft. The maximum is the largest bore minus the smallest shaft. These are diametral differences. Negative values indicate interference. If just one endpoint is zero, the other determines the fit type. Two zero endpoints indicate a line-to-line fit. The calculator compares only the dimensions you supply.
+
+### Try a standard fit or a tolerance stack
+
+In **Check Shaft Fit…**, select **ISO 286**, enter **40 mm** and choose **H7/g6**. The bore is 40.000–40.025 mm and the shaft is 39.975–39.991 mm, giving **0.009–0.050 mm** diametral clearance. Compare **H7/k6** for a transition fit or **H7/p6** for interference at this diameter. MacCad uses the H7 hole and g6, h6, k6 or p6 shaft deviations through 120 mm in [STEINEL’s DIN EN ISO 286-2 reference table](https://www.steinel.com/fileadmin/user_upload/STEINEL-PI-Guide-units-standard-guide-units.pdf#page=12). Each nominal size band includes its upper boundary.
+
+Select **Tolerance Stack**, then **Add Dimension** for a third row. To check endplay, try this chain in millimeters.
+
+| Direction | Part | Nominal | Lower | Upper |
+| --- | --- | ---: | ---: | ---: |
+| + | Space between shoulders | 50 | −0.05 | +0.02 |
+| − | Bearing | 30 | 0 | +0.01 |
+| − | Spacer | 19.9 | −0.02 | 0 |
+
+The nominal gap is **0.10 mm**. The minimum is **0.04 mm**, with the smallest space and both components at maximum size. The maximum is **0.14 mm**. The calculator accepts 2–32 independent dimensions and checks the two worst cases.
 
 ## Create a shop drawing
 
@@ -182,3 +209,9 @@ The parts list includes hidden bodies. If a copy lacks a density, its row report
 Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
 One sheet supports up to 1,000 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit. Very detailed meshes or linework can still exceed a sheet's geometry budget. Hide unnecessary detail or isolate the components you want to illustrate.
+
+### Match balloons to the parts list
+
+Open [Monarch Toolroom Lathe](../Examples/README.md#204-monarch-toolroom-lathe), then **Views → Exploded Assembly Drawing… → Style → Parts List**. Compare item numbers against **File → Parts List…** or the exported CSV at the same model revision. Each balloon points to one visible occurrence of its design. Quantities include hidden copies. Items with no visible attachment are listed without a leader.
+
+Each A3 page groups up to 16 items and arranges labels by their projected height. Item numbers follow the parts list order across pages. Compare sheet 1 in the [ballooned assembly PDF](../Examples/drawings/monarch-parts-list.pdf) with the preview. On a copy, hide **Cooling louvre** (item 7). Its leader disappears and the label becomes **Item 7 · Qty 1 · Hidden**. The quantity stays at one. Re-export the parts list and PDF together after changes to assembly membership.

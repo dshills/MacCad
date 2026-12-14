@@ -18,6 +18,8 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 
 The models are a separate download. For MacCad 0.6.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
 
+For the [Monarch lathe](../Examples/README.md#209-monarch-open-drive) and [Spica bearing](../Examples/README.md#210-spica-bearing-showcase), use the matching [development build](development.md#build-and-test). Open a copy of Monarch and choose **Model → Motor Drive… → Play**. Close the panel, recall **Power feed** in Saved Views and choose **File → Export Animation… → Motor drive** to make a six-second movie.
+
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
@@ -85,6 +87,9 @@ Choose **File → New from Template** and select a starting part. Each template 
 | [Bearing Cartridge](solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge) | Shaft with two races, 16 rollers and a 240° housing | `journal_diameter`, `roller_diameter`, `seat_clearance`, `running_gap`, `coverage` |
 | [Shaft Hardware](solid-modeling.md#fit-a-seal-retaining-ring-and-locknut) | Shaft with a lip seal, retaining ring and locknut blank | `drive_length`, `ring_gap`, `slot_width`, `seal_clearance` |
 | [Change Gear Train](solid-modeling.md#drive-a-change-gear-train) | Three spur gears with timing marks and a 2:1 reduction | `input_angle`, `gear_module`, `input_teeth`, `idler_teeth`, `output_teeth` |
+| [Precision Shaft](solid-modeling.md#turn-a-precision-shaft) | Configurable taper, Ø40 mm bearing seat, brass snap ring, runout and external thread | `taper_ratio`, `seat_length`, `groove_depth`, `runout_width`, `thread_pitch` |
+| [Straight Knurl](solid-modeling.md#make-a-knurled-grip) | Bored brass grip with 48 axial grooves | `flutes`, `grip_length`, `knurl_height` |
+| [Diamond Knurl](solid-modeling.md#make-a-knurled-grip) | Steel grip with five interleaved rows of raised teeth | `flank_draft`, `root_diameter`, `grip_length` |
 
 Open **Model → Parameters…**, enter the dimensions, then choose **Preview** and **Apply**. On the mounting plate, the centers follow the outline and offsets, and the Hole feature drills through the current thickness. For example, set `plate_width` to `100 mm` and `hole_offset_x` to `15 mm` to move the two columns to X = ±35 mm. Use **File → Save** to keep the editable `.maccad` part.
 

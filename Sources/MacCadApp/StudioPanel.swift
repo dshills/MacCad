@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import MacCadCore
 
 struct StudioPanel: View {
@@ -13,6 +14,8 @@ struct StudioPanel: View {
         settings.zebraAngle = document.studioSettings.zebraAngle
         settings.draftDirection = document.studioSettings.draftDirection
         settings.draftAngle = document.studioSettings.draftAngle
+        settings.explodedPercent = document.studioSettings.explodedPercent
+        settings.environmentMap = document.studioSettings.environmentMap
         return settings
     }
 
@@ -80,7 +83,16 @@ struct StudioPanel: View {
                             .help("At 0° the colors run from top to bottom. At 90° they run from left to right.")
                     }
                 }
-                if !inspecting { lightingControls }
+                if !inspecting {
+                    environmentControls
+                    lightingControls
+                    lensControls
+                }
+                if document.part.package.manifest.explodedView != nil {
+                    slider("Exploded View", value: $document.studioSettings.explodedPercent,
+                           in: 0...100, step: 1, suffix: "%", fractionalDigits: 0)
+                        .help("Separate the saved groups. Use Fill HD Frame to center the result.")
+                }
                 HStack(spacing: 5) {
                     composition("Hero", orientation: .isometric)
                     composition("Top", orientation: .top)
@@ -116,6 +128,56 @@ struct StudioPanel: View {
         .controlSize(.small)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @State private var panoramaError: String?
+
+    private var environmentControls: some View {
+        DisclosureGroup("HDR Environment") {
+            Picker("Dome", selection: $document.studioSettings.environment) {
+                ForEach(StudioSettings.Environment.allCases, id: \.self) { value in
+                    if value != .imported || document.studioSettings.environmentMap != nil {
+                        Text(value.rawValue.capitalized).tag(value)
+                    }
+                }
+            }
+            Button("Import HDR…", systemImage: "photo") {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [UTType(filenameExtension: "hdr") ?? .image]
+                panel.message = "Choose a 2∶1 Radiance panorama."
+                guard panel.runModal() == .OK, let url = panel.url else { return }
+                do { try document.studioSettings.importEnvironment(url); panoramaError = nil }
+                catch { panoramaError = error.localizedDescription }
+            }
+            if let panoramaError { Text(panoramaError).font(.caption).foregroundStyle(.secondary) }
+            if document.studioSettings.environment != .off {
+                slider("Dome brightness", value: $document.studioSettings.environmentIntensity, in: 0...300,
+                       step: 1, suffix: "%", fractionalDigits: 0)
+                slider("Dome rotation", value: $document.studioSettings.environmentRotation, in: -180...180,
+                       step: 1, suffix: "°", fractionalDigits: 0)
+            }
+        }
+    }
+
+    private var lensControls: some View {
+        DisclosureGroup("Lens & Focus") {
+            Toggle("Perspective", isOn: Binding(get: { document.camera.projection == .perspective },
+                set: { document.setProjection($0 ? .perspective : .orthographic, animated: false) }))
+            slider("Lens", value: $document.studioSettings.focalLengthMM, in: SavedCameraView.Studio.lensRange,
+                   step: 1, suffix: " mm", fractionalDigits: 0)
+                .disabled(document.camera.projection == .orthographic)
+            Toggle("Depth of Field", isOn: $document.studioSettings.depthOfField)
+            if document.studioSettings.depthOfField {
+                slider("Aperture", value: $document.studioSettings.aperture, in: SavedCameraView.Studio.apertureRange,
+                       step: 0.1, suffix: "", fractionalDigits: 1)
+                    .help("A lower f-number softens more of the foreground and background.")
+                let span = min(100_000.0, max(1.0, Double(document.camera.radius)))
+                slider("Focus offset", value: $document.studioSettings.focusOffsetMM, in: -span...span,
+                       step: span / 200, suffix: " mm", fractionalDigits: 2)
+                    .help("Positive distances move the focus plane toward the camera.")
+                Button("Focus at Center") { document.studioSettings.focusOffsetMM = 0 }
+            }
+        }
     }
 
     @ViewBuilder private var stripeControls: some View {

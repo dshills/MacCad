@@ -18,6 +18,8 @@ These are internal Release checks on an Apple M4 Pro Mac16,11 with 64 GB of RAM,
 
 ## Performance and candidate record
 
+For a separate background diagnostic, run `Scripts/qualify-release.sh --background /path/to/MacCad.app`. Reports marked `commandCompletion` measure Metal completion callbacks and cannot establish the display presentation criteria. Retain the foreground `presentation` records for release qualification.
+
 One warm-up preceded five measured launches. Times are in milliseconds.
 
 | Run | Launch | Plate recompute | Assembly import | Cancel while OCCT was active | Orbit frame p95 |

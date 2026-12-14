@@ -47,7 +47,7 @@ app="$output/MacCad.app"
 cp .build/occt/source.tar.gz "$output/OCCT-$OCCT_VERSION-source.tar.gz"
 cp "$OCCT_PATCH" "$output/OCCT-$OCCT_VERSION-surface-adaptor.patch"
 cp Tests/Fixtures/Performance/SHA256SUMS "$output/Fixture-SHA256SUMS"
-git ls-files -z -- Sources Config Dependencies project.yml MacCad.xcodeproj/project.pbxproj Scripts |
+git ls-files -z --cached --others --exclude-standard -- Sources Config Dependencies project.yml MacCad.xcodeproj/project.pbxproj Scripts |
     xargs -0 shasum -a 256 > "$output/Source-SHA256SUMS"
 for library in "$built_app/Contents/Frameworks/"*.dylib; do
     codesign --force --options runtime "$timestamp" --sign "$identity" "$library"

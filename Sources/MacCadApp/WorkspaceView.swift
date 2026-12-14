@@ -767,7 +767,7 @@ struct WorkspaceView: View {
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
             || document.isPreparingBodyGroupMove || document.componentPlacementDraft != nil
             || document.manufacturingChecksEditorID != nil
-            || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
+            || document.motorEditorID != nil || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if document.effectiveStudioSettings != nil {
                 ScrollView {
@@ -906,6 +906,11 @@ struct WorkspaceView: View {
         let cancelPreparation: (() -> Void)? = document.fileFinalizing ? nil : { document.cancelCommand() }
         return VStack(alignment: .trailing, spacing: 6) {
             if document.saving { progressRow("Saving document…") }
+            if let fraction = document.movieProgress {
+                progressRow("Rendering movie · \(fraction.formatted(.percent))", cancelLabel: "Cancel Export") {
+                    document.cancelExport()
+                }
+            }
             if case .writing = document.exportProgress {
                 progressRow(document.exportActivity ?? "Exporting geometry…", cancelLabel: "Cancel Export") { document.cancelExport() }
             } else if case .canceling = document.exportProgress { progressRow("Canceling export…") }
@@ -979,6 +984,7 @@ struct WorkspaceView: View {
                             .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
                         Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                         Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
+                        Button("Motor Drive…", action: document.beginMotor).disabled(!document.canBeginMotor)
                         Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                         Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                         Button("Make Independent…", action: document.beginMakeInstanceIndependent)
@@ -1080,6 +1086,8 @@ struct WorkspaceView: View {
                                         chooseFabricationPackage: chooseConfigurationFabricationPackage).id(configurationEditorID)
         } else if let checksEditorID = document.manufacturingChecksEditorID {
             ManufacturingChecksEditor(document: document).id(checksEditorID)
+        } else if let motorID = document.motorEditorID {
+            MotorEditor(document: document).id(motorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {
@@ -2766,6 +2774,8 @@ enum BodyFinishPalette {
         Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
         Family(id: "Warm Metals", presets: [.brass, .copper, .satinBronze, .polishedGold]),
         Family(id: "Turned Metals", presets: [.turnedAluminum, .turnedSteel, .turnedBrass]),
+        Family(id: "Knurled Metals", presets: [.knurledSteel, .knurledBrass]),
+        Family(id: "Transparent", presets: [.glass, .acrylic]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
         Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),

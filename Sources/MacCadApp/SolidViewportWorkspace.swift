@@ -116,7 +116,7 @@ struct SolidViewportWorkspace: View {
     var body: some View {
         let bodies = document.visibleGeometry
         let studio = document.effectiveStudioSettings != nil
-        let exploded = document.isShowingExplodedView, sourceVisit = document.sketchProjectionVisit
+        let exploded = document.isShowingExplodedView || document.showsStudioExplosion, sourceVisit = document.sketchProjectionVisit
         let solidPreview = document.isShowingSketchSolidPreview
         let inspectingSketchGeometry = sourceVisit != nil || solidPreview
         let comparesGeometry = !exploded && !studio && !inspectingSketchGeometry

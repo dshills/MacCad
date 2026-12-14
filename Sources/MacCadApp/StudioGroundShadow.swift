@@ -33,6 +33,7 @@ final class StudioGroundShadow {
         let offset: SIMD3<Double>
         /// Only solids contribute bounds. Section caps inherit the solids' footprint.
         let bounds: Bounds?
+        var rotation: ViewportRenderer.BodyRotation? = nil
     }
 
     struct Receiver {
@@ -53,6 +54,7 @@ final class StudioGroundShadow {
         struct Part: Equatable {
             let meshID: UUID
             let offset: SIMD3<Double>
+            let rotation: ViewportRenderer.BodyRotation?
         }
 
         let parts: [Part]
@@ -140,7 +142,7 @@ final class StudioGroundShadow {
                  projection: simd_float4x4, lighting: StudioSettings.Lighting, on command: MTLCommandBuffer) -> Receiver? {
         guard !casters.isEmpty else { cached = nil; return nil }
         let direction = shadowDirection(lighting)
-        let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset) }, section: section, direction: direction)
+        let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset, rotation: $0.rotation) }, section: section, direction: direction)
         if let cached, cached.key == key, cached.completed.withLock({ $0 }) {
             return cached.receiver.facesCamera(camera, projection: projection) ? cached.receiver : nil
         }
@@ -200,7 +202,14 @@ final class StudioGroundShadow {
         for caster in casters {
             starts.append(UInt32(origins.count))
             let translation = caster.offset - receiver.center
-            origins.append(contentsOf: caster.origins.lazy.map { SIMD4(SIMD3<Float>($0 + translation), 0) })
+            if let rotation = caster.rotation {
+                let q = rotation.quaternion
+                origins.append(contentsOf: caster.origins.lazy.map {
+                    SIMD4(SIMD3<Float>(rotation.pivot + q.act($0 - rotation.pivot) + translation), 0)
+                })
+            } else {
+                origins.append(contentsOf: caster.origins.lazy.map { SIMD4(SIMD3<Float>($0 + translation), 0) })
+            }
         }
         let buffer = origins.withUnsafeBytes { bytes in
             bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
@@ -214,6 +223,8 @@ final class StudioGroundShadow {
         let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
         for (index, caster) in casters.enumerated() {
             var start = starts[index], plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
+            var rotation = caster.rotation.map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
+            encoder.setVertexBytes(&rotation, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
             encoder.setVertexBuffer(caster.vertices, offset: 0, index: 0)
             encoder.setVertexBytes(&start, length: MemoryLayout<UInt32>.stride, index: 3)
             encoder.setFragmentBytes(&plane, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)

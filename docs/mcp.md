@@ -2360,6 +2360,8 @@ Use `preview: true` to inspect `insertedBodies` before committing a change. Comp
 
 ### Reuse a Part Library component
 
+To start with the [eight Monarch mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts), call `maccad_preview_library_import` with the absolute path to [Monarch Mechanical Parts.maccadlib](../Examples/Monarch%20Mechanical%20Parts.maccadlib) in `path`. Review the names, then pass `importID` to `maccad_apply_library_import`. Choose **Diamond Knurl** from the returned `parts`. Pass its `id` as `partID` to `maccad_insert_library_part` with a blank document's `document` and `revision`. Apply the ready plan. Set `grip_length` to **24 mm** and check that the active solid's `maximumMM` ends at Z = **31 mm**. To save this variation, use `maccad_save_library_part` with its component ID to retain the consumed tooth arrays.
+
 Use a copy of [26 Vega Roller Carousel](../Examples/README.md#26-vega-roller-carousel) to fill its last socket. The library belongs to the local MacCad installation. Saving a library copy leaves the source document and its revision unchanged.
 
 1. Call `maccad_list_components` with the open `document`. Find **Guide roller** and keep its `id` and the response's `revision`.
@@ -2392,7 +2394,8 @@ Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-explode
 1. **status** returns the current `revision`, saved `groups` and assembled bodies with their display offsets and bounds in millimeters. Use **show** to display the saved offsets and **model** to return to the assembly before editing. The model's solids stay in their assembled positions.
 2. **preview** takes the revision and a complete replacement `groups` array. Copy all nine saved groups and change only `distanceMM` for **Spindle and collar** from 110 to 140. Check the returned `proposedGroups` and the extra 30 mm of Z offset on both bodies.
 3. **apply** takes the returned `previewID` and saves the reviewed layout in one undoable edit. **cancel** takes the same ID and discards the draft. A manual edit invalidates the ID. Inspect the native editor before starting another preview.
-4. Call `maccad_export_exploded_pdf` with `document`, the new `revision`, an absolute PDF `path` and `style` set to `engineering` or `presentation`. The first produces vector outlines and the second produces a dark shaded sheet with an assembled inset. Set `overwrite` to true only when replacing an existing file. Save the document separately to keep the layout.
+4. To [link balloons to parts](shop-drawings.md#match-balloons-to-the-parts-list), call `maccad_export_exploded_pdf` with `style` set to `partsList`. Match each balloon against `rows[].item` in `maccad_parts_list` at the same revision. Up to 16 designs appear per sheet.
+5. Call `maccad_export_exploded_pdf` with `document`, the new `revision`, an absolute PDF `path` and `style` set to `engineering` or `presentation`. The first produces vector outlines and the second produces a dark shaded sheet with an assembled inset. Set `overwrite` to true only when replacing an existing file. Save the document separately to keep the layout.
 
 Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 1,000 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
 
@@ -2551,6 +2554,33 @@ Both angles are in degrees. Azimuth runs from −180 to 180, starting at +X and 
 
 Use the same `cameraAngles` object in `maccad_set_view` with optional `"fit":"all"`. Choose just one of `orientation`, `cameraAngles` or `lookAtSection: true`. Read back `cameraAngles` from the view result or from Studio’s `status` action. Allow for floating-point rounding.
 
+### Light and focus an exploded assembly
+
+Open [Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.maccad). Pass these arguments to `maccad_studio`, then call `maccad_export_image` with `subject: "studio"` and `resolution: "hd"`.
+
+~~~json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "preset": "gallery",
+  "projection": "Perspective",
+  "cameraAngles": { "azimuth": -114, "elevation": 19 },
+  "frameFill": 0.9,
+  "settings": {
+    "explodedPercent": 86,
+    "environment": "atrium",
+    "environmentIntensity": 45,
+    "environmentRotation": 37,
+    "focalLengthMM": 78,
+    "depthOfField": true,
+    "aperture": 2.8,
+    "focusOffsetMM": 20
+  }
+}
+~~~
+
+Use `explodedPercent` from 0 to 100 with a saved exploded layout. Try `foundry`, `coast` or `off` for the environment. To import a panorama, pass an absolute local `environmentPath` to the show action outside `settings`, and omit `environment` or set it to `imported`. Check `hasImportedEnvironment` in the reply. A saved view embeds the lighting probe. Set `appearance` on `maccad_set_body` to `glass`, `acrylic`, `castIron`, `knurledSteel` or `knurledBrass` to try the corresponding finishes.
+
 ### Set the Studio gradient
 
 Pass these `settings` to `maccad_studio` with `action` set to `show` to match the [Serpens](../Examples/README.md#106-serpens-recuperator) backdrop.
@@ -2705,6 +2735,24 @@ On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with T
 2. Call `maccad_export_configuration_fabrication_package` with the Low profile `configurationID`, the **Mounting flange** body ID from that row as `drawingBodyID` and a different path. For a single solid, omit `drawingBodyID` to draw it automatically.
 3. Extract the [fabrication package](solid-modeling.md#export-one-configuration-for-fabrication) and open `project.maccad`. The exported cooler has 16 fins and 20 solids. The original still has 32 fins and 36 solids. Check the flange section in `drawing.svg` and match the IDs in `manifest.json` with the STEP, STL and CSV entries.
 
+### Run a motor and export a movie
+
+In the development build, open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
+
+1. Call `maccad_motor` with `action: "status"`. The saved drive makes two turns at 20 RPM. The three `stages` have ratios 1, −⅔ and ½ turns per input turn.
+2. Use `action: "show", fraction: 0.125`. The wheels rotate +90°, −60° and +45°. Use `play`, `pause` and `close` to return to the starting pose. Previewing leaves the revision unchanged.
+3. Copy the returned `drive` object and change `rpm` to 40. Send it with `action: "resolve"` to verify a three-second duration. Send the same object with `action: "save"` and the current `revision`. Retain the new revision. Use `maccad_save_document` to persist the change.
+4. Use `action: "check", samples: 9`. Inspect each entry in `checks` for `complete`, `issueCount` and `overlaps`. The check stops at the first overlap or incomplete result. It samples discrete positions, so it can miss contacts between them.
+5. With the preview closed, call `maccad_export_animation` using the current revision and an absolute output path. Replace the sample ID, revision and path below. Three seconds at 24 fps produces 72 frames.
+
+```json
+{"document":"DOCUMENT_ID","revision":42,"mode":"motor","path":"/Users/me/Movies/gears.mp4","fps":24}
+```
+
+For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack` or `feed`. A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
+
+Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
+
 ### Check assembly travel
 
 Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge, helical joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
@@ -2772,6 +2820,20 @@ For a [turning schedule](shop-drawings.md#draw-a-turning-schedule), call `maccad
 
 To specify an upper deviation of 0.01 mm and a lower deviation of 0.02 mm, set `settings.turningTolerances` to `{"<rim reference>":{"upper":0.01,"lower":0.02}}`. Substitute the actual reference for the placeholder. Call `turningSchedule` with that layout to read `minimumMM` and `maximumMM`. Use `saveLayout` with the current revision to keep the limits, then `export` to include all station sheets in a PDF. SVG and DXF export sheet 1.
 
+For [dimensioned shaft profiles](shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements), set `settings.shaftDimensions` to `true` to include all stations. With it off, only rims with geometric callouts or finishes add profile sheets. In the existing X-axis layout for Monarch Stepped Shaft, add these fields using the actual S10 rim references from `turningSchedule`.
+
+```json
+{
+  "shaftDimensions": true,
+  "rimCallouts": {
+    "<40 mm rim reference>": {"datum":"A", "control":"circularity", "toleranceMM":0.01, "raMicrometers":0.8},
+    "<34 mm rim reference>": {"control":"circularRunout", "toleranceMM":0.02, "relativeTo":"A", "raMicrometers":1.6}
+  }
+}
+```
+
+Each referenced rim returns its settings as `callout` in `turningSchedule`. Use unique uppercase datum letters, a positive `toleranceMM` with either control and a reference only for `circularRunout`.
+
 Use the read-only `maccad_shaft_fit` without a document to [compare shaft and bore limits](shop-drawings.md#check-a-shaft-and-bore-fit). Supply **signed** deviations in millimeters. Omitted deviations default to zero. When copying a rim from `turningSchedule`, negate its positive lower magnitude.
 
 ```json
@@ -2782,6 +2844,21 @@ Use the read-only `maccad_shaft_fit` without a document to [compare shaft and bo
 ```
 
 This returns `fit` of `transition`, `minimumClearanceMM` of −0.01 and `maximumClearanceMM` of +0.045, plus the two diameter ranges. Negative clearance indicates interference. Other fit values are `clearance`, `interference` and `lineToLine`.
+
+For the [standard fits and stack exercise](shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack), use either of these read-only tools without a document.
+
+- `maccad_iso_fit` accepts `{"diameterMM":40,"pair":"H7/g6"}` and returns the same fit fields as `maccad_shaft_fit`. Supported pairs are `H7/g6`, `H7/h6`, `H7/k6`, `H7/p6` through 120 mm.
+- `maccad_tolerance_stack` takes 2–32 `terms` with signed deviations in mm. A missing deviation defaults to zero. The following check returns `nominalMM` of 0.10 and a range from `minimumMM` 0.04 to `maximumMM` 0.14.
+
+```json
+{
+  "terms": [
+    {"direction":"add","nominalMM":50,"lowerMM":-0.05,"upperMM":0.02},
+    {"direction":"subtract","nominalMM":30,"upperMM":0.01},
+    {"direction":"subtract","nominalMM":19.9,"lowerMM":-0.02}
+  ]
+}
+```
 
 ## Sheet metal and flat DXF
 
@@ -3379,9 +3456,14 @@ Use the same hardware and build configuration for comparisons. File and renderer
 
 ## Start from a part template
 
-Call `maccad_new_document` with an optional `template` matching the **File → New from Template** menu. Choose `Parametric Box`, `Mounting Plate`, `Stepped Shaft`, `Bearing Cartridge`, [`Shaft Hardware`](solid-modeling.md#fit-a-seal-retaining-ring-and-locknut) or [`Change Gear Train`](solid-modeling.md#drive-a-change-gear-train). Omit the argument to start with a blank part.
+Call `maccad_new_document` with an optional `template` matching the **File → New from Template** menu. Choose `Parametric Box`, `Mounting Plate`, `Stepped Shaft`, `Bearing Cartridge`, [`Shaft Hardware`](solid-modeling.md#fit-a-seal-retaining-ring-and-locknut), [`Change Gear Train`](solid-modeling.md#drive-a-change-gear-train), [`Precision Shaft`](solid-modeling.md#turn-a-precision-shaft), [`Straight Knurl` or `Diamond Knurl`](solid-modeling.md#make-a-knurled-grip). Omit the argument to start with a blank part.
 
 1. Send `{"template":"Bearing Cartridge"}` to `maccad_new_document`. The response contains the new unsaved document's `id`, `revision` and 38 solids.
 2. Use the returned `id` as `document` in `maccad_get_model`. Read `manifest.bodies` for the IDs of **Stepped shaft**, **Inner race**, **Roller** and **Outer race**.
 3. Preview a parameter edit for `journal_diameter` at **46 mm** and `seat_clearance` at **0.08 mm**. Apply the ready plan. Call `maccad_measure` with `kind` set to `clearance` and the shaft and inner race IDs as `body` and `otherBody`. Expect `distanceMM` close to **0.08** and `overlapMM3` equal to **0**. The roller should still have **0.06 mm** clearance to each race.
 4. Save to a new `.maccad` path with `maccad_save_document`. Reopen it to continue the [shaft and bearing exercise](solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge).
+
+### Machine a grip or shaft through MCP
+
+- Send `{"template":"Straight Knurl"}` to `maccad_new_document`. Set `flutes` to `54` and `grip_length` to `24 mm` with [a modeling plan](#preview-and-apply-a-modeling-plan). In `Diamond Knurl`, adjust `knurl_height` and `flank_draft` instead of `flutes`. Both templates finish with one active body. Read `document.bodies` in `maccad_get_model` for active solids. The manifest also records the diamond tools consumed by the five joins.
+- Start `Precision Shaft` and set `seat_length` to `30 mm`. Call `maccad_list_configurations` with the document ID. Pass the ID of **Taper 7:24** as `configurationID` to `maccad_preview_configuration` with the document ID and current revision. Apply the ready plan. Only the taper changes. Measure the clearance between **Precision shaft** and **Snap ring** to check the **0.1 mm** gap.

@@ -54,7 +54,8 @@ final class PartTemplateTests: XCTestCase {
         let file = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "File" })
         let submenu = try XCTUnwrap(file.item(withTitle: "New from Template")?.submenu)
         XCTAssertEqual(submenu.items.map(\.title), ["Parametric Box", "Mounting Plate", "Stepped Shaft", "Bearing Cartridge",
-                                                    "Shaft Hardware", "Change Gear Train"])
+                                                    "Shaft Hardware", "Change Gear Train", "Precision Shaft",
+                                                    "Straight Knurl", "Diamond Knurl"])
 
         func choose(_ item: NSMenuItem) throws -> DocumentWindow {
             let openWindows = Set(application.mcpWindows.map(\.automationID))
@@ -210,11 +211,7 @@ final class PartTemplateTests: XCTestCase {
         var package = try await PartTemplate.changeGearTrain.makePackage(using: service)
         let initial = package.manifest.bodies.map(\.id)
         XCTAssertEqual(initial.count, 12)
-        let changes = ["gear_module": "2.5 mm", "input_angle": "90 deg"]
-        package.manifest.setParameters(try (package.manifest.parameters ?? []).map { parameter in
-            guard let value = changes[parameter.name] else { return parameter }
-            return .init(name: parameter.name, kind: parameter.kind, formula: try ParameterFormula(value, unit: .mm))
-        })
+        try edit(&package, changes: ["gear_module": "2.5 mm", "input_angle": "90 deg"])
         let next = try await PartEvaluator(geometry: service).evaluate(package)
         for feature in package.manifest.features { XCTAssertEqual(next.states[feature.id], .valid, feature.name) }
         XCTAssertEqual(next.bodies.map(\.id), initial)
@@ -238,6 +235,62 @@ final class PartTemplateTests: XCTestCase {
             XCTAssertGreaterThan(gap.distance, 0)
             XCTAssertLessThan(gap.distance, 0.25)
         }
+    }
+
+    func testPrecisionShaftTaperKeepsEditedSeatGrooveAndThreadRunout() async throws {
+        let service = geometry
+        var package = try await PartTemplate.precisionShaft.makePackage(using: service)
+        let ids = package.manifest.bodies.map(\.id)
+        let changes = ["seat_length": "30 mm", "groove_depth": "2 mm", "thread_diameter": "30 mm", "runout_width": "4 mm"]
+        try edit(&package, changes: changes)
+        let taper = try XCTUnwrap(package.manifest.configurations.first { $0.name == "Taper 7:24" })
+        try package.manifest.applyConfiguration(taper.id)
+        let part = try await PartEvaluator(geometry: service).evaluate(package)
+        for feature in package.manifest.features { XCTAssertEqual(part.states[feature.id], .valid, feature.name) }
+        XCTAssertEqual(part.bodies.map(\.id), ids)
+        let shaft = try XCTUnwrap(part.bodies.first), ring = try XCTUnwrap(part.bodies.last)
+        // Sections through the taper, bearing seat, snap groove and thread relief all share a 16 mm bore.
+        for (x, r) in [(-36.0, 23.0 - 70.0 / 24.0), (29, 20), (31, 18), (41.5, 13.5)] {
+            let section = try await service.section(of: shaft.scene.solid, origin: SIMD3(x, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(section).area, Double.pi * (r * r - 64), accuracy: 1e-5)
+        }
+        let gap = try await service.clearance(between: shaft.scene.solid, and: ring.scene.solid, includeOverlapMesh: false)
+        XCTAssertEqual(gap.distance, 0.1, accuracy: 1e-6)
+        XCTAssertEqual(shaft.scene.properties.maximum.x, 64.2, accuracy: 1e-6)
+    }
+
+    func testKnurlsRebuildAsSingleSolidsWithCutGroovesAndRaisedTeeth() async throws {
+        let service = geometry
+        for template in [PartTemplate.straightKnurl, .diamondKnurl] {
+            var package = try await template.makePackage(using: service)
+            let stock = try XCTUnwrap(package.manifest.bodies.first?.id)
+            var changes = ["grip_length": "24 mm", "root_diameter": "34 mm"]
+            if template == .straightKnurl { changes["flutes"] = "54" }
+            try edit(&package, changes: changes)
+            let part = try await PartEvaluator(geometry: service).evaluate(package)
+            for feature in package.manifest.features { XCTAssertEqual(part.states[feature.id], .valid, feature.name) }
+            XCTAssertEqual(part.bodies.map(\.id), [stock])
+            let body = try XCTUnwrap(part.bodies.first)
+            XCTAssertEqual(body.scene.properties.maximum.z, 31, accuracy: 1e-6)
+            // The mid-plane cuts every straight groove, or the third row of 20 raised diamonds.
+            let slice = try await service.section(of: body.scene.solid, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
+            let area = try XCTUnwrap(slice).area
+            let rootArea = Double.pi * (253.0)
+            XCTAssertGreaterThan(area, rootArea)
+            if template == .straightKnurl {
+                XCTAssertLessThan(area, Double.pi * (288.0))
+            } else {
+                XCTAssertGreaterThan(area, Double.pi * (288.0))
+                XCTAssertLessThan(area, Double.pi * (19.4 * 19.4 - 36))
+            }
+        }
+    }
+
+    private func edit(_ package: inout PartPackage, changes: [String: String]) throws {
+        package.manifest.setParameters(try (package.manifest.parameters ?? []).map { parameter in
+            guard let value = changes[parameter.name] else { return parameter }
+            return .init(name: parameter.name, kind: parameter.kind, formula: try ParameterFormula(value, unit: .mm))
+        })
     }
 
     @MainActor private func parameterEdit(_ document: SceneDocument, changes: [String: String]) throws -> PartManifest {

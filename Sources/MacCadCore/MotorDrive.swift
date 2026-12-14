@@ -1,0 +1,188 @@
+import Foundation
+import MacCadSketch
+import simd
+
+/// A kinematic study relative to the saved assembly. Stages are in transmission order.
+public struct MotorDrive: Codable, Equatable, Sendable {
+    public enum Kind: String, CaseIterable, Codable, Sendable {
+        case motor, gear, belt, crossedBelt, rack, feed
+        public var linear: Bool { self == .rack || self == .feed }
+    }
+    public enum Axis: String, CaseIterable, Codable, Sendable {
+        case x, y, z
+        public var vector: SIMD3<Double> {
+            switch self { case .x: return .init(1,0,0); case .y: return .init(0,1,0); case .z: return .init(0,0,1) }
+        }
+    }
+    public struct Stage: Codable, Equatable, Sendable {
+        public var body: CADID
+        public var kind: Kind
+        public var axis: Axis
+        public var driver: CADID?
+        public var followers: [CADID]?
+        public var pivot: SIMD3<Double>?
+        /// Optional pitch diameter for non-gear wheels. Native gear diameters come from the feature.
+        public var diameterMM: Double?
+        public var feedMM: Double?
+        public var reverse: Bool?
+        public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, followers: [CADID]? = nil,
+                    pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil, reverse: Bool? = nil) {
+            self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.followers = followers
+            self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
+        }
+        public var members: [CADID] { [body] + (followers ?? []) }
+    }
+
+    public var rpm: Double
+    public var turns: Double
+    public var stages: [Stage]
+    public init(rpm: Double, turns: Double, stages: [Stage]) {
+        self.rpm = rpm; self.turns = turns; self.stages = stages
+    }
+
+    public func validate() throws {
+        guard (0.1...3000).contains(abs(rpm)), (0.001...1000).contains(turns), (1...100).contains(stages.count) else {
+            throw SketchError.invalid("Use 0.1–3,000 RPM in either direction, 0.001–1,000 turns and 1–100 stages.")
+        }
+        var used = Set<CADID>(), sources = Set<CADID>()
+        for (index, stage) in stages.enumerated() {
+            guard index == 0 ? stage.kind == .motor && stage.driver == nil
+                    : stage.kind != .motor && stage.driver.map(sources.contains) == true else {
+                throw SketchError.invalid("Begin with one motor. Drive each later stage from an earlier rotating wheel.")
+            }
+            if !stage.kind.linear { sources.insert(stage.body) }
+            for id in stage.members where !used.insert(id).inserted {
+                throw SketchError.invalid("Each moving body belongs to one stage only.")
+            }
+            if let diameter = stage.diameterMM, !(0.001...100000).contains(diameter) || stage.kind.linear {
+                throw SketchError.invalid("Use a positive pitch diameter on a rotating stage.")
+            }
+            if let p = stage.pivot, stage.kind.linear || !(0..<3).allSatisfy({ RigidTransform.pivotRange.contains(p[$0]) }) {
+                throw SketchError.invalid("Choose a rotation center inside the modeling range.")
+            }
+            guard stage.kind == .feed ? (0.000001...100000).contains(stage.feedMM ?? 0) : stage.feedMM == nil else {
+                throw SketchError.invalid("Supply a positive distance per revolution only for a feed.")
+            }
+        }
+        guard used.count <= GeometryService.maximumAssemblyBodyCount else { throw SketchError.invalid("Too many moving bodies.") }
+    }
+
+    public struct Motion: Sendable, Equatable {
+        public let pivot: SIMD3<Double>, axis: SIMD3<Double>, angle: Double, translation: SIMD3<Double>
+        public var transform: RigidTransform {
+            .init(rotation: axis * angle.remainder(dividingBy: 2 * .pi), translation: translation,
+                  pivot: angle == 0 ? nil : .custom(pivot))
+        }
+    }
+    public struct Resolved: Sendable {
+        public struct Step: Sendable {
+            public let stage: Stage
+            public let pivot: SIMD3<Double>
+            /// Revolutions (or millimeters for linear stages) per motor revolution.
+            public let ratio: Double
+            public let pitch: Double?
+        }
+        public let drive: MotorDrive
+        public let steps: [Step]
+        public var duration: Double { drive.turns * 60 / abs(drive.rpm) }
+        public func pose(at fraction: Double) -> [CADID: Motion] {
+            let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * min(1, max(0, fraction))
+            var result: [CADID: Motion] = [:]
+            for step in steps {
+                let amount = step.ratio * input, axis = step.stage.axis.vector
+                let motion = Motion(pivot: step.pivot, axis: axis, angle: step.stage.kind.linear ? 0 : amount * 2 * .pi,
+                                    translation: step.stage.kind.linear ? amount * axis : .zero)
+                for body in step.stage.members { result[body] = motion }
+            }
+            return result
+        }
+
+        /// Sample actual transformed OCCT solids. A missing body or exhausted check budget is never a clear result.
+        public func check(at fraction: Double, in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyInterference.Report {
+            let poses = pose(at: fraction)
+            var bodies = [EvaluatedBody]()
+            for body in part.assembledBodies {
+                try Task.checkCancellation()
+                guard let pose = poses[body.id], pose.angle != 0 || pose.translation != .zero else {
+                    bodies.append(body); continue
+                }
+                let solid = try await geometry.transform(body.scene.solid, by: pose.transform)
+                let scene = try await geometry.scene(for: solid)
+                bodies.append(.init(version: body.version, scene: scene, rgba: body.rgba))
+            }
+            return try await AssemblyInterference.check(bodies: bodies, moving: Set(poses.keys), using: geometry)
+        }
+    }
+
+    public func resolve(in part: PartEvaluation) throws -> Resolved {
+        try validate()
+        let bodies = Dictionary(uniqueKeysWithValues: part.assembledBodies.map { ($0.id, $0) })
+        var gears = [CADID: SpurGearParameters](), racks = [CADID: GearRackParameters]()
+        for feature in part.package.manifest.features {
+            for output in feature.outputs {
+                switch feature.parameters {
+                case .spurGear(let gear): gears[output.bodyId] = gear
+                case .gearRack(let rack): racks[output.bodyId] = rack
+                default: break
+                }
+            }
+        }
+        var steps = [Resolved.Step]()
+        for stage in stages {
+            guard let body = bodies[stage.body], stage.members.allSatisfy({ bodies[$0] != nil }) else {
+                throw SketchError.invalid("A motor body is unavailable. Repair or remove the stage.")
+            }
+            let bounds = body.scene.properties
+            let axis = stage.axis.vector
+            let mesh = body.scene.mesh
+            // A lightening hole may be larger than the bore. Prefer a concentric rim.
+            let mid = (bounds.minimum + bounds.maximum) * 0.5
+            func radialDistance(_ center: SIMD3<Double>) -> Double {
+                simd_length(simd_cross(center + mesh.origin - mid, axis))
+            }
+            let rim = mesh.circularEdges.filter { abs(simd_dot($0.normal, axis)) > 0.999999 }
+                .min { radialDistance($0.center) < radialDistance($1.center) }
+            var center = mid
+            if let rim, radialDistance(rim.center) < 0.05 * simd_length(bounds.maximum - bounds.minimum) {
+                let delta = mesh.origin + rim.center - mid
+                center += delta - axis * simd_dot(delta, axis)
+            }
+            if let pivot = stage.pivot { center = pivot }
+            let gear = gears[stage.body]
+            let pitch = gear?.pitchDiameter ?? stage.diameterMM
+            var ratio = 1.0
+            if let source = steps.first(where: { $0.stage.body == stage.driver }) {
+                let drivingGear = gears[source.stage.body]
+                if (!stage.kind.linear && stage.axis != source.stage.axis) ||
+                    (stage.kind == .rack && stage.axis == source.stage.axis) {
+                    throw SketchError.invalid("Use parallel wheel axes and a perpendicular rack direction.")
+                }
+                if stage.kind == .gear || stage.kind == .rack, let drivingGear,
+                   let module = gear?.module ?? racks[stage.body]?.module, abs(module - drivingGear.module) > 1e-7 {
+                    throw SketchError.invalid("Meshing teeth need matching modules.")
+                }
+                if stage.kind == .feed {
+                    ratio = source.ratio * (stage.feedMM ?? 0)
+                } else {
+                    guard let diameter = source.pitch else {
+                        throw SketchError.invalid("Set the driving pitch diameter or use a native gear.")
+                    }
+                    if stage.kind == .rack {
+                        ratio = source.ratio * .pi * diameter
+                    } else {
+                        guard let pitch else { throw SketchError.invalid("Set the driven pitch diameter or use a native gear.") }
+                        let internalMesh = (gear?.rimThickness != nil) != (drivingGear?.rimThickness != nil)
+                        let opposite = stage.kind == .crossedBelt || (stage.kind == .gear && !internalMesh)
+                        ratio = source.ratio * diameter / pitch * (opposite ? -1 : 1)
+                    }
+                }
+            }
+            if stage.reverse == true { ratio = -ratio }
+            guard ratio.isFinite, abs(ratio * turns) <= 100000, ratio != 0 else {
+                throw SketchError.invalid("Reduce the motor travel or transmission ratio.")
+            }
+            steps.append(.init(stage: stage, pivot: center, ratio: ratio, pitch: pitch))
+        }
+        return Resolved(drive: self, steps: steps)
+    }
+}
