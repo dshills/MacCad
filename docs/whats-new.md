@@ -1,12 +1,46 @@
-# What’s new in MacCad 0.7.0
+# What’s new in MacCad
 
-[MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All examples](../Examples/README.md) · [MCP guide](mcp.md)
+[MacCad README](../README.md) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.8.0
+
+[Install MacCad 0.8.0](getting-started.md#install-maccad) and [download the matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip). Try the adaptive workspace on Monarch, then open models 211–213 to explore the new gear tools. Keep a copy of any project you need to reopen in an older release.
+
+### Follow a part from selection to motion
+
+Open a copy of [209 Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Find one component among 597 solids, then watch the whole machine run.
+
+| [Select the chuck](getting-started.md#navigate-the-adaptive-workspace) | [Follow the carriage](assembly-motion.md#run-a-motor-drive) |
+| --- | --- |
+| [![Monarch with the chuck outlined and actions beside it](screenshots/workspace-monarch.png)](screenshots/workspace-monarch.png) | [![Full-window playback paused at 2.4 seconds](screenshots/workspace-playback.png)](screenshots/workspace-playback.png) |
+| Choose **Assembly → Three jaw chuck**. Click **Isolate** to inspect the jaws, then **Exit Isolation** to bring the lathe back. | Click **Play Drive**, choose **Power feed** and pause at **2.4 s**. The carriage has moved **9.6 mm**. Try **0.5×** to study the motion at half speed. |
+
+Choose **Done** to return to the model. Use **Inspect** to cut a [section](inspection-and-exchange.md#blueprint-and-section), **Studio** to [light the assembly](inspection-and-exchange.md#photo-studio), or **Drawing** to [open a sheet or parts list](shop-drawings.md#choose-an-output).
+
+### Design a gear around its shaft
+
+Use a copy of each model. In **Model → Parameters…**, change the named value, then choose **Preview** and **Apply**.
+
+| [211 · Alphard](../Examples/README.md#211-alphard-keyed-gear) | [212 · Thuban](../Examples/README.md#212-thuban-hub-drive) | [213 · Denebola](../Examples/README.md#213-denebola-spoked-drive) |
+| --- | --- | --- |
+| ![Keyway cut through a herringbone gear](../Examples/screenshots/211-alphard-keyed-gear.png) | ![Raised steel pinion hub beside a brass wheel](../Examples/screenshots/212-thuban-hub-drive.png) | ![Brass wheel with six spokes](../Examples/screenshots/213-denebola-spoked-drive.png) |
+| Change `key_angle` from **55° to 145°**. The [keyway](solid-modeling.md#cut-a-bore-keyway) turns a quarter turn while the teeth stay put. | Reduce `reach` from **12 to 6 mm**. The [two hubs](solid-modeling.md#extend-a-gear-hub) sit level and the pinion teeth stay 16 mm wide. | Change `arms` from **6 to 8**. Only the brass wheel gains [two spokes](solid-modeling.md#make-a-spoked-gear). |
+
+To compare the designs from the same angle, start from the original Denebola and [switch between Current and Proposed](solid-modeling.md#make-a-spoked-gear). You can also [build the wheel through MCP](mcp.md#make-a-spoked-gear).
+
+### Motion and export fixes
+
+- Motor movies exported from Model account for rotating parts as well as linear travel when framing the shot.
+- A change in body visibility during an MCP STL export stops the outdated export and preserves the existing destination file.
+- [Parts list CSV exports](shop-drawings.md#parts-list) now allow up to 4 MiB for large assemblies with individual part IDs and mass data.
+
+## MacCad 0.7.0
 
 [Download the 0.7.0 examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip) and unzip the archive. Open a copy of **Examples/209 Monarch Open Drive.maccad**. Click **Play Drive** beside **Saved Views** and watch three turns of the spindle advance the carriage 24 mm.
 
 [![Monarch in the MacCad workspace with Play Drive beside Saved Views](screenshots/monarch-motion-controls.png)](assembly-motion.md#run-a-motor-drive)
 
-## Try the 12 new models
+### Try the 12 new models
 
 - **Run the lathe.** Set Monarch to 60 RPM and press Play again. The same move takes three seconds. [Check the motion for collisions](assembly-motion.md#check-for-collisions), [export a movie](assembly-motion.md#export-a-movie) or [automate the run through MCP](mcp.md#run-a-motor-and-export-a-movie).
 - **Build a spindle.** Explore the [228-solid Riverton](../Examples/README.md#199-riverton-lathe-spindle), then [change the nose taper and bearing seat](solid-modeling.md#turn-a-precision-shaft) or [machine a knurled grip](solid-modeling.md#make-a-knurled-grip). [Import eight mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts) to use in your own models.

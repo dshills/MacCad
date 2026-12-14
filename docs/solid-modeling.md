@@ -6,12 +6,13 @@
 
 ## Choose a modeling tool
 
-Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.7.0 tour](whats-new.md) shows the changes on finished models.
+Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [visual tour](whats-new.md) shows changes on finished models.
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
 | Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
 | Add a seal, retaining ring and slotted nut | [Shaft Hardware](#fit-a-seal-retaining-ring-and-locknut) | Lengthen the drive end while keeping the seal on the shoulder. |
+| Fit a gear to a shaft | [Bore keyway](#cut-a-bore-keyway), [integral hub](#extend-a-gear-hub) or [spoked web](#make-a-spoked-gear) | Rotate the keyway, extend the hub or change the spoke count while preserving the tooth profile. |
 | Mesh two gears or drive a rack | [Spur Gear](#build-a-spur-gear), [Internal](#build-an-internal-ring-gear) or [Gear Rack](#build-a-gear-rack) | Match [module and pressure angle](#match-pressure-angles). Position the axes, adjust [phase and tooth thinning](#set-tooth-clearance-and-phase), then [measure interference](inspection-and-exchange.md#choose-a-clearance-check). |
 | Wind wire, tubing or strip | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. [Rectangular Strip](#wind-a-rectangular-strip) gives independent width and thickness. |
 | Repeat separate parts | [Body Pattern → Helical](#pattern-bodies-along-a-helix) or [Path Pattern](#pattern-a-body-along-a-sketch-curve) | Use angular and axial steps around an axis, or distribute a count along a [connected path](#follow-connected-curves). Use [Fixed Pitch](#set-a-fixed-pitch) to keep earlier copies in place. |
@@ -322,6 +323,8 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 ### Cut a bore keyway
 
+The following keyway, hub and spoke tools require MacCad 0.8.0 or later. All three work on external spur, helical and herringbone gears.
+
 Open [Alphard Keyed Gear](../Examples/README.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
 
 1. Press **Command-K**, choose **Spur Gear**, expand **Teeth** and select **External**. Under **Hub & Bore**, set a **Bore Diameter** and turn on **Bore Keyway**.
@@ -344,11 +347,19 @@ Set either extension to zero for a flush face. Each nonzero extension can be 0.1
 
 Open [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) and recall **Open web**. The brass wheel has six straight spokes. Its rounded windows pass straight through the wheel even though the teeth follow a helix.
 
-To edit the existing wheel in the development build, return to **Model**, select **Center wheel** in **Bodies**, then choose **Edit Gear**. Expand **Web**. The **Spokes** field shows the expression `arms`. Replace it with `8` to override the link for this wheel. Switch between **Current** and **Proposed** above the viewport and check that only the brass wheel changes. Choose **Cancel** to keep the link, or **Apply** to keep the override. To change the value while preserving the formula, edit `arms` in **Model → Parameters…** instead.
+#### Compare six and eight spokes
+
+1. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), return to **Model**, select **Bodies → Center wheel** and click **Edit Gear**.
+2. Under **Web**, replace the **Spokes** expression `arms` with `8`. Wait for **Preview ready**. The inspector shows **Spokes 6 → 8**.
+3. Switch between **Current** and **Proposed** above the viewport. The brass wheel gains two spokes. The keyway, teeth and neighboring gears stay in place.
 
 ![Denebola with the proposed eight-spoke center wheel and a summary of the change from six spokes](screenshots/workspace-denebola.png)
 
-To build the wheel from scratch in the adaptive workspace, follow these steps.
+Choose **Apply** to keep a fixed count of eight on this wheel. To keep the formula, choose **Cancel**, then **Model → Parameters…**, set `arms` to **8** and choose **Preview → Apply**.
+
+If the inspector says **Showing previous preview**, correct the highlighted field before judging the shape. Try entering **17** spokes to see the validation message, then return to **8**.
+
+#### Build a spoked wheel from scratch
 
 1. Press **Command-K**, search for **Spoked Web**, choose **Spur Gear**, expand **Teeth** and select **External**. For Denebola’s center wheel, set **44 teeth**, a **2 mm** module, **10 mm** face width, **22°** helix angle, **0.12 mm** tooth thinning and a **12 mm** bore under **Hub & Bore**.
 2. Open **Web** and set **Style** to **Spoked**. Enter **6** for **Spokes** and **5 mm** for **Spoke Width**. Set **Inner Diameter** to **31 mm** and **Outer Diameter** to **72 mm**. These circles mark the inside and outside edges of the openings.

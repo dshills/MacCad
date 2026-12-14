@@ -6,7 +6,7 @@
 
 ## Inspect the same part three ways
 
-Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved Views** for the camera and **Views** in the Solid toolbar for the inspection mode.
+Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved Views** for the camera. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), use **Inspect** for Blueprint, Section and Measure. The **Views** menu in the Solid toolbar also works in 0.7.0.
 
 1. Recall **10 · Brass and cobalt** to see the assembled engine in [Photo Studio](#photo-studio). Recall **07 · Radial spread** and choose **View → Show Exploded View** to separate the cylinders from the pistons.
 2. Choose **Return to Assembled**, switch to **Model** and recall **11 · Cross section**. Open **Views → Section**, set **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and drag the divider to the middle.
@@ -42,7 +42,7 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 
 ## Blueprint and Section
 
-Open **Views** in the Solid toolbar. Use **Inspect** for Blueprint and Section, **Present** for Photo Studio and the exploded layout, and **Drawings** for the selected body’s shop drawing or the saved exploded assembly sheet.
+In MacCad 0.8.0, open **Inspect** in the title bar. Turn on **Section**, position the cut, then turn on **Blueprint** to see the cut beside the shaded model. Toggle either option independently, or choose **Model** to close both. The same toggles are available under **Views** in the Solid toolbar.
 
 - Choose **Views → Blueprint** in the Solid toolbar, or pull inward with two fingers from the right edge, to compare shaded geometry with orthographic, depth-tested Blueprint linework. A checkmark shows the comparison is active. Both panes share orientation and focus-plane scale. The shaded pane follows the **Projection** setting. Blueprint traces the visible outline of smooth parts and openings as you orbit. Select a Hole or Fillet to see its dimension beside the opening or blend. Select Draft Faces or a tapered Extrude or Cut to see the angle on a visible wall. The angle also appears during Preview and follows the wall through Move / Rotate and later operations that preserve it. With the viewport focused, **Tab** toggles the feature trail.
 - Blueprint uses stronger silhouettes and finer interior strokes to distinguish the outside profile from details such as countersink rims and slot walls. Stroke widths stay constant as you zoom. At close zoom, curved surfaces and their edge lines refine together once the view settles.
@@ -179,7 +179,7 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 ## Photo Studio
 
-Choose **Views → Photo Studio** in the Solid toolbar. For a repeatable image, choose a preset, position the camera, adjust the lights and save the view. A [custom body finish](solid-modeling.md#solid-appearance) stays with its solid.
+Choose **Studio** in the adaptive workspace or **Views → Photo Studio** in the Solid toolbar. For a repeatable image, choose a preset, position the camera, adjust the lights and save the view. A [custom body finish](solid-modeling.md#solid-appearance) stays with its solid.
 
 The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 

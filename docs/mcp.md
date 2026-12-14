@@ -50,6 +50,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | --- | --- | --- |
 | Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
 | Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [herringbone gears](#make-a-herringbone-gear), [helical rings](#build-a-helical-ring-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Shape an external gear | [Bore keyway](#cut-a-bore-keyway), [integral hub](#extend-a-gear-hub), [spoked web](#make-a-spoked-gear) | [Compare a feature](#compare-a-feature), [measure clearance](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -1066,6 +1067,8 @@ To edit the gear in place, pass the saved feature ID as `replace`, supply the fu
 
 #### Cut a bore keyway
 
+Use MacCad 0.8.0 or later for the keyway, hub and spoke fields below. Check the executable path in your [client configuration](#connect-a-client) if the tool schema lacks these fields.
+
 This plan step creates the gear blank for [Alphard](../Examples/README.md#211-alphard-keyed-gear). Its teeth follow a double helix while the slot runs straight through the full 18 mm face.
 
 ```json
@@ -1109,7 +1112,7 @@ This plan step makes the center gear of [Denebola Spoked Drive](../Examples/READ
 
 For external gears, supply the whole `spokeCount` (3–16) and all four lengths together. The two diameters bound the openings. `spokeAngleDegrees` defaults to zero and rotates the web independently of the teeth. All six inputs support `formulas`. See [spoke dimensions](solid-modeling.md#make-a-spoked-gear).
 
-Check `spokeCount`, `spokeWidthMM`, `windowInnerDiameterMM`, `windowOuterDiameterMM`, `windowCornerRadiusMM` and `spokeAngleDegrees` in the ready plan. To try a different web on a copy of Denebola, set `arms` to `8` with [`maccad_edit_parameter`](#edit-a-single-parameter), preview and apply.
+Check `spokeCount`, `spokeWidthMM`, `windowInnerDiameterMM`, `windowOuterDiameterMM`, `windowCornerRadiusMM` and `spokeAngleDegrees` in the ready plan. To try a different web on a copy of Denebola, set `arms` to `8` with [`maccad_edit_parameter`](#edit-a-single-parameter), review the preview and apply. This keeps the expression on the wheel. [Compare the same edit in the inspector](solid-modeling.md#compare-six-and-eight-spokes).
 
 #### Mesh two helical gears
 

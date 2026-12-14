@@ -2,9 +2,11 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-[Download the 0.7.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 0.8.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
+**New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
+
+**New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md#maccad-070). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
 
 ## Find an example by task
 
@@ -2637,7 +2639,9 @@ To reuse these parts, [import the eight-part library](../docs/solid-modeling.md#
 
 [![Monarch with the change gears exposed on the headstock](screenshots/209-monarch-open-drive.png)](screenshots/209-monarch-open-drive.png)
 
-Click **Play Drive** beside **Saved Views**. Pause and drag the slider to follow the carriage. Close the preview, recall **Power feed** or **Gear quadrant** and choose **Motion → Edit Motor Drive**. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed. This 597-solid model illustrates the motion of a lathe.
+Recall **Power feed** or **Gear quadrant** in **Saved Views**, then click **Play Drive**. Pause and drag the slider to follow the carriage. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM.
+
+In the [adaptive workspace](../docs/assembly-motion.md#follow-the-power-feed), switch cameras during playback and try **0.5×**. To change the motor itself, choose **Edit Drive**. In 0.7.0, use the Motor Drive panel. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed.
 
 ## Studio studies
 
@@ -2657,7 +2661,7 @@ Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The a
 
 [![Turned brass herringbone gear with a straight keyway in its central bore](screenshots/211-alphard-keyed-gear.png)](screenshots/211-alphard-keyed-gear.png)
 
-Use the [development build](../docs/development.md#build-and-test) for this example. Recall **Keyway**. In **Model → Parameters…**, change `key_angle` from **55 deg** to **145 deg**, then preview and apply. The slot rotates a quarter turn while the teeth and balancing holes stay put. Increase `key_depth` from **3 mm** to **4 mm** to cut another 108 mm³ from the hub. Recall **Tooth detail** to inspect the change of helix direction.
+Use MacCad 0.8.0 or later for examples 211–213. Recall **Keyway**. In **Model → Parameters…**, change `key_angle` from **55 deg** to **145 deg**, then preview and apply. The slot rotates a quarter turn while the teeth and balancing holes stay put. Increase `key_depth` from **3 mm** to **4 mm** to cut another 108 mm³ from the hub. Recall **Tooth detail** to inspect the change of helix direction.
 
 ### 212 Thuban Hub Drive
 
@@ -2665,7 +2669,7 @@ Use the [development build](../docs/development.md#build-and-test) for this exam
 
 [![Thuban’s steel helical pinion with a raised keyed hub beside the brass driven wheel](screenshots/212-thuban-hub-drive.png)](screenshots/212-thuban-hub-drive.png)
 
-Open the drive in the [development build](../docs/development.md#build-and-test) and recall **Hub shoulders**. In **Model → Parameters…**, change `reach` from **12 mm** to **6 mm**, then preview and apply. The steel hub now stands level with the brass hub. Set `back` from **3 mm** to **0 mm** to make the pinion flush underneath. Its overall width drops from the original 31 mm to 22 mm while the teeth remain 16 mm wide. Recall **Raised pinion** to see the keyways.
+Open the drive and recall **Hub shoulders**. In **Model → Parameters…**, change `reach` from **12 mm** to **6 mm**, then preview and apply. The steel hub now stands level with the brass hub. Set `back` from **3 mm** to **0 mm** to make the pinion flush underneath. Its overall width drops from the original 31 mm to 22 mm while the teeth remain 16 mm wide. Recall **Raised pinion** to see the keyways.
 
 ### 213 Denebola Spoked Drive
 
@@ -2673,4 +2677,6 @@ Open the drive in the [development build](../docs/development.md#build-and-test)
 
 [![Denebola’s six-spoke brass wheel between a turned steel pinion and a cobalt output gear](screenshots/213-denebola-spoked-drive.png)](screenshots/213-denebola-spoked-drive.png)
 
-Open the drive in the [development build](../docs/development.md#build-and-test) and recall **Open web**. In **Model → Parameters…**, change `arms` from **6** to **8**, then preview and apply. Only the brass wheel gains two spokes. Change `clocking` from **18 deg** to **40.5 deg** to move a spoke into the middle of the previous opening. Watch the keyway and the teeth as you apply the change. Both stay in place.
+Open the drive and recall **Open web**. [Compare six and eight spokes](../docs/solid-modeling.md#compare-six-and-eight-spokes) in **Edit Gear**, then choose **Cancel** to preserve the formula.
+
+In **Model → Parameters…**, change `arms` from **6** to **8**, then preview and apply. Only the brass wheel gains two spokes. Change `clocking` from **18 deg** to **40.5 deg** to move a spoke into the middle of the previous opening. Watch the keyway and the teeth as you apply the change. Both stay in place.

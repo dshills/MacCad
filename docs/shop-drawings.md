@@ -4,6 +4,8 @@
 
 ## Choose an output
 
+In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), finish any active edit, select a body and choose **Drawing → Shop Drawing…** in the title bar. For the whole model, choose **Drawing → Parts List…**. **Exploded Assembly Drawing…** requires a [saved exploded layout](inspection-and-exchange.md#exploded-views). In 0.7.0, use **Views** for drawings and **File → Parts List…** for the list.
+
 | What you need | Where to export it |
 | --- | --- |
 | Dimensioned views, a section and hole callouts for one body | [Shop Drawing](#create-a-shop-drawing) as PDF, SVG or DXF at the drawing scale |
@@ -187,7 +189,7 @@ Width remains available while the full rectangular floor and chosen visible edge
 
 Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances and [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points) copies of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
 
-Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
+Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. MacCad 0.8.0 supports CSV files up to 4 MiB. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
 
 ### Weigh a parts list
 

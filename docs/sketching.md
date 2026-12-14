@@ -4,7 +4,7 @@
 
 ## Choose a precision profile
 
-In the development build, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
+In MacCad 0.8.0, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
 
 | I need… | Command | What to do with the sketch |
 | --- | --- | --- |

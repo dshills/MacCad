@@ -1,6 +1,6 @@
 # Getting started with MacCad
 
-[MacCad README](../README.md) · [Visual tour](whats-new.md) · [Example gallery](../Examples/README.md)
+[MacCad README](../README.md) · [Visual tour](whats-new.md) · [Adaptive workspace](#navigate-the-adaptive-workspace) · [Example gallery](../Examples/README.md)
 
 ## Install MacCad
 
@@ -16,40 +16,49 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models are a separate download. For MacCad 0.7.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
-
-For the [Monarch lathe](../Examples/README.md#209-monarch-open-drive) and [Spica bearing](../Examples/README.md#210-spica-bearing-showcase), open a copy of the model in MacCad 0.7.0 or later. In Monarch, click **Play Drive** beside **Saved Views**. Close the panel, recall **Power feed** in Saved Views and choose **File → Export Animation… → Motor drive** to make a six-second movie.
+The models come separately from the app. For MacCad 0.8.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip), unzip it and open **Examples** for models 01–213, including the [three new gear models](whats-new.md#design-a-gear-around-its-shaft). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.7.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.8.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 
-In the Solid toolbar, choose **Views → Photo Studio**, then **Preset → Showcase**. Rotate the light and watch the bright bands travel along the windings. Try an angle where the highlights separate the two tubes as they cross.
+Choose **Studio** in the title bar or **Views → Photo Studio** in the Solid toolbar, then **Preset → Showcase**. Rotate the light and watch the bright bands travel along the windings. Try an angle where the highlights separate the two tubes as they cross.
 
 Use **Saved Views** to keep the composition. Choose **File → Export Viewport PNG…** to share the image. [Explore Photo Studio lighting and materials](inspection-and-exchange.md#photo-studio)
+
+## Navigate the adaptive workspace
+
+In MacCad 0.8.0, open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
+
+![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
+
+1. In **Assembly**, select **Three jaw chuck**. Its edges light up in the model. Click **Zoom To** to frame the chuck without hiding nearby parts. Click **Isolate** to hide everything else, then **Exit Isolation** to return. Press **⌘0** to fit the whole lathe.
+2. Expand the chuck to see its solids. Use **Bodies** to select individual solids across the model or **History** to find the operations that made them. Press **⌘F** to filter the list. **⌘K** searches for commands.
+3. Click **Play Drive**, choose **Power feed** at the upper left and watch the carriage travel **24 mm**. Click **Done** to restore the assembled pose. [Try slow motion or export a movie](assembly-motion.md#run-a-motor-drive).
+
+The title bar keeps the four main destinations together. In 0.7.0, use the **Views** menu in the Solid toolbar for inspection, Studio and drawings.
+
+| Choose | Try it |
+| --- | --- |
+| **Model** | Return to the assembled, shaded model. Use **Sketch** to pick a plane or **Modify** to change a solid. |
+| **Inspect** | Choose **Measure** or combine [Section and Blueprint](inspection-and-exchange.md#blueprint-and-section) to see inside a part. |
+| **Studio** | [Position the lights](inspection-and-exchange.md#photo-studio) and save the camera and lighting together. |
+| **Drawing** | Open a [shop drawing](shop-drawings.md#create-a-shop-drawing), an exploded assembly drawing or a parts list. |
+
+**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. Narrow windows put them below the navigator and give an active editor priority. Use the sidebar button to hide or restore the navigator. In a compact window, **Views** also holds saved cameras, projection and **Motion Setup…**.
+
+**No Assembly tab?** It appears for models with named components. A model like [Denebola](solid-modeling.md#make-a-spoked-gear) opens with **Bodies** and **History**. For an imported STEP assembly, look for **By Assembly** in **Bodies**.
 
 ## Choose tabs and a theme
 
 Open **MacCad → Settings…** (⌘,). **Workspace** controls how models open. **Appearance** controls the theme. MacCad remembers both choices across launches. **Restore Defaults** returns to **Follow macOS preferences** and **System**.
 
 ![The Appearance and Workspace settings show three opening modes and ten previews of the same flange in different themes.](screenshots/workspace-themes.png)
-
-### Navigate the adaptive workspace
-
-In the development build, open [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). The navigator on the left switches between **Assembly**, **Bodies** and **History**. Select **Three jaw chuck** to see the chuck highlighted. **Zoom To** keeps the rest of the lathe in view where it fits. **Isolate** hides everything else until you choose **Exit Isolation**. Use the sidebar button in the title bar to make more room for the model.
-
-![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
-
-- **Model** returns to shaded geometry. Use **Sketch** to pick a plane or sketch on a selected planar face. Use **Modify** for more operations.
-- **Inspect** offers Blueprint, Section and Measure. You can combine Blueprint and Section.
-- **Studio** opens the lighting and materials controls. **Drawing** opens shop drawings, exploded drawings or a parts list when the model supports them.
-
-Selecting a body or feature opens its inspector. On wider displays it sits to the right of the model. Narrow windows stack the selection details under the navigator and prioritize the editor during a command. Try [editing a spoked gear](solid-modeling.md#make-a-spoked-gear) to compare changes or [playing the lathe](assembly-motion.md#run-a-motor-drive) to see the full-width viewport.
 
 ### Work with multiple models
 
