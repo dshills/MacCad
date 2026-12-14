@@ -96,7 +96,13 @@ struct MotionMovie {
             blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1, studio: studio)
     }
 
-    func encode(to url: URL, ticket: ShopDrawingExportTicket, progress: @MainActor (Double) -> Void) async throws {
+    // Codec discovery, AVAssetWriter setup and pixel conversion can all block.
+    // Keep one sequential writer off the UI executor. Only rendering and
+    // progress publication hop back to the main actor.
+    @concurrent nonisolated func encode(to url: URL, ticket: ShopDrawingExportTicket,
+                                       progress: @MainActor @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
+        try ticket.validate()
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080,
@@ -120,6 +126,8 @@ struct MotionMovie {
                 try await Task.sleep(for: .milliseconds(5))
             }
             let image = try await image(at: i)
+            try Task.checkCancellation()
+            try ticket.validate()
             try autoreleasepool {
                 var buffer: CVPixelBuffer?
                 guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let buffer else { throw MovieFailure() }
@@ -127,8 +135,7 @@ struct MotionMovie {
                 let time = CMTime(value: Int64(i), timescale: CMTimeScale(fps))
                 guard adaptor.append(buffer, withPresentationTime: time) else { throw writer.error ?? MovieFailure() }
             }
-            progress(Double(i + 1) / Double(frameCount))
-            await Task.yield()
+            await progress(Double(i + 1) / Double(frameCount))
         }
         input.markAsFinished()
         writer.endSession(atSourceTime: CMTime(value: Int64(frameCount), timescale: CMTimeScale(fps)))
@@ -138,7 +145,7 @@ struct MotionMovie {
     struct MovieFailure: LocalizedError {
         var errorDescription: String? { "The H.264 movie could not be encoded." }
     }
-    private static func draw(_ image: CGImage, into buffer: CVPixelBuffer) throws {
+    private nonisolated static func draw(_ image: CGImage, into buffer: CVPixelBuffer) throws {
         guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw MovieFailure() }
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue

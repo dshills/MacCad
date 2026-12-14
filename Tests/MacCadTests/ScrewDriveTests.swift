@@ -353,7 +353,9 @@ final class ScrewDriveTests: XCTestCase {
         let samples = document.assemblyMotionTravel
         XCTAssertEqual(samples.count, 5)
         XCTAssertEqual(samples.map(\.value), (0...4).map { Double($0) * .pi / 8 })
-        XCTAssertTrue(samples.allSatisfy { $0.report.isComplete || !$0.report.issues.isEmpty })
+        for sample in samples {
+            XCTAssertEqual(sample.report, AssemblyInterference.Report(), "Unexpected interference at \(sample.value) radians")
+        }
         document.applyAssemblyMotion()
         XCTAssertEqual(document.assemblyMotionScrewDrives, moved.drives)
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)

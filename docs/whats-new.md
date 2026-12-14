@@ -1,6 +1,29 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.9.0
+
+[Install MacCad](getting-started.md#install-maccad) and [download the 217 examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip). Open a copy of **214 Saros Orrery**, choose **Play Drive → Hand Crank** and switch to the **Time machine** camera. Watch the Moon circle Earth as the planets travel around the Sun.
+
+[![The Saros Orrery in MacCad](../Examples/screenshots/214-saros-orrery.png)](../Examples/videos/saros-orbit.mp4)
+
+### Try the four new assemblies
+
+| Open a copy | Try this |
+| --- | --- |
+| [214 Saros Orrery](../Examples/README.md#214-saros-orrery) | [Follow the gears](assembly-motion.md#turn-the-crank-on-saros) from the hand crank to the lunar arm. |
+| [215 Saros Crank](../Examples/README.md#215-saros-crank) | Choose **Model → Move Joint**, select **Crank swing** and [drag the red grip](assembly-motion.md#move-a-joint-by-hand) through a quarter turn. The gear stack stays put. |
+| [216 Alhena Gear Cluster](../Examples/README.md#216-alhena-gear-cluster) | Change `output_teeth` from 28 to 34. MacCad uses [Smart Joints](assembly-motion.md#smart-joints) to move the output wheel 6 mm and align its teeth. |
+| [217 Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) | Choose **Drawing → Assembly Drawing…** and [follow the east screw](shop-drawings.md#draw-an-assembly) through the section and enlarged detail. Compare the [five-sheet PDF](../Examples/drawings/217-capella-assembly.pdf). |
+
+### Edit a face and preview the result
+
+Open **02 Counterbored Mounting Plate**. [Drag the top face](solid-modeling.md#edit-a-face-on-the-model) from 10 to 17 mm. Compare the original and proposed solids before applying the edit. You can also double-click supported cylindrical faces and fillets to edit their dimensions.
+
+[![Face edit with the original geometry overlaid on the proposed depth](screenshots/direct-preview.png)](solid-modeling.md#edit-a-face-on-the-model)
+
+Large assemblies reuse unchanged geometry during edits. [Adaptive Detail](inspection-and-exchange.md) reduces viewport work while you move the camera. The [MCP guide](mcp.md) covers joint suggestions, movement, direct edits and drawing exports. Keep copies of documents you need to open in earlier releases.
 
 ## MacCad 0.8.0
 

@@ -34,35 +34,24 @@ struct NativeInsertionSketches {
     }
 
     func parameters(for sourceFeature: Feature) throws -> Feature.Parameters {
+        func remapProfile(_ anchor: inout CADID?, _ curves: inout [CADID]?, _ region: inout SketchRegionReference?) throws {
+            guard anchor != nil || curves != nil || region != nil else { return }
+            let owner = try profile(of: sourceFeature)
+            func remap(_ id: CADID) throws -> CADID { try entity(id, in: owner) }
+            anchor = try anchor.map(remap)
+            curves = try curves?.map(remap)
+            region = try region?.remappingCurves(remap)
+        }
+
         switch sourceFeature.parameters {
         case .sketch:
             guard let sketch = copies[sourceFeature.id] else { throw missingSketch(for: sourceFeature) }
             return .sketch(sketch.parameters)
         case .extrude(var extrusion):
-            if let anchor = extrusion.thinWallAnchor {
-                extrusion.thinWallAnchor = try entity(anchor, in: profile(of: sourceFeature))
-            }
-            if let curves = extrusion.profileCurveIDs {
-                let owner = try profile(of: sourceFeature)
-                extrusion.profileCurveIDs = try curves.map { try entity($0, in: owner) }
-            }
-            if let region = extrusion.profileRegion {
-                let owner = try profile(of: sourceFeature)
-                extrusion.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
-            }
+            try remapProfile(&extrusion.thinWallAnchor, &extrusion.profileCurveIDs, &extrusion.profileRegion)
             return .extrude(extrusion)
         case .revolve(var revolve):
-            if let anchor = revolve.thinWallAnchor {
-                revolve.thinWallAnchor = try entity(anchor, in: profile(of: sourceFeature))
-            }
-            if let curves = revolve.profileCurveIDs {
-                let owner = try profile(of: sourceFeature)
-                revolve.profileCurveIDs = try curves.map { try entity($0, in: owner) }
-            }
-            if let region = revolve.profileRegion {
-                let owner = try profile(of: sourceFeature)
-                revolve.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
-            }
+            try remapProfile(&revolve.thinWallAnchor, &revolve.profileCurveIDs, &revolve.profileRegion)
             if case .constructionLine(let id) = revolve.axis {
                 revolve.axis = .constructionLine(try entity(id, in: profile(of: sourceFeature)))
             }

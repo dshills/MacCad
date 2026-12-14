@@ -16,7 +16,7 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 
 ## Move a joint by hand
 
-Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank) in the development build. Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
+Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank) in MacCad 0.9.0. Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
 
 [![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.png)](../Examples/screenshots/215-saros-move-joint.png)
 
@@ -37,7 +37,7 @@ The endpoint check reports overlaps at the stopped pose. The mechanism can pass 
 
 ## Smart joints
 
-In the [development build](development.md#build-and-test), open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
+In MacCad 0.9.0, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
 
 [![The Saros crank inspector shows two 9 mm rims, their seat coordinates and the one remaining rotation](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
 
@@ -169,7 +169,7 @@ On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Thr
 
 ### Turn the crank on Saros
 
-With the [development build](development.md#build-and-test), open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
+In MacCad 0.9.0, open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
 
 1. Choose **Play Drive**, then **Hand Crank** beside the camera menu. This pauses playback. Choose **Time machine** or the overhead **Celestial** view. If the shaft is edge-on, turn the camera until you can see the ring.
 2. Press **Rewind** and drag anywhere on the cyan ring clockwise. The dot follows the handle. At **−120°** the timeline reads **2 s** and Earth has moved 90°. Drag backward to retrace the motion. The crank stops at either end of the study.
@@ -183,7 +183,7 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 
 1. Choose **Motion → Set Up Motor Drive** or **Model → Motor Drive…**. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
 2. Expand **Move together** and filter by name to include a chuck, its jaws or a timing mark. A moving body can belong to only one stage.
-3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver. In the development build, a native gear included under **Move together** can also drive a branch. It shares the shaft speed and supplies its own pitch diameter. In Saros the 27-tooth Earth pinion drives the 36-tooth Earth wheel, which turns three quarters of a revolution in the opposite direction per crank turn.
+3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver. In MacCad 0.9.0, a native gear included under **Move together** can also drive a branch. It shares the shaft speed and supplies its own pitch diameter. In Saros the 27-tooth Earth pinion drives the 36-tooth Earth wheel, which turns three quarters of a revolution in the opposite direction per crank turn.
 4. Check the signed RPM or mm/min below the stage settings. Use **Reverse direction** to flip one branch. A native gear supplies its pitch diameter. For other wheels, enable **Manual pulley diameter** and enter the pitch diameter in millimeters. Update manual values when you resize a pulley.
 
 | Link | Result for one turn of its driver |
@@ -192,7 +192,7 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 | [Open belt or Crossed belt](../Examples/README.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
 | [Rack and pinion](../Examples/README.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
 | [Linear feed](../Examples/README.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
-| [Orbit](#turn-the-crank-on-saros) (development build) | The selected center travels around the **Carrier** once. **Spin turns** sets the body's own rotation against the fixed model. |
+| [Orbit](#turn-the-crank-on-saros) | The selected center travels around the **Carrier** once. **Spin turns** sets the body's own rotation against the fixed model. |
 
 For **Orbit**, select an earlier fixed-axis stage or one of its native gears as the **Carrier**. Set a parallel axis and use **Custom center (mm)** to locate the moving pivot in the starting pose. Set **Spin turns** to **0** to hold the body’s orientation as it travels or **1** to turn with the carrier. **Reverse direction** reverses the spin alone. Add the parts riding on this pivot under **Move together**. An orbit ends its branch.
 

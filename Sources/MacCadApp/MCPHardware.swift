@@ -10,12 +10,10 @@ extension MacCadMCP {
     }
 
     static var fastenerTool: Tool {
-        let seat = modelingObject(["body": string, "featureID": string, "reference": string],
-                                  requiring: ["body", "featureID", "reference"])
-        return tool("socket_head_fastener", "Preview a socket-head blank with smooth shank, length below the head in mm. The free blank seats at local Z=0 and extends along -Z. For an attached bolt pass seat from get_topology, a full circular edge on a planar face in authored space. Positive gap lifts the head in mm. Use twistDegrees about the seat normal, flip to reverse, or formulas keyed by gap and twist. Supply replace with the saved feature ID to edit, resending lengthFormula to keep it. Omit seat to retain attachment, supply a selector from beforeFeatureID to reseat, or use detach true to return to the origin. Omitted offsets persist. An explicit formulas object replaces both offset bindings.",
+        tool("socket_head_fastener", "Preview a socket-head blank with smooth shank, length below the head in mm. The free blank seats at local Z=0 and extends along -Z. For an attached bolt pass seat from get_topology, a full circular edge on a planar face in authored space. Positive gap lifts the head in mm. Use twistDegrees about the seat normal, flip to reverse, or formulas keyed by gap and twist. Supply replace with the saved feature ID to edit, resending lengthFormula to keep it. Omit seat to retain attachment, supply a selector from beforeFeatureID to reseat, or use detach true to return to the origin. Omitted offsets persist. An explicit formulas object replaces both offset bindings.",
              ["revision": integer, "name": string, "componentID": string, "replace": string,
               "size": choice(HolePreset.Size.allCases.map(\.rawValue)), "length": number, "lengthFormula": string,
-              "seat": seat, "detach": boolean, "gap": number, "twistDegrees": number, "flip": boolean,
+              "seat": topologySelector, "detach": boolean, "gap": number, "twistDegrees": number, "flip": boolean,
               "formulas": modelingObject(["gap": string, "twist": string], requiring: [])],
              requiring: ["revision", "size", "length"])
     }
@@ -45,9 +43,6 @@ extension MacCadMCP {
     ]
 
     static var helicalCoilTool: Tool {
-        func range(_ limits: ClosedRange<Double>) -> Object {
-            ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
-        }
         let phase = HelicalCoilParameters.phaseRange
         let wall = HelicalCoilParameters.wallThicknessRange(wireDiameter: HelicalCoilParameters.wireDiameterRange.upperBound)
         return tool("helical_coil", "Preview round wire, tubing or rectangular strip wound about +Z. Enter meanDiameter (starting centerline diameter), wireDiameter (stock OD or radial strip width) and pitch per turn in mm. Default solid wire. For tubing, set wallThickness from 0.01 mm through half the stock OD minus 0.01 mm. For strip, set stripThickness perpendicular to the radial width in the section normal to the path. Strip requires constant diameter and pitch. Omit wallThickness, endMeanDiameter and endPitch for strip. For round stock, endPitch varies pitch linearly over the turns and endMeanDiameter tapers the coil. Rise equals turns times average pitch. On a taper innerDiameterMM and outerDiameterMM are conservative limits. Keep wireDiameter and stripThickness at or below half the smaller mean diameter. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Ends are normal to the path. Bind numeric fields in formulas. Formulas for stripThickness, wallThickness, endPitch and endMeanDiameter require matching numeric inputs. To edit, supply the saved feature ID as replace and resend the full definition, including formulas to retain or an empty formulas object to clear them.",

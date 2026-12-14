@@ -14,6 +14,18 @@ final class LeadScrewTests: XCTestCase {
         let nutParameters = try MatchingNutParameters(length: 10, radialClearance: 0.1)
         let pair = try await addPair(shaftParameters, nutParameters, to: history)
 
+        let shaftID = pair.screw.version.featureId, nutID = pair.nut.version.featureId
+        let repeated = try await service.leadScrew(shaftParameters, id: shaftID)
+        XCTAssertTrue(repeated === pair.screw.scene.solid)
+        let firstNut = try await service.matchingNut(nutParameters, for: repeated, screw: shaftParameters, id: nutID)
+        let nextNut = try await service.matchingNut(nutParameters, for: repeated, screw: shaftParameters, id: nutID)
+        XCTAssertTrue(firstNut === nextNut)
+        let invalid = try await service.box(width: 8, depth: 8, height: 18)
+        do {
+            _ = try await service.matchingNut(nutParameters, for: invalid, screw: shaftParameters, id: nutID)
+            XCTFail("A cached nut must not bypass validation of a different shaft.")
+        } catch is GeometryFailure {}
+
         XCTAssertEqual(shaftParameters.lead, 8, accuracy: 1e-12)
         XCTAssertEqual(history.current.bodies.count, 2)
         XCTAssertEqual(history.current.active[pair.screw.id], pair.screw.version)

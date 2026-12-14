@@ -146,11 +146,15 @@ struct SolidViewportWorkspace: View {
             let showsTrail = !focusMode && !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
             let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
             let trailHeight = showsTrail ? featureTrailFrame.height : 0
-            let partActionsHeight = partActions == nil ? 0 : partActionsFrame.height + (showsTrail ? 6 : 0)
-            let bottomControlsHeight = max(trailHeight + partActionsHeight, prompt == nil ? 0 : pickPromptFrame.height)
+            let collapsedTrail = showsTrail && !showHistory
+            let partActionsHeight = partActions == nil ? 0 : partActionsFrame.height
+            let stackedHeight = trailHeight + partActionsHeight + (showsTrail && partActions != nil ? 6 : 0)
+            let bottomControlsHeight = max(collapsedTrail ? max(trailHeight, partActionsHeight) : stackedHeight,
+                                           prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
             let density = blueprintDensity(in: geometry.size)
-            let detail = ViewportDetailCache.request(for: bodies, enabled: comparison != nil && activeSection == nil && !document.showsSketchCanvas,
+            let modelDetail = document.adaptiveDetail && comparesGeometry && !document.editing && document.measurementMode == nil
+            let detail = ViewportDetailCache.request(for: bodies, enabled: (comparison != nil || modelDetail) && activeSection == nil && !document.showsSketchCanvas,
                                                      canRefine: !document.editing && !document.isWorking, pixelsPerMillimeter: density)
             // Keep a cached mesh through small zoom changes around the first request threshold.
             let refinements = detail.active && density >= 10 ? viewportDetail.meshes : [:]
@@ -323,7 +327,9 @@ struct SolidViewportWorkspace: View {
                 } else if let partActions {
                     selectedPartControls(partActions)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { partActionsFrame = $0 }
-                        .padding(.horizontal, 12).padding(.bottom, showsTrail ? trailHeight + 18 : 12)
+                        .padding(.horizontal, 12)
+                        .padding(.trailing, collapsedTrail ? max(38, featureTrailFrame.width) + 6 : 0)
+                        .padding(.bottom, showsTrail && showHistory ? trailHeight + 18 : 12)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -352,7 +358,9 @@ struct SolidViewportWorkspace: View {
                 if let activeSection, let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
             }
             .coordinateSpace(name: "Solid viewport")
-            .task(id: detail) { await refineViewport(detail, bodies: bodies) }
+            .task(id: RefinementRequest(detail: detail, camera: detail.level == nil ? nil : viewportCamera.value)) {
+                await refineViewport(detail, bodies: bodies)
+            }
         }
         .onChange(of: document.componentPlacementDraft?.id) { _, _ in componentHandleSelection = nil }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
@@ -400,15 +408,15 @@ struct SolidViewportWorkspace: View {
             HStack(spacing: 8) {
                 selectedPartLabel(target.bodyName).frame(maxWidth: 160)
                 ForEach(actions, id: \.self) { action in
-                    partActionButton(action, target: target)
+                    partActionButton(action, target: target).fixedSize()
                 }
-            }
+            }.fixedSize()
             HStack(spacing: 8) {
                 selectedPartLabel(target.bodyName).frame(maxWidth: 110)
                 ForEach(actions, id: \.self) { action in
                     partActionButton(action, target: target, iconOnly: true)
                 }
-            }
+            }.fixedSize()
             Menu {
                 ForEach(actions, id: \.self) { action in partActionButton(action, target: target) }
             } label: {
@@ -517,9 +525,18 @@ struct SolidViewportWorkspace: View {
         return viewportCamera.value.orthographicPointsPerMillimeter(in: CGSize(width: width, height: height), aspect: Float(width / height))
     }
 
+    // A pan or orbit can keep the same zoom band. Wait for the entire camera
+    // to settle before scheduling another OCCT refinement.
+    private struct RefinementRequest: Equatable {
+        let detail: ViewportDetailCache.Request
+        let camera: Camera?
+    }
+
     private func refineViewport(_ request: ViewportDetailCache.Request, bodies: [EvaluatedBody]) async {
         guard !Task.isCancelled else { return }
-        viewportDetail.retain(sources: request.sources)
+        if !viewportDetail.meshes.keys.allSatisfy(request.sources.contains) || !request.active {
+            viewportDetail.retain(sources: request.sources)
+        }
         guard let level = request.level else { return }
         do {
             try await Task.sleep(for: .milliseconds(140))

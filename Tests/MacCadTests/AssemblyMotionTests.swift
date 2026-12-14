@@ -6,6 +6,54 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testIncrementalMotionRebuildsOnlyChangedPlacementsAndResizedSolids() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(thickness: 5, geometry: service)
+        let (_, runnerFeature) = try await makeStock(in: history, size: .init(14, 5), origin: .init(70, 0), thickness: 4)
+        let (_, capFeature) = try await makeStock(in: history, size: .init(5, 3), origin: .init(90, 0), thickness: 2)
+        let (_, postFeature) = try await makeStock(in: history, size: .init(5, 4), origin: .init(100, 0), thickness: 3)
+        let runner = try bodyFor(runnerFeature.id, in: history)
+        let cap = try bodyFor(capFeature.id, in: history)
+        let post = try bodyFor(postFeature.id, in: history)
+        let top = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let slide = try await AssemblyJoint(name: "Lift", kind: .slider, parent: top,
+            child: anchor(runner, normal: SIMD3(0, 0, -1), service: service), maximum: 20)
+        let follower = try await AssemblyJoint(name: "Cap", kind: .fixed,
+            parent: anchor(runner, normal: SIMD3(0, 0, 1), service: service),
+            child: anchor(cap, normal: SIMD3(0, 0, -1), service: service))
+        let support = try await AssemblyJoint(name: "Post", kind: .fixed, parent: top,
+            child: anchor(post, normal: SIMD3(0, 0, -1), service: service))
+        try history.commit(await history.prepareAssemblyJoints([support, follower, slide]))
+        let initial = history.current
+        let stationary = try XCTUnwrap(initial.assembly.bodies[post.id])
+        XCTAssertFalse(stationary.scene.solid === post.scene.solid)
+
+        try history.commit(await history.prepareAssemblyJoints([support, follower, slide.withPosition(6)]))
+        let moved = history.current
+        XCTAssertNotEqual(moved.evaluationID, initial.evaluationID)
+        XCTAssertTrue(moved.assembly.bodies[post.id]?.scene.solid === stationary.scene.solid)
+        for body in [runner, cap] {
+            let before = try XCTUnwrap(initial.assembly.bodies[body.id])
+            let after = try XCTUnwrap(moved.assembly.bodies[body.id])
+            XCTAssertFalse(after.scene.solid === before.scene.solid)
+            XCTAssertEqual(after.scene.properties.minimum.z - before.scene.properties.minimum.z, 6, accuracy: 1e-7)
+        }
+
+        // Changing post thickness preserves its ID, version and seating pose.
+        try await editFeature(postFeature.id, in: history) { $0.parameters = .extrude(.init(distance: 7)) }
+        let resized = history.current
+        let replacement = try XCTUnwrap(resized.assembly.bodies[post.id])
+        XCTAssertEqual(replacement.version, post.version)
+        XCTAssertEqual(replacement.scene.properties.volume, 140, accuracy: 1e-6)
+        XCTAssertFalse(replacement.scene.solid === stationary.scene.solid)
+        for body in [runner, cap] {
+            XCTAssertTrue(resized.assembly.bodies[body.id]?.scene.solid === moved.assembly.bodies[body.id]?.scene.solid)
+        }
+        try history.commit(await history.prepareAssemblyJoints([]))
+        XCTAssertTrue(history.current.assembly.bodies.isEmpty)
+        XCTAssertTrue(history.current.assembledBody(cap.version)?.scene.solid === cap.scene.solid)
+    }
+
     @MainActor func testSuggestedHingeUsesOffCenterBoreAndRetainsInsertionDepth() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)

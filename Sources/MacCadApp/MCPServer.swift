@@ -78,13 +78,15 @@ final class MCPServer {
     private enum Phase { case new, initializing, ready }
     private var phase = Phase.new
     private var structuredOutput = true
-    private let tools: [Tool]
+    private let toolsByName: [String: Tool]
+    private let schemas: [Object]
     private let invoke: @MainActor (String, Object) async throws -> ToolResult
     private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     nonisolated private static let messageLimit = 8 * 1024 * 1024
 
     init(tools: [Tool], invoke: @escaping @MainActor (String, Object) async throws -> ToolResult) {
-        self.tools = tools
+        toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
+        schemas = tools.map(\.schema)
         self.invoke = invoke
     }
 
@@ -180,9 +182,9 @@ final class MCPServer {
         }
         switch method {
         case "tools/list":
-            return result(["tools": tools.map(\.schema)], id: id)
+            return result(["tools": schemas], id: id)
         case "tools/call":
-            guard let name = params["name"] as? String, let tool = tools.first(where: { $0.name == name }),
+            guard let name = params["name"] as? String, let tool = toolsByName[name],
                   params["arguments"] == nil || params["arguments"] is Object else {
                 return failure(-32602, "Expected a listed MacCad tool and an arguments object.", id: id)
             }
@@ -192,7 +194,7 @@ final class MCPServer {
             }
             do {
                 let response = try await invoke(name, arguments)
-                let data = try JSONSerialization.data(withJSONObject: response.value, options: .sortedKeys)
+                let data = try JSONSerialization.data(withJSONObject: response.value)
                 var content = [["type": "text", "text": String(decoding: data, as: UTF8.self)]]
                 for png in response.pngs {
                     content.append(["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()])

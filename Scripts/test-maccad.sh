@@ -35,7 +35,15 @@ for argument in "$@"; do
 done
 if ! $focused; then
     if [[ "$parallel_setting" != NO ]] && ! $has_worker_count; then
-        set -- -parallel-testing-worker-count 2 "$@"
+        # Each worker hosts a separate app and OCCT kernel. Leave headroom for
+        # the interactive app and keep the smaller pool on memory-limited Macs.
+        workers=2
+        cores=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo 0)
+        memory=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+        if (( memory >= 32 * 1024 * 1024 * 1024 && cores >= 6 )); then
+            workers=$(( cores >= 10 ? 5 : cores / 2 ))
+        fi
+        set -- -parallel-testing-worker-count "$workers" "$@"
     fi
     if [[ -z "$parallel_setting" ]] && ! $expect_parallel_setting; then
         set -- -parallel-testing-enabled YES "$@"

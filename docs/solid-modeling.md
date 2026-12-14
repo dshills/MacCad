@@ -79,7 +79,7 @@ Drag the **Fillet** or **Chamfer** icon next to **Hole** onto a visible sharp ed
 
 ## Act on a part in the viewport
 
-Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. In the development build, double-click a supported cylinder or fillet to [change its dimension](#edit-a-face-on-the-model). Double-click a flat face or choose **Edit Base Feature** to open the original Extrude or Revolve, even after a later operation moves or cuts the part. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
+Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. In MacCad 0.9.0, double-click a supported cylinder or fillet to [change its dimension](#edit-a-face-on-the-model). Double-click a flat face or choose **Edit Base Feature** to open the original Extrude or Revolve, even after a later operation moves or cuts the part. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
 
 **Hide Part** and **Isolate Part** change the view in this window. Use **Restore Hidden Parts** or **Exit Isolation** to bring geometry back. To save visibility with the document, use the visibility controls in the navigator. Drag with the right mouse button to pan.
 
@@ -87,7 +87,7 @@ Select a part to show its available actions. Right-click the part for the full m
 
 ## Edit a face on the model
 
-In the [development build](development.md#build-and-test), open a copy of the [Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Work in **Model** with Section and Blueprint off.
+In MacCad 0.9.0, open a copy of the [Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Work in **Model** with Section and Blueprint off.
 
 1. Click the top of the plate away from the holes. A leader connects the selected face to **Depth · 10 mm**. Drag the same face upward, or click the value and enter **17 mm**.
 2. Release the drag to preview. For a typed value, choose **Preview**. The four counterbores follow the new top surface. Expand **Rebuilt with this edit** to inspect the dependent features.
@@ -779,7 +779,7 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 
 ## Connect bodies and check motion
 
-In the development build, choose [**Smart Joint**](assembly-motion.md#smart-joints) to find a bore, seat a screw, mesh gears or constrain planes. The steps below describe manually placing motion joints using face centers.
+In MacCad 0.9.0, choose [**Smart Joint**](assembly-motion.md#smart-joints) to find a bore, seat a screw, mesh gears or constrain planes. The steps below describe manually placing motion joints using face centers.
 
 1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, **Slider**, or [**Helical**](assembly-motion.md#create-a-helical-joint).
 2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes. New joints prefer straight outer edges and match their directions in the original model coordinates, starting with positive X, then Y and Z. Reopening a saved joint preserves its recorded edge.

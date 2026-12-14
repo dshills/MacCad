@@ -1657,43 +1657,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:
                 guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
-            case .sheetMetal:
-                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.sheetMetalOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
-            case .spurGear:
-                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.spurGearOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
-            case .gearRack:
-                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.gearRackOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
-            case .helicalCoil:
-                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.helicalCoilOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
+            case .sheetMetal, .spurGear, .gearRack, .helicalCoil, .leadScrew:
+                guard feature.inputs.isEmpty, validGeneratedOutput(feature) else { throw invalidRoles() }
             case .socketHeadFastener(let parameters):
                 let seat = try feature.validatedFastenerSeat(parameters)
-                guard feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.bodyId != seat?.version.bodyId && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.socketHeadFastenerOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
-            case .leadScrew:
-                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                    output.disposition == .create && output.sweepCaps == nil
-                        && output.provenanceKey == Feature.leadScrewOutputKey(for: feature.id)
-                }) else { throw invalidRoles() }
+                guard validGeneratedOutput(feature, excluding: seat?.version.bodyId) else { throw invalidRoles() }
             case .matchingNut:
                 guard feature.inputs.count == 1, case .target(let source) = feature.inputs[0],
-                      feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
-                          output.disposition == .create && output.bodyId != source.bodyId && output.sweepCaps == nil
-                              && output.provenanceKey == Feature.matchingNutOutputKey(for: feature.id)
-                      }) else { throw invalidRoles() }
+                      validGeneratedOutput(feature, excluding: source.bodyId) else { throw invalidRoles() }
                 if let producerIndex = indexById[source.featureId] {
                     let producer = features[producerIndex]
                     guard case .leadScrew = producer.parameters,
@@ -1949,6 +1920,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     private func invalidRoles() -> SketchError { .invalid("Feature inputs or outputs do not match its operation.") }
+    private func validGeneratedOutput(_ feature: Feature, excluding reserved: CADID? = nil) -> Bool {
+        guard let output = feature.outputs.first else { return true }
+        return feature.outputs.count == 1 && output.disposition == .create && output.bodyId != reserved
+            && output.sweepCaps == nil && output.provenanceKey == feature.parameters.generatedBodyKey(for: feature.id)
+    }
+
     private func validUpdate(_ outputs: [FeatureOutput], _ target: BodyVersion) -> Bool {
         outputs.isEmpty || outputs == [.updating(target.bodyId)]
     }

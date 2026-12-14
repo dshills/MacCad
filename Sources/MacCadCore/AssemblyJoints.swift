@@ -339,11 +339,15 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static func solve(_ joints: [Self], drives: [ScrewDrive]? = nil,
-                             in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyPose {
+                             in part: PartEvaluation, using geometry: GeometryService,
+                             reusing previous: PartEvaluation? = nil) async throws -> AssemblyPose {
+        // Travel checks solve over a committed part; history edits supply a separate previous snapshot.
+        let prior = previous ?? part
         let drives = drives ?? part.package.manifest.screwDrives
         try validate(joints)
         try validateDriveRecords(joints, drives: drives)
         let graph = PlacementGraph(joints: joints, drives: drives, fittedLinks: liveFittedLinks(in: part))
+        let saved = Dictionary(uniqueKeysWithValues: prior.package.manifest.assemblyJoints.map { ($0.id, $0) })
         var pose = AssemblyPose.empty
         pose.screwDriveDiagnostics = graph.driveDiagnostics
         var unavailableDriveBodies = graph.unavailableDriveBodies
@@ -353,7 +357,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         for drive in drives where graph.driveDiagnostics[drive.id] == nil {
             try Task.checkCancellation()
             do {
-                let solved = try await drive.solve(in: part, using: geometry)
+                let solved = try await drive.solve(in: part, using: geometry, reusing: prior)
                 pose.bodies[solved.shaft.id] = solved.shaft
                 pose.bodies[solved.nut.id] = solved.nut
                 pose.placements[solved.shaft.id] = solved.shaftPose
@@ -390,12 +394,19 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                 let parentPose = pose.placements[relationship.parentID] ?? .identity
                 switch relationship {
                 case .joint(let joint):
-                    let solved = try await joint.solve(in: part, parentPose: parentPose, using: geometry)
+                    if saved[joint.id] == joint, joint.canReuseAnchors(in: part, parentPose: parentPose, reusing: prior) {
+                        let child = joint.child.bodyID
+                        pose.bodies[child] = prior.assembly.bodies[child]
+                        pose.placements[child] = prior.assembly.placements[child]
+                        pose.axisByJoint[joint.id] = prior.assembly.axisByJoint[joint.id]
+                        continue
+                    }
+                    let solved = try await joint.solve(in: part, parentPose: parentPose, using: geometry, reusing: prior)
                     pose.bodies[solved.body.id] = solved.body
                     pose.placements[solved.body.id] = solved.placement
                     pose.axisByJoint[joint.id] = solved.axis
                 case .fitted(let link):
-                    let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry)
+                    let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry, reusing: prior)
                     pose.bodies[solved.body.id] = solved.body
                     pose.placements[solved.body.id] = solved.placement
                 case .drive: break
@@ -449,7 +460,23 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         part.fitFollowLinks.filter { part.active[$0.child.bodyId] != nil }
     }
 
-    private func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService) async throws
+    /// A fully defined joint only reads its two anchor frames and the incoming
+    /// parent pose. Constraints can also depend on authored frames or gear data.
+    private func canReuseAnchors(in part: PartEvaluation, parentPose: AssemblyRigidPose, reusing prior: PartEvaluation) -> Bool {
+        guard !kind.isConstraint, prior.assembly.axisByJoint[id] != nil,
+              prior.assembly.placements[child.bodyID] != nil, prior.assembly.bodies[child.bodyID] != nil,
+              parentPose.exactlyMatches(prior.assembly.placements[parent.bodyID] ?? .identity) else { return false }
+        for endpoint in [parent.bodyID, child.bodyID] {
+            guard let version = part.active[endpoint], prior.active[endpoint] == version,
+                  let current = part.componentBody(version), let saved = prior.componentBody(version),
+                  current.scene.solid === saved.scene.solid, current.scene.mesh.id == saved.scene.mesh.id,
+                  current.rgba == saved.rgba else { return false }
+        }
+        return true
+    }
+
+    private func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService,
+                       reusing previous: PartEvaluation) async throws
         -> (body: EvaluatedBody, placement: AssemblyRigidPose, axis: AssemblyAxis) {
         func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap(part.componentBody) }
         guard let fixed = body(parent.bodyID), let moving = body(child.bodyID) else {
@@ -458,7 +485,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         }
         if kind.isConstraint {
             let result = try await constrainedPose(fixed: fixed, moving: moving, in: part, parentPose: parentPose, using: geometry)
-            return (try await result.placement.placed(moving, using: geometry), result.placement, result.axis)
+            return (try await result.placement.placed(moving, using: geometry, reusing: previous), result.placement, result.axis)
         }
         let parentFrame: SketchFrame, childFrame: SketchFrame
         if let rim = parent.rim {
@@ -482,7 +509,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let rotation = simd_normalize(hinge * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
         let offset = axialOffset(at: position) * axis
         let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
-        return (try await placement.placed(moving, using: geometry), placement, AssemblyAxis(origin: origin, direction: axis))
+        return (try await placement.placed(moving, using: geometry, reusing: previous), placement, AssemblyAxis(origin: origin, direction: axis))
     }
 
     private func anchorFrame(_ anchor: Anchor, on body: EvaluatedBody, role: String, using geometry: GeometryService) async throws -> SketchFrame {
@@ -539,11 +566,18 @@ public struct AssemblyRigidPose: Sendable {
         translation == other.translation && (rotation.vector == other.rotation.vector || rotation.vector == -other.rotation.vector)
     }
 
-    public func placed(_ body: EvaluatedBody, using geometry: GeometryService,
+    public func placed(_ body: EvaluatedBody, using geometry: GeometryService, reusing previous: PartEvaluation? = nil,
                        volumeFailure: String = "The joint could not preserve the moving body's exact solid volume.") async throws -> EvaluatedBody {
         if isIdentity { return body }
-        let solid = try await geometry.transform(body.scene.solid, by: ResolvedFaceMove(rotation: rotation, translation: translation))
-        let scene = try await geometry.scene(for: solid)
+        // A dimension change can retain the same BodyVersion. Only the same
+        // component-space solid at the exact solved pose can keep its mesh.
+        if let previous, let prior = previous.assembly.bodies[body.id],
+           prior.version == body.version, prior.rgba == body.rgba,
+           previous.componentBody(body.version)?.scene.solid === body.scene.solid,
+           let placement = previous.assembly.placements[body.id], exactlyMatches(placement) {
+            return prior
+        }
+        let scene = try await geometry.placedScene(of: body.scene, by: ResolvedFaceMove(rotation: rotation, translation: translation))
         let source = body.scene.properties, result = scene.properties
         guard result.solidCount == source.solidCount, result.volume.isFinite,
               abs(result.volume - source.volume) <= max(1e-6, source.volume * 1e-8) else {
@@ -669,7 +703,8 @@ private struct PlacementGraph {
 }
 
 private extension FittedPartFollowLink {
-    func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService) async throws
+    func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService,
+               reusing previous: PartEvaluation) async throws
         -> (body: EvaluatedBody, placement: AssemblyRigidPose) {
         guard part.versions[source] != nil, let activeSource = part.active[source.bodyId],
               part.versions[activeSource] != nil else {
@@ -688,7 +723,7 @@ private extension FittedPartFollowLink {
         } else {
             parentPose.composed(with: current).composed(with: reference.inverse)
         }
-        let placed = try await placement.placed(body, using: geometry,
+        let placed = try await placement.placed(body, using: geometry, reusing: previous,
                                                 volumeFailure: "Following the source could not preserve the fitted body's exact solid volume.")
         return (placed, placement)
     }

@@ -3292,6 +3292,13 @@ struct Paper {
     }
 }
 
+private extension Dictionary where Key == SketchDimensionField, Value == ParameterFormula {
+    mutating func linkPoint(_ id: CADID, x: SketchDimensionInput, y: SketchDimensionInput) {
+        self[.coordinate(id, 0)] = x.formula
+        self[.coordinate(id, 1)] = y.formula
+    }
+}
+
 extension SceneDocument {
     enum PolygonDirection {
         case preset(SketchDraft.PolygonOrientation), vertexAngle(SketchDimensionInput)
@@ -3309,8 +3316,7 @@ extension SceneDocument {
                 dims = try draft.positionedRegularPolygon(center: center, radius: radius.value, sides: sides, angle: angle.value)
                 if let id = dims.angle { formulas[.scalar(id)] = angle.formula }
             }
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.radius)] = radius.formula
         }
     }
@@ -3321,8 +3327,7 @@ extension SceneDocument {
         editSketchWithFormulas(selectAddedProfile: angle != nil) { draft, formulas in
             let dims = try draft.positionedRectangle(anchor: Point2(anchorX.value, anchorY.value), placement: placement,
                                                      width: width.value, height: height.value, angle: angle?.value)
-            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
-            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas.linkPoint(dims.anchor, x: anchorX, y: anchorY)
             formulas[.scalar(dims.width)] = width.formula
             formulas[.scalar(dims.height)] = height.formula
             if let id = dims.angle { formulas[.scalar(id)] = angle?.formula }
@@ -3337,8 +3342,7 @@ extension SceneDocument {
             let dims = try draft.positionedRoundedRectangle(anchor: Point2(anchorX.value, anchorY.value), placement: placement,
                                                             width: width.value, height: height.value, radius: radius.value,
                                                             angle: angle?.value)
-            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
-            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas.linkPoint(dims.anchor, x: anchorX, y: anchorY)
             formulas[.scalar(dims.width)] = width.formula
             formulas[.scalar(dims.height)] = height.formula
             formulas[.scalar(dims.radius)] = radius.formula
@@ -3360,8 +3364,7 @@ extension SceneDocument {
                 try draft.positionedDogboneRectangle(anchor: anchor, placement: placement, width: width.value,
                                                      height: height.value, radius: radius.value)
             }
-            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
-            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas.linkPoint(dims.anchor, x: anchorX, y: anchorY)
             formulas[.scalar(dims.width)] = width.formula
             formulas[.scalar(dims.height)] = height.formula
             formulas[.scalar(dims.radius)] = radius.formula
@@ -3375,8 +3378,7 @@ extension SceneDocument {
             let dims = try draft.positionedSplinedShaft(center: Point2(centerX.value, centerY.value),
                                                         rootRadius: rootRadius.value, tipRadius: tipRadius.value,
                                                         width: width.value, teeth: teeth, angle: angle?.value)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.rootRadius)] = rootRadius.formula
             formulas[.scalar(dims.tipRadius)] = tipRadius.formula
             formulas[.scalar(dims.width)] = width.formula
@@ -3391,8 +3393,7 @@ extension SceneDocument {
             let radius = try diameter.asRadius()
             let dims = try draft.positionedKeyhole(center: Point2(centerX.value, centerY.value), radius: radius.value,
                                                    width: width.value, centerDistance: centerDistance.value, side: side)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.radius)] = radius.formula
             formulas[.scalar(dims.width)] = width.formula
             formulas[.scalar(dims.centerDistance)] = centerDistance.formula
@@ -3406,8 +3407,7 @@ extension SceneDocument {
             let first = try firstDiameter.asRadius(), second = try secondDiameter.asRadius()
             let dims = try draft.positionedBelt(center: Point2(centerX.value, centerY.value), firstRadius: first.value,
                                                 secondRadius: second.value, centerDistance: centerDistance.value, side: side)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.firstRadius)] = first.formula
             formulas[.scalar(dims.secondRadius)] = second.formula
             formulas[.scalar(dims.centerDistance)] = centerDistance.formula
@@ -3429,8 +3429,7 @@ extension SceneDocument {
                 dims = try draft.positionedKeyway(center: center, radius: radius.value, width: width.value,
                                                   offset: offset.value, side: side)
             }
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.radius)] = radius.formula
             formulas[.scalar(dims.width)] = width.formula
             formulas[.scalar(dims.offset)] = offset.formula
@@ -3444,8 +3443,7 @@ extension SceneDocument {
             let radius = try diameter.asRadius()
             let dims = try draft.positionedShaft(center: Point2(centerX.value, centerY.value), radius: radius.value,
                                                  flatOffset: flatOffset.value, flat: flat, doubleFlat: doubleFlat)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.radius)] = radius.formula
             formulas[.scalar(dims.flatOffset)] = flatOffset.formula
         }
@@ -3456,8 +3454,7 @@ extension SceneDocument {
         editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
             let dims = try draft.positionedArc(center: Point2(centerX.value, centerY.value), radius: radius.value,
                                                startAngle: startAngle.value, sweep: sweep.value)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.radius)] = radius.formula
             formulas[.scalar(dims.startAngle)] = startAngle.formula
             formulas[.scalar(dims.sweep)] = sweep.formula
@@ -3471,12 +3468,20 @@ extension SceneDocument {
             let radius = try width.asRadius()
             let dims = try draft.positionedArcSlot(center: Point2(centerX.value, centerY.value), pathRadius: pathRadius.value,
                                                    radius: radius.value, startAngle: startAngle.value, sweep: sweep.value)
-            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
-            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas.linkPoint(dims.anchor, x: centerX, y: centerY)
             formulas[.scalar(dims.pathRadius)] = pathRadius.formula
             formulas[.scalar(dims.radius)] = radius.formula
             formulas[.scalar(dims.startAngle)] = startAngle.formula
             formulas[.scalar(dims.sweep)] = sweep.formula
+        }
+    }
+}
+
+private extension Set {
+    subscript(includes element: Element) -> Bool {
+        get { contains(element) }
+        set {
+            if newValue { insert(element) } else { remove(element) }
         }
     }
 }
@@ -3522,63 +3527,67 @@ struct SketchInspector: View {
     }
 
     private struct PrecisionInputs {
-        var rectanglePlacement: SketchDraft.RectanglePlacement
-        var rectangleX = "0", rectangleY = "0", width = "60", height = "40"
-        var rectangleAngled = false, rectangleAngle = "30"
-        var diameter = "10", circleX = "10", circleY = "10", positionedDiameter = "6"
+        private let unit: LengthUnit
+        private var edits: [Input: String] = [:]
+        var rectanglePlacement, roundedPlacement, dogbonePlacement: SketchDraft.RectanglePlacement
+        var rectangleAngled = false, roundedAngled = false
         var slotDirection = SlotDirection.horizontal
-        var slotAngle = "45"
-        var slotX: String, slotY: String, slotDistance: String, slotWidth: String
-        var keyholeX = "0", keyholeY = "0", keyholeDiameter: String, keyholeWidth: String, keyholeDistance: String
         var keyholeSide = SketchDraft.ShaftFlat.top
-        var beltX = "0", beltY = "0", beltFirstDiameter: String, beltSecondDiameter: String, beltDistance: String
         var beltSide = SketchDraft.ShaftFlat.right
-        var arcX = "0", arcY = "0", arcRadius: String, arcStart = "30", arcSweep = "270"
-        var arcSlotX = "0", arcSlotY = "0", arcSlotStart = "30", arcSlotSweep = "90"
-        var arcSlotRadius: String, arcSlotWidth: String
-        var shaftX = "0", shaftY = "0", shaftDiameter: String, shaftOffset: String
         var shaftFlat = SketchDraft.ShaftFlat.top, shaftDouble = false
-        var keywayX = "0", keywayY = "0", keywayDiameter: String, keywayWidth: String, keywayOffset: String
         var keywaySide: SketchDraft.ShaftFlat? = .top
-        var keywayAngle = "30"
-        var splinedX = "0", splinedY = "0", splinedRoot: String, splinedTip: String, splinedWidth: String
-        var splinedTeeth = 8, splinedOrientation = SplineOrientation.toothRight, splinedAngle = "15"
+        var splinedTeeth = 8, splinedOrientation = SplineOrientation.toothRight
+        var polygonSides = 6, polygonOrientation = PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
+        var tBoneAxis: SketchDraft.SlotAxis?
+
         var shaftDirection: SketchDraft.ShaftFlat {
             guard shaftDouble else { return shaftFlat }
             return shaftFlat == .top || shaftFlat == .bottom ? .top : .right
         }
-        var polygonSides = 6, polygonOrientation = PolygonOrientation.flatBottom, polygonSize = PolygonSize.inscribed
-        var polygonAngle = "15"
-        var polygonX = "0", polygonY = "0", polygonDiameter: String
-        var roundedPlacement: SketchDraft.RectanglePlacement
-        var roundedAngled = false, roundedAngle = "30"
-        var roundedX = "0", roundedY = "0", roundedWidth: String, roundedHeight: String, roundedRadius: String
-        var dogbonePlacement: SketchDraft.RectanglePlacement
-        var tBoneAxis: SketchDraft.SlotAxis?
-        var dogboneX = "0", dogboneY = "0", dogboneWidth: String, dogboneHeight: String, dogboneCutter: String
 
         init(unit: LengthUnit, defaultPlacement: SketchDraft.RectanglePlacement) {
-            rectanglePlacement = defaultPlacement; roundedPlacement = defaultPlacement
-            slotX = Dimensions.format(10, unit: unit); slotY = Dimensions.format(20, unit: unit)
-            slotDistance = Dimensions.format(25, unit: unit); slotWidth = Dimensions.format(8, unit: unit)
-            keyholeDiameter = Dimensions.format(12, unit: unit); keyholeWidth = Dimensions.format(6, unit: unit)
-            keyholeDistance = Dimensions.format(15, unit: unit)
-            beltFirstDiameter = Dimensions.format(40, unit: unit)
-            beltSecondDiameter = Dimensions.format(24, unit: unit)
-            beltDistance = Dimensions.format(60, unit: unit)
-            arcRadius = Dimensions.format(24, unit: unit)
-            arcSlotRadius = Dimensions.format(24, unit: unit); arcSlotWidth = Dimensions.format(8, unit: unit)
-            shaftDiameter = Dimensions.format(20, unit: unit); shaftOffset = Dimensions.format(7, unit: unit)
-            keywayDiameter = Dimensions.format(20, unit: unit); keywayWidth = Dimensions.format(6, unit: unit)
-            keywayOffset = Dimensions.format(7, unit: unit)
-            splinedRoot = Dimensions.format(12, unit: unit); splinedTip = Dimensions.format(15, unit: unit)
-            splinedWidth = Dimensions.format(4, unit: unit)
-            polygonDiameter = Dimensions.format(24, unit: unit)
-            roundedWidth = Dimensions.format(60, unit: unit); roundedHeight = Dimensions.format(40, unit: unit)
-            roundedRadius = Dimensions.format(6, unit: unit)
+            self.unit = unit
+            rectanglePlacement = defaultPlacement
+            roundedPlacement = defaultPlacement
             dogbonePlacement = defaultPlacement
-            dogboneWidth = Dimensions.format(30, unit: unit); dogboneHeight = Dimensions.format(16, unit: unit)
-            dogboneCutter = Dimensions.format(6, unit: unit)
+        }
+
+        // Only format defaults for fields the inspector actually displays.
+        subscript(field: Input) -> String {
+            get {
+                if let edit = edits[field] { return edit }
+                switch field {
+                case .rectangleX, .rectangleY, .keyholeX, .keyholeY, .beltX, .beltY,
+                     .arcX, .arcY, .arcSlotX, .arcSlotY, .shaftX, .shaftY,
+                     .keywayX, .keywayY, .splinedX, .splinedY, .polygonX, .polygonY,
+                     .roundedX, .roundedY, .dogboneX, .dogboneY:
+                    return "0"
+                case .width: return "60"
+                case .height: return "40"
+                case .rectangleAngle, .arcStart, .arcSlotStart, .keywayAngle, .roundedAngle: return "30"
+                case .centeredDiameter, .centerX, .centerY: return "10"
+                case .positionedDiameter: return "6"
+                case .slotAngle: return "45"
+                case .arcSweep: return "270"
+                case .arcSlotSweep: return "90"
+                case .splinedAngle, .polygonAngle: return "15"
+                case .slotX: return Dimensions.format(10, unit: unit)
+                case .slotY, .shaftDiameter, .keywayDiameter: return Dimensions.format(20, unit: unit)
+                case .slotDistance: return Dimensions.format(25, unit: unit)
+                case .slotWidth, .arcSlotWidth: return Dimensions.format(8, unit: unit)
+                case .keyholeDiameter, .splinedRoot: return Dimensions.format(12, unit: unit)
+                case .keyholeWidth, .keywayWidth, .roundedRadius, .dogboneCutter: return Dimensions.format(6, unit: unit)
+                case .keyholeDistance, .splinedTip: return Dimensions.format(15, unit: unit)
+                case .beltFirstDiameter, .roundedHeight: return Dimensions.format(40, unit: unit)
+                case .beltSecondDiameter, .arcRadius, .arcSlotRadius, .polygonDiameter: return Dimensions.format(24, unit: unit)
+                case .beltDistance, .roundedWidth: return Dimensions.format(60, unit: unit)
+                case .shaftOffset, .keywayOffset: return Dimensions.format(7, unit: unit)
+                case .splinedWidth: return Dimensions.format(4, unit: unit)
+                case .dogboneWidth: return Dimensions.format(30, unit: unit)
+                case .dogboneHeight: return Dimensions.format(16, unit: unit)
+                }
+            }
+            set { edits[field] = newValue }
         }
     }
 
@@ -3587,17 +3596,7 @@ struct SketchInspector: View {
     let session: SketchSession
     let planeOffsetFocus: UUID?
     @State private var inputs: PrecisionInputs
-    @State private var slotInputsExpanded = false
-    @State private var keyholeInputsExpanded = false
-    @State private var beltInputsExpanded = false
-    @State private var arcInputsExpanded = false
-    @State private var arcSlotInputsExpanded = false
-    @State private var shaftInputsExpanded = false
-    @State private var keywayInputsExpanded = false
-    @State private var splinedInputsExpanded = false
-    @State private var polygonInputsExpanded = false
-    @State private var roundedInputsExpanded = false
-    @State private var dogboneInputsExpanded = false
+    @State private var expandedInputs: Set<SketchTools.PrecisionInput> = []
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
@@ -3654,35 +3653,31 @@ struct SketchInspector: View {
                 }
                 .onChange(of: tools.precisionInputRequest) { _, request in
                     guard let request else { return }
+                    if request.input.panel != .dimensionedRectangle { expandedInputs.insert(request.input.panel) }
                     let field: Input
                     switch request.input {
                     case .dimensionedRectangle, .angledRectangle:
                         inputs.rectangleAngled = request.input == .angledRectangle
                         field = inputs.rectangleAngled ? .rectangleAngle : .rectangleX
-                    case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
-                    case .dimensionedKeyhole: keyholeInputsExpanded = true; field = .keyholeX
-                    case .dimensionedBelt: beltInputsExpanded = true; field = .beltX
-                    case .dimensionedArc: arcInputsExpanded = true; field = .arcX
-                    case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
-                    case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
+                    case .dimensionedSlot: field = .slotX
+                    case .dimensionedKeyhole: field = .keyholeX
+                    case .dimensionedBelt: field = .beltX
+                    case .dimensionedArc: field = .arcX
+                    case .dimensionedArcSlot: field = .arcSlotX
+                    case .dimensionedShaft: field = .shaftX
                     case .dimensionedKeyway, .angledKeyway:
-                        keywayInputsExpanded = true
                         if request.input == .angledKeyway { inputs.keywaySide = nil }
                         field = request.input == .angledKeyway ? .keywayAngle : .keywayX
                     case .dimensionedSplinedShaft, .indexedSplinedShaft:
-                        splinedInputsExpanded = true
                         if request.input == .indexedSplinedShaft { inputs.splinedOrientation = .toothAngle }
                         field = request.input == .indexedSplinedShaft ? .splinedAngle : .splinedX
                     case .regularPolygon, .angledPolygon:
-                        polygonInputsExpanded = true
                         if request.input == .angledPolygon { inputs.polygonOrientation = .vertexAngle }
                         field = request.input == .angledPolygon ? .polygonAngle : .polygonX
                     case .roundedRectangle, .angledRoundedRectangle:
-                        roundedInputsExpanded = true
                         inputs.roundedAngled = request.input == .angledRoundedRectangle
                         field = inputs.roundedAngled ? .roundedAngle : .roundedX
                     case .dogbonePocket, .tBonePocket:
-                        dogboneInputsExpanded = true
                         inputs.tBoneAxis = request.input == .tBonePocket ? .horizontal : nil
                         field = .dogboneX
                     }
@@ -3876,11 +3871,11 @@ struct SketchInspector: View {
                 rectangleAnchorPicker("Rectangle", selection: $inputs.rectanglePlacement)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     rectangleAnchorRows("Rectangle", placement: inputs.rectanglePlacement,
-                                        x: $inputs.rectangleX, y: $inputs.rectangleY, xInput: .rectangleX, yInput: .rectangleY)
-                    precisionRow("Width", label: "Rectangle width", value: $inputs.width, input: .width)
-                    precisionRow("Height", label: "Rectangle height", value: $inputs.height, input: .height)
+                                        x: .rectangleX, y: .rectangleY)
+                    precisionRow("Width", label: "Rectangle width", input: .width)
+                    precisionRow("Height", label: "Rectangle height", input: .height)
                     if inputs.rectangleAngled {
-                        rectangleAngleRow("Rectangle", angle: $inputs.rectangleAngle, field: .rectangleAngle)
+                        rectangleAngleRow("Rectangle", field: .rectangleAngle)
                     }
                 }
                 if inputs.rectangleAngled {
@@ -3894,20 +3889,20 @@ struct SketchInspector: View {
             }
             if tools.selection.filter({ session.draft.point($0) != nil }).count == 2 || session.draft.dimensionedRectangleDiagonal != nil {
                 HStack {
-                    numericField("Diameter", value: $inputs.diameter, input: .centeredDiameter).accessibilityLabel("Centered circle diameter")
+                    numericField("Diameter", input: .centeredDiameter).accessibilityLabel("Centered circle diameter")
                     Button("Centered Circle", action: centeredCircle)
                 }.onSubmit(centeredCircle)
                 Text("Uses two selected points or the opposite corners of the first dimensioned rectangle.").font(.caption).foregroundStyle(.secondary)
             }
             DisclosureGroup("Positioned Circle") {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Center X", value: $inputs.circleX, input: .centerX)
-                    precisionRow("Center Y", label: "Center Y", value: $inputs.circleY, input: .centerY)
-                    precisionRow("Diameter", label: "Circle diameter", value: $inputs.positionedDiameter, input: .positionedDiameter)
+                    precisionRow("Center X", label: "Center X", input: .centerX)
+                    precisionRow("Center Y", label: "Center Y", input: .centerY)
+                    precisionRow("Diameter", label: "Circle diameter", input: .positionedDiameter)
                 }
                 Button("Add Positioned Circle", action: positionedCircle)
             }.onSubmit(positionedCircle)
-            DisclosureGroup("Dimensioned Slot", isExpanded: $slotInputsExpanded) {
+            DisclosureGroup("Dimensioned Slot", isExpanded: $expandedInputs[includes: .dimensionedSlot]) {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
                         Text("Direction")
@@ -3916,15 +3911,15 @@ struct SketchInspector: View {
                     if inputs.slotDirection == .atAngle {
                         GridRow {
                             Text("Angle from +X")
-                            numericField("Angle (°)", value: $inputs.slotAngle, input: .slotAngle)
+                            numericField("Angle (°)", input: .slotAngle)
                                 .accessibilityLabel("Slot angle")
                                 .help("Counterclockwise from sketch +X. Accepts angle expressions.")
                         }
                     }
-                    precisionRow("First center X", label: "Slot first center X", value: $inputs.slotX, input: .slotX)
-                    precisionRow("First center Y", label: "Slot first center Y", value: $inputs.slotY, input: .slotY)
-                    precisionRow("Center distance", label: "Slot center distance", value: $inputs.slotDistance, input: .slotDistance)
-                    precisionRow("Width", label: "Slot width", value: $inputs.slotWidth, input: .slotWidth)
+                    precisionRow("First center X", label: "Slot first center X", input: .slotX)
+                    precisionRow("First center Y", label: "Slot first center Y", input: .slotY)
+                    precisionRow("Center distance", label: "Slot center distance", input: .slotDistance)
+                    precisionRow("Width", label: "Slot width", input: .slotWidth)
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
@@ -3941,27 +3936,38 @@ struct SketchInspector: View {
         }
     }
 
-    private var roundedRectangleInputs: some View {
-        DisclosureGroup("Rounded Rectangle", isExpanded: $roundedInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                rectangleDirectionPicker("Rounded rectangle", angled: $inputs.roundedAngled)
-                rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement,
-                                        x: $inputs.roundedX, y: $inputs.roundedY, xInput: .roundedX, yInput: .roundedY)
-                    precisionRow("Overall width", label: "Rounded rectangle width", value: $inputs.roundedWidth, input: .roundedWidth)
-                    precisionRow("Overall height", label: "Rounded rectangle height", value: $inputs.roundedHeight, input: .roundedHeight)
-                    precisionRow("Corner radius", label: "Rounded rectangle radius", value: $inputs.roundedRadius, input: .roundedRadius)
-                    if inputs.roundedAngled {
-                        rectangleAngleRow("Rounded rectangle", angle: $inputs.roundedAngle, field: .roundedAngle)
-                    }
+    private func precisionPanel<Content: View>(_ panel: SketchTools.PrecisionInput, _ title: LocalizedStringKey,
+                                                 action: @escaping () -> Void,
+                                                 @ViewBuilder content: @escaping () -> Content) -> some View {
+        let expanded = $expandedInputs[includes: panel]
+        return DisclosureGroup(title, isExpanded: expanded) {
+            if expanded.wrappedValue {
+                VStack(alignment: .leading, spacing: 7) {
+                    content()
                 }
-                if roundedInputsExpanded, inputs.roundedAngled {
-                    rectangleAnglePreview(placement: inputs.roundedPlacement, dimensions: Result { try roundedRectangleGeometry() })
-                }
-                Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
             }
-        }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
+        }.id(panel).onSubmit(action)
+    }
+
+    private var roundedRectangleInputs: some View {
+        precisionPanel(.roundedRectangle, "Rounded Rectangle", action: positionedRoundedRectangle) {
+            rectangleDirectionPicker("Rounded rectangle", angled: $inputs.roundedAngled)
+            rectangleAnchorPicker("Rounded rectangle", selection: $inputs.roundedPlacement)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                rectangleAnchorRows("Rounded rectangle", placement: inputs.roundedPlacement,
+                                    x: .roundedX, y: .roundedY)
+                precisionRow("Overall width", label: "Rounded rectangle width", input: .roundedWidth)
+                precisionRow("Overall height", label: "Rounded rectangle height", input: .roundedHeight)
+                precisionRow("Corner radius", label: "Rounded rectangle radius", input: .roundedRadius)
+                if inputs.roundedAngled {
+                    rectangleAngleRow("Rounded rectangle", field: .roundedAngle)
+                }
+            }
+            if inputs.roundedAngled {
+                rectangleAnglePreview(placement: inputs.roundedPlacement, dimensions: Result { try roundedRectangleGeometry() })
+            }
+            Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     private var pocketReliefPicker: some View {
@@ -3974,29 +3980,27 @@ struct SketchInspector: View {
 
     private var dogboneInputs: some View {
         let name = inputs.tBoneAxis == nil ? "Dogbone" : "T-Bone"
-        return DisclosureGroup("Dogbone & T-Bone Pockets", isExpanded: $dogboneInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                ViewThatFits(in: .horizontal) {
-                    pocketReliefPicker.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    pocketReliefPicker.pickerStyle(.menu)
-                }
-                .help("Dogbone cuts diagonally at each corner. T-bone X extends left and right, and T-bone Y extends up and down.")
-                .onChange(of: inputs.tBoneAxis) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
-                rectangleAnchorPicker("\(name) pocket", selection: $inputs.dogbonePlacement)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    rectangleAnchorRows("\(name) pocket", placement: inputs.dogbonePlacement,
-                                        x: $inputs.dogboneX, y: $inputs.dogboneY, xInput: .dogboneX, yInput: .dogboneY)
-                    precisionRow("Nominal width", label: "\(name) pocket width", value: $inputs.dogboneWidth, input: .dogboneWidth)
-                    precisionRow("Nominal height", label: "\(name) pocket height", value: $inputs.dogboneHeight, input: .dogboneHeight)
-                    precisionRow("Cutter diameter", label: "\(name) cutter diameter", value: $inputs.dogboneCutter, input: .dogboneCutter)
-                        .help("Sets the radius of each corner relief to half the cutter diameter.")
-                }
-                .onChange(of: inputs.dogboneWidth) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
-                .onChange(of: inputs.dogboneHeight) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
-                if dogboneInputsExpanded { dogbonePreview }
-                Button("Add \(name) Pocket", action: positionedDogbonePocket).disabled(document.isSolvingSketchDraft)
+        return precisionPanel(.dogbonePocket, "Dogbone & T-Bone Pockets", action: positionedDogbonePocket) {
+            ViewThatFits(in: .horizontal) {
+                pocketReliefPicker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                pocketReliefPicker.pickerStyle(.menu)
             }
-        }.id(SketchTools.PrecisionInput.dogbonePocket).onSubmit(positionedDogbonePocket)
+            .help("Dogbone cuts diagonally at each corner. T-bone X extends left and right, and T-bone Y extends up and down.")
+            .onChange(of: inputs.tBoneAxis) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+            rectangleAnchorPicker("\(name) pocket", selection: $inputs.dogbonePlacement)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                rectangleAnchorRows("\(name) pocket", placement: inputs.dogbonePlacement,
+                                    x: .dogboneX, y: .dogboneY)
+                precisionRow("Nominal width", label: "\(name) pocket width", input: .dogboneWidth)
+                precisionRow("Nominal height", label: "\(name) pocket height", input: .dogboneHeight)
+                precisionRow("Cutter diameter", label: "\(name) cutter diameter", input: .dogboneCutter)
+                    .help("Sets the radius of each corner relief to half the cutter diameter.")
+            }
+            .onChange(of: inputs[.dogboneWidth]) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+            .onChange(of: inputs[.dogboneHeight]) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+            dogbonePreview
+            Button("Add \(name) Pocket", action: positionedDogbonePocket).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var dogbonePreview: some View {
@@ -4033,11 +4037,7 @@ struct SketchInspector: View {
             }
             Text("The arcs extend \(document.unit.formatEditableLength(max(relief.x, relief.y))) past the nominal rectangle on \(sides). Finish the sketch and use Extrude → Cut.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        case .failure(let error):
-            if inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error)
         }
     }
 
@@ -4076,37 +4076,35 @@ struct SketchInspector: View {
     }
 
     private var shaftInputs: some View {
-        DisclosureGroup("Dimensioned D Shaft", isExpanded: $shaftInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Profile", selection: $inputs.shaftDouble) {
-                    Text("One Flat").tag(false)
-                    Text("Two Flats").tag(true)
+        precisionPanel(.dimensionedShaft, "Dimensioned D Shaft", action: positionedShaft) {
+            Picker("Profile", selection: $inputs.shaftDouble) {
+                Text("One Flat").tag(false)
+                Text("Two Flats").tag(true)
+            }.pickerStyle(.segmented)
+            if inputs.shaftDouble {
+                Picker("Flats", selection: Binding(get: { inputs.shaftDirection }, set: { inputs.shaftFlat = $0 })) {
+                    Text("Horizontal").tag(SketchDraft.ShaftFlat.top)
+                    Text("Vertical").tag(SketchDraft.ShaftFlat.right)
                 }.pickerStyle(.segmented)
-                if inputs.shaftDouble {
-                    Picker("Flats", selection: Binding(get: { inputs.shaftDirection }, set: { inputs.shaftFlat = $0 })) {
-                        Text("Horizontal").tag(SketchDraft.ShaftFlat.top)
-                        Text("Vertical").tag(SketchDraft.ShaftFlat.right)
-                    }.pickerStyle(.segmented)
-                } else {
-                    Picker("Flat on", selection: $inputs.shaftFlat) {
-                        ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { flat in
-                            Text(flat.rawValue.capitalized).tag(flat)
-                        }
+            } else {
+                Picker("Flat on", selection: $inputs.shaftFlat) {
+                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { flat in
+                        Text(flat.rawValue.capitalized).tag(flat)
                     }
                 }
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Shaft center X", value: $inputs.shaftX, input: .shaftX)
-                    precisionRow("Center Y", label: "Shaft center Y", value: $inputs.shaftY, input: .shaftY)
-                    precisionRow("Diameter", label: "Shaft diameter", value: $inputs.shaftDiameter, input: .shaftDiameter)
-                    precisionRow("Center to flat", label: "Distance from shaft center to flat", value: $inputs.shaftOffset, input: .shaftOffset)
-                }
-                if shaftInputsExpanded { shaftPreview.frame(height: 84) }
-                Text(inputs.shaftDouble ? "Both flats sit the same distance from the center." : "Measure from the shaft center perpendicular to the flat.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(inputs.shaftDouble ? "Add Double-D Shaft" : "Add D Shaft", action: positionedShaft)
-                    .disabled(document.isSolvingSketchDraft)
             }
-        }.id(SketchTools.PrecisionInput.dimensionedShaft).onSubmit(positionedShaft)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Shaft center X", input: .shaftX)
+                precisionRow("Center Y", label: "Shaft center Y", input: .shaftY)
+                precisionRow("Diameter", label: "Shaft diameter", input: .shaftDiameter)
+                precisionRow("Center to flat", label: "Distance from shaft center to flat", input: .shaftOffset)
+            }
+            shaftPreview.frame(height: 84)
+            Text(inputs.shaftDouble ? "Both flats sit the same distance from the center." : "Measure from the shaft center perpendicular to the flat.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(inputs.shaftDouble ? "Add Double-D Shaft" : "Add D Shaft", action: positionedShaft)
+                .disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var shaftPreview: some View {
@@ -4174,25 +4172,23 @@ struct SketchInspector: View {
     }
 
     private var keyholeInputs: some View {
-        DisclosureGroup("Dimensioned Keyhole", isExpanded: $keyholeInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Slot toward", selection: $inputs.keyholeSide) {
-                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                        Text(side.rawValue.capitalized).tag(side)
-                    }
-                }.help("Direction from the head opening to the round end of the slot.")
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Head center X", label: "Keyhole head center X", value: $inputs.keyholeX, input: .keyholeX)
-                    precisionRow("Head center Y", label: "Keyhole head center Y", value: $inputs.keyholeY, input: .keyholeY)
-                    precisionRow("Head diameter", label: "Keyhole head diameter", value: $inputs.keyholeDiameter, input: .keyholeDiameter)
-                    precisionRow("Neck width", label: "Keyhole neck width", value: $inputs.keyholeWidth, input: .keyholeWidth)
-                    precisionRow("Center distance", label: "Keyhole center distance", value: $inputs.keyholeDistance, input: .keyholeDistance)
+        precisionPanel(.dimensionedKeyhole, "Dimensioned Keyhole", action: positionedKeyhole) {
+            Picker("Slot toward", selection: $inputs.keyholeSide) {
+                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                    Text(side.rawValue.capitalized).tag(side)
                 }
-                if keyholeInputsExpanded { keyholePreview }
-                Button("Add Dimensioned Keyhole", action: positionedKeyhole).disabled(document.isSolvingSketchDraft)
+            }.help("Direction from the head opening to the round end of the slot.")
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Head center X", label: "Keyhole head center X", input: .keyholeX)
+                precisionRow("Head center Y", label: "Keyhole head center Y", input: .keyholeY)
+                precisionRow("Head diameter", label: "Keyhole head diameter", input: .keyholeDiameter)
+                precisionRow("Neck width", label: "Keyhole neck width", input: .keyholeWidth)
+                precisionRow("Center distance", label: "Keyhole center distance", input: .keyholeDistance)
             }
-        }.id(SketchTools.PrecisionInput.dimensionedKeyhole).onSubmit(positionedKeyhole)
-        .onChange(of: inputs.keyholeDiameter) { _, _ in
+            keyholePreview
+            Button("Add Dimensioned Keyhole", action: positionedKeyhole).disabled(document.isSolvingSketchDraft)
+        }
+        .onChange(of: inputs[.keyholeDiameter]) { _, _ in
             if inputIssue?.field == .keyholeWidth || inputIssue?.field == .keyholeDistance { inputIssue = nil }
         }
     }
@@ -4214,34 +4210,28 @@ struct SketchInspector: View {
             }
             Text("Size the opening for the screw head and the neck for the shank. Center distance runs from the head center to the center of the round end.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        case .failure(let error):
-            if inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error)
         }
     }
 
     private var beltInputs: some View {
-        DisclosureGroup("Dimensioned Belt Path", isExpanded: $beltInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Pulley 2 toward", selection: $inputs.beltSide) {
-                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                        Text(side.rawValue.capitalized).tag(side)
-                    }
-                }.help("Direction from the first pulley center to the second.")
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("First center X", label: "First pulley center X", value: $inputs.beltX, input: .beltX)
-                    precisionRow("First center Y", label: "First pulley center Y", value: $inputs.beltY, input: .beltY)
-                    precisionRow("Diameter 1", label: "First pulley diameter", value: $inputs.beltFirstDiameter, input: .beltFirstDiameter)
-                    precisionRow("Diameter 2", label: "Second pulley diameter", value: $inputs.beltSecondDiameter, input: .beltSecondDiameter)
-                    precisionRow("Center distance", label: "Pulley center distance", value: $inputs.beltDistance, input: .beltDistance)
+        precisionPanel(.dimensionedBelt, "Dimensioned Belt Path", action: positionedBelt) {
+            Picker("Pulley 2 toward", selection: $inputs.beltSide) {
+                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                    Text(side.rawValue.capitalized).tag(side)
                 }
-                if beltInputsExpanded { beltPreview }
-                Button("Add Dimensioned Belt Path", action: positionedBelt).disabled(document.isSolvingSketchDraft)
+            }.help("Direction from the first pulley center to the second.")
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("First center X", label: "First pulley center X", input: .beltX)
+                precisionRow("First center Y", label: "First pulley center Y", input: .beltY)
+                precisionRow("Diameter 1", label: "First pulley diameter", input: .beltFirstDiameter)
+                precisionRow("Diameter 2", label: "Second pulley diameter", input: .beltSecondDiameter)
+                precisionRow("Center distance", label: "Pulley center distance", input: .beltDistance)
             }
-        }.id(SketchTools.PrecisionInput.dimensionedBelt).onSubmit(positionedBelt)
-        .onChange(of: [inputs.beltFirstDiameter, inputs.beltSecondDiameter]) { _, _ in
+            beltPreview
+            Button("Add Dimensioned Belt Path", action: positionedBelt).disabled(document.isSolvingSketchDraft)
+        }
+        .onChange(of: [inputs[.beltFirstDiameter], inputs[.beltSecondDiameter]]) { _, _ in
             if inputIssue?.field == .beltDistance { inputIssue = nil }
         }
     }
@@ -4257,11 +4247,7 @@ struct SketchInspector: View {
                 .font(.callout.weight(.medium)).monospacedDigit()
             Text("The closed path follows the pulley surfaces. To add belt stock, finish the sketch and use Extrude with Thin Wall set to Outside.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        case .failure(let error):
-            if inputIssue == nil || inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error, includeGeneralErrors: true)
         }
     }
 
@@ -4308,31 +4294,29 @@ struct SketchInspector: View {
     }
 
     private var keywayInputs: some View {
-        DisclosureGroup("Dimensioned Keyway", isExpanded: $keywayInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Keyway on", selection: $inputs.keywaySide) {
-                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                        Text(side.rawValue.capitalized).tag(Optional(side))
-                    }
-                    Text("At Angle").tag(nil as SketchDraft.ShaftFlat?)
-                }.onChange(of: inputs.keywaySide) { _, _ in
-                    if inputIssue?.field == .keywayAngle { inputIssue = nil }
+        precisionPanel(.dimensionedKeyway, "Dimensioned Keyway", action: positionedKeyway) {
+            Picker("Keyway on", selection: $inputs.keywaySide) {
+                ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                    Text(side.rawValue.capitalized).tag(Optional(side))
                 }
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Keyway center X", value: $inputs.keywayX, input: .keywayX)
-                    precisionRow("Center Y", label: "Keyway center Y", value: $inputs.keywayY, input: .keywayY)
-                    precisionRow("Diameter", label: "Shaft or bore diameter", value: $inputs.keywayDiameter, input: .keywayDiameter)
-                    precisionRow("Key width", label: "Keyway width", value: $inputs.keywayWidth, input: .keywayWidth)
-                    precisionRow("Center to floor", label: "Keyway center to floor", value: $inputs.keywayOffset, input: .keywayOffset)
-                    if inputs.keywaySide == nil {
-                        precisionRow("Key angle (°)", label: "Keyway angle", value: $inputs.keywayAngle, input: .keywayAngle)
-                            .help("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
-                    }
-                }
-                if keywayInputsExpanded { keywayPreview }
-                Button("Add Dimensioned Keyway", action: positionedKeyway).disabled(document.isSolvingSketchDraft)
+                Text("At Angle").tag(nil as SketchDraft.ShaftFlat?)
+            }.onChange(of: inputs.keywaySide) { _, _ in
+                if inputIssue?.field == .keywayAngle { inputIssue = nil }
             }
-        }.id(SketchTools.PrecisionInput.dimensionedKeyway).onSubmit(positionedKeyway)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Keyway center X", input: .keywayX)
+                precisionRow("Center Y", label: "Keyway center Y", input: .keywayY)
+                precisionRow("Diameter", label: "Shaft or bore diameter", input: .keywayDiameter)
+                precisionRow("Key width", label: "Keyway width", input: .keywayWidth)
+                precisionRow("Center to floor", label: "Keyway center to floor", input: .keywayOffset)
+                if inputs.keywaySide == nil {
+                    precisionRow("Key angle (°)", label: "Keyway angle", input: .keywayAngle)
+                        .help("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
+                }
+            }
+            keywayPreview
+            Button("Add Dimensioned Keyway", action: positionedKeyway).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var keywayPreview: some View {
@@ -4364,11 +4348,7 @@ struct SketchInspector: View {
                          : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
                 }
             }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        case .failure(let error):
-            if inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error)
         }
     }
 
@@ -4426,37 +4406,35 @@ struct SketchInspector: View {
     }
 
     private var splinedShaftInputs: some View {
-        DisclosureGroup("Dimensioned Splined Shaft", isExpanded: $splinedInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Teeth", selection: $inputs.splinedTeeth) {
-                    ForEach(SketchDraft.splinedShaftTeethRange, id: \.self) { Text(String($0)).tag($0) }
-                }.onChange(of: inputs.splinedTeeth) { _, _ in
-                    if inputIssue?.field == .splinedWidth || inputIssue?.field == .splinedRoot { inputIssue = nil }
-                }
-                enumPicker("Orientation", selection: $inputs.splinedOrientation)
-                    .onChange(of: inputs.splinedOrientation) { _, _ in
-                        if inputIssue?.field == .splinedAngle { inputIssue = nil }
-                    }
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Splined shaft center X", value: $inputs.splinedX, input: .splinedX)
-                    precisionRow("Center Y", label: "Splined shaft center Y", value: $inputs.splinedY, input: .splinedY)
-                    precisionRow("Root radius", label: "Spline root radius", value: $inputs.splinedRoot, input: .splinedRoot)
-                    precisionRow("Tip radius", label: "Spline tip radius", value: $inputs.splinedTip, input: .splinedTip)
-                    precisionRow("Tooth width", label: "Spline tooth width", value: $inputs.splinedWidth, input: .splinedWidth)
-                        .help("Distance between the two parallel sides of each tooth.")
-                    if inputs.splinedOrientation == .toothAngle {
-                        precisionRow("Tooth angle (°)", label: "Spline first tooth angle", value: $inputs.splinedAngle, input: .splinedAngle)
-                            .help("Measure counterclockwise from +X to the first tooth centerline. Choose Tooth Right for 0°.")
-                    }
-                }.onChange(of: inputs.splinedRoot) { _, _ in
-                    if inputIssue?.field == .splinedTip || inputIssue?.field == .splinedWidth { inputIssue = nil }
-                }
-                if splinedInputsExpanded { splinedShaftPreview }
-                Text("Tooth count is fixed at creation. Extrude for a shaft or cut through a hub for a matching bore.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Add Splined Shaft", action: positionedSplinedShaft).disabled(document.isSolvingSketchDraft)
+        precisionPanel(.dimensionedSplinedShaft, "Dimensioned Splined Shaft", action: positionedSplinedShaft) {
+            Picker("Teeth", selection: $inputs.splinedTeeth) {
+                ForEach(SketchDraft.splinedShaftTeethRange, id: \.self) { Text(String($0)).tag($0) }
+            }.onChange(of: inputs.splinedTeeth) { _, _ in
+                if inputIssue?.field == .splinedWidth || inputIssue?.field == .splinedRoot { inputIssue = nil }
             }
-        }.id(SketchTools.PrecisionInput.dimensionedSplinedShaft).onSubmit(positionedSplinedShaft)
+            enumPicker("Orientation", selection: $inputs.splinedOrientation)
+                .onChange(of: inputs.splinedOrientation) { _, _ in
+                    if inputIssue?.field == .splinedAngle { inputIssue = nil }
+                }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Splined shaft center X", input: .splinedX)
+                precisionRow("Center Y", label: "Splined shaft center Y", input: .splinedY)
+                precisionRow("Root radius", label: "Spline root radius", input: .splinedRoot)
+                precisionRow("Tip radius", label: "Spline tip radius", input: .splinedTip)
+                precisionRow("Tooth width", label: "Spline tooth width", input: .splinedWidth)
+                    .help("Distance between the two parallel sides of each tooth.")
+                if inputs.splinedOrientation == .toothAngle {
+                    precisionRow("Tooth angle (°)", label: "Spline first tooth angle", input: .splinedAngle)
+                        .help("Measure counterclockwise from +X to the first tooth centerline. Choose Tooth Right for 0°.")
+                }
+            }.onChange(of: inputs[.splinedRoot]) { _, _ in
+                if inputIssue?.field == .splinedTip || inputIssue?.field == .splinedWidth { inputIssue = nil }
+            }
+            splinedShaftPreview
+            Text("Tooth count is fixed at creation. Extrude for a shaft or cut through a hub for a matching bore.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Add Splined Shaft", action: positionedSplinedShaft).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var splinedShaftPreview: some View {
@@ -4481,11 +4459,7 @@ struct SketchInspector: View {
                 Text("The highlighted tooth turns counterclockwise from +X. Choose Tooth Right for 0°.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        case .failure(let error):
-            if inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error)
         }
     }
 
@@ -4538,22 +4512,20 @@ struct SketchInspector: View {
     }
 
     private var arcInputs: some View {
-        DisclosureGroup("Dimensioned Arc", isExpanded: $arcInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Arc center X", value: $inputs.arcX, input: .arcX)
-                    precisionRow("Center Y", label: "Arc center Y", value: $inputs.arcY, input: .arcY)
-                    precisionRow("Radius", label: "Arc radius", value: $inputs.arcRadius, input: .arcRadius)
-                    precisionRow("Start angle (°)", label: "Arc start angle", value: $inputs.arcStart, input: .arcStart)
-                    precisionRow("Sweep (°)", label: "Arc sweep", value: $inputs.arcSweep, input: .arcSweep)
-                }
-                if arcInputsExpanded { arcPreview.frame(height: 84) }
-                Text("Measure from +X and sweep counterclockwise. Enter angles greater than 0° and less than 360°. Use 330° for −30°.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Add Dimensioned Arc", action: positionedArc).disabled(document.isSolvingSketchDraft)
-                    .help("Add an editable center, radius and two angles. The arc can guide a Sweep or Path Pattern.")
+        precisionPanel(.dimensionedArc, "Dimensioned Arc", action: positionedArc) {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Arc center X", input: .arcX)
+                precisionRow("Center Y", label: "Arc center Y", input: .arcY)
+                precisionRow("Radius", label: "Arc radius", input: .arcRadius)
+                precisionRow("Start angle (°)", label: "Arc start angle", input: .arcStart)
+                precisionRow("Sweep (°)", label: "Arc sweep", input: .arcSweep)
             }
-        }.id(SketchTools.PrecisionInput.dimensionedArc).onSubmit(positionedArc)
+            arcPreview.frame(height: 84)
+            Text("Measure from +X and sweep counterclockwise. Enter angles greater than 0° and less than 360°. Use 330° for −30°.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Add Dimensioned Arc", action: positionedArc).disabled(document.isSolvingSketchDraft)
+                .help("Add an editable center, radius and two angles. The arc can guide a Sweep or Path Pattern.")
+        }
     }
 
     @ViewBuilder private var arcPreview: some View {
@@ -4609,24 +4581,20 @@ struct SketchInspector: View {
     }
 
     private var arcSlotInputs: some View {
-        DisclosureGroup("Dimensioned Arc Slot", isExpanded: $arcSlotInputsExpanded) {
-            VStack(alignment: .leading, spacing: 7) {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Arc slot center X", value: $inputs.arcSlotX, input: .arcSlotX)
-                    precisionRow("Center Y", label: "Arc slot center Y", value: $inputs.arcSlotY, input: .arcSlotY)
-                    precisionRow("Path radius", label: "Arc slot path radius", value: $inputs.arcSlotRadius, input: .arcSlotRadius)
-                    precisionRow("Width", label: "Arc slot width", value: $inputs.arcSlotWidth, input: .arcSlotWidth)
-                    precisionRow("Start angle (°)", label: "Arc slot start angle", value: $inputs.arcSlotStart, input: .arcSlotStart)
-                    precisionRow("Sweep (°)", label: "Arc slot sweep", value: $inputs.arcSlotSweep, input: .arcSlotSweep)
-                }
-                if arcSlotInputsExpanded {
-                    arcSlotPreview.frame(height: 84)
-                }
-                Text("Start from +X and sweep counterclockwise. Both angles must be between 0° and 360°, excluding the endpoints. Use 330° for −30°.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Add Dimensioned Arc Slot", action: positionedArcSlot).disabled(document.isSolvingSketchDraft)
+        precisionPanel(.dimensionedArcSlot, "Dimensioned Arc Slot", action: positionedArcSlot) {
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Arc slot center X", input: .arcSlotX)
+                precisionRow("Center Y", label: "Arc slot center Y", input: .arcSlotY)
+                precisionRow("Path radius", label: "Arc slot path radius", input: .arcSlotRadius)
+                precisionRow("Width", label: "Arc slot width", input: .arcSlotWidth)
+                precisionRow("Start angle (°)", label: "Arc slot start angle", input: .arcSlotStart)
+                precisionRow("Sweep (°)", label: "Arc slot sweep", input: .arcSlotSweep)
             }
-        }.id(SketchTools.PrecisionInput.dimensionedArcSlot).onSubmit(positionedArcSlot)
+            arcSlotPreview.frame(height: 84)
+            Text("Start from +X and sweep counterclockwise. Both angles must be between 0° and 360°, excluding the endpoints. Use 330° for −30°.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Add Dimensioned Arc Slot", action: positionedArcSlot).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var arcSlotPreview: some View {
@@ -4648,31 +4616,29 @@ struct SketchInspector: View {
     }
 
     private var polygonInputs: some View {
-        DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
+        precisionPanel(.regularPolygon, "Regular Polygon", action: positionedRegularPolygon) {
             let acrossFlats = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2)
             let diameterLabel = acrossFlats ? "Across flats" : "Diameter"
-            VStack(alignment: .leading, spacing: 7) {
-                Picker("Sides", selection: $inputs.polygonSides) {
-                    ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
-                }
-                enumPicker("Orientation", selection: $inputs.polygonOrientation)
-                    .onChange(of: inputs.polygonOrientation) { _, _ in
-                        if inputIssue?.field == .polygonAngle { inputIssue = nil }
-                    }
-                enumPicker("Size by", selection: $inputs.polygonSize)
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                    precisionRow("Center X", label: "Polygon center X", value: $inputs.polygonX, input: .polygonX)
-                    precisionRow("Center Y", label: "Polygon center Y", value: $inputs.polygonY, input: .polygonY)
-                    precisionRow(diameterLabel, label: "Polygon \(diameterLabel.lowercased())", value: $inputs.polygonDiameter, input: .polygonDiameter)
-                    if inputs.polygonOrientation == .vertexAngle {
-                        precisionRow("Vertex angle (°)", label: "Polygon first vertex angle", value: $inputs.polygonAngle, input: .polygonAngle)
-                            .help("Measure counterclockwise from +X. Choose Vertex Right for 0°.")
-                    }
-                }
-                if polygonInputsExpanded && inputs.polygonOrientation == .vertexAngle { polygonAnglePreview }
-                Button("Add Regular Polygon", action: positionedRegularPolygon).disabled(document.isSolvingSketchDraft)
+            Picker("Sides", selection: $inputs.polygonSides) {
+                ForEach(SketchDraft.polygonSideRange, id: \.self) { Text(String($0)).tag($0) }
             }
-        }.id(SketchTools.PrecisionInput.regularPolygon).onSubmit(positionedRegularPolygon)
+            enumPicker("Orientation", selection: $inputs.polygonOrientation)
+                .onChange(of: inputs.polygonOrientation) { _, _ in
+                    if inputIssue?.field == .polygonAngle { inputIssue = nil }
+                }
+            enumPicker("Size by", selection: $inputs.polygonSize)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                precisionRow("Center X", label: "Polygon center X", input: .polygonX)
+                precisionRow("Center Y", label: "Polygon center Y", input: .polygonY)
+                precisionRow(diameterLabel, label: "Polygon \(diameterLabel.lowercased())", input: .polygonDiameter)
+                if inputs.polygonOrientation == .vertexAngle {
+                    precisionRow("Vertex angle (°)", label: "Polygon first vertex angle", input: .polygonAngle)
+                        .help("Measure counterclockwise from +X. Choose Vertex Right for 0°.")
+                }
+            }
+            if inputs.polygonOrientation == .vertexAngle { polygonAnglePreview }
+            Button("Add Regular Polygon", action: positionedRegularPolygon).disabled(document.isSolvingSketchDraft)
+        }
     }
 
     @ViewBuilder private var polygonAnglePreview: some View {
@@ -4693,11 +4659,7 @@ struct SketchInspector: View {
                 Text("The highlighted vertex turns counterclockwise from +X. Choose Vertex Right for 0°.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        case .failure(let error):
-            if inputIssue == nil || inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error, includeGeneralErrors: true)
         }
     }
 
@@ -4739,8 +4701,8 @@ struct SketchInspector: View {
             .onChange(of: angled.wrappedValue) { _, _ in inputIssue = nil }
     }
 
-    private func rectangleAngleRow(_ name: String, angle: Binding<String>, field: Input) -> some View {
-        precisionRow("Width angle (°)", label: "\(name) width angle", value: angle, input: field)
+    private func rectangleAngleRow(_ name: String, field: Input) -> some View {
+        precisionRow("Width angle (°)", label: "\(name) width angle", input: field)
             .help("Turn the width counterclockwise from +X. Use Axis Aligned for 0° or enter 330° for −30°.")
     }
 
@@ -4773,11 +4735,7 @@ struct SketchInspector: View {
                      : "Width turns counterclockwise from +X about the original lower-left corner.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        case .failure(let error):
-            if inputIssue?.field != (error as? InputIssue)?.field {
-                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        case .failure(let error): previewError(error)
         }
     }
 
@@ -4823,14 +4781,14 @@ struct SketchInspector: View {
     }
 
     @ViewBuilder private func rectangleAnchorRows(_ name: String, placement: SketchDraft.RectanglePlacement,
-                                                  x: Binding<String>, y: Binding<String>, xInput: Input, yInput: Input) -> some View {
+                                                  x: Input, y: Input) -> some View {
         let prefix = placement == .center ? "Center" : "Lower-left"
-        precisionRow("\(prefix) X", label: "\(name) \(prefix.lowercased()) X", value: x, input: xInput)
-        precisionRow("\(prefix) Y", label: "\(name) \(prefix.lowercased()) Y", value: y, input: yInput)
+        precisionRow("\(prefix) X", label: "\(name) \(prefix.lowercased()) X", input: x)
+        precisionRow("\(prefix) Y", label: "\(name) \(prefix.lowercased()) Y", input: y)
     }
 
-    private func precisionRow(_ title: String, label: String, value: Binding<String>, input: Input) -> some View {
-        GridRow { Text(title); numericField(label, value: value, input: input).labelsHidden() }
+    private func precisionRow(_ title: String, label: String, input: Input) -> some View {
+        GridRow { Text(title); numericField(label, input: input).labelsHidden() }
     }
 
     @ViewBuilder private var drivingDimensions: some View {
@@ -5145,9 +5103,7 @@ struct SketchInspector: View {
     private func curveEntityRow(_ title: String, entity: SketchEntity, index: Int, projected: Bool,
                                 linked: Bool, hasLinkedCopies: Bool) -> some View {
         let reference = entity.wholeReference
-        let expanded = Binding(get: { expandedPoints.contains(entity.id) }, set: {
-            if $0 { expandedPoints.insert(entity.id) } else { expandedPoints.remove(entity.id) }
-        })
+        let expanded = $expandedPoints[includes: entity.id]
         return DisclosureGroup(isExpanded: expanded) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(entity.pointHandles, id: \.reference) { handle in
@@ -5223,8 +5179,7 @@ struct SketchInspector: View {
                 throw SketchError.invalid("The point changed. Reopen its coordinates.")
             }
             draft.constraints.append(constraint)
-            formulas[.coordinate(constraint.id, 0)] = x.formula
-            formulas[.coordinate(constraint.id, 1)] = y.formula
+            formulas.linkPoint(constraint.id, x: x, y: y)
         }
     }
 
@@ -5334,19 +5289,26 @@ struct SketchInspector: View {
     }
 
     private func rectangleGeometry() throws -> RectangleGeometry {
-        let width = try length(inputs.width, field: .width, label: "width", range: SketchConstraint.linearDimensionRange)
-        let height = try length(inputs.height, field: .height, label: "height", range: SketchConstraint.linearDimensionRange)
-        let angle = inputs.rectangleAngled ? try precisionAngle(inputs.rectangleAngle, field: .rectangleAngle) : nil
+        let width = try length(.width, label: "width", range: SketchConstraint.linearDimensionRange)
+        let height = try length(.height, label: "height", range: SketchConstraint.linearDimensionRange)
+        let angle = inputs.rectangleAngled ? try precisionAngle(.rectangleAngle) : nil
         return RectangleGeometry(width: width, height: height, angle: angle)
     }
 
-    private func positionedRectangle() {
+    private func position(_ xField: Input, _ yField: Input, label: String = "center",
+                          perform: (SketchDimensionInput, SketchDimensionInput) throws -> Void) {
         guard !document.isSolvingSketchDraft else { return }
         attempt {
-            let placement = inputs.rectanglePlacement, prefix = placement == .center ? "center" : "lower-left"
             let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.rectangleX, field: .rectangleX, label: "\(prefix) X", range: -limit...limit)
-            let y = try length(inputs.rectangleY, field: .rectangleY, label: "\(prefix) Y", range: -limit...limit)
+            let x = try length(xField, label: "\(label) X", range: -limit...limit)
+            let y = try length(yField, label: "\(label) Y", range: -limit...limit)
+            try perform(x, y)
+        }
+    }
+
+    private func positionedRectangle() {
+        let placement = inputs.rectanglePlacement
+        position(.rectangleX, .rectangleY, label: placement == .center ? "center" : "lower-left") { x, y in
             let size = try rectangleGeometry()
             document.addDimensionedRectangle(anchorX: x, anchorY: y, placement: placement, width: size.width,
                                              height: size.height, angle: size.angle)
@@ -5354,23 +5316,19 @@ struct SketchInspector: View {
     }
 
     private func roundedRectangleGeometry() throws -> RectangleGeometry {
-        let width = try length(inputs.roundedWidth, field: .roundedWidth, label: "width", range: SketchConstraint.linearDimensionRange)
-        let height = try length(inputs.roundedHeight, field: .roundedHeight, label: "height", range: SketchConstraint.linearDimensionRange)
-        let radius = try length(inputs.roundedRadius, field: .roundedRadius, label: "corner radius", range: Curve.supportedRadiusRange)
+        let width = try length(.roundedWidth, label: "width", range: SketchConstraint.linearDimensionRange)
+        let height = try length(.roundedHeight, label: "height", range: SketchConstraint.linearDimensionRange)
+        let radius = try length(.roundedRadius, label: "corner radius", range: Curve.supportedRadiusRange)
         guard 2 * radius.value + SketchConstraint.linearDimensionRange.lowerBound <= min(width.value, height.value) else {
             throw InputIssue(field: .roundedRadius, message: "Leave at least 0.001 mm of straight edge between rounded corners.")
         }
-        let angle = inputs.roundedAngled ? try precisionAngle(inputs.roundedAngle, field: .roundedAngle) : nil
+        let angle = inputs.roundedAngled ? try precisionAngle(.roundedAngle) : nil
         return RectangleGeometry(width: width, height: height, angle: angle, radius: radius)
     }
 
     private func positionedRoundedRectangle() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let placement = inputs.roundedPlacement, prefix = placement == .center ? "center" : "lower-left"
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.roundedX, field: .roundedX, label: "\(prefix) X", range: -limit...limit)
-            let y = try length(inputs.roundedY, field: .roundedY, label: "\(prefix) Y", range: -limit...limit)
+        let placement = inputs.roundedPlacement
+        position(.roundedX, .roundedY, label: placement == .center ? "center" : "lower-left") { x, y in
             let size = try roundedRectangleGeometry()
             document.addDimensionedRoundedRectangle(anchorX: x, anchorY: y, placement: placement, width: size.width,
                                                     height: size.height, radius: size.radius, angle: size.angle)
@@ -5379,9 +5337,9 @@ struct SketchInspector: View {
 
     private func dogboneGeometry() throws -> (width: SketchDimensionInput, height: SketchDimensionInput, cutter: SketchDimensionInput) {
         let lengths = SketchConstraint.linearDimensionRange, radii = Curve.supportedRadiusRange
-        let width = try length(inputs.dogboneWidth, field: .dogboneWidth, label: "width", range: lengths)
-        let height = try length(inputs.dogboneHeight, field: .dogboneHeight, label: "height", range: lengths)
-        let cutter = try length(inputs.dogboneCutter, field: .dogboneCutter, label: "cutter diameter",
+        let width = try length(.dogboneWidth, label: "width", range: lengths)
+        let height = try length(.dogboneHeight, label: "height", range: lengths)
+        let cutter = try length(.dogboneCutter, label: "cutter diameter",
                                 range: (2 * radii.lowerBound)...((lengths.upperBound - lengths.lowerBound) / sqrt(2.0)))
         let axis = inputs.tBoneAxis
         let minimum = (axis == nil ? sqrt(2.0) : 2) * cutter.value + lengths.lowerBound
@@ -5404,12 +5362,8 @@ struct SketchInspector: View {
     }
 
     private func positionedDogbonePocket() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let placement = inputs.dogbonePlacement, prefix = placement == .center ? "center" : "lower-left"
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.dogboneX, field: .dogboneX, label: "\(prefix) X", range: -limit...limit)
-            let y = try length(inputs.dogboneY, field: .dogboneY, label: "\(prefix) Y", range: -limit...limit)
+        let placement = inputs.dogbonePlacement
+        position(.dogboneX, .dogboneY, label: placement == .center ? "center" : "lower-left") { x, y in
             let pocket = try dogboneGeometry()
             document.addDogbonePocket(anchorX: x, anchorY: y, placement: placement,
                                       width: pocket.width, height: pocket.height, cutterDiameter: pocket.cutter,
@@ -5419,23 +5373,19 @@ struct SketchInspector: View {
 
     private func polygonGeometry() throws -> (radius: SketchDimensionInput, direction: SceneDocument.PolygonDirection) {
         let divisor = inputs.polygonSize.diameterFactor(sides: inputs.polygonSides), r = Curve.supportedRadiusRange
-        let diameter = try length(inputs.polygonDiameter, field: .polygonDiameter, label: "polygon diameter",
+        let diameter = try length(.polygonDiameter, label: "polygon diameter",
                                   range: (divisor * r.lowerBound)...(divisor * r.upperBound))
         let direction: SceneDocument.PolygonDirection
         switch inputs.polygonOrientation {
         case .flatBottom: direction = .preset(.flatBottom)
         case .vertexRight: direction = .preset(.vertexRight)
-        case .vertexAngle: direction = .vertexAngle(try precisionAngle(inputs.polygonAngle, field: .polygonAngle))
+        case .vertexAngle: direction = .vertexAngle(try precisionAngle(.polygonAngle))
         }
         return (try diameter.divided(by: divisor), direction)
     }
 
     private func positionedRegularPolygon() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.polygonX, field: .polygonX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.polygonY, field: .polygonY, label: "center Y", range: -limit...limit)
+        position(.polygonX, .polygonY) { x, y in
             let shape = try polygonGeometry()
             document.addRegularPolygon(centerX: x, centerY: y, radius: shape.radius, sides: inputs.polygonSides,
                                        direction: shape.direction)
@@ -5445,15 +5395,15 @@ struct SketchInspector: View {
     private func positionedCircle() {
         attempt {
             let space = session.draft.coordinateSpace, limit = space.coordinateLimit
-            let x = try length(inputs.circleX, field: .centerX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.circleY, field: .centerY, label: "center Y", range: -limit...limit)
-            let radius = try length(inputs.positionedDiameter, field: .positionedDiameter, label: "diameter", range: 0.002...200_000).asRadius()
+            let x = try length(.centerX, label: "center X", range: -limit...limit)
+            let y = try length(.centerY, label: "center Y", range: -limit...limit)
+            let radius = try length(.positionedDiameter, label: "diameter", range: 0.002...200_000).asRadius()
             var addition = SketchDraft(coordinateSpace: space)
             let id = try addition.positionedCircle(center: Point2(x.value, y.value), radius: radius.value)
             appendDraft(addition) { formulas in
                 for constraint in addition.constraints {
                     if constraint.kind == .fixPoint {
-                        formulas[.coordinate(constraint.id, 0)] = x.formula; formulas[.coordinate(constraint.id, 1)] = y.formula
+                        formulas.linkPoint(constraint.id, x: x, y: y)
                     }
                     if constraint.kind == .radius { formulas[.scalar(constraint.id)] = radius.formula }
                 }
@@ -5464,7 +5414,7 @@ struct SketchInspector: View {
 
     private func centeredCircle() {
         attempt {
-            let radius = try length(inputs.diameter, field: .centeredDiameter, label: "diameter", range: 0.002...200_000).asRadius()
+            let radius = try length(.centeredDiameter, label: "diameter", range: 0.002...200_000).asRadius()
             let points = tools.selection.filter { session.draft.point($0) != nil }
             document.editSketchWithFormulas { draft, formulas in
                 let start = draft.constraints.count
@@ -5478,9 +5428,9 @@ struct SketchInspector: View {
         }
     }
 
-    private func precisionAngle(_ text: String, field: Input) throws -> SketchDimensionInput {
+    private func precisionAngle(_ field: Input) throws -> SketchDimensionInput {
         let input: SketchDimensionInput
-        do { input = try SketchDimensionInput(text, kind: .angle, unit: document.unit, parameters: document.parameterValues) }
+        do { input = try SketchDimensionInput(inputs[field], kind: .angle, unit: document.unit, parameters: document.parameterValues) }
         catch { throw InputIssue(field: field, message: error.localizedDescription) }
         guard SketchConstraint.Kind.angle.acceptsScalar(input.value) else {
             throw InputIssue(field: field, message: SketchConstraint.Kind.angle.scalarRangeMessage)
@@ -5490,19 +5440,15 @@ struct SketchInspector: View {
 
     private func shaftGeometry() throws -> (diameter: SketchDimensionInput, offset: SketchDimensionInput) {
         let r = Curve.supportedRadiusRange
-        let diameter = try length(inputs.shaftDiameter, field: .shaftDiameter, label: "shaft diameter",
+        let diameter = try length(.shaftDiameter, label: "shaft diameter",
                                   range: (4 * r.lowerBound)...(2 * r.upperBound))
-        let offset = try length(inputs.shaftOffset, field: .shaftOffset, label: "center-to-flat distance",
+        let offset = try length(.shaftOffset, label: "center-to-flat distance",
                                 range: r.lowerBound...(diameter.value / 2 - r.lowerBound))
         return (diameter, offset)
     }
 
     private func positionedShaft() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.shaftX, field: .shaftX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.shaftY, field: .shaftY, label: "center Y", range: -limit...limit)
+        position(.shaftX, .shaftY) { x, y in
             let shaft = try shaftGeometry()
             document.addDimensionedShaft(centerX: x, centerY: y, diameter: shaft.diameter, flatOffset: shaft.offset,
                                          flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
@@ -5512,21 +5458,17 @@ struct SketchInspector: View {
     private func keyholeGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput, distance: SketchDimensionInput) {
         let radii = Curve.supportedRadiusRange, lengths = SketchConstraint.linearDimensionRange
         let minWidth = 2 * radii.lowerBound
-        let diameter = try length(inputs.keyholeDiameter, field: .keyholeDiameter, label: "head diameter",
+        let diameter = try length(.keyholeDiameter, label: "head diameter",
                                   range: (minWidth + lengths.lowerBound)...(2 * radii.upperBound))
-        let width = try length(inputs.keyholeWidth, field: .keyholeWidth, label: "neck width",
+        let width = try length(.keyholeWidth, label: "neck width",
                                range: minWidth...(diameter.value - lengths.lowerBound))
-        let distance = try length(inputs.keyholeDistance, field: .keyholeDistance, label: "center distance",
+        let distance = try length(.keyholeDistance, label: "center distance",
                                   range: (diameter.value / 2 + lengths.lowerBound)...lengths.upperBound)
         return (diameter, width, distance)
     }
 
     private func positionedKeyhole() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.keyholeX, field: .keyholeX, label: "head center X", range: -limit...limit)
-            let y = try length(inputs.keyholeY, field: .keyholeY, label: "head center Y", range: -limit...limit)
+        position(.keyholeX, .keyholeY, label: "head center") { x, y in
             let hole = try keyholeGeometry()
             document.addDimensionedKeyhole(centerX: x, centerY: y, diameter: hole.diameter, width: hole.width,
                                            centerDistance: hole.distance, side: inputs.keyholeSide)
@@ -5537,9 +5479,9 @@ struct SketchInspector: View {
                                            distance: SketchDimensionInput, pathLength: Double) {
         let radii = Curve.supportedRadiusRange, lengths = SketchConstraint.linearDimensionRange
         let diameters = (2 * radii.lowerBound)...(2 * radii.upperBound)
-        let first = try length(inputs.beltFirstDiameter, field: .beltFirstDiameter, label: "first pulley diameter", range: diameters)
-        let second = try length(inputs.beltSecondDiameter, field: .beltSecondDiameter, label: "second pulley diameter", range: diameters)
-        let distance = try length(inputs.beltDistance, field: .beltDistance, label: "center distance", range: lengths)
+        let first = try length(.beltFirstDiameter, label: "first pulley diameter", range: diameters)
+        let second = try length(.beltSecondDiameter, label: "second pulley diameter", range: diameters)
+        let distance = try length(.beltDistance, label: "center distance", range: lengths)
         let pathLength: Double
         do {
             pathLength = try SketchDraft.beltPathLength(firstRadius: first.value / 2, secondRadius: second.value / 2,
@@ -5551,11 +5493,7 @@ struct SketchInspector: View {
     }
 
     private func positionedBelt() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.beltX, field: .beltX, label: "first center X", range: -limit...limit)
-            let y = try length(inputs.beltY, field: .beltY, label: "first center Y", range: -limit...limit)
+        position(.beltX, .beltY, label: "first center") { x, y in
             let belt = try beltGeometry()
             document.addDimensionedBelt(centerX: x, centerY: y, firstDiameter: belt.first, secondDiameter: belt.second,
                                         centerDistance: belt.distance, side: inputs.beltSide)
@@ -5565,11 +5503,11 @@ struct SketchInspector: View {
     private func keywayGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput,
                                              offset: SketchDimensionInput, angle: SketchDimensionInput?) {
         let r = Curve.supportedRadiusRange, minimum = SketchConstraint.linearDimensionRange.lowerBound
-        let diameter = try length(inputs.keywayDiameter, field: .keywayDiameter, label: "diameter",
+        let diameter = try length(.keywayDiameter, label: "diameter",
                                   range: (2 * r.lowerBound)...(2 * r.upperBound))
-        let width = try length(inputs.keywayWidth, field: .keywayWidth, label: "key width",
+        let width = try length(.keywayWidth, label: "key width",
                                range: minimum...(diameter.value - minimum))
-        let offset = try length(inputs.keywayOffset, field: .keywayOffset, label: "center-to-floor distance",
+        let offset = try length(.keywayOffset, label: "center-to-floor distance",
                                 range: SketchConstraint.linearDimensionRange)
         let radius = diameter.value / 2, half = width.value / 2
         let mouth = sqrt((radius - half) * (radius + half))
@@ -5584,16 +5522,12 @@ struct SketchInspector: View {
                 : "Use at least \(bore) for a bore. Increase the diameter or reduce the width for a shaft."
             throw InputIssue(field: .keywayOffset, message: hint)
         }
-        let angle = inputs.keywaySide == nil ? try precisionAngle(inputs.keywayAngle, field: .keywayAngle) : nil
+        let angle = inputs.keywaySide == nil ? try precisionAngle(.keywayAngle) : nil
         return (diameter, width, offset, angle)
     }
 
     private func positionedKeyway() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.keywayX, field: .keywayX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.keywayY, field: .keywayY, label: "center Y", range: -limit...limit)
+        position(.keywayX, .keywayY) { x, y in
             let key = try keywayGeometry()
             document.addDimensionedKeyway(centerX: x, centerY: y, diameter: key.diameter, width: key.width,
                                           offset: key.offset, side: inputs.keywaySide ?? .right, angle: key.angle)
@@ -5603,31 +5537,27 @@ struct SketchInspector: View {
     private func splinedShaftGeometry() throws -> (root: SketchDimensionInput, tip: SketchDimensionInput,
                                                    width: SketchDimensionInput, angle: SketchDimensionInput?) {
         let radii = Curve.supportedRadiusRange, minimum = SketchConstraint.linearDimensionRange.lowerBound
-        let root = try length(inputs.splinedRoot, field: .splinedRoot, label: "root radius",
+        let root = try length(.splinedRoot, label: "root radius",
                               range: radii.lowerBound...(radii.upperBound - minimum))
-        let tip = try length(inputs.splinedTip, field: .splinedTip, label: "tip radius",
+        let tip = try length(.splinedTip, label: "tip radius",
                              range: (root.value + minimum)...radii.upperBound)
         let limit = SketchDraft.maximumSplineWidth(rootRadius: root.value, teeth: inputs.splinedTeeth)
         guard limit >= minimum else {
             throw InputIssue(field: .splinedRoot, message: "Increase the root radius to fit \(inputs.splinedTeeth) teeth.")
         }
-        let width = try length(inputs.splinedWidth, field: .splinedWidth, label: "tooth width",
+        let width = try length(.splinedWidth, label: "tooth width",
                                range: SketchConstraint.linearDimensionRange)
         guard width.value <= limit else {
             let unit = document.unit, step = unit.multiplier / 1_000_000
             let maximum = unit.formatEditableLength(floor(limit / step) * step)
             throw InputIssue(field: .splinedWidth, message: "Use a width up to \(maximum), increase the root radius or choose fewer teeth.")
         }
-        let angle = inputs.splinedOrientation == .toothAngle ? try precisionAngle(inputs.splinedAngle, field: .splinedAngle) : nil
+        let angle = inputs.splinedOrientation == .toothAngle ? try precisionAngle(.splinedAngle) : nil
         return (root, tip, width, angle)
     }
 
     private func positionedSplinedShaft() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.splinedX, field: .splinedX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.splinedY, field: .splinedY, label: "center Y", range: -limit...limit)
+        position(.splinedX, .splinedY) { x, y in
             let shaft = try splinedShaftGeometry()
             document.addDimensionedSplinedShaft(centerX: x, centerY: y, rootRadius: shaft.root,
                                                 tipRadius: shaft.tip, width: shaft.width, teeth: inputs.splinedTeeth, angle: shaft.angle)
@@ -5635,9 +5565,9 @@ struct SketchInspector: View {
     }
 
     private func arcGeometry() throws -> (radius: SketchDimensionInput, start: SketchDimensionInput, sweep: SketchDimensionInput) {
-        let radius = try length(inputs.arcRadius, field: .arcRadius, label: "radius", range: Curve.supportedRadiusRange)
-        let start = try precisionAngle(inputs.arcStart, field: .arcStart)
-        let sweep = try precisionAngle(inputs.arcSweep, field: .arcSweep)
+        let radius = try length(.arcRadius, label: "radius", range: Curve.supportedRadiusRange)
+        let start = try precisionAngle(.arcStart)
+        let sweep = try precisionAngle(.arcSweep)
         guard 2 * radius.value * sin(sweep.value / 2) > SketchSolver.linearTolerance else {
             throw InputIssue(field: .arcSweep, message: "Increase the radius or separate the arc endpoints.")
         }
@@ -5645,11 +5575,7 @@ struct SketchInspector: View {
     }
 
     private func positionedArc() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.arcX, field: .arcX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.arcY, field: .arcY, label: "center Y", range: -limit...limit)
+        position(.arcX, .arcY) { x, y in
             let arc = try arcGeometry()
             document.addDimensionedArc(centerX: x, centerY: y, radius: arc.radius, startAngle: arc.start, sweep: arc.sweep)
         }
@@ -5658,10 +5584,10 @@ struct SketchInspector: View {
     private func arcSlotGeometry() throws -> (path: SketchDimensionInput, width: SketchDimensionInput,
                                               start: SketchDimensionInput, sweep: SketchDimensionInput) {
         let r = Curve.supportedRadiusRange
-        let path = try length(inputs.arcSlotRadius, field: .arcSlotRadius, label: "path radius", range: r)
-        let width = try length(inputs.arcSlotWidth, field: .arcSlotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound))
-        let start = try precisionAngle(inputs.arcSlotStart, field: .arcSlotStart)
-        let sweep = try precisionAngle(inputs.arcSlotSweep, field: .arcSlotSweep)
+        let path = try length(.arcSlotRadius, label: "path radius", range: r)
+        let width = try length(.arcSlotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound))
+        let start = try precisionAngle(.arcSlotStart)
+        let sweep = try precisionAngle(.arcSlotSweep)
         guard path.value - width.value / 2 >= r.lowerBound else {
             throw InputIssue(field: .arcSlotWidth, message: "Reduce the width or increase the path radius to leave room for the inner arc.")
         }
@@ -5679,11 +5605,7 @@ struct SketchInspector: View {
     }
 
     private func positionedArcSlot() {
-        guard !document.isSolvingSketchDraft else { return }
-        attempt {
-            let limit = session.draft.coordinateSpace.coordinateLimit
-            let x = try length(inputs.arcSlotX, field: .arcSlotX, label: "center X", range: -limit...limit)
-            let y = try length(inputs.arcSlotY, field: .arcSlotY, label: "center Y", range: -limit...limit)
+        position(.arcSlotX, .arcSlotY) { x, y in
             let slot = try arcSlotGeometry()
             document.addDimensionedArcSlot(centerX: x, centerY: y, pathRadius: slot.path, width: slot.width,
                                            startAngle: slot.start, sweep: slot.sweep)
@@ -5693,17 +5615,17 @@ struct SketchInspector: View {
     private func positionedSlot() {
         attempt {
             let space = session.draft.coordinateSpace, limit = space.coordinateLimit
-            let x = try length(inputs.slotX, field: .slotX, label: "first center X", range: -limit...limit)
-            let y = try length(inputs.slotY, field: .slotY, label: "first center Y", range: -limit...limit)
-            let distance = try length(inputs.slotDistance, field: .slotDistance, label: "center distance", range: SketchConstraint.linearDimensionRange)
+            let x = try length(.slotX, label: "first center X", range: -limit...limit)
+            let y = try length(.slotY, label: "first center Y", range: -limit...limit)
+            let distance = try length(.slotDistance, label: "center distance", range: SketchConstraint.linearDimensionRange)
             let r = Curve.supportedRadiusRange
-            let radius = try length(inputs.slotWidth, field: .slotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound)).asRadius()
+            let radius = try length(.slotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound)).asRadius()
             var addition = SketchDraft(coordinateSpace: space)
             let center = Point2(x.value, y.value)
             let angle: SketchDimensionInput?
             let dims: SketchDraft.SlotDimensions
             if inputs.slotDirection == .atAngle {
-                let input = try precisionAngle(inputs.slotAngle, field: .slotAngle)
+                let input = try precisionAngle(.slotAngle)
                 angle = input
                 dims = try addition.positionedSlot(firstCenter: center, centerDistance: distance.value, radius: radius.value,
                                                    angle: input.value)
@@ -5713,7 +5635,7 @@ struct SketchInspector: View {
                                                    axis: inputs.slotDirection == .horizontal ? .horizontal : .vertical)
             }
             appendDraft(addition) { formulas in
-                formulas[.coordinate(dims.anchor, 0)] = x.formula; formulas[.coordinate(dims.anchor, 1)] = y.formula
+                formulas.linkPoint(dims.anchor, x: x, y: y)
                 formulas[.scalar(dims.centerDistance)] = distance.formula; formulas[.scalar(dims.radius)] = radius.formula
                 if let id = dims.angle, let angle { formulas[.scalar(id)] = angle.formula }
             }
@@ -5735,17 +5657,25 @@ struct SketchInspector: View {
         catch { document.report(error) }
     }
 
-    private func numericField(_ title: String, value: Binding<String>, input: Input) -> some View {
-        TextField(title, text: value)
+    @ViewBuilder
+    private func previewError(_ error: Error, includeGeneralErrors: Bool = false) -> some View {
+        if (includeGeneralErrors && inputIssue == nil) || inputIssue?.field != (error as? InputIssue)?.field {
+            Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func numericField(_ title: String, input: Input) -> some View {
+        TextField(title, text: $inputs[input])
             .focused($precisionFocus, equals: input)
             .id(input)
             .inputFeedback(inputIssue?.field == input ? inputIssue?.message : nil, tint: style.invalid)
-            .onChange(of: value.wrappedValue) { _, _ in if inputIssue?.field == input { inputIssue = nil } }
+            .onChange(of: inputs[input]) { _, _ in if inputIssue?.field == input { inputIssue = nil } }
     }
 
-    private func length(_ text: String, field: Input, label: String, range: ClosedRange<Double>) throws -> SketchDimensionInput {
+    private func length(_ field: Input, label: String, range: ClosedRange<Double>) throws -> SketchDimensionInput {
         let input: SketchDimensionInput
-        do { input = try SketchDimensionInput(text, kind: .length, unit: document.unit, parameters: document.parameterValues) }
+        do { input = try SketchDimensionInput(inputs[field], kind: .length, unit: document.unit, parameters: document.parameterValues) }
         catch { throw InputIssue(field: field, message: error.localizedDescription) }
         guard range.contains(input.value) else {
             throw InputIssue(field: field,

@@ -181,11 +181,6 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
 MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, const MCGCurve *guides, size_t guideCount, MCGFrame frame,
                           double thickness, const char *seed, MCGShape **out);
-MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                          size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out);
-MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                          size_t sectionCount, MCGCurve first, MCGCurve opposite, MCGFrame frame,
-                          double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
 // Both thicknesses are in mm. Use zeros for a solid sweep. For a hollow sweep,
@@ -238,11 +233,6 @@ MCGStatus mcg_thread_with_options(const MCGShape *target, const char *wall, cons
 MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter, MCGPoint inward, int32_t isInternal,
                                   double stockDiameter, MCGThreadOptions options, double *radius);
 /* Construct hardware on +Z with its near end at Z=0. Matching nuts expect the canonical screw shape. */
-MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
-                             int32_t acme, const char *seed, MCGShape **out);
-MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double pitch, double screwLength,
-                               double nutLength, double radialClearance, int32_t starts, int32_t leftHand, int32_t acme,
-                               const char *seed, MCGShape **out);
 /* The optional cancellation callback and its context are borrowed only for the call. */
 /* wireDiameter is the section OD. Use zero wallThickness for solid wire. */
 MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiameter, double pitch, double turns,
@@ -269,17 +259,10 @@ MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diamet
                                            double nutLength, double radialClearance, int32_t starts, int32_t leftHand,
                                            int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
                                            const void *context, MCGShape **out);
-MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                      const char *wall, const char *start, double nominalDiameter, double pitch, double length,
-                                      MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
 MCGStatus mcg_thread_region_unchanged_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                                    const char *wall, const char *start, MCGThreadOptions options,
                                                    MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
 /* Compare actual solids in the same pose around the transformed start and axis of the authored thread. */
-MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                             const char *wall, const char *start, double nominalDiameter, double pitch,
-                                             double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                             const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
 MCGStatus mcg_thread_region_unchanged_at_pose_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                                            const char *wall, const char *start, MCGThreadOptions options,
                                                            MCGPoint startCenter, MCGPoint inward, double lengthScale,
@@ -288,11 +271,6 @@ typedef enum {
     MCG_THREAD_INTERSECTION_INTERSECTS, MCG_THREAD_INTERSECTION_RETAINED, MCG_THREAD_INTERSECTION_DISCARDED
 } MCGThreadIntersectionRelation;
 /* Check coverage by every other operand or positive separation from the exact intersection result. */
-MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
-                                          const char *wall, const char *start, double nominalDiameter, double pitch,
-                                          double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                          const MCGShape *const *otherOperands, size_t otherOperandCount,
-                                          MCGThreadIntersectionRelation *relation);
 MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, const MCGShape *current,
                                                         const char *wall, const char *start, MCGThreadOptions options,
                                                         MCGPoint startCenter, MCGPoint inward, double lengthScale,
@@ -300,10 +278,6 @@ MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, c
                                                         MCGThreadIntersectionRelation *relation);
 typedef enum { MCG_THREAD_SPLIT_INTERSECTS, MCG_THREAD_SPLIT_RETAINED, MCG_THREAD_SPLIT_DISCARDED } MCGThreadSplitRelation;
 /* Classify the full verification envelope against the half-space pointed to by retainedNormal. */
-MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wall, const char *start,
-                                    double nominalDiameter, double pitch, double length,
-                                    MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                    MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation);
 MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const char *wall, const char *start,
                                                  MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward,
                                                  double lengthScale, MCGPoint planeOrigin, MCGPoint retainedNormal,
@@ -408,8 +382,6 @@ typedef struct {
 } MCGShellOpening;
 // Pass NULL and zero capacity to query the number of eligible openings.
 MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openings, size_t capacity, size_t *count);
-MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
-                           const char *seed, MCGShape **out);
 // Zero openings explicitly requests a sealed shell with one interior cavity.
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out);
@@ -430,7 +402,6 @@ MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
-MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out);
 MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 typedef struct {
     uint32_t columns, rows;
@@ -534,18 +505,10 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
                      int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys);
 typedef struct { const char *key; MCGPoint point; } MCGFilletEndpoint;
 // Endpoint keys borrow storage from the input shape.
-MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge,
-                                       MCGFilletEndpoint *start, MCGFilletEndpoint *end);
 // Endpoints bound the full open tangent chain. The edge count output is optional.
 MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
                                      MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount);
-MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
-                             double startRadius, double endRadius, MCGShape **out);
-/* Pass NULL for the original linear taper, or one radius at 1...99% from startVertex. */
 typedef struct { double radius; double percent; } MCGFilletStation;
-MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
-                                         const char *startVertex, const char *endVertex,
-                                         double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out);
 // Zero to eight interior radii at strictly increasing percentages (1...99)
 // of the full tangent chain from startVertex. Zero stations gives a linear taper.
 MCGStatus mcg_variable_fillet_with_stations(const MCGShape *target, const char *edge,
@@ -572,10 +535,19 @@ MCGStatus mcg_chamfer_distance_angle(const MCGShape *target, const char *const *
                                     const char *referenceFace, double distance, double angle,
                                     MCGShape **out, MCGBytes **missingKeys);
 MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out);
-// A translated occurrence may share local display buffers only when every
-// face, edge and vertex kept its source ordinal in the exact shape history.
-MCGStatus mcg_translate_instance(const MCGShape *target, MCGPoint translation, int32_t *sameOrdinals,
-                                 MCGProperties *properties, MCGShape **out);
+// Only reuse display topology when every face, edge and vertex retained its ordinal.
+// Columns are the exact world-space basis used for the solid, including cardinal turns.
+typedef struct {
+    MCGProperties properties;
+    MCGPoint x, y, z, translation;
+    int32_t sameOrdinals;
+} MCGRigidInstance;
+MCGStatus mcg_transform_instance(const MCGShape *target, MCGPoint rotation, MCGPoint translation,
+                                 MCGRigidInstance *instance, MCGShape **out);
+MCGStatus mcg_transform_quaternion_instance(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation,
+                                            MCGRigidInstance *instance, MCGShape **out);
+MCGStatus mcg_rotate_about_instance(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle,
+                                    MCGRigidInstance *instance, MCGShape **out);
 // Applies world X/Y/Z rotations about pivot, then translation. Returns the actual affine placement.
 MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
                                    MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out);
@@ -587,7 +559,6 @@ MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint nor
 MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, MCGShape **out);
 // Fuse the reflection to the source at a shared face or through solid overlap.
 // The feature seed distinguishes mirrored subshape ancestry from the source.
-MCGStatus mcg_reflect_join(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed, MCGShape **out);
 // Optionally return the reflection used in the fuse, with its original motion history.
 // Both outputs are caller-owned on success and null on failure.
 MCGStatus mcg_reflect_join_with_copy(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed,

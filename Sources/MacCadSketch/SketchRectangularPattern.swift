@@ -286,9 +286,6 @@ public extension SketchDraft {
     mutating func makeRectangularPatternIndependent(_ id: CADID) { rectangularPatterns.removeAll { $0.id == id } }
     mutating func makeCircularPatternIndependent(_ id: CADID) { circularPatterns.removeAll { $0.id == id } }
 
-    /// Checks dependency structure. Derived curves may be absent until the solver runs.
-    func validateSketchPatterns() throws { try validateLinkedSketchCopies() }
-
     /// Checks dependencies and identifies copies, including mirrors, before solving.
     func validateLinkedSketchCopies() throws {
         guard hasLinkedSketchCopies else { return }

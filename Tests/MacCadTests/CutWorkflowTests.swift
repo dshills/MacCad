@@ -5622,12 +5622,18 @@ final class CutWorkflowTests: XCTestCase {
         return history
     }
 
-    @MainActor func testCycloneExplodedAssemblyDrawingExportsReadableVectorSheet() async throws {
+    @MainActor func testCycloneExplodedAssemblyExportsVectorAndShadedSheets() async throws {
         let service = geometry
         let history = try await cycloneExplodedHistory(geometry: service)
         let part = history.current
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer Exploded Assembly")
+        do { try checkCycloneEngineering(drawing, part: part) }
+        catch { XCTFail("Cyclone engineering sheet failed with \(error)") }
+        try await checkCyclonePresentation(drawing, history: history, service: service)
+    }
+
+    @MainActor private func checkCycloneEngineering(_ drawing: ExplodedAssemblyDrawing, part: PartEvaluation) throws {
         let layout = try XCTUnwrap(part.package.manifest.explodedView)
-        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer")
         XCTAssertEqual(drawing.bodies.count, 46)
         let inventory = PartsList.build(from: part)
         let labelsByPage = try drawing.balloons(for: inventory)
@@ -5661,12 +5667,10 @@ final class CutWorkflowTests: XCTestCase {
         }
     }
 
-    @MainActor func testCycloneExplodedAssemblyPresentationExportsColoredShadingAndAssembledInset() async throws {
-        let service = geometry
-        let history = try await cycloneExplodedHistory(geometry: service)
+    @MainActor private func checkCyclonePresentation(_ drawing: ExplodedAssemblyDrawing, history: PartHistory,
+                                                     service: GeometryService) async throws {
         let part = history.current, before = part.package.manifest
-        let title = "17 Cyclone Exploded Assembly"
-        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: title)
+        let title = drawing.title
         let presentation = try await drawing.makePresentation(in: part)
         let layout = try XCTUnwrap(before.explodedView)
         let listedBodies = Set(drawing.bodies.map(\.id))
@@ -7891,7 +7895,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(try ShopDrawingPDF.render(copySheet).issues.isEmpty)
     }
 
-    @MainActor func testShopDrawingVerifiesThreadOnConsumedUnionToolAndWithholdsAFilledGroove() async throws {
+    @MainActor func testShopDrawingClassifiesIntactFilledAndDiscardedThreadsOnBooleanTools() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let profile = try await add(Feature.sketch(.circle(center: .zero, radius: 5, positioned: true)), to: history)
         let (shaft, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)],
@@ -7907,6 +7911,16 @@ final class CutWorkflowTests: XCTestCase {
                                                    inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
                                                    name: "Shaft Thread", to: history)
 
+        // Start each Boolean from the same unmodified, fully evaluated thread.
+        let original = history.current
+        do { try await checkUnionTool(threaded, thread: thread, shaft: shaft, in: history, service: service) }
+        catch { XCTFail("Threaded union tool failed with \(error)") }
+        history.open(original)
+        try await checkIntersectionTool(threaded, thread: thread, shaft: shaft, in: history, service: service)
+    }
+
+    @MainActor private func checkUnionTool(_ threaded: EvaluatedBody, thread: Feature, shaft: EvaluatedBody,
+                                           in history: PartHistory, service: GeometryService) async throws {
         func padHeight(_ millimeters: Int) throws -> DocumentParameter {
             try .init(name: "mount_height", kind: .length, formula: .init("\(millimeters) mm", unit: .mm))
         }
@@ -7996,21 +8010,8 @@ final class CutWorkflowTests: XCTestCase {
         try verifyNote(XCTUnwrap(targetNotes.first))
     }
 
-    @MainActor func testShopDrawingClassifiesThreadFromIntersectTool() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let outline = try await add(Feature.sketch(.circle(center: .zero, radius: 5, positioned: true)), to: history)
-        let (shaft, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(outline.id)],
-                                          name: "Shaft Stock", to: history)
-        let mesh = shaft.scene.mesh
-        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
-        let rims = Set(try await service.threadRims(shaft.scene.solid, wall: wall))
-        let top = try XCTUnwrap(mesh.circularEdges.first {
-            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
-        })
-        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
-        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
-                                                   inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
-                                                   name: "Shaft Thread", to: history)
+    @MainActor private func checkIntersectionTool(_ threaded: EvaluatedBody, thread: Feature, shaft: EvaluatedBody,
+                                                  in history: PartHistory, service: GeometryService) async throws {
         func offset(_ value: Int) throws -> DocumentParameter {
             try .init(name: "blank_shift", kind: .length, formula: .init("\(value) mm", unit: .mm))
         }
@@ -8108,7 +8109,7 @@ final class CutWorkflowTests: XCTestCase {
         try await checkRepeatedTool(after: .union)
     }
 
-    @MainActor func testShopDrawingVerifiesJoinedThreadCopiesAndTheirHandedness() async throws {
+    @MainActor func testShopDrawingTracksThreadHandednessThroughPatternsAndSplits() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))
         try outline.positionedCircle(center: Point2(10, 8), radius: 4.25)
@@ -8124,6 +8125,15 @@ final class CutWorkflowTests: XCTestCase {
                                                     name: "Insert Thread", to: history)
         let (reflected, _) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
                                               inputs: [.target(threaded.version), .datum(.yz)], name: "Mirror Tiles", to: history)
+        let original = history.current
+        do { try await checkPatternedThreads(reflected, thread: thread, in: history, service: service) }
+        catch { XCTFail("Patterned thread drawing failed with \(error)") }
+        history.open(original)
+        try await checkSplitThreads(reflected, thread: thread, in: history, service: service)
+    }
+
+    @MainActor private func checkPatternedThreads(_ reflected: EvaluatedBody, thread: Feature,
+                                                 in history: PartHistory, service: GeometryService) async throws {
         func pitch(_ value: Int) throws -> DocumentParameter {
             try .init(name: "tile_pitch", kind: .length, formula: .init("\(value) mm", unit: .mm))
         }
@@ -8193,22 +8203,8 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(withheld.issues.contains { $0.contains("Insert Thread · Row 1, column 2") })
     }
 
-    @MainActor func testShopDrawingAssignsThreadsToRetainedSplitSidesAndRejectsAnIntersectingSplit() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))
-        try outline.positionedCircle(center: Point2(10, 8), radius: 4.25)
-        let profile = try await add(Feature.sketch(outline), to: history)
-        let (tile, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)], to: history)
-        let mesh = tile.scene.mesh
-        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
-        let rims = Set(try await service.threadRims(tile.scene.solid, wall: wall))
-        let top = try XCTUnwrap(mesh.circularEdges.first { rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7 })
-        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
-        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 4.5)),
-                                                    inputs: [.target(tile.version), .face(tile.version, wall), .edge(tile.version, rim)],
-                                                    name: "Insert Thread", to: history)
-        let (joined, _) = try await addBody(.bodyMirror(.init(offset: 0, result: .joinSource)),
-                                            inputs: [.target(threaded.version), .datum(.yz)], name: "Mirror Thread Tiles", to: history)
+    @MainActor private func checkSplitThreads(_ joined: EvaluatedBody, thread: Feature,
+                                             in history: PartHistory, service: GeometryService) async throws {
         func offset(_ value: Int) throws -> DocumentParameter {
             try .init(name: "parting_line", kind: .length, formula: .init("\(value) mm", unit: .mm))
         }

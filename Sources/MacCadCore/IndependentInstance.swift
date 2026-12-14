@@ -12,7 +12,7 @@ struct IndependentInstance {
     private let occurrence: BodyVersion
     private let branch: [Feature]
     private let featureIDs: [CADID: CADID]
-    private let sketchIDs: [CADID: [CADID: CADID]]
+    private let sketches: NativeInsertionSketches
     private let parameterCopies: CopiedParameterBindings
 
     init(_ id: CADID, in base: PartEvaluation) throws {
@@ -44,14 +44,7 @@ struct IndependentInstance {
         let branch = features[..<index].filter { needed.contains($0.id) }
         self.branch = branch
         featureIDs = Dictionary(uniqueKeysWithValues: branch.map { ($0.id, CADID()) })
-        var sketchIDs: [CADID: [CADID: CADID]] = [:]
-        for feature in branch {
-            guard case .sketch(let sketch) = feature.parameters else { continue }
-            let local = sketch.entities.map(\.id) + sketch.constraints.map(\.id)
-            guard Set(local).count == local.count else { throw SketchError.invalid("The source sketch has ambiguous geometry identities.") }
-            sketchIDs[feature.id] = Dictionary(uniqueKeysWithValues: local.map { ($0, CADID()) })
-        }
-        self.sketchIDs = sketchIDs
+        sketches = try NativeInsertionSketches(features: branch)
         let manifest = base.package.manifest
         let expressions = (branch + [features[index]]).flatMap(\.expressions).map(\.formula)
         let neededParameters = try CopiedParameterBindings.required(by: expressions, in: manifest)
@@ -208,41 +201,9 @@ struct IndependentInstance {
     private func clone(_ original: Feature, namedFor body: String, in current: PartEvaluation,
                        using geometry: GeometryService) async throws -> Feature {
         guard let id = featureIDs[original.id] else { throw cannotReplay(original, "The source identity could not be copied.") }
-        var parameters = original.parameters
-        switch parameters {
-        case .sketch(var sketch):
-            sketch.entities = try sketch.entities.map {
-                SketchEntity($0.curve, construction: $0.construction, id: try sketchID($0.id, in: original.id))
-            }
-            sketch.constraints = try sketch.constraints.map { constraint in
-                let refs = try constraint.refs.map { ref in
-                    try ref.entityId.map { SketchRef(try sketchID($0, in: original.id), ref.role) } ?? .origin
-                }
-                return SketchConstraint(constraint.kind, refs, constraint.value, id: try sketchID(constraint.id, in: original.id))
-            }
-            parameters = .sketch(sketch)
-        case .extrude(var extrusion):
-            if let curves = extrusion.profileCurveIDs {
-                let profile = try localProfile(of: original)
-                extrusion.profileCurveIDs = try curves.map { try sketchID($0, in: profile) }
-            }
-            if let region = extrusion.profileRegion {
-                let profile = try localProfile(of: original)
-                extrusion.profileRegion = try region.remappingCurves { try sketchID($0, in: profile) }
-            }
-            parameters = .extrude(extrusion)
-        case .hole(let hole):
-            guard let centers = hole.sketchCenters else { break }
-            let profile = try localProfile(of: original)
-            parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
-                depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
-                placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
-                sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset,
-                preset: hole.preset, multipleTargets: hole.multipleTargets,
-                sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
-        case .importSTEP(let label, let parts):
+        var parameters = try sketches.parameters(for: original)
+        if case .importSTEP(let label, let parts) = parameters {
             parameters = .importSTEP(label, parts.map { $0.assigningBodyID(occurrence.bodyId) })
-        default: break
         }
         var inputs: [FeatureInput] = []
         for input in original.inputs {
@@ -261,27 +222,12 @@ struct IndependentInstance {
             } else { inputs.append(input) }
         }
         let fields = try original.expressions.map { expression in
-            FeatureExpression(field: try cloneField(expression.field, for: original.id), formula: expression.formula)
+            FeatureExpression(field: try sketches.field(expression.field, of: original.id), formula: expression.formula)
         }
         let outputs = original.outputs.compactMap { output -> FeatureOutput? in
-            if output.disposition == .update { return FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)") }
+            if output.disposition == .update { return .updating(occurrence.bodyId) }
             if case .importSTEP = parameters { return FeatureOutput(occurrence.bodyId, .create, output.provenanceKey) }
-            if case .sheetMetal = parameters {
-                return FeatureOutput(occurrence.bodyId, .create, Feature.sheetMetalOutputKey(for: id))
-            }
-            if case .spurGear = parameters {
-                return FeatureOutput(occurrence.bodyId, .create, Feature.spurGearOutputKey(for: id))
-            }
-            if case .gearRack = parameters {
-                return FeatureOutput(occurrence.bodyId, .create, Feature.gearRackOutputKey(for: id))
-            }
-            if case .helicalCoil = parameters {
-                return FeatureOutput(occurrence.bodyId, .create, Feature.helicalCoilOutputKey(for: id))
-            }
-            if case .socketHeadFastener = parameters {
-                return FeatureOutput(occurrence.bodyId, .create, Feature.socketHeadFastenerOutputKey(for: id))
-            }
-            return nil
+            return parameters.generatedBodyKey(for: id).map { FeatureOutput(occurrence.bodyId, .create, $0) }
         }
         func label(_ value: String, limit: Int) -> String {
             String(String.UnicodeScalarView(value.unicodeScalars.prefix(limit))).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,28 +237,6 @@ struct IndependentInstance {
                            expressions: try remap(fields), componentID: link.componentID)
         copy.copyTangentEdgeBehavior(from: original)
         return copy
-    }
-
-    private func sketchID(_ id: CADID, in sketch: CADID) throws -> CADID {
-        guard let replacement = sketchIDs[sketch]?[id] else { throw cannotReplay(link, "A sketch identity could not be copied.") }
-        return replacement
-    }
-
-    private func localProfile(of feature: Feature) throws -> CADID {
-        guard let profile = feature.inputs.compactMap({ if case .profile(let id) = $0 { id } else { nil } }).only,
-              sketchIDs[profile] != nil else { throw cannotReplay(feature, "A source sketch is missing.") }
-        return profile
-    }
-
-    private func cloneField(_ field: ModelInputError.Field, for feature: CADID) throws -> ModelInputError.Field {
-        guard case .sketchDimension(let dimension) = field else { return field }
-        let remapped: SketchDimensionField = switch dimension {
-        case .scalar(let id): .scalar(try sketchID(id, in: feature))
-        case .coordinate(let id, let axis): .coordinate(try sketchID(id, in: feature), axis)
-        case .outlineOffset(let id): .outlineOffset(try sketchID(id, in: feature))
-        case .pattern(let id, let dimension): .pattern(try sketchID(id, in: feature), dimension)
-        }
-        return .sketchDimension(remapped)
     }
 
     private func updateDrawings(in manifest: inout PartManifest, affectedBodies: Set<CADID>) throws {
@@ -327,10 +251,11 @@ struct IndependentInstance {
                 guard let feature = featureIDs[anchor.featureID] else { return anchor }
                 var position = anchor.position
                 if case .sketchCenter(let id) = anchor.position {
-                    guard let hole = branch.first(where: { $0.id == anchor.featureID }) else {
+                    guard let hole = base.feature(id: anchor.featureID), case .hole(let parameters) = hole.parameters,
+                          let layout = try hole.validatedHoleInputs(parameters).sketch else {
                         throw cannotReplay(link, "A saved drawing refers to an unavailable Hole layout.")
                     }
-                    position = .sketchCenter(try sketchID(id, in: localProfile(of: hole)))
+                    position = .sketchCenter(try sketches.entity(id, in: layout))
                 }
                 return ShopDrawingHoleCenter(featureID: feature, position: position,
                                              copies: anchor.copies.filter { $0.featureID != link.id })

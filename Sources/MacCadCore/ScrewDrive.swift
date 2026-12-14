@@ -134,7 +134,7 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
         let axis: AssemblyAxis
     }
 
-    func solve(in part: PartEvaluation, using geometry: GeometryService) async throws -> Solution {
+    func solve(in part: PartEvaluation, using geometry: GeometryService, reusing previous: PartEvaluation) async throws -> Solution {
         let hardware = try Hardware(in: part).resolve(shaft: shaft, nut: nut)
         let position = try hardware.travel.nutPosition(for: angle)
         let shaftRest = part.worldAuthoredPlacement(for: hardware.shaft.version)
@@ -145,9 +145,9 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
         let nutFrame = AssemblyRigidPose(rotation: shaftRest.rotation, translation: shaftRest.point(SIMD3(0, 0, position)))
         let nutPose = nutFrame.composed(with: nutRest.inverse)
 
-        let shaft = try await shaftPose.placed(hardware.shaft, using: geometry,
+        let shaft = try await shaftPose.placed(hardware.shaft, using: geometry, reusing: previous,
                                                volumeFailure: "The screw drive could not preserve the shaft's exact solid volume.")
-        let nut = try await nutPose.placed(hardware.nut, using: geometry,
+        let nut = try await nutPose.placed(hardware.nut, using: geometry, reusing: previous,
                                            volumeFailure: "The screw drive could not preserve the nut's exact solid volume.")
         try Task.checkCancellation()
         return Solution(shaft: shaft, nut: nut, shaftPose: shaftPose, nutPose: nutPose,

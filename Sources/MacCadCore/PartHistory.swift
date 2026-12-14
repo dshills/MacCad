@@ -151,7 +151,7 @@ public final class PartHistory {
 
     private func referenceRepairBodies(for featureID: CADID, input: FeatureInput, version: BodyVersion) -> [EvaluatedBody] {
         func hasInput(_ snapshot: PartEvaluation) -> Bool {
-            snapshot.package.manifest.features.first(where: { $0.id == featureID })?.inputs.contains(input) == true
+            snapshot.feature(id: featureID)?.inputs.contains(input) == true
         }
         guard hasInput(current) else { return [] }
         var tried: Set<ObjectIdentifier> = []
@@ -708,9 +708,9 @@ public final class PartHistory {
     }
 
     public func prepareAssemblyConfiguration(_ configuration: AssemblyConfiguration) async throws -> Candidate {
-        var package = current.package
-        try package.manifest.setAssemblyConfiguration(configuration)
-        return try await prepareAssemblyChange(package)
+        let before = current, preparing = generation
+        let result = try await evaluator.positioning(configuration, in: before)
+        return try assemblyCandidate(result, before: before, preparing: preparing)
     }
 
     /// Removes the mating relationship and retains its last verified world pose as an editable move.
@@ -803,9 +803,13 @@ public final class PartHistory {
         let before = current, preparing = generation
         try package.manifest.validate()
         let result = try await evaluator.evaluate(package, reusing: before)
+        return try assemblyCandidate(result, before: before, preparing: preparing)
+    }
+
+    private func assemblyCandidate(_ result: PartEvaluation, before: PartEvaluation, preparing: UUID) throws -> Candidate {
         try Task.checkCancellation()
         guard generation == preparing else { throw SketchError.invalid("The assembly changed while preparing this preview.") }
-        for joint in package.manifest.assemblyJoints {
+        for joint in result.package.manifest.assemblyJoints {
             guard let diagnostic = result.assembly.diagnostics[joint.id] else { continue }
             let existing = before.package.manifest.assemblyJoints.contains(joint)
             if !existing || before.assembly.diagnostics[joint.id] != diagnostic {
@@ -815,7 +819,7 @@ public final class PartHistory {
         for (id, diagnostic) in result.assembly.fittedDiagnostics where before.assembly.fittedDiagnostics[id] != diagnostic {
             throw SketchError.invalid(diagnostic)
         }
-        for drive in package.manifest.screwDrives {
+        for drive in result.package.manifest.screwDrives {
             guard let diagnostic = result.assembly.screwDriveDiagnostics[drive.id] else { continue }
             if !before.package.manifest.screwDrives.contains(drive) || before.assembly.screwDriveDiagnostics[drive.id] != diagnostic {
                 throw SketchError.invalid(diagnostic)
@@ -910,17 +914,16 @@ public final class PartHistory {
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current, evaluating = generation
         var package = package
-        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0) })
         if !package.manifest.components.isEmpty || !base.package.manifest.components.isEmpty {
-            try preserveComponentScope(in: &package.manifest, basedOn: base.package.manifest, originals: originals)
+            try preserveComponentScope(in: &package.manifest, basedOn: base)
         }
         let parameterBlocks = try package.manifest.resolveParameters()
         try package.manifest.validateResolved()
         var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
-            originals[feature.id].flatMap { $0.parameters != feature.parameters ? feature.id : nil }
+            base.feature(id: feature.id).flatMap { $0.parameters != feature.parameters ? feature.id : nil }
         })
         if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
-            let previous = base.package.manifest.features.first { $0.id == editing }
+            let previous = base.feature(id: editing)
             package.manifest.features[index].preserveLegacyTangentEdges(from: previous)
             changed.insert(editing)
         }
@@ -929,7 +932,7 @@ public final class PartHistory {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
         let result = try await evaluator.evaluate(package, reusing: base, resolvedParameterBlocks: parameterBlocks)
-        if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
+        if let editing, case .fittedPart? = result.feature(id: editing)?.parameters {
             let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
             try AssemblyJoint.validate(result.package.manifest.assemblyJoints, drives: result.package.manifest.screwDrives,
                                        fittedLinks: links)
@@ -996,15 +999,15 @@ public final class PartHistory {
                          insertionContinuation: insertionContinuation)
     }
 
-    private func preserveComponentScope(in manifest: inout PartManifest, basedOn base: PartManifest,
-                                        originals: [CADID: Feature]) throws {
+    private func preserveComponentScope(in manifest: inout PartManifest, basedOn evaluation: PartEvaluation) throws {
+        let base = evaluation.package.manifest
         if let root = base.components.first, manifest.components.first?.id != root.id {
             throw SketchError.invalid("The root component’s identity cannot change during a feature edit.")
         }
         var featureOwners: [CADID: CADID?] = [:], bodyOwners: [CADID: CADID?] = [:]
         for index in manifest.features.indices {
             var feature = manifest.features[index]
-            if let previous = originals[feature.id] {
+            if let previous = evaluation.feature(id: feature.id) {
                 if let requestedOwner = feature.componentID,
                    manifest.normalizedComponentOwner(requestedOwner) != base.normalizedComponentOwner(previous.componentID) {
                     throw SketchError.invalid("‘\(feature.name)’ cannot change components during a feature edit.")

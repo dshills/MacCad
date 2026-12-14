@@ -132,10 +132,6 @@ extension MacCadMCP {
 }
 
 extension MacCadMCP {
-    private static var jointFace: Object {
-        modelingObject(["body": string, "featureID": string, "reference": string], requiring: ["body", "featureID", "reference"])
-    }
-
     static var suggestJointsTool: Tool {
         tool("suggest_joints", "Suggest gear meshes, fastener seats, circular fits, external tangencies and opposing planes for two body IDs. Each proposal includes arguments for create_joint. Add name and revision, then preview and review interference. Radial clearance describes only the two rims.",
              ["parentBody": string, "childBody": string], requiring: ["parentBody", "childBody"], readOnly: true)
@@ -171,7 +167,7 @@ extension MacCadMCP {
 
     static var jointEdgesTool: Tool {
         tool("get_joint_edges", "List usable orientation edges of an authored planar face. Directions are unit vectors in authored coordinates. The first option is automatic. Use reference for parentEdge or childEdge.",
-             ["face": jointFace], requiring: ["face"], readOnly: true)
+             ["face": topologySelector], requiring: ["face"], readOnly: true)
     }
 
     func jointEdges(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {

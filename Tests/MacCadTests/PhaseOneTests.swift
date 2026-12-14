@@ -2327,6 +2327,73 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(exploded == reference, "Translated cached surfaces and edges must match the Metal image at their actual coordinates.")
     }
 
+    @MainActor func testCameraDetailSharesTranslatedBuffersAndRestoresExactPixels() async throws {
+        let service = geometry
+        let cylinders = try await service.extrude(.circleDraft(.zero, radius: 12), frame: SketchFrame(.xy), distance: 9)
+        let scene = try await service.scene(for: XCTUnwrap(cylinders.first).solid)
+        let right = try await service.translatedScene(of: scene, by: SIMD3(34, 0, 0))
+        let bodies = [right, scene].map { EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: $0) }
+        let options = try await NavigationMesh.prepare(Array(repeating: bodies, count: 10).flatMap { $0 }, using: service)
+        XCTAssertEqual(options.count, 1)
+        let reduced = try XCTUnwrap(options[scene.mesh.bufferID])
+        XCTAssertLessThan(reduced.mesh.faceKeys.count, scene.mesh.faceKeys.count)
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([right.mesh, scene.mesh])
+        let target = try ViewportPixelTarget(device: renderer.device, size: 384)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: right.properties.maximum)
+        let resting = try await target.render(renderer, camera: camera)
+        await renderer.prepareNavigationMeshes(options)
+        let builds = renderer.meshBuildCount
+        let moving = try await target.render(renderer, camera: camera, navigating: true)
+        XCTAssertTrue(moving != resting)
+        let restored = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(restored == resting)
+        XCTAssertEqual(renderer.meshBuildCount, builds)
+        // A reduced buffer generated from the right occurrence must also
+        // appear at the left occurrence's world origin.
+        let reference = try ViewportRenderer()
+        try reference.setMeshes([reduced.mesh, reduced.mesh])
+        reference.setBodyOffsets([.zero, SIMD3(-34, 0, 0)])
+        let expected = try await target.render(reference, camera: camera)
+        XCTAssertTrue(moving == expected)
+        try renderer.setMesh(scene.mesh)
+        XCTAssertFalse(renderer.hasNavigationMeshes)
+    }
+
+    @MainActor func testCameraDetailSettlesAndPreservesCloseUpForExport() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let circle = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 16))]))
+        try await append([circle, .extrude(circle.id, distance: 8)], to: history)
+        let document = try await saveAndOpenDocument(history, named: "Detail.maccad")
+        defer { document.cancelOperations() }
+        let body = try XCTUnwrap(document.visibleGeometry.first)
+        let result = try await ViewportDetailCache().refining([body], to: .fine, using: service)
+        let meshes = try XCTUnwrap(result?.meshes)
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame = CGRect(x: 0, y: 0, width: 900, height: 720)
+        viewport.drawableSize = viewport.frame.size
+        func update() { viewport.update(increasedContrast: false, light: false, refinements: meshes) }
+        update()
+        try await waitUntil { viewport.navigationTriangleCount > 0 }
+        XCTAssertEqual(viewport.navigationTriangleCount, body.scene.mesh.faceKeys.count)
+        document.camera.orbit(horizontal: 17, vertical: 8)
+        update()
+        XCTAssertTrue(viewport.usingNavigationMeshes)
+        let snapshot = try viewport.pngSnapshot()
+        XCTAssertEqual(snapshot.bodies.first?.mesh.id, meshes[body.scene.mesh.id]?.id)
+        try await waitUntil { !viewport.usingNavigationMeshes }
+        document.camera.orbit(horizontal: -17, vertical: -8)
+        update()
+        XCTAssertTrue(viewport.usingNavigationMeshes)
+        document.adaptiveDetail = false
+        update()
+        XCTAssertFalse(viewport.usingNavigationMeshes)
+        XCTAssertEqual(viewport.navigationTriangleCount, 0)
+        XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, body.scene.mesh.id)
+    }
+
     @MainActor func testZoomedAssemblyCullsOffscreenOccurrencesWithoutChangingMetalPixels() async throws {
         let service = geometry
         let solid = try await service.box(width: 8, depth: 5, height: 4)
@@ -3556,10 +3623,11 @@ private final class STEPWritePresenter: NSObject, NSFilePresenter, @unchecked Se
     }
 
     func render(_ renderer: ViewportRenderer, camera: Camera, split: Double? = nil, section: ViewportSection? = nil,
-                light: Bool = false, scale: Int = 1) async throws -> [UInt8] {
+                light: Bool = false, scale: Int = 1, navigating: Bool = false) async throws -> [UInt8] {
         let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
         XCTAssertTrue(renderer.encode(on: command, pass: pass, camera: camera, aspect: 1, blueprintSplit: split,
-                                      section: section, light: light, contourWidth: scale, allowsBlueprintMultisampling: multisampling))
+                                      section: section, light: light, contourWidth: scale, allowsBlueprintMultisampling: multisampling,
+                                      navigating: navigating))
         await withCheckedContinuation { continuation in
             command.addCompletedHandler { _ in continuation.resume() }
             command.commit()

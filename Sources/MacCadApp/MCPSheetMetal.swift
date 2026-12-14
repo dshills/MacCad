@@ -35,6 +35,10 @@ extension MacCadMCP {
         return sheet
     }
 
+    func sheetDimensions(_ sheet: SheetMetalParameters) -> Object {
+        ["flatLength": sheet.flatLength, "width": sheet.width, "bendCenters": sheet.bendCenters, "allowances": sheet.allowances]
+    }
+
     func sheetTable(_ sheet: SheetMetalParameters, revision: UInt64) -> Object {
         let rows: [Object] = sheet.bendStations.map { bend in
             var row: Object = ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
@@ -49,6 +53,7 @@ extension MacCadMCP {
             if let opening = bend.curlOpeningDegrees { row["curlOpeningDegrees"] = opening }
             return row
         }
+        let seeds = Dictionary(sheet.punchSeeds.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var skipped: Set<Int> = []
         var seedID: CADID?, grid: SheetMetalParameters.Punch.Grid?, ring: SheetMetalParameters.Punch.Ring?, index = 0
         let holes: [Object] = zip(sheet.cutouts, sheet.flatPunchCenters).map { punch, center in
@@ -61,7 +66,7 @@ extension MacCadMCP {
             }
             var row: Object = ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
                                "diameter": punch.diameter, "kind": punch.kind.rawValue, "flatCenter": [center.x, center.y]]
-            if let seed = sheet.punchSeeds.first(where: { $0.id == punch.id }),
+            if let seed = seeds[punch.id],
                seed.alongReference != .start || seed.acrossReference != .near {
                 var input: Object = ["alongFrom": seed.alongReference.rawValue, "acrossFrom": seed.acrossReference.rawValue,
                                      "along": seed.along, "across": seed.across]

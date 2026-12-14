@@ -216,12 +216,10 @@ extension MacCadMCP {
     }
 
     static var alignComponentTool: Tool {
-        let selector = modelingObject(["body": string, "featureID": string, "reference": string],
-                                      requiring: ["body", "featureID", "reference"])
-        return tool("align_component", "Preview a static placement using two maccad_get_topology item selectors of the same kind on different components. Planar faces oppose with optional signed gapMM. Straight edges match at their midpoints. Use flip to match face normals or reverse edge direction. Vertices coincide without rotating. Apply or cancel the returned plan.",
-                    ["revision": integer, "componentID": string, "kind": choice(["face", "edge", "vertex"]),
-                     "source": selector, "destination": selector, "gapMM": number, "flip": boolean],
-                    requiring: ["revision", "componentID", "kind", "source", "destination"])
+        tool("align_component", "Preview a static placement using two maccad_get_topology item selectors of the same kind on different components. Planar faces oppose with optional signed gapMM. Straight edges match at their midpoints. Use flip to match face normals or reverse edge direction. Vertices coincide without rotating. Apply or cancel the returned plan.",
+             ["revision": integer, "componentID": string, "kind": choice(["face", "edge", "vertex"]),
+              "source": topologySelector, "destination": topologySelector, "gapMM": number, "flip": boolean],
+             requiring: ["revision", "componentID", "kind", "source", "destination"])
     }
 
     private func alignedComponent(_ owner: CADID?, args: Arguments, history: PartHistory) async throws -> PartHistory.Candidate {

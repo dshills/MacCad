@@ -957,10 +957,27 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
         ? status() : status(MCG_INVALID_SHAPE, "The shape exceeds the modeling envelope.");
 }
 
+MCGStatus properties(const MCGShape &shape, MCGProperties &result, MCGCode emptyCode) {
+    if (shape.verified && shape.verified->shape.IsEqual(shape.solid)) {
+        result = shape.verified->value;
+        return status();
+    }
+    MCGProperties measured{};
+    const auto check = properties(shape.solid, measured, kEnvelopeLimit, emptyCode, shape.rigidVolume);
+    if (check.code == MCG_OK) {
+        shape.remember(measured);
+        result = measured;
+    }
+    return check;
+}
+
 MCGStatus publish(TopoDS_Shape shape, MCGShape **out) {
     MCGProperties result{};
     const auto check = properties(shape, result);
-    if (check.code == MCG_OK) { *out = new MCGShape{std::move(shape)}; }
+    if (check.code == MCG_OK) {
+        *out = new MCGShape{std::move(shape)};
+        (*out)->remember(result);
+    }
     return check;
 }
 
@@ -1550,12 +1567,7 @@ MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out
 
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     if (!shape || !out) { return status(MCG_INVALID_INPUT, "A shape and property output are required."); }
-    return guarded([&] {
-        MCGProperties result{};
-        const auto check = properties(shape->solid, result, kEnvelopeLimit, MCG_INVALID_SHAPE, shape->rigidVolume);
-        if (check.code == MCG_OK) { *out = result; }
-        return check;
-    });
+    return guarded([&] { return properties(*shape, *out, MCG_INVALID_SHAPE); });
 }
 
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {

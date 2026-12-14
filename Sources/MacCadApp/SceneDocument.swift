@@ -376,6 +376,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var exportedName: String?
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
+    @Published var adaptiveDetail = true
     @Published var blueprintSplit: Double? {
         didSet {
             if blueprintSplit != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }

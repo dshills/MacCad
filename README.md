@@ -4,9 +4,9 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.8.0](docs/whats-new.md#maccad-080) · [Explore 217 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.9.0](docs/whats-new.md#maccad-090) · [Explore 217 editable models](Examples/README.md)
 
-**Development preview** · [Turn the crank on Saros](Examples/README.md#214-saros-orrery) to drive four planets and the Moon. [Watch one Earth year in eight seconds](Examples/videos/saros-orbit.mp4). Change a gear’s tooth count and watch [Smart Joints](docs/assembly-motion.md#smart-joints) move it back into mesh.
+**New in 0.9.0** · [Turn the crank on Saros](Examples/README.md#214-saros-orrery) to drive four planets and the Moon. [Watch one Earth year in eight seconds](Examples/videos/saros-orbit.mp4). Change a gear’s tooth count and watch [Smart Joints](docs/assembly-motion.md#smart-joints) move it back into mesh.
 
 <a href="Examples/videos/monarch-power-feed.mp4">
   <picture>
@@ -19,7 +19,7 @@ MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine i
 
 ## Change one dimension
 
-In the development build, [drag a face or double-click a bore](docs/solid-modeling.md#edit-a-face-on-the-model) and compare the rebuilt part with a translucent copy of the original.
+[Drag a face or double-click a bore](docs/solid-modeling.md#edit-a-face-on-the-model) and compare the rebuilt part with a translucent copy of the original.
 
 | [Denebola in Photo Studio](Examples/README.md#213-denebola-spoked-drive) | [Eight-spoke preview in the adaptive workspace](docs/solid-modeling.md#compare-six-and-eight-spokes) |
 | --- | --- |
@@ -61,7 +61,7 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 ## Get started
 
 1. On an **Apple Silicon Mac running macOS 15 or later**, unzip the [Apple-notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) and move it to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
-2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 213 models for 0.8.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) and open the **Examples** folder.
+2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 217 models for 0.9.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) and open the **Examples** folder.
 
 ## Guides
 

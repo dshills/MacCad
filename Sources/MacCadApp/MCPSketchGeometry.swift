@@ -9,13 +9,8 @@ extension MacCadMCP {
         .spline: ["start", "control1", "control2", "end"]
     ]
 
-    static var sketchSubshape: Object {
-        modelingObject(["body": string, "featureID": string, "reference": string],
-                       requiring: ["body", "featureID", "reference"])
-    }
-
     private static var planeVertices: Object {
-        ["type": "array", "items": sketchSubshape, "minItems": 3, "maxItems": 3]
+        ["type": "array", "items": topologySelector, "minItems": 3, "maxItems": 3]
     }
 
     static var vertexPlaneTool: Tool {
@@ -70,7 +65,7 @@ extension MacCadMCP {
     }
 
     static var sketchGeometryTool: Tool {
-        let angled = modelingObject(["face": faceSelector, "hinge": sketchSubshape, "angleDegrees": number,
+        let angled = modelingObject(["face": faceSelector, "hinge": topologySelector, "angleDegrees": number,
                                      "angleFormula": string], requiring: ["face", "hinge", "angleDegrees"])
         let normal = modelingObject(["path": string, "segment": string, "position": choice(SketchPathEndpoint.allCases.map(\.rawValue)),
                                      "distance": number, "angleDegrees": number, "formula": string],

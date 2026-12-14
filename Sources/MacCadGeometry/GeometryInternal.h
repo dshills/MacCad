@@ -81,6 +81,13 @@ struct MCGShape {
         std::array<uint32_t, 4> faces; // Start, end, outside, optional bore (one-based).
     };
     std::optional<CoilGrid> coilGrid;
+    // Only the serial geometry worker accesses a published handle. Reuse a
+    // successful full-envelope check only for the identical topology, location
+    // and orientation. Moving a temporary Boolean operand changes its location.
+    struct Verified { TopoDS_Shape shape; MCGProperties value; };
+    mutable std::optional<Verified> verified;
+    void remember(const MCGProperties &value) const { verified = Verified{solid, value}; }
+
     struct CachePtr {
         mutable std::unique_ptr<ShapeLookupCache> ptr;
         CachePtr() = default;
@@ -109,6 +116,7 @@ MCGStatus status(MCGCode code = MCG_OK, const char *message = "", MCGInputRole i
 bool dimension(double value);
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
                      MCGCode emptyCode = MCG_INVALID_SHAPE, std::optional<double> rigidVolume = std::nullopt);
+MCGStatus properties(const MCGShape &shape, MCGProperties &result, MCGCode emptyCode);
 std::optional<std::array<MCGPoint, 4>> splineEdgePoles(const BRepAdaptor_Curve &curve);
 bool supportPlane(const TopoDS_Face &face, gp_Pln &plane);
 void tagImportedShape(MCGShape &shape, const uint8_t *data, size_t count);

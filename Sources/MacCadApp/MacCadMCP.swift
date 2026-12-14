@@ -39,13 +39,14 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let modelDimension: Object = ["type": ["number", "string"]]
+    static let topologySelector = modelingObject(
+        ["body": string, "featureID": string, "reference": string], requiring: ["body", "featureID", "reference"])
     static let fitDiameter = modelingObject(["diameterMM": number, "lowerMM": number, "upperMM": number], requiring: ["diameterMM"])
     static let thinWallPlacements = choice(ThinWallPlacement.allCases.map(\.rawValue))
     static let thinWallDescription = "Use thinWallThickness in mm on a whole path or circle. thinWallPlacement defaults to centered. Use inside or outside for closed paths, left or right for open paths. For left or right, optional thinWallAnchor is a path curve ID whose authored direction defines the side."
     private static let shellMethods = choice(["enclosure"] + ShellParameters.Method.allCases.map(\.rawValue))
     static let cameraAngles = modelingObject([
-        "azimuth": ["type": "number", "minimum": -180, "maximum": 180] as Object,
-        "elevation": ["type": "number", "minimum": -90, "maximum": 90] as Object
+        "azimuth": range(-180...180), "elevation": range(-90...90)
     ], requiring: ["azimuth", "elevation"])
     static let punchAlongFrom = choice(SheetMetalParameters.Punch.AlongReference.allCases.map(\.rawValue))
     static let punchAcrossFrom = choice(SheetMetalParameters.Punch.AcrossReference.allCases.map(\.rawValue))
@@ -63,10 +64,13 @@ struct MacCadMCP {
                                             "alongFrom": punchAlongFrom, "acrossFrom": punchAcrossFrom],
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
-        "hex": string, "metallic": ["type": "number", "minimum": 0, "maximum": 1] as Object,
-        "roughness": ["type": "number", "minimum": 0.01, "maximum": 1] as Object
+        "hex": string, "metallic": range(0...1), "roughness": range(0.01...1)
     ], requiring: ["hex", "metallic", "roughness"])
     static let coordinates: Object = ["type": "array", "items": number]
+
+    static func range(_ limits: ClosedRange<Double>) -> Object {
+        ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+    }
 
     static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
 
@@ -114,9 +118,6 @@ struct MacCadMCP {
     }
 
     private static let studioTool: Tool = {
-        func range(_ limits: ClosedRange<Double>) -> Object {
-            ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
-        }
         let settings: Object = [
             "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
             "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
@@ -341,11 +342,11 @@ struct MacCadMCP {
         tool("navigator", "Search bodies by name, component, finish, exploded group or saved visibility. Use byAssembly to include STEP branches. Isolate visible matches with the current revision and a query or activeComponentOnly. Restore exits isolation and restores the camera.",
              ["action": choice(["search", "isolate", "restore"]), "query": string, "activeComponentOnly": boolean,
               "byAssembly": boolean, "revision": integer], requiring: ["action"]),
-        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
+        tool("set_view", "Set view, projection, Blueprint divider, fit or section. adaptiveDetail controls temporary model tessellation during camera moves and close-ups for this window. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
              ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
-              "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
+              "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
         studioTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
@@ -394,6 +395,8 @@ struct MacCadMCP {
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+
+    private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         var pngs: [Data] = []
@@ -514,18 +517,11 @@ struct MacCadMCP {
         case "maccad_trace_dependencies": return try await traceDependencies(args, in: doc.part)
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_draft_walls": return try await draftWalls(args, in: doc.part, geometry: doc.geometry)
-        case "maccad_sweep": return try previewSingleStep(.sweep, args, in: doc)
-        case "maccad_draft_faces": return try previewSingleStep(.draftFaces, args, in: doc)
         case "maccad_get_thread_rims": return try await threadRims(args, in: doc.part, geometry: doc.geometry)
-        case "maccad_socket_head_fastener": return try previewSingleStep(.fastener, args, in: doc)
-        case "maccad_spur_gear": return try previewSingleStep(.spurGear, args, in: doc)
-        case "maccad_gear_rack": return try previewSingleStep(.gearRack, args, in: doc)
-        case "maccad_helical_coil": return try previewSingleStep(.helicalCoil, args, in: doc)
-        case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch": return try inspectSketch(args, in: doc.part)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
-        case "maccad_edit_feature": return try await editFeature(args, in: doc)
+        case "maccad_edit_feature": return try await evaluate(nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
         case "maccad_parts_list": return try partsListSummary(partsList(in: doc))
         case "maccad_export_parts_list_csv":
@@ -539,29 +535,18 @@ struct MacCadMCP {
         case "maccad_save_library_part":
             try requireRevision(args, in: doc)
             return try await saveLibraryPart(args, from: doc)
-        case "maccad_insert_library_part": return try previewSingleStep(.insertLibraryPart, args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args, in: doc.part), args: args, in: doc)
         case "maccad_create_face_sketch":
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
-        case "maccad_create_sketch_geometry": return try previewSingleStep(.createSketchGeometry, args, in: doc)
-        case "maccad_replace_vertex_plane": return try previewSingleStep(.replaceVertexPlane, args, in: doc)
-        case "maccad_edit_sketch_geometry": return try previewSingleStep(.editSketchGeometry, args, in: doc)
-        case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
-        case "maccad_edit_loft": return try previewSingleStep(.editLoft, args, in: doc)
         case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
-        case "maccad_edit_shell": return try previewSingleStep(.editShell, args, in: doc)
         case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
         case "maccad_sheet_metal":
             let (row, sheet) = try sheetMetal(args, in: doc.part)
             var result = try await append(row, args: args, in: doc)
-            result["flatLength"] = sheet.flatLength
-            result["width"] = sheet.width
-            result["bendCenters"] = sheet.bendCenters
-            result["allowances"] = sheet.allowances
+            result.merge(sheetDimensions(sheet)) { _, value in value }
             return result
-        case "maccad_edit_sheet_metal": return try previewSingleStep(.editSheetMetal, args, in: doc)
         case "maccad_get_sheet_metal":
             let sheet = try savedSheet(args, in: doc.part)
             return sheetTable(sheet, revision: doc.part.package.manifest.revision)
@@ -594,32 +579,12 @@ struct MacCadMCP {
             }
             return ["path": url.path, "revision": revision, "flatLength": sheet.flatLength, "width": sheet.width,
                     "bendCenters": sheet.bendCenters, "bendCount": sheet.bendDegrees.count, "punchCount": sheet.cutouts.count]
-        case "maccad_capture_targets": return try previewSingleStep(.captureTargets, args, in: doc)
         case "maccad_extrude":
             if try args.optional("captureTargets") == true {
                 guard args.values["preview"] == nil else { throw MCPFailure("Capture opens a native plan. Omit preview.") }
                 return try previewSingleStep(.extrude, args, in: doc)
             }
             return try await append(extrusion(args, in: doc.part), args: args, in: doc)
-        case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
-        case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
-        case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
-        case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
-        case "maccad_move_bodies": return try previewSingleStep(.moveBodies, args, in: doc)
-        case "maccad_move_body": return try previewSingleStep(.moveBody, args, in: doc)
-        case "maccad_scale_body": return try previewSingleStep(.scaleBody, args, in: doc)
-        case "maccad_linked_instance": return try previewSingleStep(.linkedInstance, args, in: doc)
-        case "maccad_make_independent": return try previewSingleStep(.makeIndependent, args, in: doc)
-        case "maccad_fitted_part": return try previewSingleStep(.fittedPart, args, in: doc)
-        case "maccad_repeat_feature": return try previewSingleStep(.repeatFeature, args, in: doc)
-        case "maccad_align_body": return try previewSingleStep(.alignBody, args, in: doc)
-        case "maccad_body_mirror": return try previewSingleStep(.bodyMirror, args, in: doc)
-        case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
-        case "maccad_edit_body_pattern": return try previewSingleStep(.editBodyPattern, args, in: doc)
-        case "maccad_path_pattern": return try previewSingleStep(.pathPattern, args, in: doc)
-        case "maccad_point_pattern": return try previewSingleStep(.pointPattern, args, in: doc)
-        case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
-        case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
             try requireRevision(args, in: doc)
             return try await evaluate(pocket(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
@@ -633,11 +598,6 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
         case "maccad_list_parameters": return try listParameters(in: doc.part.package.manifest)
-        case "maccad_edit_parameter": return try previewSingleStep(.editParameter, args, in: doc)
-        case "maccad_capture_configuration": return try previewSingleStep(.captureConfiguration, args, in: doc)
-        case "maccad_edit_configuration": return try previewSingleStep(.editConfiguration, args, in: doc)
-        case "maccad_remove_configuration": return try previewSingleStep(.removeConfiguration, args, in: doc)
-        case "maccad_preview_configuration": return try previewSingleStep(.previewConfiguration, args, in: doc)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
             try await editMetadata(name, args: args, in: doc)
         case "maccad_preview_plan":
@@ -724,6 +684,7 @@ struct MacCadMCP {
             try await setView(args, in: doc)
             var result = summary(window)
             result["cameraAngles"] = orbitSummary(doc.camera)
+            result["adaptiveDetail"] = doc.adaptiveDetail
             result["markSectionCentroid"] = doc.marksSectionCentroid
             result["markSectionAxes"] = doc.marksSectionAxes
             result["sectionBody"] = doc.sectionFocus?.description
@@ -741,28 +702,21 @@ struct MacCadMCP {
             #endif
             return try await exportImage(args, from: doc)
         case "maccad_list_components": return componentList(in: doc.part)
-        case "maccad_create_component": return try previewSingleStep(.createComponent, args, in: doc)
-        case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
-        case "maccad_place_component": return try previewSingleStep(.placeComponent, args, in: doc)
-        case "maccad_align_component": return try previewSingleStep(.alignComponent, args, in: doc)
-        case "maccad_lead_screw": return try previewSingleStep(.leadScrew, args, in: doc)
-        case "maccad_matching_nut": return try previewSingleStep(.matchingNut, args, in: doc)
         case "maccad_list_screw_drives": return try screwDriveList(args, in: doc.part)
-        case "maccad_create_screw_drive": return try previewSingleStep(.createScrewDrive, args, in: doc)
-        case "maccad_edit_screw_drive": return try previewSingleStep(.editScrewDrive, args, in: doc)
-        case "maccad_remove_screw_drive": return try previewSingleStep(.removeScrewDrive, args, in: doc)
         case "maccad_suggest_joints": return try await suggestJoints(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_joint_edges": return try await jointEdges(args, in: doc.part, geometry: doc.geometry)
         case "maccad_list_joints": return jointList(in: doc.part)
-        case "maccad_create_joint": return try previewSingleStep(.createJoint, args, in: doc)
-        case "maccad_edit_joint": return try previewSingleStep(.editJoint, args, in: doc)
-        case "maccad_remove_joint": return try previewSingleStep(.removeJoint, args, in: doc)
         case "maccad_joint_playback": return try jointPlayback(args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
-        case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
-        default: throw MCPFailure("Unknown MacCad tool.")
+        default:
+            // Commands without a direct editor always use the same validated,
+            // revision-checked single-step plan as their multi-step counterparts.
+            guard let command = MacCadModelingPlan.Command(rawValue: name) else {
+                throw MCPFailure("Unknown MacCad tool.")
+            }
+            return try previewSingleStep(command, args, in: doc)
         }
         return summary(window)
     }
@@ -932,6 +886,10 @@ struct MacCadMCP {
         var verifyAppend: ((PartEvaluation) throws -> Void)?
         var movingBodyIDs: Set<CADID> = []
         let prepare: (PartHistory) async throws -> PartHistory.Candidate
+
+        static func replacing(_ id: CADID, in package: PartPackage) -> NativeEdit {
+            NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+        }
     }
 
     private func nativeFeatureEdit(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
@@ -1020,10 +978,6 @@ struct MacCadMCP {
             try doc.cancelMCPReferenceRepair(id: args.required("repairId"))
             return try doc.mcpReferenceRepairStatus()
         }
-    }
-
-    private func editFeature(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        try await evaluate(try nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
     }
 
     private func evaluate(_ edit: NativeEdit, args: Arguments, in doc: SceneDocument) async throws -> Object {
@@ -1245,7 +1199,7 @@ struct MacCadMCP {
         _ = try feature.validatedLoftInputs()
         guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this loft.") }
         package.manifest.features[index] = feature
-        return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+        return .replacing(id, in: package)
     }
 
     private func editShell(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
@@ -1311,7 +1265,7 @@ struct MacCadMCP {
         _ = try feature.validatedShellInputs()
         guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this shell.") }
         package.manifest.features[index] = feature
-        return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+        return .replacing(id, in: package)
     }
 
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
@@ -1568,7 +1522,7 @@ struct MacCadMCP {
         feature.expressions.removeAll { $0.field == .amount || $0.field == .endOffset }
         try feature.expressions.append(contentsOf: distanceExpression(args, in: part))
         package.manifest.features[index] = feature
-        return NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+        return .replacing(id, in: package)
     }
 
     private func nativeMetadataEdit(_ name: String, args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
@@ -1652,11 +1606,14 @@ struct MacCadMCP {
         var results: [Object] = []
         var aliases: [String: Int] = [:]
         var modeledEdits = 0
+        // A compact JSON array costs two brackets and one comma per additional
+        // element. Count each completed step once, even for long query plans.
+        var resultBytes = 2
         for (index, step) in plan.steps.enumerated() {
             try Task.checkCancellation()
             do {
                 let arguments = try plan.resolvedArguments(for: step, results: results, aliases: aliases)
-                guard let tool = Self.tools.first(where: { $0.name == step.command.rawValue }),
+                guard let tool = Self.toolsByName[step.command.rawValue],
                       tool.accepts(arguments, excluding: MacCadModelingPlan.planOwnedArguments) else {
                     throw MCPFailure("The arguments do not match the command's schema.")
                 }
@@ -1689,6 +1646,16 @@ struct MacCadMCP {
                 var sketchValidation: SketchValidation?
                 var edit: NativeEdit? = nil
                 var result: Object = [:]
+                func define(_ feature: Feature) throws -> NativeEdit {
+                    guard args.values["replace"] != nil else { return nativeAppend(feature, in: part) }
+                    var package = part.package
+                    guard let index = package.manifest.features.firstIndex(where: { $0.id == feature.id }),
+                          package.manifest.features[index] != feature else {
+                        throw MCPFailure("Choose a saved feature and change its definition.")
+                    }
+                    package.manifest.features[index] = feature
+                    return .replacing(feature.id, in: package)
+                }
                 switch step.command {
                 case .listComponents: result = componentList(in: part)
                 case .createComponent, .renameComponent, .placeComponent, .alignComponent:
@@ -1749,14 +1716,11 @@ struct MacCadMCP {
                 case .editSheetMetal:
                     var package = part.package
                     let id = try editSheetMetal(args, package: &package, in: part)
-                    edit = NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+                    edit = .replacing(id, in: package)
                 case .sheetMetal:
                     let (row, sheet) = try sheetMetal(args, in: part)
                     edit = nativeAppend(row, in: part)
-                    result["flatLength"] = sheet.flatLength
-                    result["width"] = sheet.width
-                    result["bendCenters"] = sheet.bendCenters
-                    result["allowances"] = sheet.allowances
+                    result = sheetDimensions(sheet)
                 case .editLoft: edit = try editLoft(args, in: part)
                 case .loft: edit = nativeAppend(try loft(args, in: part), in: part)
                 case .editShell: edit = try editShell(args, in: part)
@@ -1777,7 +1741,7 @@ struct MacCadMCP {
                     let updated = try await capturingTargets(for: original, primary: args.optional("primaryTarget"), in: part, geometry: geometry)
                     guard updated.inputs != original.inputs else { throw MCPFailure("The saved targets already match the intersecting stock.") }
                     package.manifest.features[index] = updated
-                    edit = NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+                    edit = .replacing(id, in: package)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
                 case .boolean: edit = nativeAppend(try booleanFeature(args, in: part), in: part)
@@ -1791,40 +1755,26 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil,
-                     .bodyMirror, .pathPattern, .pointPattern, .draftFaces, .sweep, .alignBody:
-                    let feature: Feature
-                    switch step.command {
-                    case .sweep: feature = try sweepFeature(args, in: part)
-                    case .draftFaces: feature = try await draftFaces(args, in: part, geometry: geometry)
-                    case .alignBody: feature = try alignBody(args, in: part)
-                    case .bodyMirror: feature = try bodyMirror(args, in: part)
-                    case .pathPattern: feature = try pathPattern(args, in: part)
-                    case .pointPattern: feature = try pointPattern(args, in: part)
-                    case .linkedInstance: feature = try bodyPlacement(.linked, args, in: part)
-                    case .moveBody: feature = try bodyPlacement(.move, args, in: part)
-                    case .scaleBody: feature = try bodyPlacement(.scale, args, in: part)
-                    case .fastener: feature = try fastener(args, in: part, componentID: componentID)
-                    case .spurGear: feature = try spurGear(args, in: part, componentID: componentID)
-                    case .gearRack: feature = try gearRack(args, in: part, componentID: componentID)
-                    case .helicalCoil: feature = try helicalCoil(args, in: part, componentID: componentID)
-                    case .thread: feature = try threadFeature(args, in: part)
-                    case .fittedPart: feature = try fittedPart(args, in: part)
-                    default: feature = try featureRepeat(args, in: part)
-                    }
-                    if args.values["replace"] != nil {
-                        var package = part.package
-                        guard let index = package.manifest.features.firstIndex(where: { $0.id == feature.id }),
-                              package.manifest.features[index] != feature else { throw MCPFailure("Choose a saved feature and change its definition.") }
-                        package.manifest.features[index] = feature
-                        edit = NativeEdit(featureID: feature.id, selection: feature.id) { try await $0.prepare(package, editing: feature.id) }
-                    } else {
-                        edit = nativeAppend(feature, in: part)
-                    }
+                case .sweep: edit = try define(sweepFeature(args, in: part))
+                case .draftFaces: edit = try await define(draftFaces(args, in: part, geometry: geometry))
+                case .alignBody: edit = try define(alignBody(args, in: part))
+                case .bodyMirror: edit = try define(bodyMirror(args, in: part))
+                case .pathPattern: edit = try define(pathPattern(args, in: part))
+                case .pointPattern: edit = try define(pointPattern(args, in: part))
+                case .linkedInstance: edit = try define(bodyPlacement(.linked, args, in: part))
+                case .moveBody: edit = try define(bodyPlacement(.move, args, in: part))
+                case .scaleBody: edit = try define(bodyPlacement(.scale, args, in: part))
+                case .fastener: edit = try define(fastener(args, in: part, componentID: componentID))
+                case .spurGear: edit = try define(spurGear(args, in: part, componentID: componentID))
+                case .gearRack: edit = try define(gearRack(args, in: part, componentID: componentID))
+                case .helicalCoil: edit = try define(helicalCoil(args, in: part, componentID: componentID))
+                case .thread: edit = try define(threadFeature(args, in: part))
+                case .fittedPart: edit = try define(fittedPart(args, in: part))
+                case .repeatFeature: edit = try define(featureRepeat(args, in: part))
                 case .bodyPattern: edit = try await nativeAppend(bodyPattern(args, in: part, geometry: geometry), in: part)
                 case .editBodyPattern:
                     let (package, id) = try replacingBodyPattern(args, in: part)
-                    edit = NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
+                    edit = .replacing(id, in: package)
                 case .fillet: edit = try await nativeAppend(fillet(args, in: part, geometry: geometry), in: part)
                 case .chamfer: edit = nativeAppend(try chamfer(args, in: part), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
@@ -1897,10 +1847,11 @@ struct MacCadMCP {
                 result["beforeFeatureID"] = anchor?.description
                 result["command"] = step.command.rawValue
                 if let alias = step.alias { aliases[alias] = index; result["as"] = alias }
-                results.append(result)
-                guard try JSONSerialization.data(withJSONObject: results).count <= MacCadModelingPlan.maximumBytes else {
+                resultBytes += try JSONSerialization.data(withJSONObject: result).count + (index == 0 ? 0 : 1)
+                guard resultBytes <= MacCadModelingPlan.maximumBytes else {
                     throw MCPFailure("The plan results exceed 256 KiB. Split the plan into smaller sequences.")
                 }
+                results.append(result)
                 progress(index + 1)
             } catch is CancellationError { throw CancellationError() }
             catch { throw MacCadModelingPlan.describe(step, at: index, error: error) }
@@ -1909,11 +1860,11 @@ struct MacCadMCP {
     }
 
     private func editReceipt(_ edit: NativeEdit, command: MacCadModelingPlan.Command, in part: PartEvaluation) -> Object {
-        let editedFeature = part.package.manifest.features.first { $0.id == edit.featureID }
+        let editedFeature = edit.featureID.flatMap { id in part.package.manifest.features.first { $0.id == id } }
         let declaredOutputs = editedFeature?.outputs ?? []
         var ids = edit.movingBodyIDs.union(declaredOutputs.map(\.bodyId))
         if let id = edit.bodyID { ids.insert(id) }
-        let outputs = part.assembledBodies.filter { ids.contains($0.id) }
+        let outputs = ids.isEmpty ? [] : part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
         if let editedFeature {
             let pattern: CutPattern? = switch editedFeature.parameters {
@@ -2478,6 +2429,7 @@ struct MacCadMCP {
         let fit: String? = try args.optional("fit")
         let split: Double? = try args.nullable("blueprintSplit")
         if let split, !(0.05...0.95).contains(split) { throw MCPFailure("The Blueprint divider must be between 0.05 and 0.95.") }
+        let detail: Bool? = try args.optional("adaptiveDetail")
         let lookAtSection = try args.optional("lookAtSection") ?? false
         let angles = try orbitAngles(args)
         guard !lookAtSection || (orientation == nil && angles == nil) else {
@@ -2509,6 +2461,7 @@ struct MacCadMCP {
         if (split != nil || section != nil) && !doc.canInspectViewport {
             throw MCPFailure("Return to the solid workspace before using Blueprint or Section.")
         }
+        if let detail { doc.adaptiveDetail = detail }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
         if let angles { doc.orient(to: angles, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }
@@ -2935,7 +2888,8 @@ struct MacCadMCP {
         }
 
         static func decode<T: Decodable>(_ value: Any) throws -> T {
-            try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed))
+            if T.self == String.self, let text = value as? T { return text }
+            return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed))
         }
     }
 }

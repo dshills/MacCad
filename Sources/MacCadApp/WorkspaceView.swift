@@ -565,6 +565,8 @@ struct WorkspaceView: View {
     @FocusState private var renameFocus: RenameField?
     @State private var contentWidth: CGFloat = 1050
     @State private var navigatorHidden = false
+    @State private var compactInspector = true
+    @State private var focusNavigatorSearch = false
     @State private var showProperties = false
     @State private var navigatorQuery = ""
     @State private var navigatorScope = NavigatorScope.project
@@ -608,6 +610,8 @@ struct WorkspaceView: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button("Toggle Navigator", systemImage: "sidebar.left") { navigatorHidden.toggle() }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                    .help("Toggle Navigator (⌃⌘S)")
                     .disabled(document.playbackDrive != nil || document.focusMode)
             }
             ToolbarItem(placement: .principal) { workspaceModes }
@@ -621,7 +625,12 @@ struct WorkspaceView: View {
         .background(style.window)
         .tint(style.controlTint)
         .onChange(of: document.canFocusViewport) { _, allowed in if !allowed { document.focusMode = false } }
-        .onChange(of: document.navigatorSearchRequest) { _, _ in document.focusMode = false; navigatorHidden = false }
+        .onChange(of: document.navigatorSearchRequest) { _, _ in
+            document.focusMode = false
+            navigatorHidden = false
+            compactInspector = false
+            focusNavigatorSearch = true
+        }
         .onChange(of: document.showsSavedCameraViews) { _, open in if open { document.focusMode = false } }
         .onChange(of: document.showsStudio) { _, _ in document.focusMode = false }
         .onChange(of: document.viewportSection == nil) { _, closed in if !closed { document.focusMode = false } }
@@ -794,14 +803,11 @@ struct WorkspaceView: View {
         let navigator = !focused && !navigatorHidden && !document.showsSketchCanvas &&
             document.effectiveStudioSettings == nil && document.motorEditorID == nil &&
             (!right || width >= (wide ? 1070 : 950) || !dedicatedInspector)
-        let stack = navigator && right && width < 950
+        let compact = navigator && width < 950
         return HSplitView {
             if navigator {
-                if stack {
-                    VSplitView {
-                        navigation.frame(minHeight: 126)
-                        ledger.frame(minHeight: 182)
-                    }.frame(minWidth: 300, idealWidth: 320, maxWidth: 360)
+                if compact {
+                    compactSidebar(hasInspector: right)
                 } else {
                     navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
                 }
@@ -811,10 +817,40 @@ struct WorkspaceView: View {
                 .overlay(alignment: .bottom) {
                     if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion) }
                 }
-            if right && !stack {
+            if right && !compact {
                 ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
             }
         }
+    }
+
+    // Keep the list mounted across selection changes to preserve its search, page and disclosure state.
+    private func compactSidebar(hasInspector: Bool) -> some View {
+        let details = hasInspector && compactInspector
+        return VStack(spacing: 0) {
+            if hasInspector {
+                Picker("Sidebar", selection: $compactInspector) {
+                    Label("Navigator", systemImage: "sidebar.left").tag(false)
+                    Label("Inspector", systemImage: "slider.horizontal.3").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().padding(10)
+                .accessibilityIdentifier("compact-sidebar")
+                Divider()
+            }
+            ZStack {
+                navigation.opacity(details ? 0 : 1).disabled(details).accessibilityHidden(details)
+                if details { ledger }
+            }
+        }
+        .frame(minWidth: hasInspector ? 300 : 228, idealWidth: hasInspector ? 320 : 242,
+               maxWidth: hasInspector ? 340 : 260)
+        .background(style.ledger)
+        .onChange(of: hasInspector) { _, open in if open { compactInspector = true } }
+        .onChange(of: document.selectedBody) { _, id in if id != nil { compactInspector = true } }
+        .onChange(of: document.selectedFeature) { _, id in if id != nil { compactInspector = true } }
+        .onChange(of: document.measurementMode) { _, mode in if mode != nil { compactInspector = true } }
+        .onChange(of: dockSection) { _, open in if open { compactInspector = true } }
+        .onChange(of: document.error) { _, error in if error != nil { compactInspector = true } }
+        .onChange(of: compactInspector) { _, open in if open { navigatorFocusClear = UUID() } }
     }
 
     private var navigation: some View {
@@ -826,11 +862,13 @@ struct WorkspaceView: View {
                     .disabled(!document.canEditParameters).help("Parameters")
                 Button("Properties", systemImage: showProperties ? "info.circle.fill" : "info.circle") {
                     showProperties.toggle()
+                    if showProperties { compactInspector = true }
                 }.disabled(dedicatedInspector).help("Document properties and units")
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 14)
             NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
-                                 clearFocusToken: navigatorFocusClear,
+                                 clearFocusToken: navigatorFocusClear, focusRequested: $focusNavigatorSearch,
+                                 showInspector: { compactInspector = true },
                                  addComponent: openAddComponent, renameComponent: openRenameComponent)
                 .disabled(document.inlineSolidDimensionDraft != nil || dedicatedInspector)
             Divider()
@@ -1039,6 +1077,12 @@ struct WorkspaceView: View {
             .contentShape(Rectangle()).accessibilityAddTraits(active ? .isSelected : [])
     }
 
+    private var compactTools: Bool {
+        if contentWidth < 970 { return true }
+        let model = document.part.package.manifest
+        return contentWidth < 1080 && (document.hasMovableJoint || model.motorDrive != nil || model.explodedView != nil)
+    }
+
     private var actions: some View {
         HStack(spacing: 6) {
             if document.focusMode && document.canFocusViewport {
@@ -1085,8 +1129,11 @@ struct WorkspaceView: View {
                         else { document.chooseSketchPlane() }
                     }
                     .fixedSize().disabled(!document.canStartFeature)
+                    .modifier(CompactToolLabel(compact: contentWidth < 970))
+                    .help("Sketch on a face or choose a plane")
                     SolidOperationToolButton(tool: .extrude, document: document)
                     Button("Hole", systemImage: "circle.circle") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                        .modifier(CompactToolLabel(compact: contentWidth < 970))
                     SolidOperationToolButton(tool: .fillet, document: document)
                     SolidOperationToolButton(tool: .chamfer, document: document)
                     Menu("Modify", systemImage: "square.on.square") {
@@ -1111,15 +1158,15 @@ struct WorkspaceView: View {
                     Button {
                         if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
                     } label: { Label("Measure", systemImage: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
-                    .modifier(CompactToolLabel(compact: contentWidth < 970))
+                    .modifier(CompactToolLabel(compact: compactTools))
                     .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
                     .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
                     if contentWidth >= 900 { historyControls(sketch: false) }
                     Spacer(minLength: 0)
-                    if contentWidth < 970 {
-                        if document.canBeginMotor && document.part.package.manifest.motorDrive != nil {
-                            Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
-                                .buttonStyle(.borderedProminent).fixedSize()
+                    if compactTools {
+                        if !document.editing && document.effectiveStudioSettings == nil &&
+                            document.viewportSection == nil && document.blueprintSplit == nil {
+                            MotionControls(document: document)
                         }
                         viewsMenu
                         Button("Fit", action: document.fit)
@@ -1133,10 +1180,7 @@ struct WorkspaceView: View {
                                 solidViewControls
                             }.fixedSize()
                             HStack(spacing: 6) {
-                                if !document.editing, document.part.package.manifest.motorDrive != nil {
-                                    Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
-                                        .buttonStyle(.borderedProminent).disabled(!document.canBeginMotor)
-                                }
+                                if !document.editing { MotionControls(document: document) }
                                 viewsMenu
                                 Button("Fit", action: document.fit)
                             }.fixedSize()
@@ -1147,7 +1191,7 @@ struct WorkspaceView: View {
             }
         }
         .controlSize(contentWidth >= 1250 ? .regular : .small)
-        .padding(.horizontal, contentWidth >= 970 ? 12 : 8).padding(.vertical, 9)
+        .padding(.horizontal, compactTools ? 8 : 12).padding(.vertical, 9)
     }
 
     private struct CompactToolLabel: ViewModifier {
@@ -1186,6 +1230,8 @@ struct WorkspaceView: View {
             ForEach(Camera.Projection.allCases, id: \.self) { projection in
                 Button(projection.rawValue) { document.setProjection(projection, animated: !reduceMotion) }
             }
+            Toggle("Adaptive Detail", isOn: $document.adaptiveDetail)
+                .help("Use lighter meshes during camera moves and refine close-ups when you stop.")
             if document.hasMovableJoint {
                 Button("Move Joint", action: document.beginMovingJoint).disabled(!document.canMoveJoint)
             }
@@ -1225,7 +1271,7 @@ struct WorkspaceView: View {
         .fixedSize()
         .help("Inspect the model, set up a presentation, or open a drawing")
         .popover(isPresented: Binding(get: {
-            contentWidth < 970 && document.showsSavedCameraViews && document.effectiveStudioSettings == nil &&
+            compactTools && document.showsSavedCameraViews && document.effectiveStudioSettings == nil &&
             document.viewportSection == nil && document.blueprintSplit == nil
         }, set: { if !$0 { document.showsSavedCameraViews = false } })) {
             SavedCameraViews(document: document)
@@ -3427,12 +3473,33 @@ private struct ComponentNamePanel: View {
     }
 }
 
+/// The keyboard cursor identifies a visible row, independently of the committed model selection.
+enum NavigatorTarget: Hashable {
+    case component(CADID?), body(CADID), feature(CADID)
+
+    static func advance(_ cursor: Self?, in rows: [Self], by step: Int) -> Self? {
+        guard let index = cursor.flatMap(rows.firstIndex(of:)) else { return step < 0 ? rows.last : rows.first }
+        return rows[min(rows.count - 1, max(0, index + step))]
+    }
+
+    @MainActor func select(in document: SceneDocument) {
+        guard document.canFindInNavigator else { return }
+        switch self {
+        case .component(let id): document.selectNavigatorComponent(id)
+        case .body(let id): document.selectBody(id)
+        case .feature(let id): document.selectFeature(id)
+        }
+    }
+}
+
 private struct NavigatorSidebarView: View {
     @ObservedObject var document: SceneDocument
     let style: WorkspaceStyle
     @Binding var query: String
     @Binding var scope: NavigatorScope
     let clearFocusToken: UUID
+    @Binding var focusRequested: Bool
+    let showInspector: () -> Void
     let addComponent: () -> Void
     let renameComponent: (CADID?, String) -> Void
     private enum Page { case assembly, bodies, history }
@@ -3446,17 +3513,28 @@ private struct NavigatorSidebarView: View {
     @State private var groupBodiesByAssembly = false
     @State private var collapsedAssemblies: Set<AssemblyNavigator.GroupID> = []
     @FocusState private var searchFocused: Bool
+    @State private var cursor: NavigatorTarget?
     @Environment(\.colorSchemeContrast) private var contrast
     private var hasComponents: Bool { document.componentRows.count > 1 }
 
-    var body: some View {
+    private func sidebar(targets: [NavigatorTarget], list: some View) -> some View {
         VStack(spacing: 0) {
             if document.hasNavigatorEntries {
                 HStack(spacing: 8) {
-                    searchField
+                    searchField(targets)
                     if !hasComponents { addComponentButton }
                 }
                 .padding(.horizontal, 12).padding(.top, 8)
+                if searchFocused {
+                    HStack {
+                        Text("↑ ↓ Navigate  ·  ↩ Select")
+                        Spacer()
+                        if let cursor, let index = targets.firstIndex(of: cursor) {
+                            Text("\(index + 1) of \(targets.count)").monospacedDigit()
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.top, 5)
+                }
             }
             if document.hasNavigatorEntries {
                 Picker("Navigator", selection: Binding(get: { page }, set: { chosenPage = $0 })) {
@@ -3470,11 +3548,19 @@ private struct NavigatorSidebarView: View {
             if hasComponents { componentToolbar }
             ScrollViewReader { reader in
                 list.onChange(of: document.selectedFeature, initial: true) { _, id in
-                    if let id, page == .history { reader.scrollTo(id, anchor: .center) }
+                    if let id, page == .history { reader.scrollTo(NavigatorTarget.feature(id), anchor: .center) }
                 }
+                .onChange(of: cursor) { _, value in if let value { reader.scrollTo(value) } }
             }
         }
-        .onChange(of: document.navigatorSearchRequest) { _, _ in searchFocused = true }
+        .onChange(of: focusRequested, initial: true) { _, request in
+            guard request else { return }
+            focusRequested = false
+            searchFocused = document.canFindInNavigator
+        }
+        .onChange(of: query) { _, _ in cursor = nil }
+        .onChange(of: page) { _, _ in cursor = nil }
+        .onChange(of: searchFocused) { _, _ in cursor = nil }
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
         .onChange(of: document.componentViewReset) { _, _ in
@@ -3483,12 +3569,20 @@ private struct NavigatorSidebarView: View {
         }
     }
 
-    private var searchField: some View {
+    private func searchField(_ targets: [NavigatorTarget]) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Find features, bodies, finishes", text: $query)
-                .textFieldStyle(.plain).focused($searchFocused).onSubmit { searchFocused = false }
-                .help("Search by name, component, finish, exploded group, visibility or feature state.")
+                .textFieldStyle(.plain).focused($searchFocused)
+                .onKeyPress(.upArrow) { cursor = NavigatorTarget.advance(cursor, in: targets, by: -1); return .handled }
+                .onKeyPress(.downArrow) { cursor = NavigatorTarget.advance(cursor, in: targets, by: 1); return .handled }
+                .onSubmit {
+                    guard let target = cursor ?? targets.first, targets.contains(target) else { return }
+                    searchFocused = false
+                    select(target)
+                }
+                .help("Search by name, component, finish, exploded group, visibility or feature state. Use ↑ ↓ and Return to select.")
+                .accessibilityHint("Use the up and down arrows to browse, then Return to select.")
                 .accessibilityIdentifier("navigator-filter")
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
@@ -3498,6 +3592,12 @@ private struct NavigatorSidebarView: View {
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5)
         .background(style.window, in: RoundedRectangle(cornerRadius: 6))
         .disabled(!document.canFindInNavigator)
+    }
+
+    private func select(_ target: NavigatorTarget) {
+        target.select(in: document)
+        if case .component = target { return }
+        showInspector()
     }
 
     private var addComponentButton: some View {
@@ -3552,12 +3652,9 @@ private struct NavigatorSidebarView: View {
         .font(.caption).padding(.horizontal, 12).padding(.top, 8)
     }
 
-    private func componentList(_ result: NavigatorBodyResults, filter: NavigatorFilter) -> some View {
-        let groups = Dictionary(grouping: result.bodies) { document.componentOwner(ofBody: $0.id) }
-        let rows = document.componentRows.filter {
-            !filter.isActive || filter.matches($0.name) || groups[$0.id] != nil
-        }
-        return LazyVStack(alignment: .leading, spacing: 3) {
+    private func componentList(_ result: NavigatorBodyResults, filter: NavigatorFilter,
+                               rows: [SceneDocument.ComponentRow], groups: [CADID?: [EvaluatedBody]]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 3) {
             ForEach(rows, id: \.id) { row in
                 let active = row.id == document.activeComponentID
                 let visible = document.componentIsVisible(row.id)
@@ -3587,6 +3684,8 @@ private struct NavigatorSidebarView: View {
                 }
                 .buttonStyle(.plain).padding(.horizontal, 7).frame(height: 29)
                 .background(active ? Color.accentColor.opacity(0.38) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(cursorOutline(.component(row.id)))
+                .id(NavigatorTarget.component(row.id))
                 .contextMenu {
                     Button("Isolate", systemImage: "scope") { document.isolateComponent(row.id) }
                         .disabled(!document.canIsolateComponent(row.id))
@@ -3606,7 +3705,13 @@ private struct NavigatorSidebarView: View {
         }.accessibilityIdentifier("navigator-component-list")
     }
 
-    private var list: some View {
+    private func cursorOutline(_ target: NavigatorTarget) -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .stroke(searchFocused && cursor == target ? style.linear : .clear, lineWidth: 2)
+            .allowsHitTesting(false)
+    }
+
+    var body: some View {
         let part = document.authoringPart, upstreamFailures = part.upstreamFailures
         let filter = NavigatorFilter(query), history = part.package.manifest.features
         let components = document.componentRows, hasComponents = components.count > 1
@@ -3625,10 +3730,35 @@ private struct NavigatorSidebarView: View {
         let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
         let matchingBodyIDs = result.matches
         let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
+        let groups = page == .assembly ? Dictionary(grouping: bodies) { document.componentOwner(ofBody: $0.id) } : [:]
+        let componentRows = components.filter { !filter.isActive || filter.matches($0.name) || groups[$0.id] != nil }
+        let assemblyRows = page == .bodies ? assembly?.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies) ?? [] : []
+        let ungrouped = page == .bodies ? bodies.filter { assembly?.labelsByBody[$0.id] == nil } : []
+        let targets: [NavigatorTarget] = {
+            guard searchFocused else { return [] }
+            switch page {
+            case .history: return features.map { .feature($0.id) }
+            case .assembly:
+                var order = [NavigatorTarget]()
+                for row in componentRows {
+                    if document.canManageComponents && filter.matches(row.name) { order.append(.component(row.id)) }
+                    if filter.isActive || expandedComponents.contains(row.id) {
+                        for child in groups[row.id] ?? [] { order.append(.body(child.id)) }
+                    }
+                }
+                return order
+            case .bodies:
+                var order = [NavigatorTarget]()
+                for row in assemblyRows {
+                    if case .body(let id) = row.id { order.append(.body(id)) }
+                }
+                return order + ungrouped.map { .body($0.id) }
+            }
+        }()
         let rows = ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
                 if page == .assembly {
-                    componentList(result, filter: filter)
+                    componentList(result, filter: filter, rows: componentRows, groups: groups)
                 } else if !hasComponents && !document.hasNavigatorEntries {
                     addComponentButton
                 }
@@ -3656,7 +3786,7 @@ private struct NavigatorSidebarView: View {
                         let owner = hasComponents && !componentScoped ? componentNames[document.componentOwner(ofFeature: feature.id)] : nil
                         let details = [feature.name, owner, part.states[feature.id]?.title ?? "Pending"].compactMap { $0 }.joined(separator: ", ")
                         HStack(spacing: 5) {
-                            Button { document.selectFeature(feature.id) } label: {
+                            Button { select(.feature(feature.id)) } label: {
                                 Label(feature.name, systemImage: selected ? "checkmark.circle.fill" : feature.parameters.workspaceIcon)
                                     .foregroundStyle(selectionColor(selected)).lineLimit(1)
                             }
@@ -3685,7 +3815,9 @@ private struct NavigatorSidebarView: View {
                                 Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }
                                     .buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((visible ? "Hide " : "Show ") + feature.name)
                             }
-                        }.id(feature.id)
+                        }
+                        .overlay(cursorOutline(.feature(feature.id)))
+                        .id(NavigatorTarget.feature(feature.id))
                         if let state = part.states[feature.id], state != .valid {
                             Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
                                 .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary).accessibilityHidden(true)
@@ -3710,7 +3842,7 @@ private struct NavigatorSidebarView: View {
                         }
                     }
                     if let assembly {
-                        ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
+                        ForEach(assemblyRows) { row in
                             Group {
                                 switch row.id {
                                 case .group(let id):
@@ -3728,7 +3860,7 @@ private struct NavigatorSidebarView: View {
                             }.padding(.leading, CGFloat(min(row.depth, 6)) * 10)
                         }
                     }
-                    ForEach(bodies.filter { assembly?.labelsByBody[$0.id] == nil }) { body in
+                    ForEach(ungrouped) { body in
                         bodyRow(body, name: names.label(for: body.id), hidden: recordsByID[body.id]?.visible == false,
                                 upstreamFailures: upstreamFailures[body.version] ?? [])
                     }
@@ -3743,12 +3875,12 @@ private struct NavigatorSidebarView: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        return VStack(spacing: 0) {
+        return sidebar(targets: targets, list: VStack(spacing: 0) {
             if ((filter.isActive || componentScoped) && !part.active.isEmpty) || document.showsBodyIsolation {
                 matchBar(matchingBodyIDs, scoped: filter.isActive || componentScoped)
             }
             rows
-        }
+        })
     }
 
     private func matchBar(_ ids: Set<CADID>, scoped: Bool) -> some View {
@@ -3872,7 +4004,7 @@ private struct NavigatorSidebarView: View {
             document.selectedRecord?.outputs.contains(where: { $0.bodyId == body.id }) == true
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Button { document.selectBody(body.id) } label: {
+                Button { select(.body(body.id)) } label: {
                     HStack(spacing: 7) {
                         if let swatch = BodyFinishPalette.swatch(for: document.bodyAppearance(for: body.id)) {
                             Image(nsImage: swatch).accessibilityHidden(true)
@@ -3893,6 +4025,8 @@ private struct NavigatorSidebarView: View {
             }
             .padding(.horizontal, 6).frame(minHeight: 28)
             .background(selected ? Color.accentColor.opacity(0.38) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(cursorOutline(.body(body.id)))
+            .id(NavigatorTarget.body(body.id))
             ForEach(upstreamFailures) { feature in
                 Button { document.selectFeature(feature.id) } label: {
                     Label("Upstream of \(feature.name)", systemImage: "exclamationmark.circle").font(.caption).lineLimit(1)

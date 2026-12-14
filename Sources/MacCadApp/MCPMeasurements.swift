@@ -193,9 +193,7 @@ extension MacCadMCP {
     }
 
     static var measureGeometryTool: Tool {
-        let selector = modelingObject(["body": string, "featureID": string, "reference": string],
-                                      requiring: ["body", "featureID", "reference"])
-        let selection = modelingObject(["kind": choice(["vertex", "edge", "face"]), "selector": selector],
+        let selection = modelingObject(["kind": choice(["vertex", "edge", "face"]), "selector": topologySelector],
                                        requiring: ["kind", "selector"])
         return tool("measure_geometry", "Measure exact assembled topology. Supply ordered {kind, selector} picks from maccad_get_topology. Use two picks for trimmed distance, circle center distance or angle, one for diameter or wall thickness (with pointMM), or three or more circular edges for pitch circle. Also available in plans.",
                     ["revision": integer, "mode": choice(["distance", "centerDistance", "angle", "diameter", "wallThickness", "pitchCircle"]),

@@ -113,6 +113,47 @@ extension EvaluatedBody {
     }
 }
 
+/// An optional camera-motion mesh is never installed in the model or pick index.
+/// Spend the budget first on buffers that account for the most drawn triangles.
+struct NavigationMesh: Sendable {
+    let sourceOrigin: SIMD3<Double>
+    let mesh: DisplayMesh
+
+    static func prepare(_ bodies: [EvaluatedBody], using geometry: GeometryService) async throws -> [UUID: Self] {
+        let groups = Dictionary(grouping: bodies, by: \.scene.mesh.bufferID)
+        let candidates = groups.values.compactMap { group -> (body: EvaluatedBody, cost: Int)? in
+            guard let body = group.first else { return nil }
+            let source = body.scene.mesh
+            let cost = group.count * source.faceKeys.count
+            guard cost >= 1_000, source.faceKeys.count <= 100_000,
+                  !source.cylindricalFaceKeys.isEmpty || !source.toroidalFaceKeys.isEmpty ||
+                  !source.sphericalFaceKeys.isEmpty || !source.conicalFaceKeys.isEmpty ||
+                  !source.freeformFaceKeys.isEmpty else { return nil }
+            return (body, cost)
+        }.sorted { $0.cost == $1.cost ? $0.body.id < $1.body.id : $0.cost > $1.cost }
+        var result: [UUID: Self] = [:]
+        var remaining = 64_000
+        for (body, _) in candidates.prefix(16) {
+            try Task.checkCancellation()
+            let original = body.scene.mesh
+            // Skip expensive buffers that would save less than 20%.
+            let budget = min(remaining, original.faceKeys.count * 4 / 5)
+            guard budget > 0 else { break }
+            do {
+                if let mesh = try await geometry.refinedDisplayMesh(for: body.scene.solid, linear: 0.25,
+                                                                      angular: 0.5, maximumTriangleCount: budget),
+                   Set(mesh.faceKeys) == Set(original.faceKeys) {
+                    result[original.bufferID] = Self(sourceOrigin: original.origin, mesh: mesh)
+                    remaining -= mesh.faceKeys.count
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { continue } // A small feature may require the original tolerance.
+        }
+        try Task.checkCancellation()
+        return result
+    }
+}
+
 struct ComponentViewportHandle: Equatable {
     let axis: BodyPlacementHandles.Axis
     let rotating: Bool
@@ -243,6 +284,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
+    private var navigationPreparation: Task<Void, Never>?
+    private var navigationCamera: Camera?
+    private var navigationSettle: Task<Void, Never>?
+    private(set) var usingNavigationMeshes = false
+    var navigationTriangleCount: Int { renderer.navigationTriangleCount }
     private var studioOcclusionCamera: Camera?
     private var pendingStudioOcclusion: Task<Void, Never>?
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
@@ -259,6 +305,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         setAccessibilityElement(true); setAccessibilityLabel("Solid viewport")
         registerForDraggedTypes([PartLibraryWindow.entryDragType, SolidOperationDrop.pasteboardType])
         document.solidViewport = self
+    }
+
+    deinit {
+        navigationPreparation?.cancel()
+        navigationSettle?.cancel()
+        pendingStudioOcclusion?.cancel()
     }
 
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
@@ -574,6 +626,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 if sources != meshSources {
                     try renderer.setMeshes(meshes, colors: colors, light: light,
                                            isolationBudget: document.showsBodyIsolation ? ViewportRenderer.isolationBufferBudget : 0)
+                    navigationPreparation?.cancel()
+                    navigationPreparation = nil
                     meshSources = sources; meshUploadCount += 1
                 }
                 return meshes
@@ -736,7 +790,79 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if interference?.id != displayedInterference || lightChanged {
             renderer.setInterference(interference, light: light); displayedInterference = interference?.id
         }
+        updateNavigationDetail(document)
         needsDisplay = true
+    }
+
+    private func updateNavigationDetail(_ document: SceneDocument) {
+        let camera = document.camera
+        defer { navigationCamera = camera }
+        guard document.adaptiveDetail, !renderingFailed, !displayedExplodedView,
+              !document.editing, !document.showsSketchCanvas, !document.showsStudio,
+              blueprintSplit == nil, section == nil, document.measurementMode == nil else {
+            if !document.adaptiveDetail {
+                navigationPreparation?.cancel()
+                navigationPreparation = nil
+                renderer.clearNavigationMeshes()
+            }
+            stopNavigationDetail()
+            return
+        }
+        if navigationPreparation == nil {
+            let bodies = displayedBodies
+            let refined = !displayedRefinements.isEmpty
+            let originals = refined ? document.visibleGeometry : []
+            let service = document.geometry
+            navigationPreparation = Task(priority: .utility) { [weak self] in
+                let replacements: [UUID: NavigationMesh]
+                if refined {
+                    var existing: [UUID: NavigationMesh] = [:]
+                    for (body, base) in zip(bodies, originals) where body.id == base.id {
+                        let source = body.scene.mesh
+                        if base.scene.mesh.indices.count < source.indices.count {
+                            existing[source.bufferID] = NavigationMesh(sourceOrigin: source.origin, mesh: base.scene.mesh)
+                        }
+                    }
+                    replacements = existing
+                } else {
+                    guard bodies.reduce(0, { $0 + $1.scene.mesh.faceKeys.count }) >= 24_000 else { return }
+                    do {
+                        try await Task.sleep(for: .milliseconds(400))
+                        replacements = try await NavigationMesh.prepare(bodies, using: service)
+                    } catch { return }
+                }
+                guard !Task.isCancelled, let self else { return }
+                await self.renderer.prepareNavigationMeshes(replacements)
+            }
+        }
+        guard renderer.hasNavigationMeshes, drawableSize.width > 0, drawableSize.height > 0,
+              displayedPicks.isEmpty, displayedInspectedEdge == nil else {
+            stopNavigationDetail()
+            return
+        }
+        let density = camera.orthographicPointsPerMillimeter(in: drawableSize, aspect: Float(drawableSize.width / drawableSize.height))
+        // At assembly scale the additional chord error stays around two pixels.
+        // A close-up can always fall back from its refinement to the normal CAD mesh.
+        guard density <= 8 || !displayedRefinements.isEmpty else {
+            stopNavigationDetail()
+            return
+        }
+        guard let previous = navigationCamera, previous != camera else { return }
+        navigationSettle?.cancel()
+        usingNavigationMeshes = true
+        navigationSettle = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(140)) }
+            catch { return }
+            self?.usingNavigationMeshes = false
+            self?.navigationSettle = nil
+            self?.needsDisplay = true
+        }
+    }
+
+    private func stopNavigationDetail() {
+        navigationSettle?.cancel()
+        navigationSettle = nil
+        usingNavigationMeshes = false
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -892,7 +1018,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,
                               section: orbit == nil ? section : nil, light: light,
                               contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio,
-                              allowsStudioAmbientOcclusion: allowsStudioOcclusion(studio, camera: camera)) else {
+                              allowsStudioAmbientOcclusion: allowsStudioOcclusion(studio, camera: camera),
+                              navigating: orbit == nil && usingNavigationMeshes) else {
             if studio?.rayTracing == true, studio?.inspectingSurface != true {
                 Task { @MainActor [weak document] in
                     guard let document, document.effectiveStudioSettings == studio else { return }

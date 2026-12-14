@@ -305,6 +305,10 @@ final class ViewportRenderer {
     private(set) var meshBuildCount = 0
     static let isolationBufferBudget = 32 * 1024 * 1024
     private var activeBodies: [ActiveBody] = []
+    private var navigationBodies: [ActiveBody] = []
+    private var navigationOrigins: [SIMD3<Double>] = []
+    private(set) var navigationTriangleCount = 0
+    var hasNavigationMeshes: Bool { !navigationBodies.isEmpty }
     private var drawIndices: [Int] = []
     var submittedBodyCount: Int { drawIndices.count }
     private var bodyOffsets: [SIMD3<Double>] = []
@@ -632,6 +636,7 @@ final class ViewportRenderer {
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false,
                    isolationBudget: Int = 0) throws {
+        clearNavigationMeshes()
         usesVertexColor = false; selectedFaces = [:]
         bodyRotations = [:]
         guard !meshes.isEmpty else {
@@ -662,6 +667,59 @@ final class ViewportRenderer {
         if retained.count < meshCache.count { meshCache = meshCache.filter { retained.contains($0.key) } }
         activeBodies = built
         writeBodyOrigins(using: [])
+    }
+
+    func clearNavigationMeshes() {
+        navigationBodies = []
+        navigationOrigins = []
+        navigationTriangleCount = 0
+    }
+
+    // A translated occurrence shares a vertex buffer, but its origins must
+    // stay in the same world location in both versions of the draw list.
+    func prepareNavigationMeshes(_ replacements: [UUID: NavigationMesh]) async {
+        guard !replacements.isEmpty else { return }
+        let sources = activeBodies.map(\.id)
+        let reduced = await Self.navigationBuffers(replacements, device: device)
+        guard !Task.isCancelled, !reduced.isEmpty, sources == activeBodies.map(\.id) else { return }
+        clearNavigationMeshes()
+        var changed = false
+        for body in activeBodies {
+            var draw = body
+            if let mesh = reduced[body.bufferID], let replacement = replacements[body.bufferID],
+               let origin = body.localSurface?.origin, mesh.indexCount < body.mesh.indexCount {
+                draw = ActiveBody(id: body.id, bufferID: replacement.mesh.bufferID,
+                                  mesh: mesh.placed(at: origin - replacement.sourceOrigin), color: body.color)
+                changed = true
+            }
+            draw.originOffset = navigationOrigins.count
+            navigationOrigins.append(contentsOf: draw.mesh.origins)
+            navigationTriangleCount += draw.mesh.indexCount / 3
+            navigationBodies.append(draw)
+        }
+        if !changed { clearNavigationMeshes() }
+    }
+
+    @concurrent private nonisolated static func navigationBuffers(
+        _ replacements: [UUID: NavigationMesh], device: MTLDevice
+    ) async -> [UUID: CachedMesh] {
+        var reduced: [UUID: CachedMesh] = [:]
+        var available = 24 * 1024 * 1024
+        for (id, replacement) in replacements {
+            guard !Task.isCancelled else { return [:] }
+            guard let mesh = try? buildMesh(replacement.mesh, device: device),
+                  mesh.allocatedBytes <= available else { continue }
+            available -= mesh.allocatedBytes
+            reduced[id] = mesh.placed(at: replacement.mesh.origin)
+        }
+        return reduced
+    }
+
+    // Use the lighter list only during synchronous screen encoding. Picking,
+    // face ranges, screenshots, Studio and exports always see the full scene.
+    private func swapNavigationBuffers() {
+        swap(&activeBodies, &navigationBodies)
+        swap(&origins[OriginBatch.bodies.rawValue], &navigationOrigins)
     }
 
     func setBodyOffsets(_ offsets: [SIMD3<Double>]) {
@@ -711,6 +769,13 @@ final class ViewportRenderer {
 
     private func cachedMesh(for mesh: DisplayMesh) throws -> CachedMesh {
         if let cached = meshCache[mesh.bufferID] { return cached.placed(at: mesh.origin) }
+        let cached = try Self.buildMesh(mesh, device: device)
+        meshCache[mesh.bufferID] = cached
+        meshBuildCount += 1
+        return cached.placed(at: mesh.origin)
+    }
+
+    private nonisolated static func buildMesh(_ mesh: DisplayMesh, device: MTLDevice) throws -> CachedMesh {
         // Write the rebased vertices directly into unified memory. A staging array
         // would require an extra full-size allocation and copy for each body.
         guard !mesh.vertices.isEmpty,
@@ -743,21 +808,18 @@ final class ViewportRenderer {
                 else { tangentWire.append(first); tangentWire.append(second) }
             }
         }
-        let cached = CachedMesh(
+        return CachedMesh(
             vertices: vertexBuffer, indices: indexBuffer, indexCount: mesh.indices.count,
-            edges: try makeOverlay(wire, primitive: .line),
-            tangentEdges: try makeOverlay(tangentWire, primitive: .line),
+            edges: try makeOverlay(wire, primitive: .line, device: device),
+            tangentEdges: try makeOverlay(tangentWire, primitive: .line, device: device),
             origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys),
             shadowBounds: shadowBounds,
             drawSphere: SIMD4((minimum + maximum) / 2, simd_length(maximum - minimum) / 2),
             turnedAxis: Self.turningAxis(size: maximum - minimum)
         )
-        meshCache[mesh.bufferID] = cached
-        meshBuildCount += 1
-        return cached.placed(at: mesh.origin)
     }
 
-    private static func faceRanges(_ keys: [UInt32]) -> [UInt32: [Range<Int>]] {
+    private nonisolated static func faceRanges(_ keys: [UInt32]) -> [UInt32: [Range<Int>]] {
         guard let first = keys.first else { return [:] }
         var result: [UInt32: [Range<Int>]] = [:], key = first, lower = 0
         for (index, next) in keys.enumerated() where next != key {
@@ -774,6 +836,7 @@ final class ViewportRenderer {
               let indices = Self.buffer(device, values: fixture.indices) else { throw Failure.allocation }
         let cached = CachedMesh(vertices: vertices, indices: indices, indexCount: fixture.indices.count,
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
+        clearNavigationMeshes()
         activeBodies = [ActiveBody(id: UUID(), bufferID: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
         bodyRotations = [:]
@@ -1008,6 +1071,10 @@ final class ViewportRenderer {
     }
 
     private func makeOverlay(_ vertices: [Vertex], primitive: MTLPrimitiveType) throws -> Overlay? {
+        try Self.makeOverlay(vertices, primitive: primitive, device: device)
+    }
+
+    private nonisolated static func makeOverlay(_ vertices: [Vertex], primitive: MTLPrimitiveType, device: MTLDevice) throws -> Overlay? {
         guard !vertices.isEmpty else { return nil }
         guard let buffer = Self.buffer(device, values: vertices) else { throw Failure.allocation }
         return Overlay(buffer: buffer, count: vertices.count, primitive: primitive)
@@ -1341,7 +1408,13 @@ final class ViewportRenderer {
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
-                studio: StudioSettings? = nil, allowsStudioAmbientOcclusion: Bool = true) -> Bool {
+                studio: StudioSettings? = nil, allowsStudioAmbientOcclusion: Bool = true,
+                navigating: Bool = false) -> Bool {
+        let reduce = navigating && hasNavigationMeshes && studio == nil && blueprintSplit == nil && section == nil
+            && selectedFaces.isEmpty && selection.isEmpty && comparisonMeshes.isEmpty
+            && bodyOffsets.isEmpty && bodyRotations.isEmpty
+        if reduce { swapNavigationBuffers() }
+        defer { if reduce { swapNavigationBuffers() } }
         let camera = camera.studioLens(studio)
         let destination = pass.colorAttachments[0].texture
         let focusing = studio?.depthOfField == true && studio?.inspectingSurface == false && blueprintSplit == nil
@@ -1581,7 +1654,7 @@ final class ViewportRenderer {
         guard let buffer = (originBuffers[slot].flatMap { $0.length >= byteCount ? $0 : nil })
             ?? device.makeBuffer(length: max(byteCount, 8_192), options: .storageModeShared) else { return nil }
         originBuffers[slot] = buffer
-        originOffsetsScratch.withUnsafeBytes { memcpy(buffer.contents(), $0.baseAddress!, $0.count) }
+        _ = originOffsetsScratch.withUnsafeBytes { memcpy(buffer.contents(), $0.baseAddress!, $0.count) }
         return (starts, buffer)
     }
 
@@ -1896,7 +1969,7 @@ final class ViewportRenderer {
         }
     }
 
-    private static func buffer<T>(_ device: MTLDevice, values: [T]) -> MTLBuffer? {
+    private nonisolated static func buffer<T>(_ device: MTLDevice, values: [T]) -> MTLBuffer? {
         values.withUnsafeBytes { bytes in
             guard let start = bytes.baseAddress, !bytes.isEmpty else { return nil }
             return device.makeBuffer(bytes: start, length: bytes.count, options: .storageModeShared)

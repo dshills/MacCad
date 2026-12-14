@@ -574,12 +574,13 @@ public struct DisplayMesh: Sendable {
         vertexReferences = Self.vertices(on: shape, count: corners.count)
     }
 
-    // Called only after OCCT has verified identical subshape ordinals. Swift
-    // arrays share storage, but the moved solid has its own persistent names.
-    fileprivate init(translating source: DisplayMesh, by offset: SIMD3<Double>, shape: OpaquePointer) {
-        bufferID = source.bufferID
-        origin = source.origin + offset
-        vertices = source.vertices
+    // OCCT matched every ordinal. A translation shares all buffers. A rotation keeps
+    // the topology, but needs rotated local geometry, picking bounds and its own GPU ID.
+    fileprivate init(placing source: DisplayMesh, with placement: MCGRigidInstance, shape: OpaquePointer) {
+        let rotation = simd_double3x3(columns: (placement.x.vector, placement.y.vector, placement.z.vector))
+        let shared = rotation == matrix_identity_double3x3
+        bufferID = shared ? source.bufferID : id
+        origin = rotation * source.origin + placement.translation.vector
         indices = source.indices
         faceKeys = source.faceKeys
         planarFaceKeys = source.planarFaceKeys
@@ -592,13 +593,27 @@ public struct DisplayMesh: Sendable {
         chamferFaceKeys = source.chamferFaceKeys
         // A rigid copy is no longer the original tapered extrusion.
         taperWallFaceKeys = []
-        edgePoints = source.edgePoints
         edgeDisplayIndices = source.edgeDisplayIndices
         edges = source.edges
-        circularEdges = source.circularEdges
-        corners = source.corners
         cornerRoles = source.cornerRoles
-        pickIndex = source.pickIndex
+        if shared {
+            vertices = source.vertices
+            edgePoints = source.edgePoints
+            circularEdges = source.circularEdges
+            corners = source.corners
+            pickIndex = source.pickIndex
+        } else {
+            vertices = source.vertices.map {
+                Vertex(position: rotation * $0.position, normal: SIMD3<Float>(rotation * SIMD3<Double>($0.normal)))
+            }
+            edgePoints = source.edgePoints.map { rotation * $0 }
+            circularEdges = source.circularEdges.map {
+                CircularEdge(key: $0.key, center: rotation * $0.center, normal: rotation * $0.normal, radius: $0.radius)
+            }
+            corners = source.corners.map { rotation * $0 }
+            pickIndex = MeshPickIndex(faces: vertices, indices: indices, edges: edges, edgePoints: edgePoints,
+                                      edgeDisplayIndices: edgeDisplayIndices, corners: corners)
+        }
         (faceReferences, legacyFaceReferences) = Self.faces(on: shape, ordinals: Set(faceKeys))
         (edgeReferences, legacyEdgeReferences) = Self.edges(on: shape, edges: edges)
         vertexReferences = Self.vertices(on: shape, count: corners.count)
@@ -1906,16 +1921,17 @@ public final class GeometryService: Sendable {
         return GeometryFailure(failure.kind, message)
     }
 
-    private func placeCopy(_ copy: BodyPatternParameters.Placement, of source: Solid) throws -> Solid {
+    private func placeCopy(_ copy: BodyPatternParameters.Placement, of source: Solid,
+                           instance: UnsafeMutablePointer<MCGRigidInstance>? = nil) throws -> Solid {
         do {
             return try makeSolid {
                 switch copy.motion {
-                case .rigid(let t): return mcg_transform(source.pointer, MCGPoint(t.rotation), MCGPoint(t.translation), $0)
-                case .rotate(let o, let n, let a): return mcg_rotate_about(source.pointer, MCGPoint(o), MCGPoint(n), a, $0)
+                case .rigid(let t): return mcg_transform_instance(source.pointer, MCGPoint(t.rotation), MCGPoint(t.translation), instance, $0)
+                case .rotate(let o, let n, let a): return mcg_rotate_about_instance(source.pointer, MCGPoint(o), MCGPoint(n), a, instance, $0)
                 case .oriented(let rotation, let translation):
                     let q = rotation.vector
                     let orientation = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
-                    return mcg_transform_quaternion(source.pointer, orientation, MCGPoint(translation), $0)
+                    return mcg_transform_quaternion_instance(source.pointer, orientation, MCGPoint(translation), instance, $0)
                 }
             }
         } catch let failure as GeometryFailure {
@@ -1923,19 +1939,32 @@ public final class GeometryService: Sendable {
         }
     }
 
-    private func translatedCopy(of source: SolidScene, by translation: SIMD3<Double>) throws -> SolidScene {
-        var sameOrdinals: Int32 = 0
-        var properties = MCGProperties()
-        let solid = try makeSolid {
-            mcg_translate_instance(source.solid.pointer, MCGPoint(translation), &sameOrdinals, &properties, $0)
+    private func placedScene(_ source: SolidScene, solid: Solid, instance: MCGRigidInstance) throws -> SolidScene {
+        guard instance.sameOrdinals != 0 else { return try buildScene(for: solid) }
+        return SolidScene(solid: solid, properties: SolidProperties(instance.properties),
+                          mesh: DisplayMesh(placing: source.mesh, with: instance, shape: solid.pointer))
+    }
+
+    func placedScene(of source: SolidScene, by placement: ResolvedFaceMove) async throws -> SolidScene {
+        try await run {
+            let q = placement.rotation.vector
+            let orientation = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
+            var instance = MCGRigidInstance()
+            let solid = try self.makeSolid {
+                mcg_transform_quaternion_instance(source.solid.pointer, orientation, MCGPoint(placement.translation), &instance, $0)
+            }
+            return try self.placedScene(source, solid: solid, instance: instance)
         }
-        guard sameOrdinals != 0 else { return try buildScene(for: solid) }
-        return SolidScene(solid: solid, properties: SolidProperties(properties),
-                          mesh: DisplayMesh(translating: source.mesh, by: translation, shape: solid.pointer))
     }
 
     func translatedScene(of source: SolidScene, by translation: SIMD3<Double>) async throws -> SolidScene {
-        try await run { try self.translatedCopy(of: source, by: translation) }
+        try await run {
+            var instance = MCGRigidInstance()
+            let solid = try self.makeSolid {
+                mcg_transform_instance(source.solid.pointer, MCGPoint(), MCGPoint(translation), &instance, $0)
+            }
+            return try self.placedScene(source, solid: solid, instance: instance)
+        }
     }
 
     func patternScenes(of source: SolidScene, placements: [BodyPatternParameters.Placement]) async throws
@@ -1943,11 +1972,9 @@ public final class GeometryService: Sendable {
         try await runCancellable { checkCancelled in
             try placements.map { copy in
                 try checkCancelled()
-                if case .rigid(let transform) = copy.motion, transform.rotation == .zero {
-                    do { return (copy.provenanceKey, try self.translatedCopy(of: source, by: transform.translation)) }
-                    catch let failure as GeometryFailure { throw self.placementFailure(failure, at: copy) }
-                }
-                return (copy.provenanceKey, try self.buildScene(for: self.placeCopy(copy, of: source.solid)))
+                var instance = MCGRigidInstance()
+                let solid = try self.placeCopy(copy, of: source.solid, instance: &instance)
+                return (copy.provenanceKey, try self.placedScene(source, solid: solid, instance: instance))
             }
         }
     }
@@ -1964,12 +1991,6 @@ public final class GeometryService: Sendable {
 
     public func reflect(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>) async throws -> Solid {
         try await runSolid { mcg_reflect(solid.pointer, MCGPoint(origin), MCGPoint(normal), $0) }
-    }
-
-    public func reflectJoining(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws -> Solid {
-        try await runWithCString(id.description) { seed in
-            try self.makeSolid { mcg_reflect_join(solid.pointer, MCGPoint(origin), MCGPoint(normal), seed, $0) }
-        }
     }
 
     func reflectJoiningWithCopy(_ solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>, id: CADID) async throws
@@ -2275,8 +2296,19 @@ public final class GeometryService: Sendable {
         }
     }
 
+    // Thread cutting dominates lead drive rebuilds. Keep at most two pairs for
+    // preview/apply and undo. A nut must still match the exact source shaft.
+    private struct LeadPart: Sendable {
+        let id: CADID
+        let screw: LeadScrewParameters
+        let nut: MatchingNutParameters?
+        let shaft: Solid?
+        let solid: Solid
+    }
+    private let leadParts = OSAllocatedUnfairLock(initialState: [LeadPart]())
+
     func leadScrew(_ screw: LeadScrewParameters, id: CADID) async throws -> Solid {
-        try await runHardware(id: id) { seed, cancellation, output in
+        try await runHardware(id: id, screw: screw) { seed, cancellation, output in
             mcg_make_lead_screw_cancellable(screw.nominalDiameter, screw.pitch, screw.length, Int32(screw.starts),
                                             screw.hand == .left ? 1 : 0, screw.family == .acme ? 1 : 0, seed,
                                             WorkerCancellation.nativeCheck, cancellation, output)
@@ -2284,7 +2316,7 @@ public final class GeometryService: Sendable {
     }
 
     func matchingNut(_ nut: MatchingNutParameters, for shaft: Solid, screw: LeadScrewParameters, id: CADID) async throws -> Solid {
-        try await runHardware(id: id) { seed, cancellation, output in
+        try await runHardware(id: id, screw: screw, nut: nut, shaft: shaft) { seed, cancellation, output in
             mcg_make_matching_nut_cancellable(shaft.pointer, screw.nominalDiameter, screw.pitch, screw.length, nut.length,
                                               nut.radialClearance, Int32(screw.starts), screw.hand == .left ? 1 : 0,
                                               screw.family == .acme ? 1 : 0, seed, WorkerCancellation.nativeCheck,
@@ -2292,15 +2324,27 @@ public final class GeometryService: Sendable {
         }
     }
 
-    private func runHardware(id: CADID, _ build: @escaping @Sendable (
+    private func runHardware(id: CADID, screw: LeadScrewParameters? = nil, nut: MatchingNutParameters? = nil,
+                             shaft: Solid? = nil, _ build: @escaping @Sendable (
         UnsafePointer<CChar>, UnsafeRawPointer, UnsafeMutablePointer<OpaquePointer?>
     ) -> MCGStatus) async throws -> Solid {
         try await runCancellable { cancellation in
-            try id.description.withCString { seed in
+            if let screw, let hit = self.leadParts.withLock({ parts in
+                parts.first { $0.id == id && $0.screw == screw && $0.nut == nut && $0.shaft === shaft }
+            }) { return hit.solid }
+            let solid = try id.description.withCString { seed in
                 try withUnsafePointer(to: cancellation) { context in
                     try self.makeSolid { build(seed, context, $0) }
                 }
             }
+            try cancellation()
+            if let screw {
+                self.leadParts.withLock { parts in
+                    if parts.count == 4 { parts.removeFirst() }
+                    parts.append(LeadPart(id: id, screw: screw, nut: nut, shaft: shaft, solid: solid))
+                }
+            }
+            return solid
         }
     }
 

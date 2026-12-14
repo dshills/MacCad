@@ -68,7 +68,7 @@ extension MacCadMCP {
         let pair: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let edit = modelingObject([
             "sourceSketch": string, "translationMM": pair, "pivotMM": pair, "angleDegrees": number, "factor": number,
-            "edge": sketchSubshape, "id": string,
+            "edge": topologySelector, "id": string,
             "profile": precisionProfileDefinition,
             "geometry": ["type": "array", "items": sketchEntityDefinition, "minItems": 1],
             "widthMM": number, "heightMM": number,

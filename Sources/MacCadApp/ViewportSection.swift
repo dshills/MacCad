@@ -93,10 +93,13 @@ struct ViewportSection: Equatable {
     }
 
     func extent(of bodies: [SolidProperties]) -> ClosedRange<Double>? {
-        let ranges = bodies.map { extent(of: $0) }
-        guard let low = ranges.map(\.lowerBound).min(), let high = ranges.map(\.upperBound).max(),
-              low < high else { return nil }
-        return low...high
+        var low = Double.infinity, high = -Double.infinity
+        for body in bodies {
+            let range = extent(of: body)
+            low = min(low, range.lowerBound)
+            high = max(high, range.upperBound)
+        }
+        return low < high ? low...high : nil
     }
 
     func intersects(_ properties: SolidProperties) -> Bool { extent(of: properties).contains(offset) }
@@ -118,8 +121,6 @@ struct ViewportSection: Equatable {
         let extent = extent(of: properties)
         return retains(keepPositive ? extent.upperBound : extent.lowerBound)
     }
-
-    func hasVisibleGeometry(in bodies: [SolidProperties]) -> Bool { bodies.contains { retainsAny(of: $0) } }
 
     func retains(_ point: SIMD3<Double>, relativeTo origin: SIMD3<Double>) -> Bool {
         let distance = signedDistance(of: point, localOffset: offset - coordinate(of: origin))

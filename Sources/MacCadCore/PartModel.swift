@@ -2789,6 +2789,21 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case repeatFeature(FeatureRepeatParameters)
         case fittedPart(FittedPartParameters)
         case importSTEP(String, [ImportedPart])
+
+        /// Stable identity shared by regeneration, manifest validation and independent copies.
+        func generatedBodyKey(for id: CADID) -> String? {
+            switch self {
+            case .sheetMetal: Feature.sheetMetalOutputKey(for: id)
+            case .spurGear: Feature.spurGearOutputKey(for: id)
+            case .gearRack: Feature.gearRackOutputKey(for: id)
+            case .helicalCoil: Feature.helicalCoilOutputKey(for: id)
+            case .socketHeadFastener: Feature.socketHeadFastenerOutputKey(for: id)
+            case .leadScrew: Feature.leadScrewOutputKey(for: id)
+            case .matchingNut: Feature.matchingNutOutputKey(for: id)
+            default: nil
+            }
+        }
+
         public var title: String {
             switch self {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"

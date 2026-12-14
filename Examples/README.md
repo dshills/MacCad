@@ -2,9 +2,9 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-[Download the 0.8.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development preview** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). They need the [current source build](../docs/development.md#build-and-test). The 0.8.0 archive includes models 01–213.
+**New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [export a five-sheet bearing carrier drawing](#217-capella-bearing-carrier).
 
 **New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
 
@@ -109,7 +109,7 @@
 | Model and screenshot | Level | What to try |
 | --- | --- | --- |
 | [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. |
-| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. In the development build, [drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. [See the overlay](../docs/screenshots/direct-preview.png). |
+| [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. [Drag the top face from 10 to 17 mm](../docs/solid-modeling.md#edit-a-face-on-the-model). The four counterbores follow the raised face. [See the overlay](../docs/screenshots/direct-preview.png). |
 | [03 Steel Bolt-Circle Flange](03%20Steel%20Bolt-Circle%20Flange.maccad)<br><a href="screenshots/03-steel-bolt-circle-flange.png"><img src="screenshots/03-steel-bolt-circle-flange.png" width="420" alt="MacCad shop drawing of the steel flange with orthographic views, six-hole bolt circle, and section"></a> | Intermediate | Open **File → Shop Drawing…** to see the saved sheet layout with a section, a countersunk-hole callout, center marks, and a bolt circle. Edit the hole pattern to see the drawing update. |
 | [04 Rounded Aluminum Enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad)<br><a href="screenshots/04-rounded-aluminum-enclosure.png"><img src="screenshots/04-rounded-aluminum-enclosure.png" width="420" alt="Open-top aluminum enclosure with rounded corners and a thin wall"></a> | Intermediate | Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. [Taper the walls before Shell](#taper-the-walls-on-example-04) |
 | [05 Hollow Tube Elbow](05%20Hollow%20Tube%20Elbow.maccad)<br><a href="screenshots/05-hollow-tube-elbow.png"><img src="screenshots/05-hollow-tube-elbow.png" width="420" alt="Shaded steel tube elbow with a smooth 90-degree bend"></a> | Intermediate | Follow a path-normal circle along two straight runs and a tangent 90° bend. Change `tube_wall` from 1.5 to 2 mm. |
@@ -2694,7 +2694,7 @@ In **Model → Parameters…**, change `arms` from **6** to **8**, then preview 
 
 [![Saros in Photo Studio with a gold Sun, cobalt Earth and pearl Moon over an open brass gear train](screenshots/214-saros-orrery.png)](videos/saros-orbit.mp4)
 
-Open a copy with the [development build](../docs/development.md#build-and-test). Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
+Open a copy with MacCad 0.9.0. Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
 
 | [Lunar carriage](screenshots/214-saros-lunar.png) | [Clockwork](screenshots/214-saros-clockwork.png) | [Suspended](screenshots/214-saros-suspended.png) |
 | --- | --- | --- |
@@ -2718,7 +2718,7 @@ To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views 
 
 [![The Saros crank swings through 90 degrees and back while the gear stack stays still](videos/saros-move-joint.gif)](screenshots/215-saros-move-joint.png)
 
-For a hands-on test in the [development build](../docs/development.md#build-and-test), choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
+For a hands-on test in MacCad 0.9.0, choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
 
 Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swing**, change **Angle** from **0°** to **90°** and preview. The handle and all four grip parts swing about the 9 mm bore. The gear stack stays still. Expand **Suggested joints** to see how MacCad found the pivot away from the center of the pierced arm.
 

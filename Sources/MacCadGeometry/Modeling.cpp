@@ -1329,12 +1329,18 @@ void mapHistory(MCGShape &output, Operation &operation, const std::vector<const 
     output.invalidateLookupCache();
 }
 
+MCGStatus requireSingleSolid(MCGStatus check, const MCGProperties &result) {
+    if (check.code != MCG_OK || result.solidCount == 1) { return check; }
+    return status(MCG_MULTIPLE_RESULTS, "The operation would leave multiple bodies. It must leave one solid.");
+}
+
 MCGStatus oneValidSolid(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
                         std::optional<double> rigidVolume = std::nullopt) {
-    const auto check = properties(shape, result, coordinateLimit, MCG_EMPTY_RESULT, rigidVolume);
-    if (check.code != MCG_OK) { return check; }
-    return result.solidCount == 1 ? status()
-        : status(MCG_MULTIPLE_RESULTS, "The operation would leave multiple bodies. It must leave one solid.");
+    return requireSingleSolid(properties(shape, result, coordinateLimit, MCG_EMPTY_RESULT, rigidVolume), result);
+}
+
+MCGStatus oneValidSolid(const MCGShape &shape, MCGProperties &result) {
+    return requireSingleSolid(properties(shape, result, MCG_EMPTY_RESULT), result);
 }
 
 // Unwrap a one-solid result before reusing it as a target for another operation.
@@ -1440,6 +1446,7 @@ MCGStatus sweepProfile(const MCGCurve *curves, size_t count, MCGFrame frame, dou
                 MCGProperties measured{};
                 const auto check = oneValidSolid(body->solid, measured, coordinateLimit);
                 if (check.code != MCG_OK) { return check; }
+                if (coordinateLimit == kEnvelopeLimit) { body->remember(measured); }
                 if (tracking != SweepProfileTracking::None) {
                     if (const auto center = concentricCenter(loops, i, analytic)) {
                         body->roundExtrusion = MCGShape::RoundExtrusion{*center, frame};
@@ -2420,6 +2427,7 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
     if (static_cast<size_t>(finalFaces.Extent()) != faces.size()) { return invalid; }
     auto result = makeResultShape(solid, operation + "/" + seed);
     if (preserveMeasuredVolume) { result->rigidVolume = measured.volume; }
+    result->remember(measured);
     std::set<int> used;
     Strings keys;
     for (const auto &source : faces) {
@@ -4071,16 +4079,6 @@ MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLo
     }
     return loftSections(curves, curveCount, sections, sectionCount,
                         thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, guides, frame, guideCount);
-}
-MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                          size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out) {
-    return mcg_loft_guides(curves, curveCount, sections, sectionCount, &rail, 1, frame, thickness, seed, out);
-}
-MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                          size_t sectionCount, MCGCurve first, MCGCurve opposite, MCGFrame frame,
-                          double thickness, const char *seed, MCGShape **out) {
-    const MCGCurve pair[] = {first, opposite};
-    return mcg_loft_guides(curves, curveCount, sections, sectionCount, pair, 2, frame, thickness, seed, out);
 }
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {
@@ -6656,13 +6654,13 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
         }
         MCGProperties before{};
         if (knownBefore) { before = *knownBefore; }
-        else if (const auto check = oneValidSolid(target->solid, before); check.code != MCG_OK) { return check; }
+        else if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
         double referenceVolume = before.volume, combinedVolume = 2 * before.volume;
         if constexpr (bodyPatternJoin || intersect) {
             combinedVolume = before.volume;
             for (size_t index = 1; index < inputs.size(); ++index) {
                 MCGProperties part{};
-                if (const auto check = oneValidSolid(inputs[index]->solid, part); check.code != MCG_OK) { return check; }
+                if (const auto check = oneValidSolid(*inputs[index], part); check.code != MCG_OK) { return check; }
                 combinedVolume += part.volume;
                 referenceVolume = std::min(referenceVolume, part.volume);
             }
@@ -6790,6 +6788,7 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                 if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
                 // Only subtraction preserves containment in the original world-space prism.
                 if constexpr (cut) { result->prismEnvelope = target->prismEnvelope; }
+                result->remember(after);
                 if (outAfter) { *outAfter = after; }
                 *out = result.release();
                 return status();
@@ -7734,38 +7733,6 @@ MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const ch
     });
 }
 
-MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
-    return mcg_thread_region_unchanged_with_options(stock, threaded, current, wallKey, startKey,
-                                                    {nominalDiameter, pitch, length, 0, 0, 0, 0}, rotation, translation, unchanged);
-}
-
-MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                              const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
-    return mcg_thread_region_unchanged_at_pose_with_options(stock, threaded, current, wallKey, startKey,
-        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, addedBodies, addedBodyCount, unchanged);
-}
-
-MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
-                                           const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                           double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
-                                           MCGThreadIntersectionRelation *relation) {
-    return mcg_thread_intersection_relation_with_options(stock, current, wallKey, startKey,
-        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, otherOperands, otherOperandCount, relation);
-}
-
-MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
-                                     double nominalDiameter, double pitch, double length,
-                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
-                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
-    return mcg_thread_split_relation_with_options(stock, wallKey, startKey,
-        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, planeOrigin, retainedNormal, relation);
-}
-
 MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *startKey, double nominalDiameter,
                      double pitch, double length, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "A shape output and feature seed are required."); }
@@ -7806,7 +7773,7 @@ MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *st
         const auto tool = makeThreadCutter(groove, pitch, depth, placement, seed);
         if (!tool) { return status(MCG_INVALID_SHAPE, "OCCT could not build a bounded thread cutter.", MCG_INPUT_THREAD_LENGTH); }
         MCGProperties before{};
-        if (const auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        if (const auto valid = oneValidSolid(*target, before); valid.code != MCG_OK) { return valid; }
         const auto expected = threadRemovalVolume(groove, wall.internal, radius, pitch, depth);
         const auto result = cutThread(*target, *tool, before, expected, out);
         if (result.code == MCG_OK || !wall.internal) { return result; }
@@ -8185,6 +8152,7 @@ MCGStatus constructLeadPart(const LeadShapeDimensions &d, const MCGShape *screw,
     }
     if (leadCancelled(progress)) { return cancelledLeadPart(); }
     publishLeadStockRims(*part, stockGroup, seed, length, nut ? stockRadius : reliefRadius, stockRadius);
+    part->remember(measured);
     *out = part.release();
     return status();
 }
@@ -8852,11 +8820,6 @@ MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endM
     });
 }
 
-MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
-                             int32_t acme, const char *seed, MCGShape **out) {
-    return mcg_make_lead_screw_cancellable(diameter, pitch, length, starts, leftHand, acme, seed, nullptr, nullptr, out);
-}
-
 MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
                                          int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
                                          const void *context, MCGShape **out) {
@@ -8867,13 +8830,6 @@ MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double 
     if (auto result = leadDimensions(diameter, pitch, length, 0, 0.05 * pitch, starts, leftHand, acme, false, dimensions);
         result.code != MCG_OK) { return result; }
     return guarded([&] { return makeLeadPart(dimensions, nullptr, seed, shouldCancel, context, out); });
-}
-
-MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double pitch, double screwLength,
-                               double nutLength, double radialClearance, int32_t starts, int32_t leftHand, int32_t acme,
-                               const char *seed, MCGShape **out) {
-    return mcg_make_matching_nut_cancellable(screw, diameter, pitch, screwLength, nutLength, radialClearance, starts,
-                                             leftHand, acme, seed, nullptr, nullptr, out);
 }
 
 MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diameter, double pitch, double screwLength,
@@ -8956,7 +8912,6 @@ MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweep
     if (out) { *out = nullptr; }
     return status(MCG_INVALID_INPUT, "Choose Join or Cut for a sweep with a target.");
 }
-MCGStatus mcg_intersect(const MCGShape *target, const MCGShape *tool, MCGShape **out) { return mcg_intersect_many(target, &tool, 1, out); }
 MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out) {
     return count <= 1 ? booleanResult<BRepAlgoAPI_Common>(target, tools, count, out)
                       : booleanResult<BOPAlgo_CellsBuilder>(target, tools, count, out);
@@ -9673,7 +9628,7 @@ MCGStatus shellSolid(const MCGShape &target, const char *openingKey, const MCGFr
     const auto wrongResult = status(MCG_INVALID_SHAPE,
         "OCCT could not leave the specified walls, floor, and opening.", MCG_INPUT_AMOUNT);
     MCGProperties before{};
-    if (const auto check = oneValidSolid(target.solid, before); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(target, before); check.code != MCG_OK) { return check; }
 
     // Work close to the stock to preserve narrow walls on relocated sketch planes.
     const auto center = roundedCenter(before.minimum, before.maximum);
@@ -9915,7 +9870,7 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
     return guarded([&] {
         if (const int faceCount = shapeCount(target->solid, TopAbs_FACE); faceCount != 3 && (faceCount < 5 || faceCount > 18)) { return status(); }
         MCGProperties before{};
-        if (oneValidSolid(target->solid, before).code != MCG_OK) { return status(); }
+        if (oneValidSolid(*target, before).code != MCG_OK) { return status(); }
         const auto stock = copyRelocated(*target, localCenterLocation(roundedCenter(before.minimum, before.maximum)));
         const ShellTopology topology(stock.solid);
         std::vector<MCGShellOpening> matches;
@@ -9929,11 +9884,6 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
         return writeBuffer(matches, openings, capacity, count, "The opening buffer is too small.");
     });
 }
-MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
-                           const char *seed, MCGShape **out) {
-    return mcg_shell_offset_faces(target, &openingKey, 1, thickness, 0, seed, out);
-}
-
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out) {
     return mcg_shell_with_join(target, openingKeys, count, thickness, outward, 0, seed, out);
@@ -10003,7 +9953,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
     }
     return guarded([&] {
         MCGProperties before{}, after{};
-        if (const auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        if (const auto valid = oneValidSolid(*target, before); valid.code != MCG_OK) { return valid; }
         const auto toLocal = localCenterLocation(roundedCenter(before.minimum, before.maximum));
         auto stock = copyRelocated(*target, toLocal);
         const auto *selected = resolve(&stock, TopAbs_FACE, faceKey);
@@ -10091,7 +10041,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
                     result->tags.push_back({skins(i), key, static_cast<uint32_t>(i)});
                 }
                 relocateBooleanGeometry(*result, toLocal.Inverted());
-                if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
+                if (const auto valid = oneValidSolid(*result, after); valid.code != MCG_OK) { return valid; }
                 *out = result.release();
                 return status();
             }
@@ -10143,7 +10093,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
             publishSemanticFaceKey(*result, offset.First(), subshapeKey("history", "thicken", {seed, faceKey}));
         }
         relocateBooleanGeometry(*result, toLocal.Inverted());
-        if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
+        if (const auto valid = oneValidSolid(*result, after); valid.code != MCG_OK) { return valid; }
         *out = result.release();
         return status();
     });
@@ -10163,7 +10113,7 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
     return guarded([&] {
         MCGProperties before{}, after{};
-        if (const auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        if (const auto valid = oneValidSolid(*target, before); valid.code != MCG_OK) { return valid; }
         // Offset construction can repair input topology. Isolate the published
         // body, preserve source tags on the copy and work close to the origin.
         const auto center = roundedCenter(before.minimum, before.maximum);
@@ -10208,7 +10158,7 @@ MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *opening
                 if (built->code != MCG_OK) { return *built; }
                 std::unique_ptr<MCGShape> result(analytic);
                 relocateBooleanGeometry(*result, toLocal.Inverted());
-                if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
+                if (const auto valid = oneValidSolid(*result, after); valid.code != MCG_OK) { return valid; }
                 *out = result.release();
                 return status();
             }
@@ -10542,7 +10492,7 @@ MCGStatus taperExtrudedSolid(MCGShape &prism, const TaperedProfile &profile, dou
 MCGStatus draftBody(const MCGShape &target, const char *neutralKey, const char *const *wallKeys,
                     size_t count, double angle, const std::string &feature, MCGShape **out) {
     MCGProperties before{};
-    auto valid = oneValidSolid(target.solid, before);
+    auto valid = oneValidSolid(target, before);
     if (valid.code != MCG_OK) { valid.input = MCG_INPUT_TARGET; return valid; }
 
     // OCCT may fix wires and vertex tolerances. Give it independent topology and
@@ -11035,7 +10985,7 @@ MCGStatus cutPattern(const MCGShape *target, const MCGShape *const *tools, size_
         }
     }
     MCGProperties before{};
-    if (const auto check = oneValidSolid(target->solid, before); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
     const auto attempt = [&](const std::vector<std::optional<RoundCutterSeam>> &seams, MCGShape **result) {
         std::vector<MCGShape> placed; placed.reserve(positions * count);
         std::vector<const MCGShape *> cutterPointers; cutterPointers.reserve(positions * count);
@@ -11161,8 +11111,8 @@ MCGStatus joinPatternInOrder(const MCGShape *target, const std::vector<const MCG
         current.reset(joined);
     }
     MCGProperties before{}, after{};
-    if (const auto check = oneValidSolid(target->solid, before); check.code != MCG_OK) { return check; }
-    if (const auto check = oneValidSolid(current->solid, after); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(*target, before); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(*current, after); check.code != MCG_OK) { return check; }
     if (const auto addition = checkPatternAddition(before, after); addition.code != MCG_OK) { return addition; }
     *out = current.release();
     return status();
@@ -11571,7 +11521,7 @@ MCGStatus profileCutOverlapVolumes(const MCGShape *const *targets, size_t target
         const auto *target = targets[index];
         if (!target) { return status(MCG_MISSING_INPUT, "A candidate target body is missing.", MCG_INPUT_TARGET, index + 1); }
         MCGProperties stock{};
-        if (const auto check = oneValidSolid(target->solid, stock); check.code != MCG_OK) {
+        if (const auto check = oneValidSolid(*target, stock); check.code != MCG_OK) {
             return status(check.code, check.message, MCG_INPUT_TARGET, index + 1);
         }
         Bnd_Box stockBounds;
@@ -11687,7 +11637,7 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
             return status(MCG_MISSING_INPUT, isStock ? "Select the target stock." : "Select the swept profile.", role, number);
         }
         MCGProperties measured{};
-        if (const auto check = oneValidSolid(input->solid, measured); check.code != MCG_OK) {
+        if (const auto check = oneValidSolid(*input, measured); check.code != MCG_OK) {
             return status(check.code, check.message, role, number);
         }
         bounds.Update(measured.minimum.x, measured.minimum.y, measured.minimum.z,
@@ -11983,7 +11933,7 @@ MCGStatus evaluateGroupedHole(const MCGShape *const *targets, size_t targetCount
         if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
         if (!targets[target]) { return status(MCG_MISSING_INPUT, "A target body is unavailable.", MCG_INPUT_TARGET, target + 1); }
         auto &proof = stocks[target];
-        if (const auto check = oneValidSolid(targets[target]->solid, proof.properties); check.code != MCG_OK) {
+        if (const auto check = oneValidSolid(*targets[target], proof.properties); check.code != MCG_OK) {
             return status(check.code, check.message, MCG_INPUT_TARGET, target + 1);
         }
         const auto &minimum = proof.properties.minimum, &maximum = proof.properties.maximum;
@@ -12142,7 +12092,7 @@ MCGStatus applyFeatureRepeatCuts(const MCGShape *const *stocks, size_t stockCoun
     for (size_t row = 0; row < stockCount; ++row) {
         if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
         auto &stock = measures[row];
-        if (const auto check = oneValidSolid(stocks[row]->solid, stock); check.code != MCG_OK) {
+        if (const auto check = oneValidSolid(*stocks[row], stock); check.code != MCG_OK) {
             return status(check.code, check.message, MCG_INPUT_TARGET, row + 1);
         }
         Bnd_Box bounds;
@@ -12184,7 +12134,7 @@ MCGStatus applyFeatureRepeatJoins(const MCGShape &stock, const std::vector<Featu
                                   double toolVolume, const occ::handle<LeadProgress> &progress,
                                   std::unique_ptr<MCGShape> &result, std::vector<uint8_t> &proved) {
     MCGProperties before{};
-    if (const auto check = oneValidSolid(stock.solid, before); check.code != MCG_OK) {
+    if (const auto check = oneValidSolid(stock, before); check.code != MCG_OK) {
         return status(check.code, check.message, MCG_INPUT_TARGET, 1);
     }
     for (size_t position = 1; position < tools.size(); ++position) {
@@ -12663,6 +12613,7 @@ MCGStatus buildEdgeFinish(const MCGShape *target, Algorithm &finish, const char 
     MCGProperties measured{};
     if (const auto check = oneValidSolid(finish.Shape(), measured); check.code != MCG_OK) { return check; }
     auto result = makeResultShape(soleSolid(finish.Shape()), target->bodyKey);
+    result->remember(measured);
     if (const auto cavities = validateFinishCavities(result->solid); cavities.code != MCG_OK) { return cavities; }
     mapHistory(*result, finish, {target});
     const auto faces = mapShapes(result->solid, TopAbs_FACE);
@@ -12836,10 +12787,6 @@ MCGStatus mcg_fillet(const MCGShape *target, const char *const *edges, size_t co
                      int32_t explicitTangentEdges, MCGShape **out, MCGBytes **missingKeys) {
     return finishEdges<BRepFilletAPI_MakeFillet>(target, edges, count, radius, explicitTangentEdges != 0, out, missingKeys);
 }
-MCGStatus mcg_variable_fillet_endpoints(const MCGShape *target, const char *edge, MCGFilletEndpoint *start, MCGFilletEndpoint *end) {
-    return mcg_variable_fillet_contour(target, edge, start, end, nullptr);
-}
-
 MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
                                      MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount) {
     if (edgeCount) { *edgeCount = 0; }
@@ -12866,18 +12813,6 @@ MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
         if (edgeCount) { *edgeCount = contour.spanEnds.size(); }
         return status();
     });
-}
-
-MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
-                             double startRadius, double endRadius, MCGShape **out) {
-    return mcg_variable_fillet_with_station(target, edge, startVertex, endVertex, startRadius, endRadius, nullptr, out);
-}
-
-MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
-                                         const char *startVertex, const char *endVertex,
-                                         double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out) {
-    return mcg_variable_fillet_with_stations(target, edge, startVertex, endVertex, startRadius, endRadius,
-                                             middle, middle ? 1 : 0, out);
 }
 
 MCGStatus mcg_variable_fillet_with_stations(const MCGShape *target, const char *edge,
@@ -13104,19 +13039,15 @@ bool aliasRigidSubshapes(MCGShape &output, const MCGShape &input, const BRepBuil
 }
 
 MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transform,
-                                 const char *failure, MCGShape **out, int32_t *sameOrdinals = nullptr,
-                                 MCGProperties *properties = nullptr) {
+                                 const char *failure, MCGShape **out, MCGRigidInstance *instance = nullptr) {
     // A direct, unit rigid transform preserves the source solid's volume.
     // Integrating reoriented trimmed splines can otherwise vary with the
     // world-space quadrature plane. Revalidate topology and bounds in world space.
     std::optional<double> rigidVolume;
     if (transform.ScaleFactor() == 1 && !transform.IsNegative()) {
-        rigidVolume = target.rigidVolume;
-        if (!rigidVolume) {
-            MCGProperties source{};
-            if (const auto check = oneValidSolid(target.solid, source); check.code != MCG_OK) { return check; }
-            rigidVolume = source.volume;
-        }
+        MCGProperties source{};
+        if (const auto check = oneValidSolid(target, source); check.code != MCG_OK) { return check; }
+        rigidVolume = source.volume;
     }
     BRepBuilderAPI_Transform operation(target.solid, transform, true);
     if (!operation.IsDone()) { return status(MCG_KERNEL_ERROR, failure); }
@@ -13124,6 +13055,7 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     if (const auto check = oneValidSolid(operation.Shape(), measured, kEnvelopeLimit, rigidVolume); check.code != MCG_OK) { return check; }
     auto result = makeResultShape(soleSolid(operation.Shape()), target.bodyKey);
     result->rigidVolume = rigidVolume;
+    result->remember(measured);
     if (rigidVolume && target.prismEnvelope) {
         guarded([&] {
             const auto &original = *target.prismEnvelope;
@@ -13157,27 +13089,22 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
         mapFaces(target.filletFaceKeys, result->filletFaceKeys);
         mapFaces(target.chamferFaceKeys, result->chamferFaceKeys);
     }
-    if (sameOrdinals) { *sameOrdinals = preservesOrdinals; }
-    if (properties) { *properties = measured; }
+    if (instance) {
+        const auto &basis = transform.VectorialPart();
+        *instance = {measured, toPoint(basis.Column(1)), toPoint(basis.Column(2)), toPoint(basis.Column(3)),
+                     toPoint(transform.TranslationPart()), preservesOrdinals && rigidVolume.has_value()};
+    }
     *out = result.release();
     return status();
 }
 }
 
-MCGStatus mcg_translate_instance(const MCGShape *target, MCGPoint translation, int32_t *sameOrdinals,
-                                 MCGProperties *properties, MCGShape **out) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
-    if (!target || !sameOrdinals || !properties || !isFinite(translation)) {
-        return status(MCG_INVALID_INPUT, "A body, finite translation and instance outputs are required.");
-    }
-    return guarded([&] {
-        return publishTransformedSolid(*target, worldAxesTransform({}, translation, {}),
-                                       "OCCT could not move the body.", out, sameOrdinals, properties);
-    });
+MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out) {
+    return mcg_transform_instance(target, rotation, translation, nullptr, out);
 }
 
-MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGShape **out) {
+MCGStatus mcg_transform_instance(const MCGShape *target, MCGPoint rotation, MCGPoint translation,
+                                 MCGRigidInstance *instance, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a body to move.", MCG_INPUT_TARGET); }
@@ -13186,7 +13113,7 @@ MCGStatus mcg_transform(const MCGShape *target, MCGPoint rotation, MCGPoint tran
     }
     return guarded([&] {
         const auto transform = worldAxesTransform(rotation, translation, {});
-        return publishTransformedSolid(*target, transform, "OCCT could not move the body.", out);
+        return publishTransformedSolid(*target, transform, "OCCT could not move the body.", out, instance);
     });
 }
 
@@ -13233,6 +13160,11 @@ MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MC
 }
 
 MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation, MCGShape **out) {
+    return mcg_transform_quaternion_instance(target, rotation, translation, nullptr, out);
+}
+
+MCGStatus mcg_transform_quaternion_instance(const MCGShape *target, MCGQuaternion rotation, MCGPoint translation,
+                                            MCGRigidInstance *instance, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a body to move.", MCG_INPUT_TARGET); }
@@ -13247,11 +13179,16 @@ MCGStatus mcg_transform_quaternion(const MCGShape *target, MCGQuaternion rotatio
         gp_Trsf transform;
         transform.SetRotation(unit);
         transform.SetTranslationPart(toVec(translation));
-        return publishTransformedSolid(*target, transform, "OCCT could not align the body.", out);
+        return publishTransformedSolid(*target, transform, "OCCT could not align the body.", out, instance);
     });
 }
 
 MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle, MCGShape **out) {
+    return mcg_rotate_about_instance(target, origin, normal, angle, nullptr, out);
+}
+
+MCGStatus mcg_rotate_about_instance(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle,
+                                    MCGRigidInstance *instance, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a body to rotate.", MCG_INPUT_TARGET); }
@@ -13275,7 +13212,7 @@ MCGStatus mcg_rotate_about(const MCGShape *target, MCGPoint origin, MCGPoint nor
         if (!isFinite(toPoint(transform.TranslationPart()))) {
             return status(MCG_INVALID_SHAPE, "The rotated shape exceeds the modeling envelope.");
         }
-        return publishTransformedSolid(*target, transform, "OCCT could not rotate the body.", out);
+        return publishTransformedSolid(*target, transform, "OCCT could not rotate the body.", out, instance);
     });
 }
 
@@ -13295,10 +13232,6 @@ MCGStatus mcg_reflect(const MCGShape *target, MCGPoint origin, MCGPoint normal, 
         }
         return publishTransformedSolid(*target, transform, "OCCT could not mirror the body.", out);
     });
-}
-
-MCGStatus mcg_reflect_join(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed, MCGShape **out) {
-    return mcg_reflect_join_with_copy(target, origin, normal, seed, out, nullptr);
 }
 
 MCGStatus mcg_reflect_join_with_copy(const MCGShape *target, MCGPoint origin, MCGPoint normal, const char *seed,
@@ -13350,7 +13283,7 @@ MCGStatus splitSolid(const MCGShape &target, const gp_Pnt &origin, const gp_Dir 
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT did not produce a valid solid on each side of the plane.", MCG_INPUT_AMOUNT);
 
     MCGProperties before{};
-    if (const auto check = oneValidSolid(target.solid, before); check.code != MCG_OK) { return check; }
+    if (const auto check = oneValidSolid(target, before); check.code != MCG_OK) { return check; }
     const gp_Pnt minimum = toPnt(before.minimum), maximum = toPnt(before.maximum);
     const gp_Vec diagonal(minimum, maximum);
     const gp_Pnt center = minimum.Translated(diagonal * 0.5);
@@ -13551,7 +13484,7 @@ MCGStatus elbowShell(const MCGShape &stock, const TopoDS_Face &opening, double d
     const gp_Vec bisector = gp_Vec(ends[0].first) + gp_Vec(ends[1].first);
     MCGProperties before{};
     const double volume = kPi * std::abs(mouth * mouth - retained * retained) * major * turn;
-    if (turn <= 1e-8 || turn >= kPi - 1e-8 || oneValidSolid(stock.solid, before).code != MCG_OK
+    if (turn <= 1e-8 || turn >= kPi - 1e-8 || oneValidSolid(stock, before).code != MCG_OK
         || std::abs(before.volume - volume) > std::max(1e-6, volume * 1e-7)) { return unsupported; }
     const double moved = retained + (retained > mouth ? distance : -distance);
     const auto low = std::min(mouth, moved), high = std::max(mouth, moved);
@@ -13664,7 +13597,7 @@ std::optional<MCGStatus> sphericalShell(const MCGShape &stock, const NCollection
         return kPi / 3 * (r - level) * (r - level) * (2 * r + level);
     };
     MCGProperties before{}, after{};
-    if (oneValidSolid(stock.solid, before).code != MCG_OK
+    if (oneValidSolid(stock, before).code != MCG_OK
         || std::abs(before.volume - volume(radius)) > std::max(1e-6, before.volume * 1e-7)) { return invalid; }
     std::string skin, rim, secondRim;
     for (const auto &tag : preferredTags(stock)) {
@@ -13901,8 +13834,8 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to measure clearance."); }
     return guarded([&] {
         MCGProperties a{}, b{};
-        if (const auto check = oneValidSolid(first->solid, a, kEnvelopeLimit, first->rigidVolume); check.code != MCG_OK) { return check; }
-        if (const auto check = oneValidSolid(second->solid, b, kEnvelopeLimit, second->rigidVolume); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(*first, a); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(*second, b); check.code != MCG_OK) { return check; }
         if (const auto gap = externalCylinderGap(first->solid, second->solid)) {
             *out = *gap;
             return status();
@@ -14629,8 +14562,8 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
         MCGProperties a{}, b{};
-        if (const auto check = oneValidSolid(first->solid, a, kEnvelopeLimit, first->rigidVolume); check.code != MCG_OK) { return check; }
-        if (const auto check = oneValidSolid(second->solid, b, kEnvelopeLimit, second->rigidVolume); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(*first, a); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(*second, b); check.code != MCG_OK) { return check; }
         if (a.maximum.x <= b.minimum.x || b.maximum.x <= a.minimum.x
             || a.maximum.y <= b.minimum.y || b.maximum.y <= a.minimum.y
             || a.maximum.z <= b.minimum.z || b.maximum.z <= a.minimum.z) { return status(); }
@@ -14723,7 +14656,7 @@ MCGStatus mcg_union_for_stl(const MCGShape *const *bodies, size_t count, MCGShou
             if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
             if (!bodies[i]) { return status(MCG_MISSING_INPUT, "An STL union body is unavailable."); }
             auto &source = sourceProperties[i];
-            if (const auto check = oneValidSolid(bodies[i]->solid, source); check.code != MCG_OK) { return check; }
+            if (const auto check = oneValidSolid(*bodies[i], source); check.code != MCG_OK) { return check; }
             sum += source.volume;
             bounds.Add(toPnt(source.minimum));
             bounds.Add(toPnt(source.maximum));
@@ -14961,7 +14894,7 @@ MCGStatus mcg_laser_cap_evidence(const MCGShape *solid, const char *firstCap, co
             return reject(MCG_LASER_CAP_UNAVAILABLE);
         }
         MCGProperties measured{};
-        if (oneValidSolid(solid->solid, measured).code != MCG_OK) { return reject(MCG_LASER_CAP_UNAVAILABLE); }
+        if (oneValidSolid(*solid, measured).code != MCG_OK) { return reject(MCG_LASER_CAP_UNAVAILABLE); }
         if (leadCancelled(progress)) { return cancelled; }
 
         TopoDS_Face first, second;

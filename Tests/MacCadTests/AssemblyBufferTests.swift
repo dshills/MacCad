@@ -5,6 +5,65 @@ import simd
 @testable import MacCadCore
 
 final class AssemblyBufferTests: XCTestCase {
+    func testRotatedPatternsReuseTrianglesAndMovePickingAndReferencesWithExactSolid() async throws {
+        let service = geometry
+        let solids = try await service.extrude(.circleDraft(Point2(27, -13), radius: 4),
+                                               frame: SketchFrame(.xy), distance: 19)
+        let scene = try await service.scene(for: XCTUnwrap(solids.first).solid)
+        let source = scene.mesh
+        let axis = simd_normalize(SIMD3<Double>(3, -2, 1))
+        let pivot = SIMD3<Double>(47, 24, -6)
+        let spin = simd_quatd(angle: 1.2, axis: axis)
+        let offset = SIMD3<Double>(-82, 25, 41)
+        typealias Placement = BodyPatternParameters.Placement
+        let placements: [Placement] = [
+            .init(provenanceKey: "cardinal", label: "Cardinal",
+                  motion: .rigid(.init(rotation: SIMD3(0, .pi / 2, 0), translation: offset))),
+            .init(provenanceKey: "tilted", label: "Tilted",
+                  motion: .rotate(origin: pivot, normal: axis, angle: 1.2)),
+            .init(provenanceKey: "path", label: "Path",
+                  motion: .oriented(rotation: spin, translation: offset))
+        ]
+        let instances = try await service.patternScenes(of: scene, placements: placements)
+        XCTAssertEqual(instances.count, 3)
+        for (index, item) in instances.enumerated() {
+            let mesh = item.scene.mesh
+            let fresh = try await service.scene(for: item.scene.solid)
+            XCTAssertNotEqual(mesh.bufferID, source.bufferID)
+            XCTAssertEqual(mesh.faceReferences, fresh.mesh.faceReferences)
+            XCTAssertEqual(mesh.edgeReferences, fresh.mesh.edgeReferences)
+            XCTAssertEqual(mesh.vertexReferences, fresh.mesh.vertexReferences)
+            XCTAssertEqual(item.scene.properties.minimum, fresh.properties.minimum)
+            XCTAssertEqual(item.scene.properties.maximum, fresh.properties.maximum)
+            source.indices.withUnsafeBufferPointer { original in
+                mesh.indices.withUnsafeBufferPointer { copy in XCTAssertEqual(copy.baseAddress, original.baseAddress) }
+            }
+            let rotation = index == 0 ? simd_quatd(angle: .pi / 2, axis: SIMD3(0, 1, 0)) : spin
+            let translation = index == 1 ? pivot - rotation.act(pivot) : offset
+            for (before, after) in zip(source.vertices, mesh.vertices) {
+                let expected = rotation.act(source.worldPoint(before.position)) + translation
+                XCTAssertLessThan(simd_distance(mesh.worldPoint(after.position), expected), 1e-9)
+                XCTAssertLessThan(simd_distance(SIMD3<Double>(after.normal), rotation.act(SIMD3<Double>(before.normal))), 1e-6)
+            }
+            for (point, placed) in zip(source.edgePoints, mesh.edgePoints) {
+                XCTAssertLessThan(simd_distance(placed, rotation.act(point)), 1e-9)
+            }
+            XCTAssertFalse(mesh.circularEdges.isEmpty)
+            for circle in mesh.circularEdges {
+                let reference = try XCTUnwrap(fresh.mesh.circularEdges.first { $0.key == circle.key })
+                XCTAssertEqual(circle.radius, reference.radius, accuracy: 1e-9)
+                XCTAssertLessThan(simd_distance(mesh.worldPoint(circle.center), fresh.mesh.worldPoint(reference.center)), 1e-9)
+                XCTAssertLessThan(simd_distance(circle.normal, reference.normal), 1e-9)
+            }
+            for (point, expected) in zip(mesh.corners, fresh.mesh.corners) {
+                XCTAssertLessThan(simd_distance(mesh.worldPoint(point), fresh.mesh.worldPoint(expected)), 1e-9)
+            }
+            let top = try XCTUnwrap(mesh.vertices.max { $0.position.x < $1.position.x })
+            let plane = SIMD4<Double>(1, 0, 0, -top.position.x + 1e-8)
+            XCTAssertTrue(mesh.pickIndex.bounds.intersects([plane]))
+        }
+    }
+
     @MainActor func testNavigatorIsolatesVisibleFinishMatchesAndRestoresOriginalFraming() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(80, 20), thickness: 6, geometry: geometry)
         let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 100, rowSpacing: 40)

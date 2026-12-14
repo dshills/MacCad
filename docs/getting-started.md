@@ -16,14 +16,14 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models come separately from the app. For MacCad 0.8.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip), unzip it and open **Examples** for models 01–213, including the [three new gear models](whats-new.md#design-a-gear-around-its-shaft). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
+The models come separately from the app. For MacCad 0.9.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip), unzip it and open **Examples** for models 01–217, including the [four new assemblies](whats-new.md#maccad-090). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.8.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.9.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 
@@ -33,7 +33,7 @@ Use **Saved Views** to keep the composition. Choose **File → Export Viewport P
 
 ## Navigate the adaptive workspace
 
-In MacCad 0.8.0, open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
+In MacCad 0.9.0, open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
 
 ![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
 
@@ -50,7 +50,17 @@ The title bar keeps the four main destinations together. In 0.7.0, use the **Vie
 | **Studio** | [Position the lights](inspection-and-exchange.md#photo-studio) and save the camera and lighting together. |
 | **Drawing** | Open a [shop drawing](shop-drawings.md#create-a-shop-drawing), an exploded assembly drawing or a parts list. |
 
-**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. Narrow windows put them below the navigator and give an active editor priority. Use the sidebar button to hide or restore the navigator. In a compact window, **Views** also holds saved cameras, projection and **Motion Setup…**.
+**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. MacCad 0.9.0 puts them below the navigator in narrow windows. Active editors take priority.
+
+### Find a part in a compact window
+
+Open [Saros Crank](../Examples/README.md#215-saros-crank) and narrow the window. Recall **Swing plane** to look straight down the crankshaft.
+
+![Saros Crank in a 790-point window with Handle foot outlined and the current selection unchanged](screenshots/workspace-compact-search.png)
+
+1. Press **⌘F** to reveal the navigator and type `handle`. Use **↑** and **↓** to move the outline through the matching parts. Press **↓** twice from the search field to highlight **Handle foot**. The model selection stays put until you press **Return**.
+2. **Inspector** opens on the left. Switch back to **Navigator** to resume the same search or click the clear button in the search field. **⌃⌘S** hides or restores the navigator.
+3. Choose **Move Joint** in the toolbar to turn the crank. **Motion** gives you the other playback options. **Views** holds saved cameras and projection controls.
 
 **No Assembly tab?** It appears for models with named components. A model like [Denebola](solid-modeling.md#make-a-spoked-gear) opens with **Bodies** and **History**. For an imported STEP assembly, look for **By Assembly** in **Bodies**.
 

@@ -2475,6 +2475,8 @@ To reproduce the opening movement in the [Monarch clip](../Examples/videos/monar
 
 Open [Riverton Lathe Spindle](../Examples/199%20Riverton%20Lathe%20Spindle.maccad) and call `maccad_navigator` with the document ID, `action: "search"` and `query: "front roller pair"`. The 78 matches come from the saved exploded group. You can also search by body name, component, finish or saved visibility. Add `activeComponentOnly: true` for the current component or `byAssembly: true` to include STEP branch names.
 
+To reproduce the [compact navigator exercise](getting-started.md#find-a-part-in-a-compact-window), search for `handle` in Saros Crank. Match the returned body IDs to **Handle foot** in `maccad_get_model`. Call `maccad_select` with the document and that `body` ID. The search alone leaves the selection unchanged.
+
 Inspect `bodyIDs` for all matches and `isolatableBodyIDs` for those available to show. Repeat the query with `action: "isolate"` and the returned `revision`. Check `visibleBodyIDs`, then use `maccad_export_image` with `subject: "viewport"` to capture the bearings. Call `maccad_navigator` with just the document ID and `action: "restore"` to return to the original framing. Isolation leaves saved visibility and the revision unchanged.
 
 ### Compare body finishes
@@ -2616,6 +2618,8 @@ Pass these fields with the document ID to `maccad_studio` to match the camera in
 
 Both angles are in degrees. Azimuth runs from −180 to 180, starting at +X and turning toward +Y. Elevation runs from −90 to 90 above the XY plane. Front is (−90, 0). At either pole, azimuth still controls the rotation of the image.
 
+In MacCad 0.9.0, `maccad_set_view` accepts `"adaptiveDetail": true` (the default) or `false`. Read back `adaptiveDetail` from the result. This is the [Views → Adaptive Detail](inspection-and-exchange.md#navigate-the-viewport) choice for the current window. It leaves the document revision unchanged. A viewport export never uses the temporary camera-motion mesh.
+
 Use the same `cameraAngles` object in `maccad_set_view` with optional `"fit":"all"`. Choose just one of `orientation`, `cameraAngles` or `lookAtSection: true`. Read back `cameraAngles` from the view result or from Studio’s `status` action. Allow for floating-point rounding.
 
 ### Light and focus an exploded assembly
@@ -2703,7 +2707,7 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Suggest assembly joints
 
-The [development build](development.md#build-and-test) can [find Smart Joints](assembly-motion.md#smart-joints) from two body IDs. Call `maccad_suggest_joints` with `document`, `parentBody` (fixed) and `childBody` (moving). Use a moving body without a placement relationship. This read-only call returns the document revision and ranked `items`.
+MacCad 0.9.0 can [find Smart Joints](assembly-motion.md#smart-joints) from two body IDs. Call `maccad_suggest_joints` with `document`, `parentBody` (fixed) and `childBody` (moving). Use a moving body without a placement relationship. This read-only call returns the document revision and ranked `items`.
 
 1. Inspect each candidate’s `arguments.kind`, `freeMotions` and `travelMM`. Gear meshes include `pitchDistanceMM`. A shaft fit includes `shaftRadiusMM`, `boreRadiusMM`, `radialClearanceMM` and `seatCenterMM`. Check the seat coordinates when holes share a diameter.
 2. Copy the chosen `arguments` into `maccad_create_joint` and add `document`, the returned `revision` and a unique `name`. Keep both selectors intact, including any nested `rim` reference, `offsetMM` and `phase` in radians. Use `gearMesh`, `fastener` and `tangent` with their matching proposals. To allow slide on a suggested shaft hinge, set `kind` to `concentric`. For opposed planar faces you can change `fixed` to `coincident`, `parallel` or `distance`.
@@ -2827,13 +2831,13 @@ Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-
 {"document":"DOCUMENT_ID","revision":42,"mode":"motor","path":"/Users/me/Movies/gears.mp4","fps":24}
 ```
 
-For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit` in the development build](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
+For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit` in MacCad 0.9.0](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
 
 Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
 
 ### Turn the Saros crank
 
-Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery) with the [development build](development.md#build-and-test). From the starting pose, send this to `maccad_motor` with the open document ID.
+Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery) with MacCad 0.9.0. From the starting pose, send this to `maccad_motor` with the open document ID.
 
 ```json
 {"document":"DOCUMENT_ID","action":"turn","angleDegrees":-120}
@@ -2845,7 +2849,7 @@ For a compound shaft, put the pinions in the stage’s `followers` and use each 
 
 ### Preview a joint interactively
 
-In the development build, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
+In MacCad 0.9.0, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
 
 1. Call `maccad_joint_playback` with the `document`, `revision`, `motionID` and `action` set to `open`. Keep the returned `sessionID`.
 2. Send the same document and revision with the session ID and `action` set to `show`. A `target` of 1.5707963267948966 radians turns the crank 90°. Sliders use millimeters.

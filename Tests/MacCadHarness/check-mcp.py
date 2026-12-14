@@ -141,6 +141,11 @@ def check(client, scratch):
     assert face["areaMM2"] > 0
     selected = client.call("select", document=document, body=body_id)
     assert selected["selectedBody"] == body_id
+    assert client.call("set_view", document=document)["adaptiveDetail"] is True
+    assert client.call("set_view", document=document, adaptiveDetail=False)["adaptiveDetail"] is False
+    client.call("set_view", document=document, adaptiveDetail=True, lookAtSection=True, error=True)
+    assert client.call("set_view", document=document)["adaptiveDetail"] is False
+    assert client.call("set_view", document=document, adaptiveDetail=True)["adaptiveDetail"] is True
     client.call("set_view", document=document, orientation="Top", projection="Orthographic", blueprintSplit=.5,
                 section={"axis": "z", "offset": 5}, fit="all")
     check_png_sources(client, scratch, document, updated["revision"], sketch, body_id)

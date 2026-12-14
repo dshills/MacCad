@@ -8,10 +8,8 @@ extension MacCadMCP {
     ]
 
     static var threadRimsTool: Tool {
-        let wall = modelingObject(["body": string, "featureID": string, "reference": string],
-                                  requiring: ["body", "featureID", "reference"])
-        return tool("get_thread_rims", "List the native start rims of a cylindrical wall. Pass wall as an authored face selector from get_topology. For a saved thread pass its ID as beforeFeatureID. Centers and directions are in authored coordinates. Size matches are based on stock diameter only.",
-                    ["wall": wall, "beforeFeatureID": string], requiring: ["wall"], readOnly: true)
+        tool("get_thread_rims", "List the native start rims of a cylindrical wall. Pass wall as an authored face selector from get_topology. For a saved thread pass its ID as beforeFeatureID. Centers and directions are in authored coordinates. Size matches are based on stock diameter only.",
+             ["wall": topologySelector, "beforeFeatureID": string], requiring: ["wall"], readOnly: true)
     }
 
     static var threadTool: Tool {

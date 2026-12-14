@@ -20,7 +20,9 @@ After a native walkthrough, quit the MacCad instance opened for that test with *
 
 The test script reuses one DerivedData directory and prunes disposable build artifacts older than seven days or above a 2 GiB cache budget. The cleanup preserves current builds, Dock pins, running apps, saved models, and installed OCCT files. Run `python3 Scripts/prune-build-cache.py --dry-run` to preview cleanup, or omit `--dry-run` to run it on its own.
 
-Full runs of `Scripts/test-maccad.sh` use two Xcode test workers. Pass `-parallel-testing-enabled NO` for a serial run, or `-parallel-testing-worker-count N` to choose a different count. Runs filtered with `-only-testing` use the Xcode scheme settings unless you supply parallelism flags.
+Full runs of `Scripts/test-maccad.sh` use two Xcode workers by default. On Macs with at least 32 GB of memory and six performance cores, the runner uses half the performance cores, rounded down and capped at five workers. Each worker runs its own copy of MacCad. The full run includes the same tests at every worker count.
+
+Pass `-parallel-testing-worker-count 2` to limit resource use while modeling, or `-parallel-testing-enabled NO` to reproduce a failure serially. Runs filtered with `-only-testing` use the Xcode scheme settings unless you supply parallelism flags.
 
 For focused tests that do not present their own windows, opt into the Debug host’s background mode.
 
@@ -56,6 +58,19 @@ See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-tes
 To measure the cost of opening repeated parts, make ten XY layers at 10 mm intervals. On each layer, extrude a Ø6 mm circle by 4 mm and pattern it into a 10 × 10 grid at 10 mm pitch. Use a running background MCP host per build. Warm each host by opening and closing the saved package once. Alternate five opens per build, timing each `maccad_open_document` request through its response. Verify 1,000 bodies and close the document outside the timed interval.
 
 On an M4 Pro with 64 GB of memory, median warm Debug open time for this fixture went from 1.649 s to 0.453 s with mesh reuse for translated copies. This measures a repeated cylinder pattern. The [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) exercises a different mix of solids, placements and finishes.
+
+The [Saros Orrery](../Examples/README.md#214-saros-orrery) has 638 copies across 22 circular patterns. MacCad resolves each pattern once and reuses the source triangles when OCCT confirms that all face, edge and vertex ordinals match. In three local Debug opens per build on disposable copies, median model load time fell from 10.89 s to 9.77 s (about 10%). All six opens produced 787 bodies and 175,062 display triangles. These timings exclude drawing the first frame.
+
+For joint edits, check the changed branch and a stationary neighbor. MacCad reuses a placed solid only when the original solid and solved placement still match. In a local Debug comparison with 24 sliders and one changed position, the incremental solver reused 23 placements. Across seven alternating pairs after warm-up, median placement time fell from 42.66 ms to 2.13 ms. This comparison isolated placement reuse before the additional optimization for moving meshes. It excludes collision checks, file access and drawing time.
+
+[Adaptive Detail](inspection-and-exchange.md#navigate-the-viewport) prepares a second set of display buffers for camera movement. In the same Saros scene, the moving view used 154,994 triangles compared with 175,062 at rest. The count describes geometry before frustum culling. To check an orbit or zoom change, run the camera tests below. They compare Metal pixels after settling, check translated copies and verify that a PNG snapshot uses the full mesh.
+
+```sh
+Scripts/test-maccad.sh \
+  -only-testing:MacCadTests/AssemblyMotionTests/testIncrementalMotionRebuildsOnlyChangedPlacementsAndResizedSolids \
+  -only-testing:MacCadTests/PhaseOneTests/testCameraDetailSharesTranslatedBuffersAndRestoresExactPixels \
+  -only-testing:MacCadTests/PhaseOneTests/testCameraDetailSettlesAndPreservesCloseUpForExport
+```
 
 When comparing **Isolate Selection** with **Exit Isolation**, repeat the cycle without editing the model. During isolation the viewport can retain up to 256 hidden meshes within a 32 MiB buffer budget. Restoring the view can reuse those Metal buffers. For a separate test of geometry reuse, run [Ankaa’s six clearance checks](whats-new.md#check-a-planetary-drive) twice with different thresholds, then change the position and measure again.
 
