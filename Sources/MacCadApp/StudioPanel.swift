@@ -5,6 +5,7 @@ import MacCadCore
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
     let export: () -> Void
+    @State private var shots = false
     private var inspecting: Bool { document.studioSettings.inspectingSurface }
 
     // Lighting presets and inspection settings are independent.
@@ -123,6 +124,9 @@ struct StudioPanel: View {
                     .toggleStyle(.checkbox)
                     .help("Export without the backdrop. The viewport keeps its Studio backdrop.")
                 Divider()
+                Button("Shot List & Compare…", systemImage: "photo.stack") { shots = true }
+                    .disabled(!document.canStartFeature || document.isExporting)
+                    .sheet(isPresented: $shots) { StudioShotSheet(document: document) }
                 Button("Export Studio PNG…", systemImage: "square.and.arrow.up", action: export)
                     .buttonStyle(.borderedProminent)
                     .disabled(!document.canExportImage(.studio))

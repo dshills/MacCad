@@ -11,7 +11,9 @@ struct AssemblyDrawingPanel: View {
     @ObservedObject var document: SceneDocument
     @State private var layout: Layout
     @State private var cached: (Source, AssemblyDrawing)?
-    @State private var preview: (Request, PDFDocument, Data)?
+    @State private var preview: (Request, PDFDocument, ShopDrawingPDF)?
+    @State private var selectedID = "A"
+    @State private var targetSheet: Int?
     @State private var failure: (Request, String)?
     @State private var feedback: String?
     @State private var ticket: ShopDrawingExportTicket?
@@ -22,8 +24,7 @@ struct AssemblyDrawingPanel: View {
         let evaluation: UUID
         let revision: UInt64
         let visible: [CADID]
-        let axis: ShopDrawingSettings.SectionAxis
-        let fraction: Double
+        let planes: [AssemblyDrawing.Plane]
     }
 
     private struct Request: Equatable {
@@ -40,12 +41,12 @@ struct AssemblyDrawingPanel: View {
     private var saved: Layout? { document.part.package.manifest.assemblyDrawing }
     private func request(for part: PartEvaluation) -> Request {
         let source = Source(evaluation: part.evaluationID, revision: part.package.manifest.revision,
-                            visible: part.visibleBodies.map(\.id), axis: layout.axis, fraction: layout.fraction)
+                            visible: part.visibleBodies.map(\.id), planes: layout.sections.map(AssemblyDrawing.Plane.init))
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
         return Request(source: source, layout: layout, title: title)
     }
     private var request: Request { request(for: document.part) }
-    private var ready: Bool { preview?.0 == request && document.canShowAssemblyDrawing && ticket == nil }
+    private var ready: Bool { preview?.0 == request && preview?.2.issues.isEmpty == true && document.canShowAssemblyDrawing && ticket == nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,7 +74,7 @@ struct AssemblyDrawingPanel: View {
                 Divider()
                 ZStack {
                     if let preview {
-                        ShopDrawingPreview(document: preview.1)
+                        ShopDrawingPreview(document: preview.1, targetSheet: preview.0 == request ? $targetSheet : .constant(nil))
                             .opacity(preview.0 == request ? 1 : 0.16)
                             .allowsHitTesting(preview.0 == request)
                     }
@@ -87,8 +88,12 @@ struct AssemblyDrawingPanel: View {
             }
             Divider()
             HStack {
-                Text(feedback ?? (document.canShowAssemblyDrawing ? "Visible components in their assembled positions   ·   Dimensions follow model edits." : "Finish editing the model to save or export."))
-                    .lineLimit(2)
+                if let issue = preview?.2.issues.first, preview?.0 == request {
+                    Label(issue, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                } else {
+                    Text(feedback ?? (document.canShowAssemblyDrawing ? "Visible components in their assembled positions   ·   Dimensions follow model edits." : "Finish editing the model to save or export."))
+                        .lineLimit(2)
+                }
                 Spacer()
                 if ticket != nil { ProgressView().controlSize(.small) }
                 if preview?.0 == request { Text("\(preview?.1.pageCount ?? 0) sheets").monospacedDigit() }
@@ -98,7 +103,11 @@ struct AssemblyDrawingPanel: View {
         .onChange(of: saved) { old, new in
             if layout == (old ?? Layout()) { layout = new ?? Layout() }
         }
-        .onChange(of: layout) { _, _ in feedback = nil; ticket?.stop(.drawingChanged) }
+        .onChange(of: layout) { _, _ in
+            if !layout.sections.contains(where: { $0.id == selectedID }) { selectSection("A") }
+            feedback = nil
+            ticket?.stop(.drawingChanged)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let window = notification.object as? NSWindow, ObjectIdentifier(window) == exportingWindow { ticket?.stop(.closed) }
         }
@@ -109,41 +118,97 @@ struct AssemblyDrawingPanel: View {
         .onDisappear { ticket?.stop(.closed) }
     }
 
+    private var selectedIndex: Int { layout.sections.firstIndex { $0.id == selectedID } ?? 0 }
+
+    private var section: Binding<Layout.Section> {
+        let id = selectedID
+        return Binding(get: { layout.sections.first { $0.id == id } ?? layout.sections[0] }, set: { value in
+            if id == "A" {
+                layout.axis = value.axis
+                layout.fraction = value.fraction
+                layout.detailBodyID = value.detailBodyID
+                layout.offsets = value.offsets
+            } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
+                layout.additionalSections?[i] = value
+            }
+        })
+    }
+
+    private var sectionSheet: Int {
+        layout.sections.prefix(selectedIndex).reduce(2) { $0 + ($1.detailBodyID == nil ? 1 : 2) }
+    }
+
+    private func selectSection(_ id: String) {
+        selectedID = id
+        targetSheet = sectionSheet
+    }
+
     private var sectionControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Section A–A", systemImage: "square.split.diagonal.2x2").font(.headline)
-            Picker("Cut plane", selection: $layout.axis) {
+        let current = section.wrappedValue
+        let available = Layout.Section.ids.first { id in !layout.sections.contains { $0.id == id } }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Sections", systemImage: "square.split.diagonal.2x2").font(.headline)
+                Spacer()
+                Button("Add section", systemImage: "plus") {
+                    guard let available else { return }
+                    let axis = ShopDrawingSettings.SectionAxis.allCases.first { candidate in
+                        !layout.sections.contains { $0.axis == candidate }
+                    } ?? current.axis
+                    layout.additionalSections = (layout.additionalSections ?? []) + [.init(id: available, axis: axis)]
+                    selectSection(available)
+                }.labelStyle(.iconOnly).disabled(available == nil).help("Add a section and optional detail")
+                Button("Remove section", systemImage: "minus") {
+                    let remaining = layout.additionalSections?.filter { $0.id != current.id } ?? []
+                    layout.additionalSections = remaining.isEmpty ? nil : remaining
+                    selectSection(remaining.last?.id ?? "A")
+                }.labelStyle(.iconOnly).disabled(current.id == "A").help("Remove this section and its detail")
+            }
+            Picker("Section", selection: Binding(get: { current.id }, set: { selectSection($0) })) {
+                ForEach(layout.sections) { entry in
+                    Text("Section \(entry.label)   ·   \(entry.axis.planeLabel)").tag(entry.id)
+                }
+            }.labelsHidden()
+            Picker("Cut plane", selection: section.axis) {
                 ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { axis in Text(axis.planeLabel).tag(axis) }
             }.pickerStyle(.segmented).labelsHidden()
             HStack {
-                Slider(value: $layout.fraction, in: 0...1) { Text("Position") }.labelsHidden()
-                TextField("Cut", value: $layout.fraction, format: .percent.precision(.fractionLength(0...4)))
+                Slider(value: section.fraction, in: 0...1) { Text("Position") }.labelsHidden()
+                TextField("Cut", value: section.fraction, format: .percent.precision(.fractionLength(0...4)))
                     .monospacedDigit().frame(width: 77).multilineTextAlignment(.trailing)
-                Button("Center") { layout.fraction = 0.5 }
+                Button("Center") { section.fraction.wrappedValue = 0.5 }
             }
             if let cached, cached.0 == request.source {
+                let cut = cached.1.cuts[selectedIndex]
                 let unit = cached.1.unit
-                let position = (cached.1.cutPosition / unit.multiplier).formatted(.number.precision(.fractionLength(0...5)))
-                Text("\(layout.axis.rawValue.uppercased()) = \(position) \(unit.rawValue)   ·   \(cached.1.items.filter { $0.cut != nil }.count) cut")
+                let position = (cut.position / unit.multiplier).formatted(.number.precision(.fractionLength(0...5)))
+                Text("\(current.axis.rawValue.uppercased()) = \(position) \(unit.rawValue)   ·   \(cut.cutBodyIDs.count) cut")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Picker("Detail B", selection: $layout.detailBodyID) {
+            Picker("Detail \(current.detailID)", selection: section.detailBodyID) {
                 Text("None").tag(CADID?.none)
-                if let id = layout.detailBodyID, !document.part.visibleBodies.contains(where: { $0.id == id }) {
+                if let id = current.detailBodyID, !document.part.visibleBodies.contains(where: { $0.id == id }) {
                     Text("Unavailable component").tag(Optional(id))
                 }
                 ForEach(document.part.visibleBodies, id: \.id) { body in
                     Text(document.bodyDisplayNames.label(for: body.id)).tag(Optional(body.id))
                 }
             }
-            Text("Enlarge a smaller component cut by A–A. The highlighted envelope follows that part.")
+            HStack {
+                Button("Section · \(sectionSheet)") { targetSheet = sectionSheet }
+                if current.detailBodyID != nil {
+                    Button("Detail · \(sectionSheet + 1)") { targetSheet = sectionSheet + 1 }
+                }
+            }.controlSize(.small)
+            Text("Enlarge a smaller component cut by \(current.label). The highlighted envelope follows that part.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var dimensionControls: some View {
-        let offset = Binding<Double>(get: { layout.offsets[dimension.rawValue] ?? 0 },
-                                    set: { layout.offsets[dimension.rawValue] = $0 == 0 ? nil : $0 })
+        let offsets = dimension.isOverall ? $layout.offsets : section.offsets
+        let offset = Binding<Double>(get: { offsets.wrappedValue[dimension.rawValue] ?? 0 },
+                                    set: { offsets.wrappedValue[dimension.rawValue] = $0 == 0 ? nil : $0 })
         return VStack(alignment: .leading, spacing: 9) {
             Label("Dimension placement", systemImage: "ruler").font(.headline)
             Picker("Dimension", selection: $dimension) {
@@ -155,9 +220,9 @@ struct AssemblyDrawingPanel: View {
                     Text("Section · vertical position").tag(Layout.Dimension.positionY)
                     Text("Detail · width").tag(Layout.Dimension.detailWidth)
                     Text("Detail · height").tag(Layout.Dimension.detailHeight)
-                }.disabled(layout.detailBodyID == nil)
+                }.disabled(section.wrappedValue.detailBodyID == nil)
             }.labelsHidden()
-            .onChange(of: layout.detailBodyID) { _, id in
+            .onChange(of: section.wrappedValue.detailBodyID) { _, id in
                 if id == nil { dimension = .width }
             }
             HStack {
@@ -220,13 +285,13 @@ struct AssemblyDrawingPanel: View {
                 guard key == request else { return }
                 cached = (key.source, drawing)
             }
-            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(key.layout, title: key.title) }
+            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(key.layout, title: key.title, preview: true) }
             try Task.checkCancellation()
             guard key == request, let page = PDFDocument(data: pdf.data), page.pageCount > 0 else {
                 throw ShopDrawingError.message("Unable to open the drawing sheets.")
             }
             failure = nil
-            preview = (key, page, pdf.data)
+            preview = (key, page, pdf)
         } catch is CancellationError {
             return
         } catch {
@@ -248,7 +313,7 @@ struct AssemblyDrawingPanel: View {
         let guardTicket = ShopDrawingExportTicket()
         ticket = guardTicket
         exportingWindow = window.map(ObjectIdentifier.init)
-        let data = snapshot.2
+        let data = snapshot.2.data
         Task {
             defer { ticket = nil; exportingWindow = nil }
             do {

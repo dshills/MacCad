@@ -2445,11 +2445,19 @@ If a listing reports damage, export the readable copies first. To remove one dam
 
 Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Call `maccad_assembly_drawing` with its `document` and `action` set to `status`. The result includes the current `revision`, whether a layout is `saved` and the complete `layout`.
 
-1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"B","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID`.
+1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"C","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID` and `additionalSections`.
 2. Send `action` set to `save` with the complete replacement `layout` and current `revision`. Check `sheets`, `cutPositionMM` and `cutBodyIDs` in the result. Use `maccad_save_document` to persist the changed model.
 3. Send `action` set to `export` with the new `revision` and an absolute `.pdf` path in `path`. Existing files require `overwrite` set to `true`. The PDF uses the saved [assembly layout](shop-drawings.md#draw-an-assembly) or the defaults when the model has none.
 
 For a new layout, `axis` is the section normal (`x`, `y` or `z`) and `fraction` runs from 0 to 1 across the visible bodies. Defaults are `y` and 0.5. Omit `detailBodyID` to leave out Detail B. The optional title fields are `title`, `organization`, `number`, `drawnBy` and `checkedBy`. Each of `width`, `height`, `depth`, `positionX`, `positionY`, `detailWidth` and `detailHeight` in `offsets` accepts −6 to +6 paper mm. Send `clear` with the current revision to remove the saved layout.
+
+The current development build accepts up to twelve `additionalSections` after A–A. Each requires an `axis` and a unique `id` from `C E G I K M O Q S U W Y`. The following letter identifies the optional detail. Keep IDs when reordering or moving cuts. The array order controls the sheet order. Use optional `fraction`, `detailBodyID` and local `offsets` for `positionX`, `positionY`, `detailWidth` and `detailHeight`. For example, the second cut in the current Capella package is
+
+```json
+{"id":"C","axis":"x","fraction":0.5,"detailBodyID":"ad291a8f-e928-4a6c-99c5-b3cdbe921be1","offsets":{"detailWidth":2}}
+```
+
+Send the entire proposed layout with `action` set to `preview` and the current revision. Check `issues` before saving. The model and returned saved `layout` stay unchanged. Preview, save and export return `sections` with each `id`, one-based `sheet`, `cutPositionMM`, `cutBodyIDs` and, when requested, `detailID`, `detailSheet` and `detailBodyID`. Capella’s Detail D should be on sheet 5. A missing or oversized detail prevents saving and exporting the layout. Remove a section by omitting its entry from a replacement layout.
 
 ### Edit an exploded layout and export a PDF
 
@@ -2519,6 +2527,31 @@ To finish a group in one edit, provide the first `body` and up to 255 distinct `
 ```
 
 Use [Pictor](../Examples/README.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
+
+### Automate the Aurelia chronograph
+
+Open a disposable copy of [218 Aurelia Chronograph](../Examples/README.md#218-aurelia-chronograph) with `maccad_open_document`. Supply the returned document ID and current revision for edits and exports. Refresh the revision after each committed change.
+
+1. Read `maccad_get_model`. Find the **Engrave** feature in `manifest.features`. Call `maccad_engrave` with its ID as `engravingID`, `text` set to `MC-218` and `preview` set to true. Inspect `removedMM3` and submit again with preview off. A new engraving takes `support` with the body ID and planar face reference from `maccad_get_topology` instead of an engraving ID. Supply a PostScript `font` name, `height`, `depth`, `offsetX`, `offsetY` in mm and `angle` in degrees as needed. The returned sketch and cut IDs survive lettering edits.
+2. Read `maccad_motor` with action `status`. In its drive, find the `rotateTrack` stage for **Balance rim** and change `track.cycles` to 6. Send the complete drive with action `resolve`, then `save`. Use `show` at fraction 0.08333333 for the first maximum and `close` to return. Check 30 samples with action `check`. These are individual poses. A continuous clearance guarantee requires a separate analysis.
+3. List views with `maccad_saved_view`. Send the IDs of **Nocturne** and **Porcelain light** to `maccad_studio_batch`. The example request uses placeholders for the IDs and revision.
+
+```json
+{
+  "document": "DOCUMENT_ID",
+  "revision": 2,
+  "viewIDs": ["NOCTURNE_ID", "PORCELAIN_ID"],
+  "resolution": "hd",
+  "divider": 0.53,
+  "path": "/absolute/path/Aurelia.zip"
+}
+```
+
+The ZIP contains individual PNGs and a JSON list of file names, view IDs and configuration IDs. A divider between 0 and 1 adds a split PNG of exactly two shots. The first image occupies the left fraction. Omit the divider for other batch sizes. Optional `configurationIDs` selects up to eight saved variants. A batch can contain 32 images across all variants. Use `uhd` for 4K and `overwrite: true` only when replacing a previous archive.
+
+To run a cancellable batch, add `background: true` to the request. Pass the returned `jobID` and the same document ID to `maccad_studio_batch_job` with action `status` or `cancel`. Wait for `completed`, `canceled` or `failed` before starting another batch. A canceled batch preserves any earlier ZIP.
+
+Recall **Nocturne** and call `maccad_export_animation` with mode `motor`, 24 fps, 6 seconds and an absolute MP4 path to [recreate the study](../Examples/videos/218-aurelia.mp4). Save the edited document with `maccad_save_document` and reopen it to check the text and track values.
 
 ### Render a native Studio image
 
@@ -2723,16 +2756,28 @@ Try this plan step on a copy of [Capella](../Examples/README.md#217-capella-bear
 
 Use `maccad_list_joints` to read the revision and all saved joints and geometric constraints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
 
-**Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. For the face-center joints below, the face centers coincide and their normals oppose at zero. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
+**Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. For the face-center joints below, the face centers coincide and their normals oppose at zero. The parent normal defines the positive axis except for planar and pin-slot travel, which follows the parent edge. MacCad saves an outer edge on each face to preserve its orientation.
 
 | Kind | Position and limits | Default range |
 | --- | --- | --- |
 | `fixed` | Omit position and limits | Locked at zero |
 | `hinge` | Radians | −π to π |
 | `slider` | Millimeters | −10 to 10 mm |
+| `cylindrical` | Axial slide in mm, independent `spin` in radians | −10 to 10 mm |
+| `pinSlot` | U in mm, independent `spin` in radians | −10 to 10 mm |
+| `planar` | U in mm, independent `v` in mm and `spin` in radians | −10 to 10 mm |
+| `ball` | Yaw in radians, independent `pitch` and `roll` in radians | −π to π |
 | [`helical`](assembly-motion.md#drive-a-helical-joint-with-mcp) | Radians and signed `leadMMPerTurn` | 0 to 2π |
 
-**Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. For hinge, slider and helical joints, use this same ID as `motionID` for [travel checks](#check-assembly-travel).
+**Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. For moving joints, use this same ID as `motionID` for [travel checks](#check-assembly-travel).
+
+**Set independent axes.** Both create and edit accept `axes`. For each supported axis set any of `position`, `minimum` and `maximum`. Omitted fields retain their prior values on the same kind. New axes start at zero with limits of ±π radians or ±10 mm. Read `primaryAxis`, `axes` and `axisUnits` in `maccad_list_joints` or `maccad_list_motions`. Travel checks, playback and `maccad_set_motion` vary only the primary coordinate.
+
+On [Lacerta](../Examples/README.md#219-lacerta-optical-stage), use the ID of **Traverse slot** in this plan step to slide left 26 mm and square the saddle. Preview and review the pose before applying. [See the axis conventions](assembly-motion.md#move-independent-axes).
+
+```json
+{"command":"maccad_edit_joint","arguments":{"jointID":"<Traverse slot>","position":-13,"axes":{"spin":{"position":0}}}}
+```
 
 **Choose the zero orientation.** Call `maccad_get_joint_edges` with `document` and an authored planar `face` selector. The first item is the automatic choice. Each item supplies a persistent `reference`, the displayed `ordinal` and an authored unit `direction`. Pass the references as `parentEdge` and `childEdge` to `maccad_create_joint` or `maccad_edit_joint`. A reference must belong to the outer boundary of its own face. An omitted edge stays attached to an unchanged face. Use `"auto"` to choose again.
 
@@ -2835,6 +2880,32 @@ For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positi
 
 Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
 
+### Synchronize independent tracks
+
+For an oscillating balance wheel, append this stage after the motor in the `drive.stages` array sent to `maccad_motor`. Replace the body ID with a free wheel and set the world-space pivot. Use `resolve` to validate the drive, then `save` with the current revision.
+
+```json
+{
+  "body": "BALANCE_BODY_ID",
+  "kind": "rotateTrack",
+  "axis": "z",
+  "pivot": [0, 0, 0],
+  "track": {
+    "cycles": 2,
+    "curve": "smooth",
+    "keys": [
+      {"fraction": 0, "value": 0},
+      {"fraction": 0.5, "value": 60},
+      {"fraction": 1, "value": 0}
+    ]
+  }
+}
+```
+
+Use `show` with `fraction` 0.25 for the first swing. The stage reports `value` 60 in `degrees`. At 0.5 the wheel returns to zero while the motor is halfway through its study. Use `slideTrack` for a linear offset in mm and omit `pivot`. Neither track takes a `driver`. Both support `followers` and `reverse`.
+
+Use 2–128 keys with strictly increasing fractions from 0 to 1. Start at zero offset. Choose `linear` for constant velocity between keys or `smooth` to ease into each position. Choose 1–1,000 cycles. Repeated cycles must end at the starting pose, including whole turns. [Try the same sequence in Motor Drive](assembly-motion.md#synchronize-independent-tracks).
+
 ### Turn the Saros crank
 
 Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery) with MacCad 0.9.0. From the starting pose, send this to `maccad_motor` with the open document ID.
@@ -2857,11 +2928,17 @@ In MacCad 0.9.0, open a copy of [Saros Crank](../Examples/README.md#215-saros-cr
 4. Use `cycle` with `speed` set to 0.25, 0.5, 1 or 2. Use `pause` to check the stopped pose. During playback there is no collision report for the swept path.
 5. Record the desired position and send `close` to restore the model. To keep the change, [check travel](#check-assembly-travel) and preview that position with `maccad_set_motion`, then apply its plan.
 
+### Enforce contact stops
+
+Open `maccad_joint_playback` with `stopAtContact` set to `true`. Request a target with `show`. Poll `status` until `checking` is false, then read the actual `position`. During the first sweep in each direction, `checkingPath` is true and the preview remains at its previous pose. A blocked motion reports `stoppedBy` as `observedOverlap` or `unresolved`. For an observed overlap, inspect `limitingBodyIDs` and, when available, `gapAtStopMM` at the retained pose. Cycling also pauses at either boundary.
+
+Close the session before committing. Pass `stopAtContact: true` to `maccad_set_motion` to require verified travel to the **exact** target. The plan fails if the path crosses an overlap or an unresolved interval. Inspect the result before calling `maccad_apply_plan`.
+
 ### Check assembly travel
 
-Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge, helical joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
+Call `maccad_list_motions` with the document ID. Choose a saved moving joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
 
-Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges, helical joints and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary axis `unit` from `maccad_list_motions`). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
 Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 

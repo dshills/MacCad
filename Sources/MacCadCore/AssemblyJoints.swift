@@ -4,18 +4,58 @@ import simd
 
 public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case fixed, hinge, slider, helical, concentric, coincident, parallel, tangent, distance, gearMesh, fastener
+        case fixed, hinge, slider, helical, cylindrical, pinSlot, planar, ball, concentric, coincident, parallel, tangent, distance, gearMesh, fastener
 
-        public var isAngular: Bool { self == .hinge || self == .helical }
+        public var isAngular: Bool { self == .hinge || self == .helical || self == .ball }
 
-        /// Radians for a hinge or helical joint and millimeters for a slider.
+        /// Positive U follows the fixed face's clocking edge.
+        public var slidesInPlane: Bool { self == .pinSlot || self == .planar }
+
+        public var secondaryAxes: [Axis] {
+            switch self {
+            case .cylindrical, .pinSlot: [.spin]
+            case .planar: [.v, .spin]
+            case .ball: [.pitch, .roll]
+            default: []
+            }
+        }
+
+        /// Primary travel uses radians for rotations and millimeters for slides.
         public var positionRange: ClosedRange<Double> {
             switch self {
             case .fixed, .coincident, .parallel, .concentric, .tangent, .gearMesh, .fastener: 0...0
-            case .hinge: ModelLimits.signedFullTurn
-            case .slider, .distance: ModelLimits.signedOffset
+            case .hinge, .ball: ModelLimits.signedFullTurn
+            case .slider, .distance, .cylindrical, .pinSlot, .planar: ModelLimits.signedOffset
             case .helical: ScrewDrive.angleRange
             }
+        }
+    }
+
+    /// Additional independently bounded coordinates in the parent anchor frame.
+    public enum Axis: String, CaseIterable, Sendable {
+        case spin, v, pitch, roll
+
+        public var isAngular: Bool { self != .v }
+        public var initial: Coordinate {
+            let extent = isAngular ? Double.pi : 10
+            return Coordinate(position: 0, minimum: -extent, maximum: extent)
+        }
+    }
+
+    public struct Coordinate: Codable, Equatable, Sendable {
+        public let position: Double
+        public let minimum: Double
+        public let maximum: Double
+
+        public init(position: Double, minimum: Double, maximum: Double) {
+            self.position = position
+            self.minimum = minimum
+            self.maximum = maximum
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["position", "minimum", "maximum"])
+            try self.init(position: object.get("position"), minimum: object.get("minimum"), maximum: object.get("maximum"))
         }
     }
 
@@ -213,14 +253,17 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public let maximum: Double
     /// Signed axial travel per positive turn around the parent face normal.
     public let leadMMPerTurn: Double?
+    public let axes: [String: Coordinate]?
+
 
     public func axialOffset(at value: Double) -> Double {
         if let leadMMPerTurn { return value / (2 * .pi) * leadMMPerTurn }
-        return kind == .slider ? value : 0
+        return kind == .slider || kind == .cylindrical ? value : 0
     }
 
     public init(id: CADID = CADID(), name: String, kind: Kind, parent: Anchor, child: Anchor,
-                position: Double = 0, minimum: Double = 0, maximum: Double = 0, leadMMPerTurn: Double? = nil) throws {
+                position: Double = 0, minimum: Double = 0, maximum: Double = 0, leadMMPerTurn: Double? = nil,
+                axes: [String: Coordinate]? = nil) throws {
         guard (1...128).contains(name.unicodeScalars.count), name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw SketchError.invalid("Enter an assembly joint name from 1 to 128 characters.")
         }
@@ -231,8 +274,8 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         guard kind.positionRange.contains(minimum), kind.positionRange.contains(maximum), minimum <= maximum else {
             let hint = switch kind {
             case .fixed, .coincident, .parallel, .concentric, .tangent, .gearMesh, .fastener: "This constraint has no travel limits."
-            case .hinge: "Enter ordered hinge limits between −360° and 360°."
-            case .slider, .distance: "Use distances between −100,000 and 100,000 mm."
+            case .hinge, .ball: "Enter ordered angle limits between −360° and 360°."
+            case .slider, .distance, .cylindrical, .pinSlot, .planar: "Use distances between −100,000 and 100,000 mm."
             case .helical: "Enter ordered helical limits between −3,600° and 3,600°."
             }
             throw SketchError.invalid(hint)
@@ -259,18 +302,34 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         self.minimum = minimum
         self.maximum = maximum
         self.leadMMPerTurn = leadMMPerTurn
+        let supported = kind.secondaryAxes
+        guard (axes ?? [:]).keys.allSatisfy({ key in supported.contains { $0.rawValue == key } }) else {
+            throw SketchError.invalid("Choose only the independent axes of this joint type.")
+        }
+        var coordinates: [String: Coordinate] = [:]
+        for axis in supported {
+            let coordinate = axes?[axis.rawValue] ?? axis.initial
+            let range = axis.isAngular ? ModelLimits.signedFullTurn : ModelLimits.signedOffset
+            guard range.contains(coordinate.minimum), range.contains(coordinate.maximum),
+                  coordinate.minimum <= coordinate.position, coordinate.position <= coordinate.maximum else {
+                throw SketchError.invalid("Check the \(axis.rawValue) limits and enter a position within them.")
+            }
+            coordinates[axis.rawValue] = coordinate
+        }
+        self.axes = coordinates.isEmpty ? nil : coordinates
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn"])
+        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn", "axes"])
         try self.init(id: object.get("id"), name: object.get("name"), kind: object.get("kind"),
                       parent: object.get("parent"), child: object.get("child"), position: object.get("position"),
-                      minimum: object.get("minimum"), maximum: object.get("maximum"), leadMMPerTurn: object.getPresent("leadMMPerTurn"))
+                      minimum: object.get("minimum"), maximum: object.get("maximum"), leadMMPerTurn: object.getPresent("leadMMPerTurn"),
+                      axes: object.getPresent("axes"))
     }
 
     public func withPosition(_ value: Double) throws -> Self {
         try Self(id: id, name: name, kind: kind, parent: parent, child: child,
-                 position: value, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn)
+                 position: value, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn, axes: axes)
     }
 
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }
@@ -505,11 +564,21 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let axis = simd_normalize(parentPose.rotation.act(parentFrame.normal))
         let parentRotation = parentPose.rotation * Self.orientation(of: parentFrame)
         let opposed = simd_quatd(real: 0, imag: SIMD3(1, 0, 0))
-        let hinge = simd_quatd(angle: kind.isAngular ? position : 0, axis: axis)
-        let rotation = simd_normalize(hinge * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
-        let offset = axialOffset(at: position) * axis
+        let u = simd_normalize(parentPose.rotation.act(parentFrame.xDirection))
+        let v = simd_cross(axis, u)
+        let angle = kind.isAngular ? position : (axes?["spin"]?.position ?? 0)
+        var spin = simd_quatd(angle: angle, axis: axis)
+        if kind == .ball {
+            // Intrinsic Z-Y-X. Yaw stays the outer rotation for single-axis playback.
+            let pitch = simd_quatd(angle: axes?["pitch"]?.position ?? 0, axis: v)
+            let roll = simd_quatd(angle: axes?["roll"]?.position ?? 0, axis: u)
+            spin = spin * pitch * roll
+        }
+        let rotation = simd_normalize(spin * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
+        let offset = kind.slidesInPlane ? position * u + (axes?["v"]?.position ?? 0) * v : axialOffset(at: position) * axis
         let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
-        return (try await placement.placed(moving, using: geometry, reusing: previous), placement, AssemblyAxis(origin: origin, direction: axis))
+        let primary = AssemblyAxis(origin: origin, direction: kind.slidesInPlane ? u : axis)
+        return (try await placement.placed(moving, using: geometry, reusing: previous), placement, primary)
     }
 
     private func anchorFrame(_ anchor: Anchor, on body: EvaluatedBody, role: String, using geometry: GeometryService) async throws -> SketchFrame {
@@ -901,6 +970,7 @@ extension AssemblyJoint {
                             let sign = simd_dot(axis.direction, a.normal)
                             offset -= sign * prior.axialOffset(at: prior.position)
                             if prior.kind.isAngular { phase -= sign * prior.position }
+                            if prior.kind == .cylindrical { phase -= sign * (prior.axes?["spin"]?.position ?? 0) }
                             phase = phase.remainder(dividingBy: 2 * .pi)
                         }
                         guard ModelLimits.signedOffset.contains(offset) else { continue }

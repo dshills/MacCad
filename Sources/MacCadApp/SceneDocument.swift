@@ -4914,7 +4914,10 @@ final class SceneDocument: ObservableObject {
         isPreviewing = false; isWorking = false
     }
 
+    var studioBatchJob: StudioBatchJob?
+
     func cancelOperations() {
+        studioBatchJob?.task?.cancel()
         closeMotor()
         movieTicket?.stop(.closed)
         movieTask?.cancel()
@@ -8890,7 +8893,8 @@ final class SceneDocument: ObservableObject {
         return [0, 0, 0]
     }
 
-    private var planarSupport: Pick? {
+    @Published var engravingEditor: Engraving?
+    var planarSupport: Pick? {
         guard picks.count == 1, let pick = picks.first, pick.kind == .face, authoringPart.active[pick.version.bodyId] == pick.version,
               authoringPart.versions[pick.version]?.scene.mesh.hasPersistentPlanarFace(for: pick.key) == true else { return nil }
         return pick
@@ -12541,7 +12545,10 @@ final class SceneDocument: ObservableObject {
             }
             stopJointCycle()
             assemblyMotionDraftChanged()
-            jointPlayback = JointPlayback(next, bodies: part.assembledBodies)
+            var state = JointPlayback(next, bodies: part.assembledBodies)
+            state.stopAtContact = current.stopAtContact
+            automatedJointSession = nil
+            jointPlayback = state
             checkCurrentAssemblyInterference()
         } catch { report(error) }
     }
@@ -12552,19 +12559,73 @@ final class SceneDocument: ObservableObject {
         if jointPlayback?.playing == true { jointPlayback?.playing = false }
     }
 
-    func scrubJoint(to value: Double, finish: Bool = false) {
-        guard jointPlayback != nil, value.isFinite else { return }
+    func setJointContact(_ enabled: Bool) {
+        guard var state = jointPlayback, state.stopAtContact != enabled else { return }
         stopJointCycle()
+        assemblyMotionDraftChanged()
+        automatedJointSession = nil
+        state.playing = false
+        state.stopAtContact = enabled
+        state.pendingContact = nil
+        state.move(to: state.motion.saved)
+        jointPlayback = state
+        checkCurrentAssemblyInterference()
+    }
+
+    /// One directional sweep serves the entire gesture and subsequent cycles.
+    /// Coalesce pointer updates behind the native solve. A reversal onto the
+    /// other side of the saved pose cancels the old request and its completion.
+    private func requestJointPosition(_ value: Double, finish: Bool) {
+        guard let state = jointPlayback, let editor = assemblyMotionEditorID else { return }
+        let motion = state.motion, target = motion.clamped(value)
+        let increasing = target > motion.saved
+        if let pending = state.pendingContact, isWorking, target != motion.saved,
+           (pending.target > motion.saved) == increasing {
+            jointPlayback?.pendingContact = (target, finish)
+            return
+        }
         if isWorking || assemblyMotionCandidate != nil || assemblyMotionInterference != nil || error != nil {
             assemblyMotionDraftChanged()
         }
-        jointPlayback?.move(to: value)
-        if finish { settleJoint() }
+        jointPlayback?.pendingContact = nil
+        if state.stopAtContact, target != motion.saved, state.contactBounds[increasing] == nil {
+            jointPlayback?.pendingContact = (target, finish)
+            let end = increasing ? motion.limits.upperBound : motion.limits.lowerBound
+            run(previewing: true, then: { document in
+                guard document.assemblyMotionEditorID == editor, document.jointPlayback?.motion.id == motion.id,
+                      let latest = document.jointPlayback?.pendingContact else { return }
+                document.jointPlayback?.pendingContact = nil
+                guard document.error == nil else { document.stopJointCycle(); return }
+                document.placeJoint(latest.target, finish: latest.finish)
+            }) { document in
+                let bound = try await motion.contactLimit(toward: end, in: document.part, using: document.geometry)
+                try Task.checkCancellation()
+                guard document.assemblyMotionEditorID == editor, document.jointPlayback?.motion.id == motion.id else { return }
+                document.jointPlayback?.contactBounds[increasing] = bound
+            }
+        } else {
+            placeJoint(target, finish: finish)
+        }
+    }
+
+    private func placeJoint(_ target: Double, finish: Bool) {
+        jointPlayback?.move(to: target)
+        if finish || (jointPlayback?.playing == true && jointPlayback?.contact != nil) { settleJoint() }
+    }
+
+    func scrubJoint(to value: Double, finish: Bool = false) {
+        guard jointPlayback != nil, value.isFinite else { return }
+        stopJointCycle()
+        requestJointPosition(value, finish: finish)
     }
 
     func settleJoint() {
         stopJointCycle()
         guard let playback = jointPlayback else { return }
+        if playback.pendingContact != nil && isWorking {
+            jointPlayback?.pendingContact?.finish = true
+            return
+        }
         if playback.position == playback.motion.saved {
             checkCurrentAssemblyInterference()
         } else {
@@ -12574,7 +12635,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canApplyJointPosition: Bool {
-        guard let playback = jointPlayback, !playback.playing,
+        guard let playback = jointPlayback, !playback.playing, playback.pendingContact == nil,
               let configuration = try? playback.motion.configuration(at: playback.position) else { return false }
         return canApplyAssemblyMotion(configuration)
     }
@@ -12587,6 +12648,7 @@ final class SceneDocument: ObservableObject {
     func toggleJointCycle() {
         guard let playback = jointPlayback, let editor = assemblyMotionEditorID else { return }
         if playback.playing { settleJoint(); return }
+        guard playback.pendingContact == nil else { return }
         assemblyMotionDraftChanged()
         jointPlayback?.playing = true
         jointCycleTask = Task { @MainActor [weak self] in
@@ -12595,8 +12657,15 @@ final class SceneDocument: ObservableObject {
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                 guard let self, self.assemblyMotionEditorID == editor, self.jointPlayback?.playing == true else { return }
                 let now = ProcessInfo.processInfo.systemUptime
-                self.jointPlayback?.advance(seconds: min(now - previous, 0.1))
+                let elapsed = min(now - previous, 0.1)
                 previous = now
+                if self.jointPlayback?.stopAtContact == true {
+                    guard self.jointPlayback?.pendingContact == nil,
+                          let target = self.jointPlayback?.nextPosition(seconds: elapsed) else { continue }
+                    self.requestJointPosition(target, finish: false)
+                } else {
+                    self.jointPlayback?.advance(seconds: elapsed)
+                }
             }
         }
     }
@@ -12705,7 +12774,7 @@ final class SceneDocument: ObservableObject {
             let child = try await capture(joint.child, prior: before?.child)
             prepared.append(try AssemblyJoint(id: joint.id, name: joint.name, kind: joint.kind, parent: parent, child: child,
                                               position: joint.position, minimum: joint.minimum, maximum: joint.maximum,
-                                              leadMMPerTurn: joint.leadMMPerTurn))
+                                              leadMMPerTurn: joint.leadMMPerTurn, axes: joint.axes))
         }
         return prepared
     }
@@ -12754,6 +12823,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func applyAssemblyMotion() {
+        guard jointPlayback == nil || canApplyJointPosition else { return }
         guard let request = assemblyMotionRequest, canApplyAssemblyMotion(request), let candidate = assemblyMotionCandidate else { return }
         do { try accept(candidate) } catch { report(error) }
     }

@@ -634,6 +634,31 @@ public enum FeatureInput: Equatable, Codable, Sendable {
     }
 }
 
+/// The generated outline stays in the sketch so file replay never requires a font.
+public struct EngravingLabel: Codable, Equatable, Sendable {
+    public var text, font: String
+    public var height, offsetX, offsetY, angle: Double
+
+    public init(text: String, font: String = "Helvetica-Bold", height: Double = 3,
+                offsetX: Double = 0, offsetY: Double = 0, angle: Double = 0) {
+        self.text = text
+        self.font = font
+        self.height = height
+        self.offsetX = offsetX
+        self.offsetY = offsetY
+        self.angle = angle
+    }
+
+    public func validate() throws {
+        guard (1...40).contains(text.utf16.count), !text.trimmingCharacters(in: .whitespaces).isEmpty,
+              text.rangeOfCharacter(from: .controlCharacters) == nil, (1...128).contains(font.utf8.count),
+              (0.1...1000).contains(height), (-360...360).contains(angle),
+              abs(offsetX) <= 100_000, abs(offsetY) <= 100_000 else {
+            throw SketchError.invalid("Use 1–40 printable characters, a 0.1–1000 mm cap height and a rotation within ±360°.")
+        }
+    }
+}
+
 public struct SketchParameters: Codable, Equatable, Sendable {
     public static let planeOffsetRange = ModelLimits.signedOffset
     public static let planeAngleRange = -Double.pi...Double.pi
@@ -657,6 +682,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var worldProjectedEdgeIDs: Set<CADID>
     /// Rebuild a single planar face support through the source-to-destination component pose.
     public var usesPlacedFaceSupport: Bool
+    public var engraving: EngravingLabel?
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
@@ -680,7 +706,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
                                                            "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
-                                                           "worldProjectedEdgeIDs", "usesPlacedFaceSupport"])
+                                                           "worldProjectedEdgeIDs", "usesPlacedFaceSupport", "engraving"])
         let entities: [SketchEntity] = try object.get("entities")
         let rectangular: [SketchRectangularPattern] = try object.getIfPresent("rectangularPatterns") ?? []
         let circular: [SketchCircularPattern] = try object.getIfPresent("circularPatterns") ?? []
@@ -701,6 +727,8 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                   planeAngle: try object.getIfPresent("planeAngle"), pathAngle: try object.getIfPresent("pathAngle"),
                   pathDistance: try object.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges),
                   usesPlacedFaceSupport: try object.getPresent("usesPlacedFaceSupport") ?? false)
+        engraving = try object.getPresent("engraving")
+        try engraving?.validate()
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
         if let pathAngle { try Self.validatePathAngle(pathAngle) }
@@ -719,6 +747,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(pathDistance, forKey: "pathDistance")
         if !worldProjectedEdgeIDs.isEmpty { try object.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
         if usesPlacedFaceSupport { try object.encode(true, forKey: "usesPlacedFaceSupport") }
+        try object.encodeIfPresent(engraving, forKey: "engraving")
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {

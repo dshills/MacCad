@@ -311,6 +311,14 @@ Try [Caph](../Examples/README.md#94-caph-light-wells). Recall **Direct light** a
 
 Studio uses the first surface hit by each of the 32 ambient rays. It tests visibility to each light center, attenuates the returned color with distance and applies exposure once at the camera. This is a single diffuse bounce. It adds GPU work on occupied samples and can show grain in narrow gaps. The setting has no effect when ambient occlusion is off or in screen space.
 
+### Compare and export Studio shots
+
+Open [Aurelia](../Examples/README.md#218-aurelia-chronograph) and recall **Nocturne**. Choose **Shot List & Compare…** in Photo Studio. Select **Nocturne** and **Porcelain light**. Click **Compare Two** and drag the divider to see the same case under both lights. Choose HD or 4K and export. The ZIP includes each PNG, a split **comparison.png** when comparing, and **shots.json** mapping the numbered frames to their saved views and configurations. Closing the sheet leaves your live camera and model in place.
+
+[![Two lighting setups on the same chronograph](../Examples/screenshots/218-aurelia-comparison.png)](../Examples/screenshots/218-aurelia-comparison.png)
+
+For your own model, save the views while Photo Studio is open. Use **Fill HD Frame** for repeatable 16∶9 framing. Each shot uses the model’s visible assembled solids, its finishes and the saved camera, lighting, transparency and exploded percentage. Temporary selections, section cuts and playback poses are omitted. Leave configurations empty for the current model or select up to eight. MacCad renders the selected views for each variant in order, up to 32 shots per archive. A failed rebuild or canceled render leaves a previous archive intact. [Automate a shot list with MCP](mcp.md#automate-the-aurelia-chronograph).
+
 ### Frame a Studio image
 
 Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).

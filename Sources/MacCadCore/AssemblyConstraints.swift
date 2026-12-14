@@ -3,7 +3,7 @@ import MacCadSketch
 import simd
 
 extension AssemblyJoint.Kind {
-    public var hasTravel: Bool { self == .hinge || self == .slider || self == .helical }
+    public var hasTravel: Bool { isAngular || self == .slider || self == .cylindrical || slidesInPlane }
     public var isConstraint: Bool { !hasTravel && self != .fixed }
     public var usesPlanes: Bool { self == .coincident || self == .parallel || self == .distance }
 
@@ -14,7 +14,10 @@ extension AssemblyJoint.Kind {
         case .hinge: ["Spin"]
         case .slider: ["Slide"]
         case .helical: ["Screw"]
-        case .concentric: ["Slide", "Spin"]
+        case .concentric, .cylindrical: ["Slide", "Spin"]
+        case .pinSlot: ["U", "Spin"]
+        case .planar: ["U", "V", "Spin"]
+        case .ball: ["Yaw", "Pitch", "Roll"]
         case .parallel: ["U", "V", "Normal", "Spin"]
         case .coincident, .distance: ["U", "V", "Spin"]
         case .tangent: ["Slide", "Spin", "Orbit"]

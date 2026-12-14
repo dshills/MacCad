@@ -7,7 +7,9 @@ extension MacCadMCP {
         let action: String = try args.required("action")
         let revision = doc.part.package.manifest.revision
         let speed: Double? = try args.optional("speed")
+        let contact: Bool? = try args.optional("stopAtContact")
         guard (action == "open") == (args.values["motionID"] != nil),
+              action == "open" || contact == nil,
               (action == "show") == (args.values["target"] != nil),
               action == "cycle" || speed == nil,
               speed.map({ [0.25, 0.5, 1, 2].contains($0) }) ?? true else {
@@ -21,7 +23,9 @@ extension MacCadMCP {
             guard doc.canMoveJoint, args.values["sessionID"] == nil else { throw MCPFailure("Finish any active edit before opening Move Joint.") }
             let motion = try InteractiveMotion(id: args.required("motionID"), in: doc.part)
             guard !motion.members.isDisjoint(with: doc.visibleBodyIDs) else { throw MCPFailure("Show a moving body first.") }
-            doc.openJointPlayback(JointPlayback(motion, bodies: doc.part.assembledBodies), automated: true)
+            var playback = JointPlayback(motion, bodies: doc.part.assembledBodies)
+            playback.stopAtContact = contact ?? false
+            doc.openJointPlayback(playback, automated: true)
         } else if action != "status" || args.values["sessionID"] != nil {
             let id: UUID = try args.required("sessionID")
             guard doc.automatedJointSession == id, let playback = doc.jointPlayback else { throw MCPFailure("This playback session is no longer active.") }
@@ -32,6 +36,7 @@ extension MacCadMCP {
                 guard playback.motion.limits.contains(target) else { throw MCPFailure("The target is outside the motion limits.") }
                 doc.scrubJoint(to: target, finish: true)
             case "cycle":
+                guard playback.pendingContact == nil else { throw MCPFailure("Wait for the contact check before cycling.") }
                 if let speed { doc.setJointSpeed(speed) }
                 if !playback.playing { doc.toggleJointCycle() }
             case "pause":
@@ -52,6 +57,13 @@ extension MacCadMCP {
             result["playing"] = playback.playing
             result["speed"] = playback.speed
             result["atLimit"] = playback.atStop
+            result["stopAtContact"] = playback.stopAtContact
+            result["checkingPath"] = playback.pendingContact != nil
+            if let limit = playback.contact {
+                result["stoppedBy"] = limit.status.rawValue
+                result["limitingBodyIDs"] = limit.pair.map(\.description)
+                result["gapAtStopMM"] = limit.gapMM
+            }
             result["checking"] = doc.isWorking
             if let report = doc.assemblyMotionInterference {
                 result["complete"] = report.isComplete
@@ -68,10 +80,11 @@ extension MacCadMCP {
         for joint in manifest.assemblyJoints where joint.kind.hasTravel {
             var item: Object = [
                 "motionID": joint.id.description, "name": joint.name, "kind": joint.kind.rawValue,
-                "position": joint.position, "unit": joint.kind == .slider ? "mm" : "rad",
+                "position": joint.position, "unit": joint.kind.isAngular ? "rad" : "mm",
                 "minimum": joint.minimum, "maximum": joint.maximum,
                 "parentBodyID": joint.parent.bodyID.description, "childBodyID": joint.child.bodyID.description
             ]
+            includeAxes(of: joint, in: &item)
             item["diagnostic"] = part.assembly.diagnostics[joint.id]
             if let lead = joint.leadMMPerTurn {
                 item["leadMMPerTurn"] = lead
@@ -122,9 +135,9 @@ extension MacCadMCP {
                 receipt["axialOffsetMM"] = joint.axialOffset(at: target)
             }
             moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: configuration, in: part)
-            unit = joint.kind == .slider ? "mm" : "rad"
+            unit = joint.kind.isAngular ? "rad" : "mm"
         } else {
-            throw MCPFailure("Choose the ID of a saved hinge, slider, helical joint or screw drive from maccad_list_motions.")
+            throw MCPFailure("Choose the ID of a saved moving joint or screw drive from maccad_list_motions.")
         }
         receipt["unit"] = unit
         return MotionChange(id: id, unit: unit, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
@@ -185,19 +198,30 @@ extension MacCadMCP {
                                  requiring: ["edgeKey", "inner", "offsetMM", "phase"])
         let anchor = modelingObject(["body": string, "featureID": string, "reference": string, "rim": rim],
                                     requiring: ["body", "featureID", "reference"])
-        return ["revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
+        let coordinate = modelingObject(["position": number, "minimum": number, "maximum": number], requiring: [])
+        let axes = modelingObject(Dictionary(uniqueKeysWithValues: AssemblyJoint.Axis.allCases.map { ($0.rawValue, coordinate) }), requiring: [])
+        return ["axes": axes, "revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
                 "parent": anchor, "child": anchor, "parentEdge": string, "childEdge": string, "position": number,
                 "minimum": number, "maximum": number, "leadMMPerTurn": number]
     }
 
     static var createJointTool: Tool {
-        tool("create_joint", "Preview a motion joint or geometric constraint. For distance, position is the signed face separation in mm. Use matched circular anchors for concentric, tangent and fastener. Gear Mesh derives spacing and tooth phase from two native gears. Use the paired anchors from maccad_suggest_joints or choose planar face selectors from maccad_get_topology in authored space. Rim offsets use mm and phases use radians. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge and helical, mm for slider. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
+        tool("create_joint", "Preview a motion joint or geometric constraint. For distance, position is the signed face separation in mm. Use matched circular anchors for concentric, tangent and fastener. Gear Mesh derives spacing and tooth phase from two native gears. Use the paired anchors from maccad_suggest_joints or choose planar face selectors from maccad_get_topology in authored space. Rim offsets use mm and phases use radians. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge, ball yaw and helical, mm for slider, cylindrical slide and pinSlot or planar U (along parentEdge). Set axes with independent position, minimum, maximum. Use spin (rad) for cylindrical, pinSlot and planar, v (mm) for planar, pitch and roll (rad) for ball. V is normal cross U. Ball uses intrinsic yaw, pitch, roll. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
              jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
     }
 
     static var editJointTool: Tool {
-        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Switching to helical requires signed leadMMPerTurn. Apply or cancel the plan.",
+        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Change secondary axes independently using axes with spin, v, pitch or roll and position, minimum or maximum as in create_joint. Switching to helical requires signed leadMMPerTurn. Apply or cancel the plan.",
              jointArguments.merging(["jointID": string]) { _, value in value }, requiring: ["revision", "jointID"])
+    }
+
+    private func includeAxes(of joint: AssemblyJoint, in item: inout Object) {
+        guard let axes = joint.axes else { return }
+        item["axes"] = axes.mapValues { value -> Object in
+            ["position": value.position, "minimum": value.minimum, "maximum": value.maximum]
+        }
+        item["primaryAxis"] = joint.kind.freedoms.first?.lowercased()
+        item["axisUnits"] = Dictionary(uniqueKeysWithValues: joint.kind.secondaryAxes.map { ($0.rawValue, $0.isAngular ? "rad" : "mm") })
     }
 
     private func jointSummary(_ joint: AssemblyJoint, in part: PartEvaluation) -> Object {
@@ -218,6 +242,7 @@ extension MacCadMCP {
                 item["axialOffsetMM"] = joint.axialOffset(at: joint.position)
             }
         }
+        includeAxes(of: joint, in: &item)
         item["diagnostic"] = part.assembly.diagnostics[joint.id]
         return item
     }
@@ -260,6 +285,24 @@ extension MacCadMCP {
             return try await value.capturingClocking(for: face.body, using: geometry)
         }
         let existing = kind == prior?.kind ? prior : nil
+        var axes = existing?.axes ?? [:]
+        if args.values["axes"] != nil {
+            let changes = try Arguments(values: args.object("axes"))
+            for key in changes.values.keys {
+                guard let axis = kind.secondaryAxes.first(where: { $0.rawValue == key }) else {
+                    throw MCPFailure("Unsupported axis \(key) for \(kind.rawValue).")
+                }
+                let fields = try Arguments(values: changes.object(key))
+                guard !fields.values.isEmpty,
+                      Set(fields.values.keys).isSubset(of: ["position", "minimum", "maximum"]) else {
+                    throw MCPFailure("Set position, minimum or maximum for \(key).")
+                }
+                let saved = axes[key] ?? axis.initial
+                axes[key] = try .init(position: fields.optional("position") ?? saved.position,
+                                      minimum: fields.optional("minimum") ?? saved.minimum,
+                                      maximum: fields.optional("maximum") ?? saved.maximum)
+            }
+        }
         let defaults = kind.defaultTravelRange
         let parent = try await anchor("parent", prior: prior?.parent)
         let child = try await anchor("child", prior: prior?.child)
@@ -267,7 +310,7 @@ extension MacCadMCP {
                                  position: args.optional("position") ?? existing?.position ?? 0,
                                  minimum: args.optional("minimum") ?? existing?.minimum ?? defaults.lowerBound,
                                  maximum: args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound,
-                                 leadMMPerTurn: args.optional("leadMMPerTurn") ?? existing?.leadMMPerTurn)
+                                 leadMMPerTurn: args.optional("leadMMPerTurn") ?? existing?.leadMMPerTurn, axes: axes)
     }
 
     func jointStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory,

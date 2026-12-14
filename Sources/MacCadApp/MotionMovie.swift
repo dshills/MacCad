@@ -59,7 +59,8 @@ struct MotionMovie {
             camera = lens.framedForTurntable(bodies, offsets: offsets)
         } else if let motor, settings == nil {
             offsets = [:]
-            camera = lens.framedForMotor(bodies, travel: motor.pose(at: 1), aspect: 1920.0 / 1080) ?? lens
+            camera = lens.framedForMotor(bodies, travel: motor.pose(at: 1), aspect: 1920.0 / 1080,
+                                         trackExtrema: motor.trackExtrema) ?? lens
         } else {
             offsets = document.studioOffsets(settings)
             camera = lens

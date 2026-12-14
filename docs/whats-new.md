@@ -2,6 +2,16 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Mechanical intelligence · local preview
+
+[Watch the Aurelia Chronograph](../Examples/videos/218-aurelia.mp4) or [open its editable model](../Examples/README.md#218-aurelia-chronograph). One six-second clock drives the mesh ratios, balance, pallet fork and hands. Change a [timed track](assembly-motion.md#synchronize-independent-tracks), [engrave your own mark](solid-modeling.md#engrave-a-planar-face) and [compare two lighting setups](inspection-and-exchange.md#compare-and-export-studio-shots). The [MCP walkthrough](mcp.md#automate-the-aurelia-chronograph) performs the same edits and exports.
+
+- [Lacerta](../Examples/README.md#219-lacerta-optical-stage) demonstrates cylindrical, planar, pin-slot and ball joints.
+- [Saros](../Examples/README.md#220-saros-contact-stop) stops a crank at a slim pin even when its requested endpoint is clear.
+- [Capella](../Examples/README.md#217-capella-bearing-carrier) now includes two independent assembly sections and enlarged details in its [seven-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
+
+Use a local build for these examples. The released 0.9.0 app and example archive remain paired below.
+
 ## MacCad 0.9.0
 
 [Install MacCad](getting-started.md#install-maccad) and [download the 217 examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip). Open a copy of **214 Saros Orrery**, choose **Play Drive → Hand Crank** and switch to the **Time machine** camera. Watch the Moon circle Earth as the planets travel around the Sun.
@@ -15,7 +25,7 @@
 | [214 Saros Orrery](../Examples/README.md#214-saros-orrery) | [Follow the gears](assembly-motion.md#turn-the-crank-on-saros) from the hand crank to the lunar arm. |
 | [215 Saros Crank](../Examples/README.md#215-saros-crank) | Choose **Model → Move Joint**, select **Crank swing** and [drag the red grip](assembly-motion.md#move-a-joint-by-hand) through a quarter turn. The gear stack stays put. |
 | [216 Alhena Gear Cluster](../Examples/README.md#216-alhena-gear-cluster) | Change `output_teeth` from 28 to 34. MacCad uses [Smart Joints](assembly-motion.md#smart-joints) to move the output wheel 6 mm and align its teeth. |
-| [217 Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) | Choose **Drawing → Assembly Drawing…** and [follow the east screw](shop-drawings.md#draw-an-assembly) through the section and enlarged detail. Compare the [five-sheet PDF](../Examples/drawings/217-capella-assembly.pdf). |
+| [217 Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) | Choose **Drawing → Assembly Drawing…** and [follow the east screw](shop-drawings.md#draw-an-assembly) through the section and enlarged detail. Compare the [five-sheet PDF from 0.9.0](https://github.com/dshills/MacCad/blob/v0.9.0/Examples/drawings/217-capella-assembly.pdf). |
 
 ### Edit a face and preview the result
 

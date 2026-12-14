@@ -171,7 +171,7 @@ struct CommandSearch: View {
                 guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
                 return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
             }) { $0.beginMotor() }
-            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical lead drive travel interference", {
+            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical cylindrical pin-slot planar ball lead drive travel interference", {
                 $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
                     ? nil : "Create or import two bodies"
             }) { $0.beginAssemblyMotion() }

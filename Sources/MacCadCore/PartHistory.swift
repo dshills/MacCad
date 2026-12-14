@@ -1136,8 +1136,10 @@ public final class PartHistory {
 
     public func saveAssemblyDrawing(_ layout: AssemblyDrawingSettings?) throws -> Bool {
         try layout?.validate()
-        if let id = layout?.detailBodyID, !current.visibleAssembledBodies.contains(where: { $0.id == id }) {
-            throw SketchError.invalid("Show the detail component or choose another body.")
+        for section in layout?.sections ?? [] {
+            if let id = section.detailBodyID, !current.visibleAssembledBodies.contains(where: { $0.id == id }) {
+                throw SketchError.invalid("Show the component for Detail \(section.detailID) or choose another body.")
+            }
         }
         guard current.package.manifest.assemblyDrawing != layout else { return false }
         var result = current

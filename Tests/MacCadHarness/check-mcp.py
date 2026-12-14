@@ -78,7 +78,7 @@ def check(client, scratch):
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
-    assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
+    assert {"maccad_studio", "maccad_studio_batch", "maccad_studio_batch_job", "maccad_engrave", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
             "maccad_motor", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
@@ -211,6 +211,7 @@ def check(client, scratch):
     check_geometry_measurements(client, scratch)
     check_assembly_mass(client, scratch)
     check_saved_densities(client, scratch)
+    check_engraved_shots(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
     check_major_arc_sweep(client, scratch)
@@ -338,6 +339,56 @@ def check(client, scratch):
     # that MacCad exits instead of waiting for a manual draft confirmation.
     motor_doc = client.call("open_document", path=str(scratch / "Motor.maccad"))["id"]
     assert client.call("motor", document=motor_doc, action="show", fraction=0.25)["shown"]
+
+
+def check_engraved_shots(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    sketch = call("create_sketch", revision=0, plane="XY", shape="rectangle", width=36, height=16)
+    plate = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=3)
+    body = plate["bodies"][0]["id"]
+    faces = call("get_topology", body=body, kind="face")["items"]
+    cap = next(f["reference"] for f in faces if f.get("extrusionCap") == "end")
+    mark = dict(revision=plate["revision"], support=dict(body=body, reference=cap), text="R-08", depth=.4)
+    proof = call("engrave", preview=True, **mark)
+    assert proof["preview"] and proof["revision"] == plate["revision"]
+    cut = call("engrave", **mark)
+    assert cut["removedMM3"] > 0 and cut["removedMM3"] == proof["removedMM3"]
+    call("engrave", error=True, **mark)
+    change = dict(engravingID=cut["engravingID"], revision=cut["revision"], text="R-09")
+    call("engrave", error=True, offsetX=40, **change)
+    edited = call("engrave", **change)
+    assert edited["sketchID"] == cut["sketchID"] and edited["label"]["text"] == "R-09"
+    call("studio", action="show", preset="showcase", orientation="Isometric", frameFill=.85)
+    first = call("saved_view", action="save", name="Oblique", revision=edited["revision"])
+    call("studio", action="show", orientation="Top", frameFill=.85, settings={"transparentPNG": True})
+    second = call("saved_view", action="save", name="Dial", revision=first["revision"])
+    live = call("studio", action="status")
+    path = scratch / "Shot List.zip"
+    views = [v["id"] for v in second["views"]]
+    batch = dict(viewIDs=views, path=str(path), divider=.35, revision=second["revision"])
+    result = call("studio_batch", **batch)
+    assert result["comparison"] and call("studio", action="status") == live
+    with ZipFile(path) as archive:
+        manifest = json.loads(archive.read("shots.json"))
+        assert [entry["viewID"] for entry in manifest] == views
+        for name in result["shots"] + ["comparison.png"]:
+            assert struct.unpack(">II", archive.read(name)[16:24]) == (1920, 1080)
+    call("studio_batch", error=True, **batch)
+    before = path.read_bytes()
+    job = call("studio_batch", background=True, overwrite=True, resolution="uhd", **batch)
+    state = call("studio_batch_job", action="cancel", jobID=job["jobID"])
+    for _ in range(500):
+        if state["state"] != "canceling":
+            break
+        time.sleep(.02)
+        state = call("studio_batch_job", action="status", jobID=job["jobID"])
+    assert state["state"] == "canceled" and path.read_bytes() == before, state
+    call("save_document", path=str(scratch / "Engraved.maccad"))
+    call("close_document")
 
 
 def check_draft_faces(client, scratch):
@@ -5784,13 +5835,25 @@ def check_exploded_view(client, scratch):
 
     assert not drawing("status")["saved"]
     drawing("save", revision=rev, layout={"offsets": {"width": 12}}, error=True)
-    layout = drawing("save", revision=rev, layout={"number": "GA-101", "axis": "y", "offsets": {"width": -2}})
+    cross = {"id": "C", "axis": "x"}
+    proposed = {"number": "GA-101", "axis": "y", "offsets": {"width": -2}, "additionalSections": [cross]}
+    drawing("save", revision=rev, layout=dict(proposed, additionalSections=[cross, cross]), error=True)
+    broken = dict(proposed, additionalSections=[dict(cross, detailBodyID=str(uuid4()))])
+    review = drawing("preview", revision=rev, layout=broken)
+    assert review["revision"] == rev and not review["saved"] and "Detail D" in review["issues"][0]
+    assert review["sections"][1]["detailSheet"] == 4
+    drawing("save", revision=rev, layout=broken, error=True)
+    layout = drawing("save", revision=rev, layout=proposed)
     pdf = scratch / "Assembled.pdf"
     drawing("export", revision=rev, path=str(pdf), error=True)
     assert not pdf.exists()
     package = drawing("export", revision=layout["revision"], path=str(pdf))
-    assert package["sheets"] == 3 and cover in package["cutBodyIDs"] and pdf.read_bytes().startswith(b"%PDF")
-    assert drawing("status")["layout"]["number"] == "GA-101"
+    assert package["sheets"] == 4 and cover in package["cutBodyIDs"] and pdf.read_bytes().startswith(b"%PDF")
+    assert package["sections"] == layout["sections"] and not package["issues"]
+    assert [(s["id"], s["sheet"]) for s in package["sections"]] == [("A", 2), ("C", 3)]
+    assert cover in package["sections"][1]["cutBodyIDs"]
+    current = drawing("status")["layout"]
+    assert current["number"] == "GA-101" and current["additionalSections"][0]["id"] == "C"
     rev = drawing("clear", revision=layout["revision"])["revision"]
     group = dict(name="Cover", bodyIDs=[cover], direction=[0, 0, 5], distanceMM=12)
     for invalid in [[group, group], [dict(group, direction=[0, 0, 0])], [dict(group, bodyIDs=[str(uuid4())])]]:
@@ -6258,6 +6321,17 @@ def check_joint_definitions(client, scratch):
     preview("create_joint", "failed", name="Cycle", kind="fixed", parent=bottom, child=top)
     preview("edit_joint", "failed", jointID=jid, minimum=1)
     assert call("list_joints")["joints"] == [saved]
+    # The second coordinate must survive a partial update on another axis.
+    preview("edit_joint", "failed", jointID=jid, kind="ball", axes={"spin": {"position": 1}})
+    preview("edit_joint", "failed", jointID=jid, kind="cylindrical", axes={"spin": {"position": 2, "maximum": 1}})
+    apply(preview("edit_joint", jointID=jid, kind="planar", position=2,
+                  axes={"v": {"position": 1, "minimum": -4, "maximum": 4}, "spin": {"position": math.pi/2}}))
+    apply(preview("edit_joint", jointID=jid, axes={"v": {"position": 3}}))
+    stage, = call("list_motions")["motions"]
+    assert stage["primaryAxis"] == "u" and stage["unit"] == "mm" and stage["axisUnits"] == {"v": "mm", "spin": "rad"}
+    assert stage["axes"]["v"] == {"position": 3, "minimum": -4, "maximum": 4}
+    assert math.isclose(stage["axes"]["spin"]["position"], math.pi/2)
+    assert call("list_joints")["joints"][0]["axes"] == stage["axes"]
     applied = apply(preview("edit_joint", jointID=jid, name="Lift", kind="slider", position=6))
     lift, = call("list_motions")["motions"]
     assert lift["motionID"] == jid and lift["unit"] == "mm" and lift["maximum"] == 10
@@ -6273,6 +6347,19 @@ def check_joint_definitions(client, scratch):
     assert not call("joint_playback", action="close", **token)["active"]
     call("joint_playback", action="cycle", error=True, **token)
     assert call("list_motions")["motions"] == [lift]
+    guarded = call("joint_playback", action="open", motionID=jid, revision=applied["revision"], stopAtContact=True)
+    assert guarded["stopAtContact"]
+    token["sessionID"] = guarded["sessionID"]
+    frame = call("joint_playback", action="show", target=3, **token)
+    for _ in range(250):
+        if not frame["checking"]:
+            break
+        time.sleep(0.02)
+        frame = call("joint_playback", action="status", **token)
+    assert not frame["checking"] and frame["position"] == 3 and "stoppedBy" not in frame, frame
+    call("joint_playback", action="close", **token)
+    guarded_plan = preview("set_motion", motionID=jid, target=3, stopAtContact=True)
+    call("cancel_plan", planId=guarded_plan["planId"])
     request = dict(motionID=jid, target=2, revision=applied["revision"])
     call("check_travel", **request, minimumClearanceMM=-1, error=True)
     call("check_travel", **request, clearanceBodyID=arm, error=True)
@@ -10335,6 +10422,18 @@ def check_motor(client, scratch):
     movie = client.call("export_animation", document=doc, revision=updated["revision"],
                         path=str(path), mode="motor", seconds=0.25, fps=12)
     assert movie["frames"] == 3 and path.read_bytes()[4:8] == b"ftyp"
+    # The last wheel oscillates independently while the first two stay linked.
+    keys = [{"fraction": 0, "value": 0}, {"fraction": 0.5, "value": 60}, {"fraction": 1, "value": 0}]
+    output = drive["stages"][-1]
+    study = dict(drive, stages=drive["stages"][:-1] + [
+        dict(body=output["body"], axis=output["axis"], kind="rotateTrack",
+             track=dict(keys=keys, cycles=2, curve="smooth"))])
+    motor("save", drive=study, revision=updated["revision"])
+    track = motor("show", fraction=0.25)["stages"][-1]
+    assert track["unit"] == "degrees" and math.isclose(track["value"], 60)
+    assert motor("show", fraction=0.5)["stages"][-1]["value"] == 0
+    motor("close")
+    client.call("save_document", document=doc)
     client.call("close_document", document=doc)
 
 

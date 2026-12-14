@@ -1,17 +1,22 @@
 import Foundation
+import simd
 import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
     static let motorTools: [Tool] = {
+        let key = modelingObject(["fraction": number, "value": number], requiring: ["fraction", "value"])
+        let track = modelingObject(["keys": ["type": "array", "items": key, "minItems": 2, "maxItems": 128] as Object,
+                                    "cycles": integer, "curve": choice(["linear", "smooth"])],
+                                   requiring: ["keys", "cycles", "curve"])
         let stage = modelingObject(["body": string, "driver": string, "followers": strings, "reverse": boolean,
             "kind": choice(MotorDrive.Kind.allCases.map(\.rawValue)), "axis": choice(["x", "y", "z"]),
             "pivot": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
-            "diameterMM": number, "feedMM": number, "spinTurns": number], requiring: ["body", "kind", "axis"])
+            "diameterMM": number, "feedMM": number, "spinTurns": number, "track": track], requiring: ["body", "kind", "axis"])
         let drive = modelingObject(["rpm": number, "turns": number,
             "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
         return [
-            tool("motor", "Use status to read a saved kinematic drive. Start with a motor, then gear, belt, crossedBelt, rack, feed or orbit. A driver can be an earlier fixed-axis stage body or a native gear among its followers. Native gears supply pitch, otherwise set diameterMM. Feed needs feedMM per turn. Orbit moves the pivot around its driver on a parallel axis and needs spinTurns measured in world turns per carrier turn. Optional pivot is world mm. Check samples OCCT overlaps, not continuous contact. Show a saved fraction, turn the input by signed angleDegrees within the study limits, play, pause, or close the preview. Save and remove require revision.",
+            tool("motor", "Start with a motor, then gear, belt, crossedBelt, rack, feed, orbit, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. Pivot is world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision.",
                  ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check"]),
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer], requiring: ["action"]),
             tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds.",
@@ -90,6 +95,11 @@ extension MacCadMCP {
                 result["durationSeconds"] = motion.duration
                 let pose = motion.pose(at: doc.motorFraction)
                 result["stages"] = motion.steps.map { step -> Object in
+                    if let track = step.stage.track, let position = pose[step.stage.body] {
+                        return ["body": step.stage.body.description, "pivot": vector(step.pivot),
+                                "cycles": track.cycles, "unit": step.stage.kind.linear ? "mm" : "degrees",
+                                "value": step.stage.kind.linear ? simd_dot(position.translation, position.axis) : position.angle * 180 / .pi]
+                    }
                     var info: Object = ["body":step.stage.body.description, "ratio":step.ratio, "pivot":vector(step.pivot),
                                         "unit":step.stage.kind.linear ? "mm/turn" : "turn/turn"]
                     info["pitchDiameterMM"] = step.pitch

@@ -6,6 +6,51 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testIndependentCoordinatesSurviveReopenAndMatchLiveMotion() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(thickness: 20, geometry: service)
+        let (_, feature) = try await makeStock(in: history, size: .init(8, 4), origin: .init(80, 0), thickness: 2)
+        let arm = try bodyFor(feature.id, in: history)
+        let parent = try await anchor(base, normal: .init(0, 0, 1), service: service)
+        let child = try await anchor(arm, normal: .init(0, 0, -1), service: service)
+        let spin = AssemblyJoint.Coordinate(position: .pi / 2, minimum: 0, maximum: .pi)
+        let v = AssemblyJoint.Coordinate(position: -3, minimum: -4, maximum: 0)
+        let center = SIMD3<Double>(84, 2, 0)
+        let up = SIMD3<Double>(0, 0, 1)
+        let cases: [(AssemblyJoint.Kind, [String: AssemblyJoint.Coordinate], SIMD3<Double>, SIMD3<Double>)] = [
+            (.cylindrical, ["spin": spin], .init(30, 20, 24), .init(0, 1, 0)),
+            (.pinSlot, ["spin": spin], .init(34, 20, 20), .init(0, 1, 0)),
+            (.planar, ["spin": spin, "v": v], .init(34, 17, 20), .init(0, 1, 0)),
+            (.ball, ["roll": spin, "pitch": spin], .init(30, 20, 20), -up)
+        ]
+        for (kind, axes, expected, direction) in cases {
+            let joint = try AssemblyJoint(name: kind.rawValue, kind: kind, parent: parent, child: child,
+                                          position: kind == .ball ? 0 : 4, maximum: 5, axes: axes)
+            try history.commit(await history.prepareAssemblyJoints([joint]))
+            let reopened = try await roundTrip(history)
+            XCTAssertEqual(reopened.package.manifest.assemblyJoints, [joint])
+            let placement = try XCTUnwrap(reopened.assembly.placements[arm.id])
+            assertDistance(placement.point(center), expected, accuracy: 1e-7)
+            assertDistance(placement.rotation.act(.init(1, 0, 0)), direction, accuracy: 1e-7)
+            if kind == .ball { assertDistance(placement.rotation.act(up), .init(0, -1, 0), accuracy: 1e-7) }
+            let interactive = try InteractiveMotion(id: joint.id, in: reopened)
+            let target = kind == .ball ? Double.pi / 2 : 1
+            let configuration = try interactive.configuration(at: target)
+            XCTAssertEqual(configuration.joints.first?.axes, axes)
+            let result = try await AssemblyJoint.solve(configuration.joints, in: reopened, using: service)
+            let solved = try XCTUnwrap(result.placements[arm.id])
+            let movement = try XCTUnwrap(interactive.pose(at: target)[arm.id])
+            let point = center + SIMD3(0, 2, 1)
+            let turn = simd_quatd(angle: movement.angle, axis: movement.axis)
+            let shown = movement.pivot + turn.act(placement.point(point) - movement.pivot) + movement.translation
+            assertDistance(shown, solved.point(point), accuracy: 1e-7)
+        }
+        for invalid in [["spin": spin], ["pitch": .init(position: 2, minimum: 0, maximum: 1)],
+                        ["roll": .init(position: 0, minimum: -10, maximum: 1)]] {
+            XCTAssertThrowsError(try AssemblyJoint(name: "Invalid", kind: .ball, parent: parent, child: child, axes: invalid))
+        }
+    }
+
     @MainActor func testIncrementalMotionRebuildsOnlyChangedPlacementsAndResizedSolids() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(thickness: 5, geometry: service)
@@ -479,6 +524,26 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertEqual(scoped.first { !$0.report.overlaps.isEmpty }?.report.collidingBodyIDs, [runner.id, blocker.id])
             XCTAssertEqual(document.part.package.manifest, before)
             XCTAssertNil(document.assemblyMotionEditorID)
+
+            // Live motion must not flash the far pose while the path check runs.
+            document.beginMovingJoint()
+            document.setJointContact(true)
+            document.scrubJoint(to: to.position, finish: true)
+            XCTAssertEqual(document.jointPlayback?.position, from.position)
+            XCTAssertFalse(document.canApplyJointPosition)
+            await document.waitUntilIdle()
+            let limit = try XCTUnwrap(document.jointPlayback?.contact, document.error ?? "Expected an enforced contact stop")
+            XCTAssertEqual(limit.status, .observedOverlap)
+            XCTAssertEqual(Set(limit.pair), [runner.id, blocker.id])
+            XCTAssertEqual(limit.position, from.position < to.position ? 17.2 : 17.5, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(limit.gapMM), 0.0011)
+            XCTAssertTrue(document.canApplyJointPosition, document.error ?? "")
+            let retreat = (from.position + limit.position) / 2
+            document.scrubJoint(to: retreat)
+            XCTAssertEqual(document.jointPlayback?.position, retreat)
+            XCTAssertNil(document.jointPlayback?.contact)
+            document.cancelAssemblyMotion()
+            XCTAssertEqual(document.part.package.manifest, before)
         }
     }
 

@@ -6,6 +6,34 @@ import XCTest
 @testable import MacCadCore
 
 final class InteractiveMotionTests: XCTestCase {
+    @MainActor func testSarosContactStopsBeforeThePinAndGuardsCycleAndApply() async throws {
+        let doc = try await example("220 Saros Contact Stop")
+        defer { doc.cancelOperations() }
+        let before = doc.part.package.manifest
+        doc.beginMovingJoint()
+        doc.setJointContact(true)
+        doc.scrubJoint(to: .pi, finish: true)
+        // A coalesced gesture must never show the pose on the far side of the pin.
+        doc.scrubJoint(to: .pi / 2, finish: true)
+        XCTAssertEqual(doc.jointPlayback?.position, 0)
+        try await waitUntil(iterations: 6000) { !doc.isWorking }
+        let state = try XCTUnwrap(doc.jointPlayback)
+        let limit = try XCTUnwrap(state.contact, doc.error ?? "Missing stop")
+        XCTAssertEqual(limit.status, .observedOverlap)
+        let names = before.bodies.filter { limit.pair.contains($0.id) }.map(\.name)
+        XCTAssertEqual(Set(names), ["Knurled handle", "Trip pin"])
+        XCTAssertEqual(state.position * 180 / .pi, 46.596, accuracy: 0.05)
+        XCTAssertLessThan(try XCTUnwrap(limit.gapMM), 0.035)
+        doc.toggleJointCycle()
+        try await waitUntil(iterations: 2000) { doc.jointPlayback?.playing == false && !doc.isWorking }
+        XCTAssertEqual(doc.jointPlayback?.position, state.position)
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        doc.applyAssemblyMotion()
+        XCTAssertEqual(doc.assemblyMotionJoints.first?.position, state.position)
+        doc.undo()
+        XCTAssertEqual(doc.assemblyMotionJoints, before.assemblyJoints)
+    }
+
     @MainActor private func example(_ name: String) async throws -> SceneDocument {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = try temporaryFolder().appendingPathComponent(name + ".maccad")

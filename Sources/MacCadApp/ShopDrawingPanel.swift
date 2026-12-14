@@ -1844,6 +1844,7 @@ private struct ShopDrawingTitleBlockEditor: View {
 
 struct ShopDrawingPreview: View {
     let document: PDFDocument
+    var targetSheet: Binding<Int?> = .constant(nil)
     @StateObject private var viewport = ShopDrawingPreviewViewport()
 
     var body: some View {
@@ -1885,6 +1886,12 @@ struct ShopDrawingPreview: View {
             .padding(.vertical, 6)
             Divider()
             ShopDrawingPDFView(document: document, viewport: viewport)
+                .onChange(of: targetSheet.wrappedValue, initial: true) { _, sheet in
+                    guard let sheet, let page = document.page(at: sheet - 1) else { return }
+                    viewport.show(document)
+                    viewport.view.go(to: page)
+                    targetSheet.wrappedValue = nil
+                }
         }
     }
 }

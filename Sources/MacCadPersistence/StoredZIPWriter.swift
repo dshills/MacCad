@@ -257,3 +257,22 @@ private extension Data {
         Swift.withUnsafeBytes(of: &encoded) { append(contentsOf: $0) }
     }
 }
+
+/// Stream rendered files to a private staging archive. Only one encoded frame
+/// needs to live in memory and a failed shot never replaces the previous set.
+public enum StudioArchive {
+    public static func write(to destination: URL, replacingExisting: Bool, files: [String],
+                             validate: @escaping @Sendable () throws -> Void,
+                             data: @escaping @Sendable (Int) async throws -> Data) async throws {
+        try await STEPDestination.write(to: destination, replacingExisting: replacingExisting,
+                                        beforeReplacement: validate) { staging in
+            let writer = try StoredZIPWriter(url: staging, maximumBytes: 512 * 1024 * 1024)
+            for (index, name) in files.enumerated() {
+                try Task.checkCancellation()
+                try validate()
+                try writer.append(path: name, data: await data(index))
+            }
+            try writer.finish()
+        }
+    }
+}

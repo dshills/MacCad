@@ -8,6 +8,7 @@ import simd
 public struct InteractiveMotion: Identifiable, Sendable {
     public enum Kind: String, Sendable {
         case hinge = "Hinge", slider = "Slider", helical = "Helical", screw = "Screw drive"
+        case cylindrical = "Cylindrical", pinSlot = "Pin-slot", planar = "Planar", ball = "Ball"
     }
 
     public let id: CADID
@@ -23,7 +24,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
     private let nutTravel: ScrewDrive.Travel?
     private let configuration: AssemblyConfiguration
 
-    public var angular: Bool { kind != .slider }
+    public var angular: Bool { kind == .hinge || kind == .ball || kind == .helical || kind == .screw }
     public var span: Double { limits.upperBound - limits.lowerBound }
 
     public init(id: CADID, in part: PartEvaluation) throws {
@@ -37,7 +38,16 @@ public struct InteractiveMotion: Identifiable, Sendable {
         self.axis = axis
         if let joint = config.joints.first(where: { $0.id == id && $0.kind.hasTravel }) {
             name = joint.name
-            kind = joint.kind == .hinge ? .hinge : (joint.kind == .slider ? .slider : .helical)
+            switch joint.kind {
+            case .hinge: kind = .hinge
+            case .slider: kind = .slider
+            case .helical: kind = .helical
+            case .cylindrical: kind = .cylindrical
+            case .pinSlot: kind = .pinSlot
+            case .planar: kind = .planar
+            case .ball: kind = .ball
+            default: throw SketchError.invalid("Choose a moving joint.")
+            }
             limits = joint.minimum...joint.maximum
             saved = joint.position
             primary = joint.child.bodyID
@@ -57,7 +67,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
             lead = (travel.hand == .right ? -1 : 1) * travel.lead
             nutTravel = travel
         } else {
-            throw SketchError.invalid("Choose a saved hinge, slider, helical joint or screw drive.")
+            throw SketchError.invalid("Choose a saved moving joint or screw drive.")
         }
         guard limits.contains(saved), span > 0 else { throw SketchError.invalid("Give this motion a nonzero travel range.") }
         // A partially constrained child can slide or spin independently. Never
@@ -116,5 +126,54 @@ public struct InteractiveMotion: Identifiable, Sendable {
         let offset = clamped(value) - limits.lowerBound
         let phase = ((forward ? offset : 2 * span - offset) + distance).truncatingRemainder(dividingBy: 2 * span)
         return (clamped(limits.lowerBound + (phase <= span ? phase : 2 * span - phase)), phase < span)
+    }
+}
+
+extension InteractiveMotion {
+    public struct ContactLimit: Sendable {
+        public let position: Double
+        public let status: AssemblyInterference.Coverage
+        public let pair: [CADID]
+        /// Distance of the limiting pair at the retained pose, never an estimate
+        /// of the minimum through a motion interval.
+        public let gapMM: Double?
+
+        public func clamped(_ requested: Double, from saved: Double) -> Double {
+            requested > saved ? min(position, requested) : max(position, requested)
+        }
+    }
+
+    /// Traverse the connected, proven-clear prefix. A later clear sample never
+    /// justifies crossing an unresolved interval, even if the far endpoint fits.
+    public func contactLimit(toward target: Double, in part: PartEvaluation,
+                             using geometry: GeometryService) async throws -> ContactLimit {
+        let destination = try configuration(at: target)
+        guard saved != target else { return .init(position: saved, status: .clear, pair: [], gapMM: nil) }
+        let samples = try await AssemblyInterference.checkTravel(id, in: part, baseline: configuration,
+            configuration: destination, adaptive: true, using: geometry)
+        var position = saved
+        for (a, b) in zip(samples, samples.dropFirst()) {
+            try Task.checkCancellation()
+            if a.toNext == .clear && a.report.isComplete && !a.report.hasViolation &&
+                b.report.isComplete && !b.report.hasViolation {
+                position = b.value
+                continue
+            }
+            guard let overlap = a.report.overlaps.first ?? b.report.overlaps.first else {
+                return .init(position: position, status: .unresolved, pair: [], gapMM: nil)
+            }
+            let pair = [overlap.firstBodyID, overlap.secondBodyID]
+            let config = try configuration(at: position)
+            let pose = try await AssemblyJoint.solve(config.joints, drives: config.drives, in: part, using: geometry)
+            let bodies = part.bodies.filter { pair.contains($0.id) }.map { pose.bodies[$0.id] ?? $0 }
+            var distance: Double?
+            if bodies.count == 2, pose.diagnostics.isEmpty, pose.fittedDiagnostics.isEmpty, pose.screwDriveDiagnostics.isEmpty {
+                let gap = try? await geometry.stlShellRelation(between: bodies[0].scene.solid, and: bodies[1].scene.solid)
+                if let gap, gap.distance.isFinite { distance = gap.distance }
+            }
+            try Task.checkCancellation()
+            return .init(position: position, status: .observedOverlap, pair: pair, gapMM: distance)
+        }
+        return .init(position: position, status: position == target ? .clear : .unresolved, pair: [], gapMM: nil)
     }
 }

@@ -367,6 +367,41 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertEqual(Set(history.current.package.manifest.configurations.map(\.id)), Set(invalid + [healthy]))
     }
 
+    @MainActor func testShotOrderLightingAndVariantsLeaveLiveDocumentUntouched() async throws {
+        let history = makeHistory()
+        try await setParameters([parameter("stock_depth", "4 mm")], in: history)
+        _ = try await addPlate(to: history, drivenBy: "stock_depth")
+        try await edit(history) { package in
+            _ = try package.manifest.captureConfiguration(name: "Thin", replacing: nil)
+            _ = try package.manifest.captureConfiguration(name: "Thick", replacing: nil)
+            let depth = try XCTUnwrap(package.manifest.parameterIdentity(named: "stock_depth"))
+            let thick = try XCTUnwrap(package.manifest.configurations.last)
+            try package.manifest.editConfiguration(thick.id, name: "Thick", overriding: [depth: .init("8 mm", unit: .mm)])
+        }
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.toggleStudio()
+        doc.studioSettings.transparentPNG = false
+        try doc.saveCameraView(named: "Opaque")
+        doc.studioSettings.transparentPNG = true
+        try doc.saveCameraView(named: "Transparent")
+        let before = doc.part.package.manifest, camera = doc.camera, lighting = doc.studioSettings
+        let ids = before.savedCameraViews.suffix(2).map(\.id)
+        let variants = before.configurations.map(\.id)
+        let shots = try await StudioShots.prepare(doc, views: ids.reversed(), variants: variants)
+        XCTAssertEqual(shots.entries.map(\.view), ["Transparent", "Opaque", "Transparent", "Opaque"])
+        XCTAssertEqual(shots.entries.compactMap(\.configurationID), variants.flatMap { [$0, $0] })
+        XCTAssertEqual(shots.snapshots.compactMap { $0.studio?.transparentPNG }, [true, false, true, false])
+        XCTAssertNotEqual(shots.snapshots.first?.bodies.first?.mesh.id, shots.snapshots.last?.bodies.first?.mesh.id)
+        XCTAssertEqual(doc.part.package.manifest, before)
+        XCTAssertEqual(doc.camera, camera)
+        XCTAssertEqual(doc.studioSettings, lighting)
+        do {
+            _ = try await StudioShots.prepare(doc, views: [ids[0], ids[0]], variants: [])
+            XCTFail("Duplicate shots should be rejected")
+        } catch {}
+    }
+
     @MainActor private func addPlate(to history: PartHistory, drivenBy name: String) async throws -> EvaluatedBody {
         let profile = try await add(Feature.rectSketch(Point2(3, -4), Point2(13, 2)), to: history)
         var extrusion = Feature.extrude(profile.id, distance: 4)

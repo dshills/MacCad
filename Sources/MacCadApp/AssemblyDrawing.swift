@@ -20,14 +20,30 @@ struct AssemblyDrawing: Sendable {
     let evaluationID: UUID
     let origin: SIMD3<Double>
     let size: SIMD3<Double>
-    let axis: ShopDrawingSettings.SectionAxis
-    let fraction: Double
+    struct Plane: Equatable, Sendable {
+        let axis: ShopDrawingSettings.SectionAxis
+        let fraction: Double
+
+        init(_ section: Settings.Section) {
+            axis = section.axis
+            fraction = section.fraction
+        }
+
+        var view: View { .section(axis: axis, reversed: false) }
+    }
+
+    struct Cut: Sendable {
+        let plane: Plane
+        let position: Double
+        let items: [Item]
+        var cutBodyIDs: [CADID] { items.compactMap { $0.cut == nil ? nil : $0.id } }
+    }
+
     let revision: UInt64
     let unit: LengthUnit
-    let items: [Item]
+    let cuts: [Cut]
     let views: [View: [[SIMD2<Double>]]]
-    var section: View { .section(axis: axis, reversed: false) }
-    var cutPosition: Double { simd_dot(origin + size * (fraction - 0.5), simd_abs(section.towardViewer)) }
+    var items: [Item] { cuts[0].items }
 
     static func prepare(for part: PartEvaluation, geometry: GeometryService, settings: Settings,
                         reusing previous: Self? = nil) async throws -> Self {
@@ -48,27 +64,33 @@ struct AssemblyDrawing: Sendable {
             high = simd_max(high, body.scene.properties.maximum)
         }
         let size = high - low, origin = low + size / 2
-        let normal = View.section(axis: settings.axis, reversed: false).towardViewer
-        let point = origin + simd_abs(normal) * size * (settings.fraction - 0.5)
-        var items = [Item]()
-        for body in bodies {
+        let reusable = previous.flatMap { prior in
+            prior.evaluationID == part.evaluationID && prior.revision == manifest.revision &&
+                prior.items.map(\.id) == bodies.map(\.id) ? prior : nil
+        }
+        var cuts = [Cut]()
+        for plane in settings.sections.map(Plane.init) {
             try Task.checkCancellation()
-            let properties = body.scene.properties
-            let intersects = simd_dot(simd_abs(normal), properties.minimum - point) <= 0 &&
-                             simd_dot(simd_abs(normal), properties.maximum - point) >= 0
-            let surface = intersects ? try await geometry.section(of: body.scene.solid, origin: point, normal: normal) : nil
-            items.append(Item(id: body.id, name: names.label(for: body.id),
-                              center: (properties.minimum + properties.maximum) / 2 - origin,
-                              size: properties.maximum - properties.minimum, cut: surface?.mesh))
+            if let existing = cuts.first(where: { $0.plane == plane }) ?? reusable?.cuts.first(where: { $0.plane == plane }) {
+                cuts.append(existing)
+                continue
+            }
+            let normal = plane.view.towardViewer
+            let point = origin + simd_abs(normal) * size * (plane.fraction - 0.5)
+            var items = [Item]()
+            for body in bodies {
+                try Task.checkCancellation()
+                let properties = body.scene.properties
+                let intersects = simd_dot(simd_abs(normal), properties.minimum - point) <= 0 &&
+                                 simd_dot(simd_abs(normal), properties.maximum - point) >= 0
+                let surface = intersects ? try await geometry.section(of: body.scene.solid, origin: point, normal: normal) : nil
+                items.append(Item(id: body.id, name: names.label(for: body.id),
+                                  center: (properties.minimum + properties.maximum) / 2 - origin,
+                                  size: properties.maximum - properties.minimum, cut: surface?.mesh))
+            }
+            cuts.append(Cut(plane: plane, position: point[plane.axis.index], items: items))
         }
-        guard items.contains(where: { $0.cut != nil }) else {
-            throw ShopDrawingError.message("Section A–A misses the assembly. Move the cutting plane into a solid.")
-        }
-        var views = [View: [[SIMD2<Double>]]]()
-        if let previous, previous.evaluationID == part.evaluationID, previous.revision == manifest.revision,
-           previous.items.map(\.id) == items.map(\.id) {
-            views = previous.views
-        }
+        var views = reusable?.views ?? [:]
         for view in View.orthographic + [.isometric] where views[view] == nil {
             try Task.checkCancellation()
             let result = try await geometry.assemblyDrawingProjection(of: bodies.map { ($0.scene.solid, .zero) },
@@ -76,18 +98,14 @@ struct AssemblyDrawing: Sendable {
             guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
             views[view] = result.lines
         }
-        return Self(evaluationID: part.evaluationID, origin: origin, size: size, axis: settings.axis, fraction: settings.fraction,
-                    revision: manifest.revision, unit: manifest.displayLengthUnit, items: items, views: views)
+        return Self(evaluationID: part.evaluationID, origin: origin, size: size,
+                    revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: views)
     }
 
-    func render(_ layout: Settings, title: String) throws -> ShopDrawingPDF {
+    func render(_ layout: Settings, title: String, preview: Bool = false) throws -> ShopDrawingPDF {
         try layout.validate()
-        guard layout.axis == axis, layout.fraction == fraction else {
-            throw ShopDrawingError.message("Regenerate the section after moving its plane.")
-        }
-        let detail = items.first { $0.id == layout.detailBodyID }
-        if layout.detailBodyID != nil && detail?.cut == nil {
-            throw ShopDrawingError.message("Detail B needs a visible component intersected by A–A. Change the plane or detail component.")
+        guard layout.sections.map(Plane.init) == cuts.map(\.plane) else {
+            throw ShopDrawingError.message("Regenerate the sections after moving a plane.")
         }
         var page = CGRect(x: 0, y: 0, width: 420 * Paper.mm, height: 297 * Paper.mm)
         let drawingTitle = layout.title.isEmpty ? title : layout.title
@@ -96,12 +114,14 @@ struct AssemblyDrawing: Sendable {
               let context = CGContext(consumer: consumer, mediaBox: &page, [kCGPDFContextTitle: drawingTitle] as CFDictionary) else {
             throw ShopDrawingError.message("Unable to create the assembly PDF.")
         }
+        let issues: [String]
         do {
             defer { context.closePDF() }
             let paper = Paper(c: context, model: self, layout: layout, title: drawingTitle)
-            try paper.draw(detail)
+            issues = try paper.draw()
         }
-        return ShopDrawingPDF(data: data as Data, issues: [])
+        if !preview, let first = issues.first { throw ShopDrawingError.message(first) }
+        return ShopDrawingPDF(data: data as Data, issues: issues)
     }
 }
 
@@ -174,11 +194,13 @@ private extension AssemblyDrawing {
             return n < 1 ? "1:\(value)" : "\(value):1"
         }
 
-        func draw(_ detail: Item?) throws {
+        func draw() throws -> [String] {
+            var issues = [String]()
+            let sections = layout.sections
             let rows = 20
             let partsPages = (model.items.count + rows - 1) / rows
             let logPages = (layout.revisions.count + rows - 1) / rows
-            let total = 2 + (detail == nil ? 0 : 1) + partsPages + logPages
+            let total = 1 + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages
             var index = 0
             func sheet(_ name: String, _ subtitle: String, _ scale: String, draw: () throws -> Void) throws {
                 try Task.checkCancellation()
@@ -192,31 +214,55 @@ private extension AssemblyDrawing {
             try sheet("General arrangement", "THIRD ANGLE    /    \(model.items.count) VISIBLE COMPONENTS", ratio(scale)) {
                 try overview(scale)
             }
-            let plane = model.section
-            let note = "\(model.axis.planeLabel)    /    \(model.axis.rawValue.uppercased()) = \(number(model.cutPosition)) \(model.unit.rawValue)"
-            let full = fit(plane.extents(of: model.size), 956, 460)
-            try sheet("Section A–A", "\(note)    /    \(model.items.filter { $0.cut != nil }.count) COMPONENTS CUT", ratio(full)) {
-                try section(full, detail: detail, enlarged: false)
-            }
-            if let detail {
-                let zoom = fit(plane.extents(of: detail.size), 840, 426)
-                guard zoom > full else {
-                    throw ShopDrawingError.message("Choose a smaller cut component to enlarge in Detail B, or select None.")
+            // Preserve numbering in a damaged preview and keep all unrelated sheets readable.
+            func unavailable(_ name: String, _ reason: String) throws {
+                try sheet(name, "PREVIEW ONLY    /    NEEDS ATTENTION", "—") {
+                    text(reason, 595, 436, 17, 975, bold: true, color: blue, centered: true)
                 }
-                try sheet("Detail B   /   \(detail.name)", "FROM SECTION A–A    /    \(note)", ratio(zoom)) {
-                    try section(zoom, detail: detail, enlarged: true)
+            }
+            for (section, cut) in zip(sections, model.cuts) {
+                let plane = cut.plane.view
+                let name = "Section \(section.label)"
+                let detailName = "Detail \(section.detailID)"
+                let count = cut.cutBodyIDs.count
+                if count == 0 {
+                    let reason = "\(name) misses the assembly. Move the cutting plane into a solid."
+                    issues.append(reason)
+                    try unavailable(name, reason)
+                    if section.detailBodyID != nil { try unavailable(detailName, reason) }
+                    continue
+                }
+                let note = "\(section.axis.planeLabel)    /    \(section.axis.rawValue.uppercased()) = \(number(cut.position)) \(model.unit.rawValue)"
+                let full = fit(plane.extents(of: model.size), 956, 460)
+                let detail = cut.items.first { $0.id == section.detailBodyID && $0.cut != nil }
+                let zoom = detail.map { fit(plane.extents(of: $0.size), 840, 426) } ?? 0
+                try sheet(name, "\(note)    /    \(count) COMPONENTS CUT", ratio(full)) {
+                    try drawCut(cut, section, full, detail: zoom > full ? detail : nil, detailSheet: index + 1)
+                }
+                guard section.detailBodyID != nil else { continue }
+                guard let detail, zoom > full else {
+                    let reason = detail == nil
+                        ? "\(detailName) needs a visible component cut by \(section.label). Show it, change the cut or select another component."
+                        : "Choose a smaller cut component to enlarge in \(detailName), or select None."
+                    issues.append(reason)
+                    try unavailable(detailName, reason)
+                    continue
+                }
+                try sheet("\(detailName)   /   \(detail.name)", "FROM SECTION \(section.label)    /    \(note)", ratio(zoom)) {
+                    try drawCut(cut, section, zoom, detail: detail)
                 }
             }
             for start in stride(from: 0, to: model.items.count, by: rows) {
                 try sheet("Component register", "ASSEMBLED ENVELOPES    /    \(model.unit.rawValue.uppercased())", "—") {
-                    table(["ITEM", "COMPONENT", "SIZE X", "SIZE Y", "SIZE Z", "CENTER X", "CENTER Y", "CENTER Z", "A–A"],
+                    table(["ITEM", "COMPONENT", "SIZE X", "SIZE Y", "SIZE Z", "CENTER X", "CENTER Y", "CENTER Z", "SECTIONS"],
                           [45, 113, 408, 511, 614, 717, 830, 944, 1060],
                           model.items.indices.dropFirst(start).prefix(rows).map { i in
                         let item = model.items[i]
                         let center = item.center + model.origin
+                        let letters = zip(sections, model.cuts).compactMap { $1.items[i].cut == nil ? nil : $0.id }
                         return [String(i + 1), item.name, number(item.size.x), number(item.size.y), number(item.size.z),
                                 number(center.x), number(center.y), number(center.z),
-                                item.cut == nil ? "—" : "CUT"]
+                                letters.isEmpty ? "—" : letters.joined(separator: " ")]
                     })
                 }
             }
@@ -226,6 +272,7 @@ private extension AssemblyDrawing {
                           layout.revisions.dropFirst(start).prefix(rows).map { [$0.code, $0.date, $0.author, $0.change] })
                 }
             }
+            return issues
         }
 
         func frame(_ name: String, _ subtitle: String, _ scale: String, _ index: Int, _ total: Int) {
@@ -270,12 +317,13 @@ private extension AssemblyDrawing {
         }
 
         /// Draw in a local frame. Rotating the frame keeps vertical labels readable from the right.
-        func dimension(_ id: Settings.Dimension, length: Double, scale: Double, x: Double, y: Double, vertical: Bool = false) {
+        func dimension(_ id: Settings.Dimension, length: Double, scale: Double, x: Double, y: Double, vertical: Bool = false,
+                       section: Settings.Section? = nil) {
             c.saveGState()
             defer { c.restoreGState() }
             c.translateBy(x: x, y: y)
             if vertical { c.rotate(by: .pi / 2) }
-            let d = -(34 + (layout.offsets[id.rawValue] ?? 0) * Self.mm)
+            let d = -(34 + ((section?.offsets ?? layout.offsets)[id.rawValue] ?? 0) * Self.mm)
             let half = length * scale / 2
             let outside = half < 10
             for sign in [-1.0, 1] {
@@ -329,17 +377,22 @@ private extension AssemblyDrawing {
                     dimension(.height, length: bounds.y, scale: s, x: x + w, y: y, vertical: true)
                 }
                 if view == .right { dimension(.depth, length: bounds.x, scale: s, x: x, y: y - h) }
-                if view == (model.axis == .z ? View.right : .top) {
+                var labeled = [Plane]()
+                for section in layout.sections where view == (section.axis == .z ? View.right : .top) {
+                    let plane = Plane(section)
+                    guard !labeled.contains(plane) else { continue }
+                    labeled.append(plane)
+                    let letters = layout.sections.filter { Plane($0) == plane }.map(\.id).joined(separator: "/")
                     // The arrows point into the assembly in the section's viewing direction.
                     c.saveGState()
-                    if model.axis == .x {
-                        c.translateBy(x: x + (model.fraction - 0.5) * 2 * w, y: y)
+                    if section.axis == .x {
+                        c.translateBy(x: x + (section.fraction - 0.5) * 2 * w, y: y)
                         c.rotate(by: .pi / 2)
                     } else {
-                        c.translateBy(x: x, y: y + (model.fraction - 0.5) * 2 * h)
+                        c.translateBy(x: x, y: y + (section.fraction - 0.5) * 2 * h)
                     }
-                    let radius = (model.axis == .x ? h : w) + 19
-                    let dir = model.axis == .z ? -1.0 : 1.0
+                    let radius = (section.axis == .x ? h : w) + 19
+                    let dir = section.axis == .z ? -1.0 : 1.0
                     c.setLineDash(phase: 0, lengths: [12, 3, 2, 3])
                     line(-radius, 0, radius, 0, blue, 1.2)
                     c.setLineDash(phase: 0, lengths: [])
@@ -347,15 +400,16 @@ private extension AssemblyDrawing {
                         let a = sign * radius
                         line(a, -dir * 21, a, 0, blue, 1.4)
                         for side in [-1.0, 1] { line(a + side * 3, -dir * 7, a, 0, blue, 1.4) }
-                        text("A", a, dir > 0 ? -34 : 25, 11, bold: true, color: blue, centered: true)
+                        text(letters, a, dir > 0 ? -34 : 25, 11, 48, bold: true, color: blue, centered: true)
                     }
                     c.restoreGState()
                 }
             }
         }
 
-        func section(_ s: Double, detail: Item?, enlarged: Bool) throws {
-            let plane = model.section
+        func drawCut(_ cut: Cut, _ section: Settings.Section, _ s: Double, detail: Item?, detailSheet: Int? = nil) throws {
+            let enlarged = detailSheet == nil
+            let plane = cut.plane.view
             let focus = enlarged ? plane.project(detail?.center ?? .zero) : .zero
             func point(_ uv: SIMD2<Double>) -> CGPoint {
                 CGPoint(x: 595 + (uv.x - focus.x) * s, y: 436 + (uv.y - focus.y) * s)
@@ -370,7 +424,7 @@ private extension AssemblyDrawing {
             let clip = detail.map { boundary($0).insetBy(dx: -margin, dy: -margin) }
             c.saveGState()
             if enlarged, let clip { c.clip(to: clip) }
-            for (i, item) in model.items.enumerated() {
+            for (i, item) in cut.items.enumerated() {
                 try Task.checkCancellation()
                 guard let mesh = item.cut else { continue }
                 if enlarged, let clip, !clip.intersects(boundary(item)) { continue }
@@ -420,9 +474,9 @@ private extension AssemblyDrawing {
                 c.setLineDash(phase: 0, lengths: [])
                 if enlarged {
                     let bounds = plane.extents(of: detail.size)
-                    dimension(.detailWidth, length: bounds.x, scale: s, x: rect.midX, y: clip.minY)
-                    dimension(.detailHeight, length: bounds.y, scale: s, x: clip.maxX, y: rect.midY, vertical: true)
-                    text("B    /    DIMENSIONS REFER TO THE FULL COMPONENT ENVELOPE", 46, 128, 11, bold: true, color: blue)
+                    dimension(.detailWidth, length: bounds.x, scale: s, x: rect.midX, y: clip.minY, section: section)
+                    dimension(.detailHeight, length: bounds.y, scale: s, x: clip.maxX, y: rect.midY, vertical: true, section: section)
+                    text("\(section.detailID)    /    DIMENSIONS REFER TO THE FULL COMPONENT ENVELOPE", 46, 128, 11, bold: true, color: blue)
                 } else {
                     // Locate the selected envelope's center from the projected assembly minima.
                     let overall = plane.extents(of: model.size)
@@ -433,12 +487,12 @@ private extension AssemblyDrawing {
                     line(rect.midX, bottom, rect.midX, rect.maxY, blue)
                     line(rect.minX, rect.midY, right, rect.midY, blue)
                     c.setLineDash(phase: 0, lengths: [])
-                    dimension(.positionX, length: fromMinimum.x, scale: s, x: (left + rect.midX) / 2, y: bottom)
-                    dimension(.positionY, length: fromMinimum.y, scale: s, x: right, y: (bottom + rect.midY) / 2, vertical: true)
+                    dimension(.positionX, length: fromMinimum.x, scale: s, x: (left + rect.midX) / 2, y: bottom, section: section)
+                    dimension(.positionY, length: fromMinimum.y, scale: s, x: right, y: (bottom + rect.midY) / 2, vertical: true, section: section)
                     line(rect.midX, rect.maxY, rect.midX, 713, blue)
                     box(CGRect(x: rect.midX - 12, y: 713, width: 24, height: 24), blue)
-                    text("B", rect.midX, 720, 13, bold: true, color: white, centered: true)
-                    text("B    /    \(detail.name)    •    ENVELOPE CENTER FROM ASSEMBLY MINIMA    /    SEE SHEET 3", 46, 128, 11, 1060, bold: true, color: blue)
+                    text(section.detailID, rect.midX, 720, 13, bold: true, color: white, centered: true)
+                    text("\(section.detailID)    /    \(detail.name)    •    ENVELOPE CENTER FROM ASSEMBLY MINIMA    /    SEE SHEET \(detailSheet ?? 0)", 46, 128, 11, 1060, bold: true, color: blue)
                 }
             }
         }

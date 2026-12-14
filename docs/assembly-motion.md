@@ -12,7 +12,24 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Hinge | Rotate around the fixed face normal | [Circinus Rotary Dial](../Examples/README.md#66-circinus-rotary-dial) |
 | Slider | Translate along the fixed face normal | [Acrux Incline Gauge](../Examples/README.md#128-acrux-incline-gauge) |
 | Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
+| Cylindrical | Slide and spin independently around one axis | [Lacerta focus barrel](#move-independent-axes) |
+| Pin-Slot | Travel along a straight slot and spin about its pin | [Lacerta saddle](#move-independent-axes) |
+| Planar | Slide in two directions and rotate in the plane | [Lacerta carriage](#move-independent-axes) |
+| Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
+
+## Move independent axes
+
+Open [Lacerta Optical Stage](../Examples/README.md#219-lacerta-optical-stage) and choose **Model → Assembly Motion…**. Select **Traverse slot**, change **U travel** from **13 mm** to **−13 mm** and choose **Preview**. The brass saddle and lens move 26 mm along the blue guide. Change **Spin** to **0°** to square the saddle without affecting its location. Choose **Apply** to save both changes as one edit.
+
+For a new joint, choose **Add Joint**, pick the fixed and moving faces and choose **Fixed Edge** to orient the joint. At zero the face centers coincide, the normals oppose and the edge directions align. U follows the fixed edge. V lies 90° counterclockwise from U as seen from outside the fixed face.
+
+- **Planar** moves the entire stage along U and V. Spin rotates around the translated center.
+- **Pin-Slot** uses U as the straight slot centerline. Enter the pin center’s travel limits from the usable stroke. MacCad does not infer the ends or cut a slot.
+- **Cylindrical** moves along the fixed face normal. Slide **Focus barrel** from **−11 mm** to **−7 mm** for a 4 mm lift with no change to spin.
+- **Ball** keeps the moving pivot at the fixed center. **Aim objective** turns around the normal, pitches about the rotated V and rolls about the resulting U. Enter angles in degrees. Pick a pivot with enough room to tilt and check the overlap report before applying.
+
+Each coordinate has its own limits. **Move Joint** and **Check Travel** vary the primary coordinate (U, axial slide or yaw) with the remaining values held fixed. Use Assembly Motion for the other sliders or [set the independent axes through MCP](mcp.md#define-and-edit-assembly-joints).
 
 ## Move a joint by hand
 
@@ -33,7 +50,13 @@ Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank) in MacCa
 
 Move Joint previews one saved motion at a time. Switching joints drops the uncommitted pose. For a moving branch with dependent alignment constraints, use **Assembly Motion…** to solve each position. Use [Motor Drive](#run-a-motor-drive) to play a transmission.
 
-The endpoint check reports overlaps at the stopped pose. The mechanism can pass through a collision between stops. Use [Check Travel](solid-modeling.md#interpret-a-travel-check) to inspect the path before relying on a fit. For automation, see [Preview a joint interactively](mcp.md#preview-a-joint-interactively).
+### Stop at contact
+
+Open [Saros Contact Stop](../Examples/README.md#220-saros-contact-stop), choose **Model → Move Joint** and enable **Stop at contact**. Enter **180°**. The grip should stop at the trip pin even though it would clear the pin at 180°. Drag back toward the white start mark to release it. Try **Cycle** for the same stop during playback.
+
+Toggling the option restores the saved position. The first move in each direction checks the path to that travel limit, including hidden solids. The preview waits for this check, then reuses the verified range for dragging, typed targets and cycling. An orange contact stop identifies the limiting bodies and, when measurable, their gap at the retained position. An unresolved interval also stops motion, without claiming a collision. **Apply** stores the retained position and **Cancel** restores the original pose.
+
+With contact stops off, releasing the mouse checks only the stopped pose. Use [Check Travel](solid-modeling.md#interpret-a-travel-check) to inspect the intervals or test a specific clearance. For automation, see [Enforce contact stops](mcp.md#enforce-contact-stops).
 
 ## Smart joints
 
@@ -62,7 +85,7 @@ The moving part returns to its original location. In Capella, **Socket A** still
 
 ### Read the freedom indicator
 
-The six marks count independent motions relative to the fixed body. **U** and **V** are translations along the plane, **Normal** is a translation perpendicular to it and **Spin** is rotation about the axis. These describe the relationship. Use a hinge or slider for an interactive travel control.
+The six marks count independent motions relative to the fixed body. **U** and **V** are translations along the plane, **Normal** is a translation perpendicular to it and **Spin** is rotation about the axis. These describe the relationship. Use a moving joint for an interactive travel control.
 
 | Type | What MacCad maintains | Free motions |
 | --- | --- | --- |
@@ -197,6 +220,21 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 For **Orbit**, select an earlier fixed-axis stage or one of its native gears as the **Carrier**. Set a parallel axis and use **Custom center (mm)** to locate the moving pivot in the starting pose. Set **Spin turns** to **0** to hold the body’s orientation as it travels or **1** to turn with the carrier. **Reverse direction** reverses the spin alone. Add the parts riding on this pivot under **Move together**. An orbit ends its branch.
 
 Use parallel axes for wheels and matching modules for meshing teeth. MacCad applies motion to the starting arrangement. Place the parts, phase the teeth and model the belt path before playing. The study preserves the modeled geometry and does not calculate forces, slip or belt deformation.
+
+### Synchronize independent tracks
+
+[![Aurelia’s balance rim and pallet fork under the seconds hand](../Examples/screenshots/218-aurelia-escapement.png)](../Examples/videos/218-aurelia.mp4)
+
+Open [Aurelia](../Examples/README.md#218-aurelia-chronograph), recall **Escapement** and press **Play Drive**. The wheel train runs continuously. The balance swings through 104° and back twice a second while the pallet fork alternates between two held positions. At the end of the six-second study, the elapsed counter advances one index.
+
+Give a balance wheel its own rhythm while the gears run continuously. Open **Edit Motor Drive**, use **+** to add a stage, select the wheel and choose **Rotation track** under **Link**. Choose the axis and set **Custom center (mm)** if the wheel is off center. Use **Move together** for the spokes, hand or other parts fixed to this wheel.
+
+1. Set the motor to **15 RPM** and **1 turn** for a four-second study. Set **Cycles** to **2** on the wheel.
+2. Choose **Smooth**. Keep the endpoints at 0° and set the middle key at 50% to **60°**. Scrub to one second. The wheel has swung 60° while the motor has advanced 90°. At two seconds the wheel is back at its starting position and the motor has completed half a turn.
+3. Add a **Slide track** for a push button, with positions in millimeters. Insert keys with **+** beside an existing key. Set consecutive keys to the same position to hold the button down. **Linear** keeps a steady speed between keys. **Smooth** slows to a stop at each key.
+4. Choose **Save Drive**. **Play Drive**, the hand crank, [movie export](#export-a-movie) and [MCP](mcp.md#synchronize-independent-tracks) use the same clock.
+
+Track values are offsets from the saved pose. Each cycle spans 0–100% in strictly increasing time order. A repeated track must return to zero or end on a whole turn. Negative RPM reverses the motor train. **Reverse direction** on a track negates its own offsets.
 
 ### Check for collisions
 

@@ -657,6 +657,7 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
+        .sheet(item: $document.engravingEditor) { item in EngravingSheet(document: document, item: item) }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $bodyGroupMoveRequest, onDismiss: previewBodyGroupMove) { request in
             BodyGroupMovePanel(request: request) { submission in
@@ -1116,6 +1117,7 @@ struct WorkspaceView: View {
                 } else {
                     Menu("Sketch", systemImage: "square.and.pencil") {
                         Button("Pick Sketch Plane", action: document.chooseSketchPlane)
+                        Button("Engrave Text…") { document.beginEngraving() }.disabled(!document.canSketchOnFace)
                         Button("Sketch on Face") { document.beginSketch(onFace: true) }.disabled(!document.canSketchOnFace)
                         Divider()
                         ForEach(DatumPlane.allCases, id: \.self) { plane in
@@ -1914,6 +1916,10 @@ struct WorkspaceView: View {
                 let blocked = part.states[feature.id]?.title == "Blocked"
                 Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                     .buttonStyle(.borderedProminent).disabled(document.editing)
+                if document.selectedEngraving != nil {
+                    Button("Edit Engraving…", systemImage: "character.cursor.ibeam") { document.beginEngraving(edit: true) }
+                        .disabled(!document.canStartFeature)
+                }
                 if document.canRepeatFeature(feature.id) {
                     Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
                         .accessibilityIdentifier("repeat-selected-feature")

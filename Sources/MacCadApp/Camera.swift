@@ -162,14 +162,15 @@ struct Camera: Equatable {
         return framed(bodies, offsets: offsets, section: nil, fill: 0.9, aspect: aspect, includeTravel: true)
     }
 
-    func framedForMotor(_ bodies: [EvaluatedBody], travel: [CADID: MotorDrive.Motion], aspect: Double) -> Camera? {
+    func framedForMotor(_ bodies: [EvaluatedBody], travel: [CADID: MotorDrive.Motion], aspect: Double,
+                        trackExtrema: [CADID: [MotorDrive.Motion]] = [:]) -> Camera? {
         framed(bodies, offsets: travel.mapValues(\.translation), section: nil, fill: 0.9,
-               aspect: aspect, includeTravel: true, rotations: travel)
+               aspect: aspect, includeTravel: true, rotations: travel, trackExtrema: trackExtrema)
     }
 
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                         section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
-                        rotations: [CADID: MotorDrive.Motion] = [:]) -> Camera? {
+                        rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:]) -> Camera? {
         guard let first = bodies.first, (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
         let origin = first.scene.mesh.origin + (offsets[first.id] ?? .zero)
@@ -246,6 +247,10 @@ struct Camera: Equatable {
                             include(point)
                             if offset != .zero { include(point + offset) }
                             if let rotation, rotation.angle != 0 { includeArc(point, rotation) }
+                            for extreme in trackExtrema[body.id] ?? [] {
+                                if extreme.angle != 0 { includeArc(point, extreme) }
+                                else { include(point + extreme.translation) }
+                            }
                         }
                     }
                 }

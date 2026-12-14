@@ -348,7 +348,7 @@ struct MacCadMCP {
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
-        studioTool,
+        studioTool, shotTool, shotJobTool, engravingTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
               "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
@@ -368,17 +368,17 @@ struct MacCadMCP {
         createScrewDriveTool, editScrewDriveTool,
         tool("remove_screw_drive", "Preview removing a drive. Use keepPose true to detach both members with editable moves or false to restore their authored placements. Apply or cancel the plan.",
              ["revision": integer, "driveID": string, "keepPose": boolean], requiring: ["revision", "driveID", "keepPose"]),
-        tool("list_joints", "List saved fixed joints, hinges, sliders and helical joints with their anchors, limits and diagnostics.", readOnly: true),
+        tool("list_joints", "List saved assembly joints and constraints with anchors, independent axes, limits and diagnostics.", readOnly: true),
         suggestJointsTool, jointEdgesTool, createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
-        tool("joint_playback", "Open the interactive Move Joint preview with motionID and revision. Use sessionID and revision for show (absolute target in radians or slider mm), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Status returns the live position and endpoint check. Closing restores the model. Persist a pose separately with set_motion and apply_plan.",
+        tool("joint_playback", "Open Move Joint with motionID, revision and optional stopAtContact. Use sessionID and revision for show (absolute target in primary axis units), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Poll status until checking is false. Contact stops at the verified path boundary, reporting stoppedBy, limitingBodyIDs and gapAtStopMM when available. Close restores the model. Persist a pose with set_motion and apply_plan.",
              ["action": choice(["open", "show", "cycle", "pause", "close", "status"]), "revision": integer,
-              "motionID": string, "sessionID": string, "target": number, "speed": number], requiring: ["action"]),
-        tool("list_motions", "List saved hinges, sliders, helical joints and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
-        tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges, helical joints or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
-             ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge, helical joint or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+              "motionID": string, "sessionID": string, "target": number, "speed": number, "stopAtContact": boolean], requiring: ["action"]),
+        tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
+        tool("set_motion", "Preview a saved motion in primary axis units from list_motions. Set independent axes with edit_joint. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
+             ["motionID": string, "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use the primary axis unit from list_motions. Other axes remain fixed. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
@@ -692,6 +692,9 @@ struct MacCadMCP {
                 result["section"] = sectionSummary(section)
             } else { result["section"] = NSNull() }
             return result
+        case "maccad_engrave": return try await engrave(args, in: doc)
+        case "maccad_studio_batch_job": return try studioBatchJob(args, in: doc)
+        case "maccad_studio_batch": return try await studioBatch(args, in: window)
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image":
@@ -1675,6 +1678,14 @@ struct MacCadMCP {
                 case .listMotions: result = motionList(in: part)
                 case .setMotion:
                     let move = try motionChange(args, in: part)
+                    if try args.optional("stopAtContact") == true {
+                        let motion = try InteractiveMotion(id: move.id, in: part)
+                        let target: Double = try args.required("target")
+                        let limit = try await motion.contactLimit(toward: target, in: part, using: geometry)
+                        guard limit.status == .clear else {
+                            throw MCPFailure("Travel \(limit.status.rawValue). Last verified boundary: \(limit.position) \(move.unit).")
+                        }
+                    }
                     result = move.receipt
                     edit = NativeEdit(movingBodyIDs: move.movingBodyIDs) { history in
                         try await history.prepareAssemblyConfiguration(move.configuration)

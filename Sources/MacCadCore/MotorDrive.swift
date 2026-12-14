@@ -5,9 +5,54 @@ import simd
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
 public struct MotorDrive: Codable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case motor, gear, belt, crossedBelt, rack, feed, orbit
-        public var linear: Bool { self == .rack || self == .feed }
-        public var canDrive: Bool { !linear && self != .orbit }
+        case motor, gear, belt, crossedBelt, rack, feed, orbit, rotateTrack, slideTrack
+        public var keyed: Bool { self == .rotateTrack || self == .slideTrack }
+        public var linear: Bool { self == .rack || self == .feed || self == .slideTrack }
+        public var canDrive: Bool { !linear && self != .orbit && !keyed }
+    }
+
+    /// Independent, synchronized travel relative to the authored pose, in degrees or mm.
+    public struct Track: Codable, Equatable, Sendable {
+        public enum Curve: String, Codable, CaseIterable, Sendable { case linear, smooth }
+        public struct Key: Codable, Equatable, Sendable {
+            public var fraction: Double
+            public var value: Double
+            public init(fraction: Double, value: Double) {
+                self.fraction = fraction
+                self.value = value
+            }
+        }
+        public var keys: [Key]
+        public var cycles: Int
+        public var curve: Curve
+        public init(keys: [Key], cycles: Int = 1, curve: Curve = .smooth) {
+            self.keys = keys
+            self.cycles = cycles
+            self.curve = curve
+        }
+
+        fileprivate func validate(linear: Bool) throws {
+            guard (2...128).contains(keys.count), (1...1000).contains(cycles),
+                  keys.first == Key(fraction: 0, value: 0), keys.last?.fraction == 1,
+                  zip(keys, keys.dropFirst()).allSatisfy({ $0.fraction < $1.fraction }),
+                  keys.allSatisfy({ abs($0.value) <= (linear ? 100000 : 36000000) }) else {
+                throw SketchError.invalid("Use 2–128 increasing keys from 0 to 1, starting at zero travel, and 1–1,000 cycles.")
+            }
+            if cycles > 1, let end = keys.last?.value, end != 0, linear || end.truncatingRemainder(dividingBy: 360) != 0 {
+                throw SketchError.invalid("A repeated track must return to its start or finish on a whole turn.")
+            }
+        }
+
+        fileprivate func value(at fraction: Double) -> Double {
+            let time = fraction * Double(cycles)
+            let t = fraction == 1 ? 1 : time - floor(time)
+            for (a, b) in zip(keys, keys.dropFirst()) where t <= b.fraction {
+                let u = (t - a.fraction) / (b.fraction - a.fraction)
+                let scale = curve == .smooth ? u * u * (3 - 2 * u) : u
+                return a.value + (b.value - a.value) * scale
+            }
+            return 0
+        }
     }
     public enum Axis: String, CaseIterable, Codable, Sendable {
         case x, y, z
@@ -27,13 +72,15 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var feedMM: Double?
         /// Absolute spin turns about a moving pivot per carrier revolution.
         public var spinTurns: Double?
+        public var track: Track?
         public var reverse: Bool?
         public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, followers: [CADID]? = nil,
                     pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
-                    spinTurns: Double? = nil, reverse: Bool? = nil) {
+                    spinTurns: Double? = nil, reverse: Bool? = nil, track: Track? = nil) {
             self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.followers = followers
             self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
             self.spinTurns = spinTurns
+            self.track = track
         }
         public var members: [CADID] { [body] + (followers ?? []) }
     }
@@ -51,10 +98,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         }
         var used = Set<CADID>(), sources = Set<CADID>()
         for (index, stage) in stages.enumerated() {
-            guard index == 0 ? stage.kind == .motor && stage.driver == nil
-                    : stage.kind != .motor && stage.driver.map(sources.contains) == true else {
-                throw SketchError.invalid("Begin with one motor. Drive each later stage from an earlier rotating wheel.")
+            guard (stage.kind == .motor) == (index == 0),
+                  (stage.kind == .motor || stage.kind.keyed) ? stage.driver == nil : stage.driver.map(sources.contains) == true else {
+                throw SketchError.invalid("Begin with one motor. Add independent tracks or drive later stages from an earlier rotating wheel.")
             }
+            guard stage.kind.keyed == (stage.track != nil) else {
+                throw SketchError.invalid("Supply keys only for rotation or slide tracks.")
+            }
+            try stage.track?.validate(linear: stage.kind.linear)
             if stage.kind.canDrive { sources.formUnion(stage.members) }
             guard stage.kind == .orbit ? (0...100000).contains(stage.spinTurns ?? -1) : stage.spinTurns == nil else {
                 throw SketchError.invalid("Set 0–100,000 spin turns per carrier revolution only for an orbit.")
@@ -98,11 +149,34 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var duration: Double { drive.turns * 60 / abs(drive.rpm) }
         /// Signed angle swept by the input shaft over the entire study.
         public var inputAngle: Double { (drive.rpm < 0 ? -1 : 1) * drive.turns * steps[0].ratio * 2 * .pi }
+        /// Monotone interpolation keeps each leg inside its two keys. A track
+        /// can finish at zero and still need space on both sides of the origin.
+        public var trackExtrema: [CADID: [Motion]] {
+            var result = [CADID: [Motion]]()
+            for step in steps {
+                guard let track = step.stage.track else { continue }
+                let values = track.keys.map(\.value)
+                let extrema = [values.min(), values.max()].compactMap { $0 }.map { value in
+                    let amount = value * step.ratio, axis = step.stage.axis.vector
+                    return Motion(pivot: step.pivot, axis: axis, angle: step.stage.kind.linear ? 0 : amount * .pi / 180,
+                                  translation: step.stage.kind.linear ? amount * axis : .zero, carrierPivot: nil)
+                }
+                for id in step.stage.members { result[id] = extrema }
+            }
+            return result
+        }
         public func pose(at fraction: Double) -> [CADID: Motion] {
-            let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * min(1, max(0, fraction))
+            let progress = min(1, max(0, fraction))
+            let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * progress
             var result: [CADID: Motion] = [:]
             for step in steps {
-                let amount = step.ratio * input, axis = step.stage.axis.vector
+                let axis = step.stage.axis.vector
+                let amount: Double
+                if let track = step.stage.track {
+                    amount = step.ratio * track.value(at: progress) / (step.stage.kind.linear ? 1 : 360)
+                } else {
+                    amount = step.ratio * input
+                }
                 let parent = step.carrier.map { steps[$0] }
                 let translation: SIMD3<Double>
                 if let parent {

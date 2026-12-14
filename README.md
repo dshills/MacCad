@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.9.0](docs/whats-new.md#maccad-090) · [Explore 217 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.9.0](docs/whats-new.md#maccad-090) · [Explore 220 editable models](Examples/README.md)
 
 <a href="Examples/videos/saros-orbit.mp4">
   <picture>
@@ -47,6 +47,8 @@ Take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or
 **Check the fit before you cut.** [Drive a screw lift](Examples/README.md#try-the-meridian-screw-lift), [find a tight spot between positions](docs/whats-new.md#catch-a-tight-spot-between-sampled-positions), or [compare two configurations](docs/whats-new.md#compare-two-versions-of-a-part).
 
 **Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. Look inside [Riverton’s 228-part spindle](Examples/drawings/199-riverton-assembly.pdf) or see [Cyclone exploded](Examples/drawings/cyclone-presentation.pdf).
+
+**In the local build** · [Watch the Aurelia Chronograph](Examples/videos/218-aurelia.mp4) or [try its editable drive, engraving and Studio lighting](docs/whats-new.md#mechanical-intelligence--local-preview).
 
 ## AI automation with MCP
 

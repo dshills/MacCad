@@ -12,6 +12,10 @@ struct JointPlayback {
     var playing = false
     var speed = 1.0
     private var forward = true
+    var stopAtContact = false
+    var contact: InteractiveMotion.ContactLimit?
+    var contactBounds: [Bool: InteractiveMotion.ContactLimit] = [:]
+    var pendingContact: (target: Double, finish: Bool)?
 
     init(_ motion: InteractiveMotion, bodies: [EvaluatedBody]) {
         self.motion = motion
@@ -53,14 +57,34 @@ struct JointPlayback {
     var atStop: Bool { position == motion.limits.lowerBound || position == motion.limits.upperBound }
 
     mutating func move(to value: Double) {
-        position = motion.clamped(value)
+        let requested = motion.clamped(value)
+        contact = nil
+        if stopAtContact && requested != motion.saved {
+            guard let bound = contactBounds[requested > motion.saved] else { return }
+            position = bound.clamped(requested, from: motion.saved)
+            if position != requested { contact = bound }
+        } else {
+            position = requested
+        }
         pose = motion.pose(at: position)
     }
 
-    mutating func advance(seconds: Double) {
-        let sample = motion.cycle(from: position, forward: forward, distance: seconds * speed * motion.span / 6)
+    mutating func nextPosition(seconds: Double) -> Double {
+        let distance = seconds * speed * motion.span / 6
+        if stopAtContact {
+            // Check every turnaround even if a frame spans both sides of it.
+            let next = motion.clamped(position + (forward ? distance : -distance))
+            if next == motion.limits.upperBound { forward = false }
+            if next == motion.limits.lowerBound { forward = true }
+            return next
+        }
+        let sample = motion.cycle(from: position, forward: forward, distance: distance)
         forward = sample.forward
-        move(to: sample.value)
+        return sample.value
+    }
+
+    mutating func advance(seconds: Double) {
+        move(to: nextPosition(seconds: seconds))
     }
 
     func label(_ value: Double, unit: LengthUnit) -> String {
@@ -153,7 +177,7 @@ struct JointPlaybackOverlay: View {
             let crank = playback.ring()
             let path = crank?.ring(camera: lens, size: size)
             let matrix = lens.matrix(aspect: Float(max(size.width, 1) / max(size.height, 1)), relativeTo: lens.center)
-            let accent = playback.atStop ? Color.orange : Color.cyan
+            let accent = playback.atStop || playback.contact != nil ? Color.orange : Color.cyan
             ZStack(alignment: .topLeading) {
                 if let path, let crank, let knob = lens.screenPoint(crank.point(playback.delta), matrix: matrix, size: size) {
                     Path(path).stroke(.black.opacity(0.6), lineWidth: 5)
@@ -198,7 +222,10 @@ struct JointPlaybackOverlay: View {
                     Text(playback.motion.name).lineLimit(1)
                     Text(playback.label(playback.position, unit: document.unit)).monospacedDigit().fontWeight(.semibold)
                 }
-                if path == nil && rail == nil {
+                if let contact = playback.contact {
+                    Text(contact.status == .unresolved ? "Path unresolved · motion held" : "Contact stop")
+                        .font(.caption).foregroundStyle(.orange)
+                } else if path == nil && rail == nil {
                     Text("Orbit to see the motion axis or use the slider.").font(.caption)
                 } else if playback.atStop {
                     Text("Travel limit reached").font(.caption).foregroundStyle(.orange)
@@ -267,6 +294,9 @@ struct JointPlaybackInspector: View {
                         Text("\(motion.members.count) moving").foregroundStyle(.secondary)
                     }
                     position
+                    Toggle("Stop at contact", systemImage: "hand.raised", isOn: Binding(
+                        get: { playback.stopAtContact }, set: { document.setJointContact($0) }))
+                        .help("Reset to the saved position and check the path before moving. Hidden bodies are included.")
                     HStack {
                         Button(playback.playing ? "Pause" : "Cycle", systemImage: playback.playing ? "pause.fill" : "repeat",
                                action: document.toggleJointCycle)
@@ -364,7 +394,20 @@ struct JointPlaybackInspector: View {
     }
 
     @ViewBuilder private var review: some View {
-        if document.isWorking {
+        if let limit = playback.contact {
+            if limit.status == .unresolved {
+                Label("Path unresolved. Held at the last verified position.", systemImage: "questionmark.circle")
+                    .foregroundStyle(.orange)
+            } else {
+                Label("Stopped before overlap", systemImage: "hand.raised.fill").foregroundStyle(.orange)
+                Text(limit.pair.map { document.bodyDisplayNames.label(for: $0) }.joined(separator: " · "))
+                    .font(.callout)
+                if let gap = limit.gapMM { LabeledContent("Gap at stop", value: length(gap)) }
+            }
+        }
+        if playback.pendingContact != nil {
+            HStack { ProgressView().controlSize(.small); Text("Checking path…") }
+        } else if document.isWorking {
             HStack { ProgressView().controlSize(.small); Text("Checking position…") }
         } else if let report = document.assemblyMotionInterference {
             if report.hasViolation {
@@ -381,7 +424,8 @@ struct JointPlaybackInspector: View {
         } else if document.error == nil {
             Label(playback.playing ? "Pause to check this position." : "Release to check this position.", systemImage: "eye")
         }
-        Text("To check the path between positions, use Assembly Motion → Check Travel.")
+        Text(playback.stopAtContact ? "Motion stays inside verified travel from the saved position." :
+             "To check the path between positions, use Assembly Motion → Check Travel.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

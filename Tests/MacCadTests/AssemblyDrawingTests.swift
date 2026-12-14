@@ -15,8 +15,14 @@ final class AssemblyDrawingTests: XCTestCase {
         defer { document.cancelOperations() }
         let previous = try XCTUnwrap(document.part.package.manifest.assemblyDrawing)
         XCTAssertEqual(previous.detailBodyID, document.part.package.manifest.bodies.first { $0.name == "East screw" }?.id)
+        let sleeve = try XCTUnwrap(document.part.package.manifest.bodies.first { $0.name == "Bearing sleeve" }?.id)
+        XCTAssertEqual(previous.sections.map(\.id), ["A", "C"])
+        XCTAssertEqual(previous.sections.last?.detailBodyID, sleeve)
         if let folder = ProcessInfo.processInfo.environment["MACCAD_ASSEMBLY_SHOT"] {
             try await capture(document, to: URL(fileURLWithPath: folder))
+            let drawing = try await AssemblyDrawing.prepare(for: document.part, geometry: document.geometry, settings: previous)
+            let pdf = try drawing.render(previous, title: "Capella")
+            try pdf.data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("capella.pdf"))
         }
         var layout = previous
         layout.offsets["height"] = 3
@@ -34,11 +40,14 @@ final class AssemblyDrawingTests: XCTestCase {
         let drawing = try await AssemblyDrawing.prepare(for: reopened.part, geometry: reopened.geometry, settings: restored)
         XCTAssertEqual(drawing.items.count, 9)
         XCTAssertEqual(drawing.items.filter { $0.cut != nil }.count, 9)
+        XCTAssertEqual(drawing.cuts[1].cutBodyIDs.count, 7)
+        XCTAssertFalse(drawing.cuts[1].cutBodyIDs.contains(try XCTUnwrap(previous.detailBodyID)))
         XCTAssertEqual(drawing.size.x, 84, accuracy: 0.001)
         let pdf = try drawing.render(restored, title: "Test")
         let sheets = try XCTUnwrap(PDFDocument(data: pdf.data))
-        XCTAssertEqual(sheets.pageCount, 5)
-        for (index, label) in ["General arrangement", "Section", "East screw", "Component register", try XCTUnwrap(layout.revisions.last).change].enumerated() {
+        XCTAssertEqual(sheets.pageCount, 7)
+        for (index, label) in ["General arrangement", "SEE SHEET 3", "East screw", "SEE SHEET 5", "Bearing sleeve",
+                               "Component register", try XCTUnwrap(layout.revisions.last).change].enumerated() {
             let text = try XCTUnwrap(sheets.page(at: index)?.string)
             XCTAssertTrue(text.contains(label), text)
             XCTAssertTrue(text.contains(restored.number))
@@ -60,9 +69,9 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertNotEqual(moved.views[.front], drawing.views[.front])
         XCTAssertNotEqual(moved.revision, drawing.revision)
         let updated = try XCTUnwrap(PDFDocument(data: moved.render(restored, title: "Updated").data))
-        let register = try XCTUnwrap(updated.page(at: 3)?.string)
+        let register = try XCTUnwrap(updated.page(at: 5)?.string)
         XCTAssertTrue(register.contains("12.3"), register)
-        XCTAssertFalse(try XCTUnwrap(sheets.page(at: 3)?.string).contains("12.3"))
+        XCTAssertFalse(try XCTUnwrap(sheets.page(at: 5)?.string).contains("12.3"))
         var log = restored
         log.revisions = (1...21).map { index in
             var entry = layout.revisions[0]
@@ -70,15 +79,31 @@ final class AssemblyDrawingTests: XCTestCase {
             return entry
         }
         let paged = try XCTUnwrap(PDFDocument(data: moved.render(log, title: "Continued").data))
-        XCTAssertEqual(paged.pageCount, 6)
-        XCTAssertTrue(try XCTUnwrap(paged.page(at: 5)?.string).contains("R21"))
+        XCTAssertEqual(paged.pageCount, 8)
+        XCTAssertTrue(try XCTUnwrap(paged.page(at: 7)?.string).contains("R21"))
         var miss = restored
         miss.axis = .x
+        miss.additionalSections = nil
+        XCTAssertThrowsError(try moved.render(miss, title: "Outdated cut cache"))
         let transverse = try await AssemblyDrawing.prepare(for: reopened.part, geometry: reopened.geometry, settings: miss, reusing: moved)
         XCTAssertThrowsError(try transverse.render(miss, title: "Missing screw"))
         miss.detailBodyID = nil
         miss.revisions = []
         XCTAssertEqual(PDFDocument(data: try transverse.render(miss, title: "Cross section").data)?.pageCount, 3)
+
+        reopened.setBodyVisibility(false, for: [sleeve])
+        let hidden = try await AssemblyDrawing.prepare(for: reopened.part, geometry: reopened.geometry, settings: restored, reusing: moved)
+        XCTAssertThrowsError(try hidden.render(restored, title: "Hidden sleeve"))
+        let partial = try hidden.render(restored, title: "Review only", preview: true)
+        XCTAssertEqual(partial.issues.count, 1)
+        XCTAssertTrue(partial.issues[0].contains("Detail D"))
+        let review = try XCTUnwrap(PDFDocument(data: partial.data))
+        XCTAssertTrue(try XCTUnwrap(review.page(at: 2)?.string).contains("East screw"))
+        XCTAssertTrue(try XCTUnwrap(review.page(at: 4)?.string).contains("PREVIEW ONLY"))
+        var repaired = restored
+        repaired.additionalSections?[0].detailBodyID = nil
+        let refreshed = try hidden.render(repaired, title: "Repaired")
+        XCTAssertEqual(PDFDocument(data: refreshed.data)?.pageCount, 6)
     }
 
     func testRejectsUnsafeOffsetsAndDuplicateRevisions() throws {
@@ -95,6 +120,22 @@ final class AssemblyDrawingTests: XCTestCase {
         row.code = " a "
         layout.revisions.append(row)
         XCTAssertThrowsError(try layout.validate())
+    }
+
+    func testSectionIdentityAndLegacyLayout() throws {
+        let old = #"{"title":"","number":"","organization":"","drawnBy":"","checkedBy":"","axis":"y","fraction":0.5,"offsets":{},"revisions":[]}"#
+        var layout = try JSONDecoder().decode(AssemblyDrawingSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(layout, AssemblyDrawingSettings())
+        let cross = AssemblyDrawingSettings.Section(id: "E", axis: .x)
+        layout.additionalSections = [.init(id: "C", axis: .z), cross]
+        layout.additionalSections?.removeFirst()
+        XCTAssertEqual(layout.sections.map(\.detailID), ["B", "F"])
+        try layout.validate()
+        for invalid in [cross, .init(id: "A", axis: .z), .init(id: "D", axis: .z),
+                        .init(id: "C", axis: .x, fraction: -1), .init(id: "C", axis: .y, offsets: ["height": 3])] {
+            layout.additionalSections = [cross, invalid]
+            XCTAssertThrowsError(try layout.validate())
+        }
     }
 
     @MainActor

@@ -7,6 +7,45 @@ import XCTest
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    @MainActor func testIndependentTracksShareMotorClockAndRetainTheirExtremaAfterReopen() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.changeGearTrain).value
+        let ids = Array(doc.part.assembledBodies.prefix(4).map(\.id))
+        guard ids.count == 4 else { return XCTFail("Missing gear fixtures") }
+        let balance = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 0.5, value: 60),
+                                              .init(fraction: 1, value: 0)], cycles: 2)
+        let slide = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 0.25, value: -20),
+                                            .init(fraction: 0.5, value: -20), .init(fraction: 1, value: 0)], curve: .linear)
+        var drive = MotorDrive(rpm: 15, turns: 1, stages: [
+            .init(body: ids[0], kind: .motor, axis: .z),
+            .init(body: ids[1], kind: .rotateTrack, axis: .z, followers: [ids[3]], pivot: .zero, track: balance),
+            .init(body: ids[2], kind: .slideTrack, axis: .x, track: slide)
+        ])
+        try doc.saveMotor(drive)
+        let (restored, _) = try await saveAndReopenDocument(doc, named: "Timing.maccad")
+        defer { restored.cancelOperations() }
+        let motion = try XCTUnwrap(restored.part.package.manifest.motorDrive).resolve(in: restored.part)
+        XCTAssertEqual(motion.duration, 4)
+        let pose = motion.pose(at: 0.25)
+        XCTAssertEqual(try XCTUnwrap(pose[ids[0]]).angle, .pi / 2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(pose[ids[1]]).angle, .pi / 3, accuracy: 1e-9)
+        XCTAssertEqual(pose[ids[1]], pose[ids[3]])
+        XCTAssertEqual(pose[ids[1]], motion.pose(at: 0.75)[ids[1]])
+        XCTAssertEqual(motion.pose(at: 0.5)[ids[1]]?.angle, 0)
+        XCTAssertEqual(motion.pose(at: 0.5)[ids[2]]?.translation.x, -20)
+        XCTAssertEqual(motion.pose(at: 1)[ids[2]]?.translation.x, 0)
+        XCTAssertEqual(motion.trackExtrema[ids[2]]?.first?.translation.x, -20)
+        drive.stages[1].track?.keys[2].value = 45
+        XCTAssertThrowsError(try drive.validate())
+        drive.stages[1].track = balance
+        drive.stages[2].track?.keys[1].fraction = 0.5
+        XCTAssertThrowsError(try drive.validate())
+        drive.stages[2].track = slide
+        drive.stages[2].driver = ids[0]
+        XCTAssertThrowsError(try drive.validate())
+    }
+
     @MainActor func testHandCrankUsesShaftPlaneAcrossAngleWrapAndStopsAtStudyLimits() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }

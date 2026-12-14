@@ -99,6 +99,8 @@ extension MotorDrive.Kind {
         case .rack: "Rack and pinion"
         case .feed: "Linear feed"
         case .orbit: "Orbit"
+        case .rotateTrack: "Rotation track"
+        case .slideTrack: "Slide track"
         }
     }
 }
@@ -202,7 +204,7 @@ struct MotorEditor: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Text(selected == 0
                          ? "Choose the body that turns first and its axis. Use + to connect another moving part."
-                         : "Choose a driven body, the wheel that moves it and how they connect.")
+                         : "Link a driven wheel or choose a rotation or slide track to time motion independently.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
                     if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
@@ -212,9 +214,13 @@ struct MotorEditor: View {
                             HStack {
                                 Text(name(step.stage.body)).lineLimit(1)
                                 Spacer()
-                                let speed = step.ratio * draft.rpm
-                                Text(speed.formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
-                                    .monospacedDigit()
+                                if let track = step.stage.track {
+                                    Text("\(track.keys.count) keys × \(track.cycles)")
+                                } else {
+                                    let speed = step.ratio * draft.rpm
+                                    Text(speed.formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
+                                        .monospacedDigit()
+                                }
                             }.font(.caption)
                         }
                         Divider()
@@ -286,17 +292,24 @@ struct MotorEditor: View {
             ForEach([current.body] + free, id: \.self) { id in Text(name(id)).tag(id) }
         }
         if selected > 0 {
-            Picker(current.kind == .orbit ? "Carrier" : "Driven by", selection: link.driver) {
-                let choices = drivers
-                if let driver = current.driver, !choices.contains(driver) {
-                    Text("Choose another driver").tag(Optional(driver))
+            if !current.kind.keyed {
+                Picker(current.kind == .orbit ? "Carrier" : "Driven by", selection: link.driver) {
+                    let choices = drivers
+                    if let driver = current.driver, !choices.contains(driver) {
+                        Text("Choose another driver").tag(Optional(driver))
+                    }
+                    ForEach(choices, id: \.self) { id in Text(name(id)).tag(Optional(id)) }
                 }
-                ForEach(choices, id: \.self) { id in Text(name(id)).tag(Optional(id)) }
             }
             Picker("Link", selection: Binding(get: { current.kind }, set: { kind in
                 guard kind != current.kind else { return }
                 var stage = current
                 stage.kind = kind
+                stage.driver = kind.keyed ? nil : (stage.driver ?? drivers.first)
+                stage.track = kind.keyed ? .init(keys: [
+                    .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45),
+                    .init(fraction: 1, value: 0)
+                ]) : nil
                 stage.feedMM = kind == .feed ? 1 : nil
                 stage.spinTurns = kind == .orbit ? 1 : nil
                 if !kind.canDrive { stage.diameterMM = nil }
@@ -310,6 +323,9 @@ struct MotorEditor: View {
             ForEach(MotorDrive.Axis.allCases, id: \.self) { axis in Text(axis.rawValue.uppercased()).tag(axis) }
         }.pickerStyle(.segmented)
         Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
+        if let track = Binding(link.track) {
+            MotionTrackEditor(track: track, linear: current.kind.linear)
+        }
         if current.kind == .feed {
             field("mm / turn", Binding(get: { current.feedMM ?? 1 }, set: { link.feedMM.wrappedValue = $0 }))
         }
@@ -478,7 +494,7 @@ struct DriveTransport: View {
             HStack(spacing: 16) {
                 Label("Motor Drive", systemImage: "gearshape.2").fontWeight(.semibold)
                 Text("\(number(motion.drive.rpm)) rpm").foregroundStyle(.secondary)
-                if let step = motion.steps.first(where: { $0.stage.kind.linear }) {
+                if let step = motion.steps.first(where: { $0.stage.kind.linear && !$0.stage.kind.keyed }) {
                     let unit = document.unit
                     let distance = abs(step.ratio * motion.drive.turns) / unit.multiplier
                     Text("Travel  \(number(distance * document.motorFraction)) / \(number(distance)) \(unit.rawValue)")
@@ -681,5 +697,43 @@ struct PlaybackControls: View {
         Text(text).font(.callout.monospacedDigit()).padding(8)
             .background(.regularMaterial, in: Capsule()).padding(.leading, 14).padding(.top, 56)
             .allowsHitTesting(false)
+    }
+}
+
+private struct MotionTrackEditor: View {
+    @Binding var track: MotorDrive.Track
+    let linear: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Synchronized track", systemImage: "timeline.selection").fontWeight(.semibold)
+            Picker("Curve", selection: $track.curve) {
+                Text("Linear").tag(MotorDrive.Track.Curve.linear)
+                Text("Smooth").tag(MotorDrive.Track.Curve.smooth)
+            }.pickerStyle(.segmented)
+            Stepper("Cycles × \(track.cycles)", value: $track.cycles, in: 1...1000)
+            Text("Time per cycle (%) · \(linear ? "Travel (mm)" : "Rotation (°)")")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(track.keys.enumerated()), id: \.offset) { index, key in
+                let middle = index > 0 && index < track.keys.count - 1
+                HStack {
+                    TextField("Time %", value: Binding(get: { key.fraction * 100 }, set: { percent in
+                        if track.keys.indices.contains(index) { track.keys[index].fraction = percent / 100 }
+                    }), format: .number).disabled(!middle)
+                    TextField("Travel", value: Binding(get: { key.value }, set: { value in
+                        if track.keys.indices.contains(index) { track.keys[index].value = value }
+                    }), format: .number).disabled(index == 0)
+                    Button("Insert key after", systemImage: "plus") {
+                        let next = track.keys[index + 1]
+                        track.keys.insert(.init(fraction: (next.fraction + key.fraction) / 2,
+                                                value: (next.value + key.value) / 2), at: index + 1)
+                    }.disabled(index == track.keys.count - 1 || track.keys.count >= 128)
+                    Button("Delete key", systemImage: "minus") { track.keys.remove(at: index) }.disabled(!middle)
+                }.labelStyle(.iconOnly).textFieldStyle(.roundedBorder).monospacedDigit()
+            }
+            Text("Each cycle spans 0–100%. Repeat a position to hold it. Smooth eases to a stop at every key.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
     }
 }

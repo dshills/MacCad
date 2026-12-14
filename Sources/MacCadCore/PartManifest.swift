@@ -292,6 +292,42 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
 
     public enum Dimension: String, CaseIterable, Codable, Sendable {
         case width, depth, height, positionX, positionY, detailWidth, detailHeight
+
+        public var isOverall: Bool { self == .width || self == .depth || self == .height }
+    }
+
+    /// Drawing letters identify a section and its optional detail independently of sheet numbers.
+    public struct Section: Codable, Equatable, Sendable, Identifiable {
+        public static let ids = ["A", "C", "E", "G", "I", "K", "M", "O", "Q", "S", "U", "W", "Y"]
+        public let id: String
+        public var axis: ShopDrawingSettings.SectionAxis
+        public var fraction: Double
+        public var detailBodyID: CADID?
+        public var offsets: [String: Double]
+
+        public var label: String { "\(id)–\(id)" }
+        public var detailID: String {
+            guard let index = Self.ids.firstIndex(of: id) else { return "?" }
+            return String("BDFHJLNPRTVXZ".dropFirst(index).prefix(1))
+        }
+
+        public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5,
+                    detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
+            self.id = id
+            self.axis = axis
+            self.fraction = fraction
+            self.detailBodyID = detailBodyID
+            self.offsets = offsets
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            try self.init(id: values.decode(String.self, forKey: .id),
+                          axis: values.decode(ShopDrawingSettings.SectionAxis.self, forKey: .axis),
+                          fraction: values.decodeIfPresent(Double.self, forKey: .fraction) ?? 0.5,
+                          detailBodyID: values.decodeIfPresent(CADID.self, forKey: .detailBodyID),
+                          offsets: values.decodeIfPresent([String: Double].self, forKey: .offsets) ?? [:])
+        }
     }
 
     public var title = ""
@@ -305,13 +341,28 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public var detailBodyID: CADID?
     /// Signed offsets from the default dimension lane, in paper mm.
     public var offsets: [String: Double] = [:]
+    // Keep A–A at the original wire keys so single-cut packages need no migration.
+    public var additionalSections: [Section]?
+    public var sections: [Section] {
+        [Section(id: "A", axis: axis, fraction: fraction, detailBodyID: detailBodyID, offsets: offsets)]
+            + (additionalSections ?? [])
+    }
     public init() {}
 
     public func validate() throws {
-        guard (0...1).contains(fraction) else { throw SketchError.invalid("Section position must be between 0 and 100%.") }
-        for (key, value) in offsets {
-            guard Dimension(rawValue: key) != nil, (-6...6).contains(value) else {
-                throw SketchError.invalid("Dimension offsets must use a drawing dimension and stay within ±6 mm.")
+        var letters = Set<String>()
+        for section in sections {
+            guard Section.ids.contains(section.id), letters.insert(section.id).inserted else {
+                throw SketchError.invalid("Give each added section a unique letter from \(Section.ids.dropFirst().joined(separator: ", ")).")
+            }
+            guard (0...1).contains(section.fraction) else {
+                throw SketchError.invalid("Section \(section.label) position must be between 0 and 100%.")
+            }
+            for (key, value) in section.offsets {
+                guard let dimension = Dimension(rawValue: key), (-6...6).contains(value),
+                      section.id == "A" || !dimension.isOverall else {
+                    throw SketchError.invalid("Use ±6 mm or less for offsets. Place overall dimensions in the main layout.")
+                }
             }
         }
         func field(_ name: String, _ text: String, _ limit: Int, required: Bool = false) throws {

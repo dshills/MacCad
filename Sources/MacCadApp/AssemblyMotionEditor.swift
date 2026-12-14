@@ -7,8 +7,8 @@ extension AssemblyJoint.Kind {
         switch self {
         case .fixed, .parallel, .coincident, .concentric, .tangent, .gearMesh, .fastener: 0...0
         case .distance: positionRange
-        case .hinge: -.pi ... .pi
-        case .slider: -10...10
+        case .hinge, .ball: -.pi ... .pi
+        case .slider, .pinSlot, .cylindrical, .planar: -10...10
         case .helical: 0...(2 * .pi)
         }
     }
@@ -23,7 +23,7 @@ struct AssemblyMotionEditor: View {
         var viewportRole: SceneDocument.AssemblyMotionFaceRole { self == .parent ? .parent : .child }
     }
 
-    private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset }
+    private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset, axis(AssemblyJoint.Axis, String) }
 
     private struct AnchorDraft: Equatable {
         var bodyID: CADID?
@@ -66,6 +66,29 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private struct CoordinateDraft: Equatable, Identifiable {
+        let id: AssemblyJoint.Axis
+        let format: AssemblyJoint.Kind
+        var position: NumberDraft
+        var minimum: NumberDraft
+        var maximum: NumberDraft
+
+        init(_ axis: AssemblyJoint.Axis, saved: AssemblyJoint.Coordinate? = nil, unit: LengthUnit) {
+            id = axis
+            format = axis.isAngular ? .hinge : .slider
+            let value = saved ?? axis.initial
+            position = NumberDraft(value.position, kind: format, unit: unit)
+            minimum = NumberDraft(value.minimum, kind: format, unit: unit)
+            maximum = NumberDraft(value.maximum, kind: format, unit: unit)
+        }
+
+        func coordinate(unit: LengthUnit) throws -> AssemblyJoint.Coordinate {
+            try .init(position: position.value(kind: format, unit: unit),
+                      minimum: minimum.value(kind: format, unit: unit),
+                      maximum: maximum.value(kind: format, unit: unit))
+        }
+    }
+
     private struct JointDraft: Identifiable, Equatable {
         let id: CADID
         var name: String
@@ -78,11 +101,13 @@ struct AssemblyMotionEditor: View {
         var lead: NumberDraft
         var offset: NumberDraft
         var suggestKind = false
+        var coordinates: [CoordinateDraft]
 
         init(_ joint: AssemblyJoint, unit: LengthUnit) {
             id = joint.id
             name = joint.name
             kind = joint.kind
+            coordinates = joint.kind.secondaryAxes.map { CoordinateDraft($0, saved: joint.axes?[$0.rawValue], unit: unit) }
             parent = AnchorDraft(joint.parent)
             child = AnchorDraft(joint.child)
             position = NumberDraft(joint.position, kind: kind, unit: unit)
@@ -96,6 +121,7 @@ struct AssemblyMotionEditor: View {
             id = CADID()
             self.name = name
             self.kind = kind
+            coordinates = kind.secondaryAxes.map { CoordinateDraft($0, unit: unit) }
             parent = AnchorDraft(body: fixed)
             child = AnchorDraft(body: moving)
             offset = NumberDraft(0, kind: .slider, unit: unit)
@@ -109,6 +135,7 @@ struct AssemblyMotionEditor: View {
         mutating func setKind(_ kind: AssemblyJoint.Kind, unit: LengthUnit) {
             guard self.kind != kind else { return }
             self.kind = kind
+            coordinates = kind.secondaryAxes.map { CoordinateDraft($0, unit: unit) }
             if kind.usesPlanes || kind == .gearMesh {
                 parent.original = nil
                 child.original = nil
@@ -139,7 +166,10 @@ struct AssemblyMotionEditor: View {
             return try AssemblyJoint(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind,
                                      parent: parent, child: child, position: position.value(kind: kind, unit: unit),
                                      minimum: minimum.value(kind: kind, unit: unit), maximum: maximum.value(kind: kind, unit: unit),
-                                     leadMMPerTurn: kind == .helical ? lead.value(kind: .slider, unit: unit) : nil)
+                                     leadMMPerTurn: kind == .helical ? lead.value(kind: .slider, unit: unit) : nil,
+                                     axes: Dictionary(uniqueKeysWithValues: coordinates.map {
+                                         ($0.id.rawValue, try $0.coordinate(unit: unit))
+                                     }))
         }
 
         func sliderRange(unit: LengthUnit) -> ClosedRange<Double>? {
@@ -531,9 +561,53 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private func coordinateFields(_ coordinate: CoordinateDraft, for draft: JointDraft) -> some View {
+        let axis = coordinate.id
+        let symbol = axis.isAngular ? "°" : unit.rawValue
+        let title = axis == .v ? "V travel" : axis.rawValue.capitalized
+        func change(_ value: NumberDraft, at path: WritableKeyPath<CoordinateDraft, NumberDraft>, live: Bool) {
+            update(draft.id, livePreview: live) { joint in
+                guard let index = joint.coordinates.firstIndex(where: { $0.id == axis }) else { return }
+                joint.coordinates[index][keyPath: path] = value
+            }
+        }
+        func field(_ label: String, _ path: WritableKeyPath<CoordinateDraft, NumberDraft>) -> some View {
+            let binding = Binding<String>(get: { coordinate[keyPath: path].text }, set: { text in
+                var value = coordinate[keyPath: path]
+                value.text = text
+                change(value, at: path, live: false)
+            })
+            return TextField(label, text: binding)
+                .focused($editingText, equals: .axis(axis, label))
+                .accessibilityLabel(title + " " + label)
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            LabeledContent("\(title) (\(symbol))") {
+                field("Position", \.position).frame(maxWidth: 120)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                GridRow { Text("Minimum"); Text("Maximum") }.font(.caption).foregroundStyle(.secondary)
+                GridRow { field("Minimum", \.minimum); field("Maximum", \.maximum) }
+            }
+            if let current = try? coordinate.coordinate(unit: unit), current.minimum < current.maximum,
+               coordinate.format.positionRange.contains(current.minimum), coordinate.format.positionRange.contains(current.maximum) {
+                Slider(value: Binding(get: { min(current.maximum, max(current.minimum, current.position)) }, set: { value in
+                    change(NumberDraft(value, kind: coordinate.format, unit: unit), at: \.position, live: true)
+                }), in: current.minimum...current.maximum)
+                .accessibilityLabel(title)
+                .accessibilityValue(amount(current.position, kind: coordinate.format))
+            }
+        }
+    }
+
     private func motionFields(_ draft: JointDraft) -> some View {
         let symbol = draft.kind.isAngular ? "°" : unit.rawValue
-        let title = draft.kind.isAngular ? "Angle" : "Distance"
+        let title = switch draft.kind {
+        case .pinSlot, .planar: "U travel"
+        case .cylindrical: "Axial slide"
+        case .ball: "Yaw"
+        default: draft.kind.isAngular ? "Angle" : "Distance"
+        }
         let value = try? draft.position.value(kind: draft.kind, unit: unit)
         return VStack(alignment: .leading, spacing: 7) {
             if draft.kind == .helical {
@@ -572,6 +646,20 @@ struct AssemblyMotionEditor: View {
                 .accessibilityLabel("Joint " + title.lowercased())
                 .accessibilityValue(amount(sliderValue, kind: draft.kind))
             }
+            ForEach(draft.coordinates) { coordinate in
+                Divider()
+                coordinateFields(coordinate, for: draft)
+            }
+            if !draft.coordinates.isEmpty {
+                let hint = switch draft.kind {
+                case .pinSlot: "U follows the fixed edge. Set limits to the pin center’s usable stroke."
+                case .planar: "U follows the fixed edge. V is perpendicular in the same plane."
+                case .ball: "Turn around the fixed normal, then tilt about local V and roll about local U."
+                default: "Slide along the normal and spin independently around it."
+                }
+                Text(hint + " Move Joint and Check Travel vary only " + title.lowercased() + ".")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if draft.kind == .helical, let joint = try? draft.joint(unit: unit) {
                 LabeledContent("Axial offset", value: amount(joint.axialOffset(at: joint.position), kind: .slider))
                     .monospacedDigit()
@@ -580,7 +668,7 @@ struct AssemblyMotionEditor: View {
                 LabeledContent("Axis X, Y, Z", value: axis)
                     .font(.caption).monospacedDigit()
             } else {
-                Text("The fixed face’s outward normal sets the positive axis.")
+                Text(draft.kind.slidesInPlane ? "The fixed edge sets the positive axis." : "The fixed face’s outward normal sets the positive axis.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -951,7 +1039,7 @@ struct AssemblyMotionEditor: View {
             .joined(separator: ", ")
     }
 
-    private func kindTitle(_ kind: AssemblyJoint.Kind) -> String { kind == .gearMesh ? "Gear Mesh" : kind.rawValue.capitalized }
+    private func kindTitle(_ kind: AssemblyJoint.Kind) -> String { kind == .gearMesh ? "Gear Mesh" : kind == .pinSlot ? "Pin-Slot" : kind.rawValue.capitalized }
     private func jointTitle(_ draft: JointDraft) -> String {
         draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? kindTitle(draft.kind) : draft.name
     }

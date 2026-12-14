@@ -4,7 +4,9 @@
 
 [Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [export a five-sheet bearing carrier drawing](#217-capella-bearing-carrier).
+**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Use the matching app and examples from this checkout.
+
+**New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
 **New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
 
@@ -14,6 +16,9 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
+| Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
+| Stop a moving part before contact | [Saros Contact Stop](#220-saros-contact-stop) | [Swing the handle toward the trip pin](../docs/assembly-motion.md#stop-at-contact) |
 | Change a gear without losing tooth alignment | [Alhena](#216-alhena-gear-cluster) | [Try Smart Joints](../docs/assembly-motion.md#smart-joints) |
 | Fit a shaft and seat two screws | [Capella](#217-capella-bearing-carrier) | [Inspect a running fit](../docs/assembly-motion.md#smart-joints) |
 | Turn the crank of a planetarium | [Saros](#214-saros-orrery) | [Try an orbiting shaft](../docs/assembly-motion.md#turn-the-crank-on-saros) |
@@ -2734,7 +2739,7 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
-[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Five-sheet assembly PDF](drawings/217-capella-assembly.pdf)
+[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Seven-sheet assembly PDF](drawings/217-capella-assembly.pdf)
 
 | [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
 | --- | --- |
@@ -2742,6 +2747,32 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 [![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.png)](drawings/217-capella-assembly.pdf)
 
-Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. After applying the 2 mm lift described below, the register on sheet 4 should show the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
+Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. In the current development build, select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 6 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
 
 Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).
+
+### 218 Aurelia Chronograph
+
+[Editable chronograph](218%20Aurelia%20Chronograph.maccad) · [Six-second movie](videos/218-aurelia.mp4) · [Studio comparison](screenshots/218-aurelia-comparison.png) · [MCP walkthrough](../docs/mcp.md#automate-the-aurelia-chronograph)
+
+[![Aurelia’s engraved brass dial, twin cobalt counters and exposed wheel train](screenshots/218-aurelia.png)](videos/218-aurelia.mp4)
+
+Recall **Nocturne** and choose **Play Drive**. Watch the red sweep hand make one turn while the balance at six o’clock rocks twelve times. Stop playback, open **Model → Motor Drive…**, select **Balance rim** and change **Cycles** from **12** to **6**. Save the drive and play again. The balance now swings at half speed while the sweep hand takes the same six seconds. The gear ratios and [independent tracks](../docs/assembly-motion.md#synchronize-independent-tracks) choreograph the motion. Spring forces and escapement impacts are outside the study.
+
+Select **Engrave** at the end of the timeline. Choose **Edit Engraving…**, replace **AURELIA** with **MC-218**, then **Check Fit** and **Engrave**. The [inscription](../docs/solid-modeling.md#engrave-a-planar-face) changes on the brass plate below the star. In **Photo Studio → Shot List & Compare…**, select **Nocturne** and **Porcelain light** and choose **Compare Two**. Drag the divider across the brushed metal, then [export both shots](../docs/inspection-and-exchange.md#compare-and-export-studio-shots).
+
+### 219 Lacerta Optical Stage
+
+[Editable optical stage](219%20Lacerta%20Optical%20Stage.maccad) · [Independent axes](../docs/assembly-motion.md#move-independent-axes) · [MCP exercise](../docs/mcp.md#define-and-edit-assembly-joints)
+
+[![Lacerta optical stage with a brass saddle, a blue slotted guide and an adjustable lens barrel](screenshots/219-lacerta.png)](screenshots/219-lacerta.png)
+
+In **Model → Assembly Motion…**, choose **Traverse slot**. Set **U travel** to **−13 mm** and preview. The brass saddle slides 26 mm across the guide, carrying the barrel and lens. Set **Spin** to **0°** to square the saddle at its new location. Try **Focus barrel** at **−7 mm** for a 4 mm lift. **Align stage** shifts the entire carriage in two directions and **Aim objective** turns the lens around its pivot.
+
+### 220 Saros Contact Stop
+
+[Editable crank and trip pin](220%20Saros%20Contact%20Stop.maccad) · [Stop at contact](../docs/assembly-motion.md#stop-at-contact) · [MCP](../docs/mcp.md#enforce-contact-stops)
+
+[![Saros crank with a slim garnet trip pin in the path of its brass handle](screenshots/220-saros-contact-stop.png)](screenshots/220-saros-contact-stop.png)
+
+Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**. The handle would fit at the endpoint, but it encounters the red pin along the way. Expect a stop at **46.6°** with about **0.009 mm** remaining between **Knurled handle** and **Trip pin**. Drag back to **20°**, then press **Cycle** to meet the pin again. Choose **Cancel** to return to the starting pose.

@@ -245,8 +245,8 @@ public enum AssemblyInterference {
             let joint = prepared.joints[index]
             if !adaptive { sampling = .quick }
             else if joint.kind == .helical { sampling = .helical }
-            else { sampling = joint.kind == .slider ? .linear : .angular }
-            axialPosition = { joint.axialOffset(at: $0) }
+            else { sampling = joint.kind.isAngular ? .angular : .linear }
+            axialPosition = { joint.kind.isAngular ? joint.axialOffset(at: $0) : $0 }
             let saved = baseline.joints.first(where: { $0.id == id && $0.kind == joint.kind })?.position ?? 0
             start = min(joint.maximum, max(joint.minimum, saved))
             end = joint.position
@@ -258,7 +258,7 @@ public enum AssemblyInterference {
                 return sample
             }
         } else {
-            throw SketchError.invalid("Choose a hinge, slider, helical joint, or screw drive to check travel.")
+            throw SketchError.invalid("Choose a moving joint or screw drive to check travel.")
         }
         // The proposed joints are solved afresh at each station, but the
         // authored solids are shared by every station of this travel check.
@@ -433,8 +433,9 @@ public enum AssemblyInterference {
            samples[first - 1].report.isComplete {
             var clear = samples[first - 1].value, overlapping = samples[first].value
             coverage[clear] = nil
-            let refinementLimit = sampling == .linear ? 20 : 8
-            for _ in 0..<refinementLimit {
+            // A multi-turn drive can span thousands of degrees between coarse
+            // stations. Refine to the same stop tolerance as a short gesture.
+            for _ in 0..<28 {
                 guard abs(overlapping - clear) > tolerance else { break }
                 let midpoint = 0.5 * clear + 0.5 * overlapping
                 guard midpoint != clear, midpoint != overlapping else { break }
