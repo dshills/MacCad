@@ -43,6 +43,84 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     }
 
     public let hub: Hub?
+    public let spokes: Spokes?
+
+    /// Parallel-sided radial spokes separated by through windows with
+    /// tangent corner arcs. The first centerline is clocked from local +X.
+    public struct Spokes: Codable, Equatable, Sendable {
+        public static let countRange = 3...16
+        public let count: Int
+        public let width, innerDiameter, outerDiameter, cornerRadius, angle: Double
+        private var pitch: Double { 2 * .pi / Double(count) }
+        private var offset: Double { width / 2 + cornerRadius }
+        private var innerCenter: Double { innerDiameter / 2 + cornerRadius }
+        private var outerCenter: Double { outerDiameter / 2 - cornerRadius }
+
+        public init(count: Int, width: Double, innerDiameter: Double, outerDiameter: Double,
+                    cornerRadius: Double, angle: Double = 0) throws {
+            self.count = count
+            self.width = width
+            self.innerDiameter = innerDiameter
+            self.outerDiameter = outerDiameter
+            self.cornerRadius = cornerRadius
+            self.angle = angle
+            guard Self.countRange.contains(count) else {
+                throw ModelInputError("Choose 3 to 16 spokes.", fields: .gearSpokeCount)
+            }
+            guard SpurGearParameters.phaseRange.contains(angle) else {
+                throw ModelInputError("Enter a spoke angle from −360° to 360°.", fields: .gearSpokeAngle)
+            }
+            guard width.isFinite, width >= 0.1, cornerRadius.isFinite, cornerRadius >= 0.1 else {
+                throw ModelInputError("Use at least 0.1 mm for the spoke width and corner radius.",
+                                      fields: .gearSpokeWidth, .gearSpokeRadius)
+            }
+            guard innerDiameter >= 0.2, outerDiameter.isFinite, outerCenter - innerCenter >= 0.1 else {
+                throw ModelInputError("Leave at least 0.1 mm between the inner and outer corner arcs.",
+                                      fields: .gearSpokeInner, .gearSpokeOuter, .gearSpokeRadius)
+            }
+            // Each fillet center is a corner radius away from the straight
+            // side and the circular wall. Keep a real arc between neighbors.
+            guard offset < innerCenter, innerDiameter * (pitch / 2 - asin(offset / innerCenter)) >= 0.1 else {
+                throw ModelInputError("The spokes crowd the inner circle. Reduce count, width or radius, or enlarge the inner diameter.",
+                                      fields: .gearSpokeCount, .gearSpokeWidth, .gearSpokeRadius, .gearSpokeInner)
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["count", "width", "innerDiameter", "outerDiameter", "cornerRadius", "angle"])
+            try self.init(count: object.get("count"), width: object.get("width"), innerDiameter: object.get("innerDiameter"),
+                          outerDiameter: object.get("outerDiameter"), cornerRadius: object.get("cornerRadius"), angle: object.get("angle"))
+        }
+
+        func windows(id: CADID) -> SketchDraft {
+            let inner = asin(offset / innerCenter), outer = asin(offset / outerCenter)
+            let quarter = Double.pi / 2
+            func radial(_ a: Double) -> Point2 { Point2(cos(a), sin(a)) }
+            var entities: [SketchEntity] = []
+            for index in 0..<count {
+                let a = angle + Double(index) * pitch, b = a + pitch
+                let ai = innerCenter * radial(a + inner), ao = outerCenter * radial(a + outer)
+                let bi = innerCenter * radial(b - inner), bo = outerCenter * radial(b - outer)
+                let left = cornerRadius * radial(a - quarter), right = cornerRadius * radial(b + quarter)
+                // Walk from one spoke to the next along the outside and
+                // return clockwise along the inner circle.
+                let curves: [Curve] = [
+                    .line(ai + left, ao + left),
+                    .arc(center: ao, radius: cornerRadius, startAngle: a - quarter, sweep: quarter + outer),
+                    .arc(center: .zero, radius: outerDiameter / 2, startAngle: a + outer, sweep: pitch - 2 * outer),
+                    .arc(center: bo, radius: cornerRadius, startAngle: b - outer, sweep: quarter + outer),
+                    .line(bo + right, bi + right),
+                    .arc(center: bi, radius: cornerRadius, startAngle: b + quarter, sweep: quarter - inner),
+                    .arc(center: .zero, radius: innerDiameter / 2, startAngle: b - inner, sweep: 2 * inner - pitch),
+                    .arc(center: ai, radius: cornerRadius, startAngle: a + .pi + inner, sweep: quarter - inner)
+                ]
+                for (edge, curve) in curves.enumerated() {
+                    entities.append(SketchEntity(curve, id: .derived(from: "org.maccad.spur-gear/\(id)/window/\(index)/\(edge)")))
+                }
+            }
+            return SketchDraft(entities: entities)
+        }
+    }
     public var overallWidth: Double { faceWidth + (hub?.start ?? 0) + (hub?.end ?? 0) }
     public static let teethRange = 12...60
     public static let profileShiftRange = -0.5...0.5
@@ -99,14 +177,16 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5) + 2 * profileShift) }
     public var tipDiameter: Double { module * (Double(teeth) + (isInternal ? -2 : 2) + 2 * profileShift) }
     public var outsideDiameter: Double { rimThickness.map { rootDiameter + 2 * $0 } ?? tipDiameter }
-    public var maximumBoreDiameter: Double { isInternal ? 0 : (hub?.diameter ?? rootDiameter) - 0.2 }
+    public var maximumBoreDiameter: Double { isInternal ? 0 : (hub?.diameter ?? spokes?.innerDiameter ?? rootDiameter) - 0.2 }
 
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
                 toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil,
                 pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0,
-                helixAngle: Double = 0, herringbone: Bool = false, keyway: Keyway? = nil, hub: Hub? = nil) throws {
+                helixAngle: Double = 0, herringbone: Bool = false, keyway: Keyway? = nil, hub: Hub? = nil,
+                spokes: Spokes? = nil) throws {
         self.keyway = keyway
         self.hub = hub
+        self.spokes = spokes
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -158,6 +238,20 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
             throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
                                   fields: profileShift == 0 ? [.gearPressure, .gearThinning] : [.gearProfileShift, .gearPressure, .gearThinning])
         }
+        if let spokes {
+            guard !isInternal else {
+                throw ModelInputError("Spokes require an external gear.", fields: .gearSpokeCount)
+            }
+            guard spokes.outerDiameter <= rootDiameter - 0.2 else {
+                throw ModelInputError("Leave 0.1 mm between the windows and the tooth roots.", fields: .gearSpokeOuter)
+            }
+            if let hub, hub.diameter > spokes.innerDiameter - 0.2 {
+                throw ModelInputError("Leave 0.1 mm between the hub and the windows.", fields: .gearHubDiameter, .gearSpokeInner)
+            }
+            guard boreDiameter <= spokes.innerDiameter - 0.2 else {
+                throw ModelInputError("Leave 0.1 mm between the bore and the windows.", fields: .gearBore, .gearSpokeInner)
+            }
+        }
         if let hub {
             guard !isInternal else {
                 throw ModelInputError("A hub needs an external gear.", fields: .gearHubDiameter)
@@ -197,6 +291,10 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
                     throw ModelInputError("Leave 0.1 mm between the keyway corners and the outside of the hub.",
                                           fields: .gearHubDiameter, .gearKeyDepth, .gearKeyWidth, .gearBore)
                 }
+                if spokes != nil {
+                    throw ModelInputError("Leave 0.1 mm between the keyway corners and the windows.",
+                                          fields: .gearSpokeInner, .gearKeyDepth, .gearKeyWidth, .gearBore)
+                }
                 throw ModelInputError("Leave 0.1 mm between the keyway corners and the tooth roots.",
                                       fields: .gearKeyDepth, .gearKeyWidth, .gearBore)
             }
@@ -218,7 +316,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
                                                            "toothThinning", "phase", "rimThickness", "pressureAngleRadians", "profileShift",
-                                                           "helixAngle", "herringbone", "keyway", "hub"])
+                                                           "helixAngle", "herringbone", "keyway", "hub", "spokes"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
                       toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
@@ -226,7 +324,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
                       pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
                       profileShift: object.getPresent("profileShift") ?? 0, helixAngle: object.getPresent("helixAngle") ?? 0,
                       herringbone: object.getPresent("herringbone") ?? false, keyway: object.getPresent("keyway"),
-                      hub: object.getPresent("hub"))
+                      hub: object.getPresent("hub"), spokes: object.getPresent("spokes"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -237,6 +335,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         try object.encode(boreDiameter, forKey: "boreDiameter")
         try object.encodeIfPresent(keyway, forKey: "keyway")
         try object.encodeIfPresent(hub, forKey: "hub")
+        try object.encodeIfPresent(spokes, forKey: "spokes")
         if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
         if phase != 0 { try object.encode(phase, forKey: "phase") }
         try object.encodeIfPresent(rimThickness, forKey: "rimThickness")

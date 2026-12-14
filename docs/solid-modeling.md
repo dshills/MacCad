@@ -340,6 +340,16 @@ Use an **Integral Hub** to give a gear more contact with the shaft without widen
 
 Set either extension to zero for a flush face. Each nonzero extension can be 0.1–1,000 mm. Keep the outside of the hub at least 0.1 mm inside the tooth roots and leave at least 0.1 mm around the bore and the outer corners of the keyway. Turn off **Integral Hub** to return to two flush faces.
 
+### Make a spoked gear
+
+Open [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) and recall **Open web**. The brass wheel has six straight spokes. Its rounded windows pass straight through the wheel even though the teeth follow a helix.
+
+1. Press **Command-K**, search for **Spoked Web**, choose **Spur Gear** and select **External**. For Denebola’s center wheel, set **44 teeth**, a **2 mm** module, **10 mm** face width, **22°** helix angle, **0.12 mm** tooth thinning and a **12 mm** bore.
+2. Turn on **Spoked Web**. Enter **6** for **Spokes** and **5 mm** for **Spoke Width**. Set **Inner Diameter** to **31 mm** and **Outer Diameter** to **72 mm**. These circles mark the inside and outside edges of the openings.
+3. Set **Corner Radius** to **2.4 mm** and **Spoke Angle** to **18°**. The first spoke turns from local +X toward +Y. The tooth phase and keyway stay in place. Choose **Preview** and **Apply**.
+
+Choose 3–16 spokes. Allow at least 0.1 mm for spoke width, corner radius, stock below the tooth roots and clearance around the bore, keyway or [hub](#extend-a-gear-hub). If corners crowd together, reduce their radius, narrow the spokes or use fewer spokes. Turn off **Spoked Web** to fill the openings.
+
 ### Mesh two helical gears
 
 [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.

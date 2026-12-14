@@ -2205,6 +2205,14 @@ struct WorkspaceView: View {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+                if let s = p.spokes {
+                    values.append(.init("Spokes", .count(s.count), input: .gearSpokeCount))
+                    values.append(.init("Spoke Width", .length(s.width), input: .gearSpokeWidth))
+                    values.append(.init("Window Inner Diameter", .length(s.innerDiameter), input: .gearSpokeInner))
+                    values.append(.init("Window Outer Diameter", .length(s.outerDiameter), input: .gearSpokeOuter))
+                    values.append(.init("Corner Radius", .length(s.cornerRadius), input: .gearSpokeRadius))
+                    values.append(.init("Spoke Angle", .angle(s.angle), input: .gearSpokeAngle))
+                }
                 if let hub = p.hub {
                     values.append(.init("Hub Diameter", .length(hub.diameter), input: .gearHubDiameter))
                     values.append(.init("Start Extension", .length(hub.start), input: .gearHubStart))
@@ -6810,6 +6818,23 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var gearSpokeFields: some View {
+        let unit = document.unit
+        Toggle("Spoked Web", isOn: Binding(get: { command.gearSpokes }, set: { enabled in
+            document.changeCommand(livePreview: true) { $0.setGearSpokes(enabled, unit: unit) }
+        })).help("Cut rounded windows between straight radial spokes.")
+        if command.gearSpokes {
+            labeledDimension("Spokes", label: "Spoke count", input: .gearSpokeCount, maxWidth: 130)
+            labeledDimension("Spoke Width (\(unit.rawValue))", label: "Spoke width", input: .gearSpokeWidth, maxWidth: 130)
+            labeledDimension("Inner Diameter (\(unit.rawValue))", label: "Window inner diameter", input: .gearSpokeInner, maxWidth: 130)
+            labeledDimension("Outer Diameter (\(unit.rawValue))", label: "Window outer diameter", input: .gearSpokeOuter, maxWidth: 130)
+            labeledDimension("Corner Radius (\(unit.rawValue))", label: "Window corner radius", input: .gearSpokeRadius, maxWidth: 130)
+            labeledDimension("Spoke Angle (°)", label: "Spoke angle", input: .gearSpokeAngle, maxWidth: 130)
+            Text("The windows span the two diameters. Angle turns the first spoke from +X independently of the teeth.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder private var gearHubFields: some View {
         let unit = document.unit
         Toggle("Integral Hub", isOn: Binding(get: { command.gearHub }, set: { enabled in
@@ -6863,6 +6888,7 @@ private struct ModelingInspectorView: View {
                 Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
                 gearHubFields
                 gearKeywayFields
+                gearSpokeFields
             }
             toothThinningField
             labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)

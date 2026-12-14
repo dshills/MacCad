@@ -49,6 +49,7 @@ private extension ModelInputError.Field {
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
              .gearKeyWidth, .gearKeyDepth, .gearKeyAngle,
              .gearHubDiameter, .gearHubStart, .gearHubEnd,
+             .gearSpokeWidth, .gearSpokeInner, .gearSpokeOuter, .gearSpokeRadius, .gearSpokeAngle,
              .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilStripThickness, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
@@ -104,6 +105,7 @@ struct NumericFieldStore: Equatable {
             let message = switch field {
             case .leadStarts: "Thread starts must give a whole number."
             case .gearTeeth: "Tooth count must give a whole number."
+            case .gearSpokeCount: "Spoke count must give a whole number."
             default: "A pattern count must give a whole number."
             }
             throw ModelInputError(message, fields: field)
@@ -1443,6 +1445,7 @@ struct ModelCommand: Equatable {
     var internalGear = false
     var gearKeyway = false
     var gearHub = false
+    private(set) var gearSpokes = false
     private(set) var herringbone = false
     private var suggestedHelix: String?
     private struct RingSeed: Equatable {
@@ -1591,6 +1594,8 @@ struct ModelCommand: Equatable {
         internalGear = parameters?.isInternal ?? false
         gearKeyway = parameters?.keyway != nil
         gearHub = parameters?.hub != nil
+        gearSpokes = parameters?.spokes != nil
+        if let spokes = parameters?.spokes { loadSpokes(spokes, unit: unit) }
         fields.setLoaded(parameters?.hub?.diameter ?? 20, for: .gearHubDiameter, unit: unit)
         fields.setLoaded(parameters?.hub?.start ?? 0, for: .gearHubStart, unit: unit)
         fields.setLoaded(parameters?.hub?.end ?? 5, for: .gearHubEnd, unit: unit)
@@ -1611,6 +1616,33 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
         gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
+    }
+
+    private mutating func loadSpokes(_ spokes: SpurGearParameters.Spokes, unit: LengthUnit) {
+        fields[.gearSpokeCount] = String(spokes.count)
+        fields.setLoaded(spokes.width, for: .gearSpokeWidth, unit: unit)
+        fields.setLoaded(spokes.innerDiameter, for: .gearSpokeInner, unit: unit)
+        fields.setLoaded(spokes.outerDiameter, for: .gearSpokeOuter, unit: unit)
+        fields.setLoaded(spokes.cornerRadius, for: .gearSpokeRadius, unit: unit)
+        fields.setLoaded(spokes.angle, for: .gearSpokeAngle, ofAngle: true, unit: unit)
+    }
+
+    mutating func setGearSpokes(_ enabled: Bool, unit: LengthUnit) {
+        if enabled && fields[.gearSpokeCount].isEmpty {
+            let blank = try? resolvedSpurGear(unit: unit)
+            let root = blank?.rootDiameter ?? 43
+            let bore = blank?.boreDiameter ?? 0
+            let seat = blank?.keyway.map { hypot(bore + 2 * $0.depth, $0.width) } ?? bore
+            let inner = max(root * 0.45, (blank?.hub?.diameter ?? seat) + max(0.3, root * 0.04))
+            let outer = root * 0.88
+            fields[.gearSpokeCount] = "6"
+            fields.setLoaded(max(0.1, root * 0.08), for: .gearSpokeWidth, unit: unit)
+            fields.setLoaded(inner, for: .gearSpokeInner, unit: unit)
+            fields.setLoaded(outer, for: .gearSpokeOuter, unit: unit)
+            fields.setLoaded(max(0.1, min(root * 0.03, (outer - inner) / 8)), for: .gearSpokeRadius, unit: unit)
+            fields.setLoaded(0, for: .gearSpokeAngle, ofAngle: true, unit: unit)
+        }
+        gearSpokes = enabled
     }
 
     mutating func setHerringbone(_ enabled: Bool, unit: LengthUnit) {
@@ -1654,6 +1686,15 @@ struct ModelCommand: Equatable {
     }
 
     func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
+        var spokes: SpurGearParameters.Spokes?
+        if !internalGear && gearSpokes {
+            spokes = try .init(count: fields.count(fields[.gearSpokeCount], field: .gearSpokeCount, unit: unit),
+                               width: dimensionValue(.gearSpokeWidth, unit: unit),
+                               innerDiameter: dimensionValue(.gearSpokeInner, unit: unit),
+                               outerDiameter: dimensionValue(.gearSpokeOuter, unit: unit),
+                               cornerRadius: dimensionValue(.gearSpokeRadius, unit: unit),
+                               angle: dimensionValue(.gearSpokeAngle, unit: unit))
+        }
         var hub: SpurGearParameters.Hub?
         if !internalGear && gearHub {
             hub = try .init(diameter: dimensionValue(.gearHubDiameter, unit: unit),
@@ -1676,7 +1717,8 @@ struct ModelCommand: Equatable {
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
-                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone, keyway: keyway, hub: hub)
+                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone,
+                               keyway: keyway, hub: hub, spokes: spokes)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3256,7 +3298,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .gridAngle, .sweep, .gearPhase, .gearKeyAngle, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .gridAngle, .sweep, .gearPhase, .gearKeyAngle, .gearSpokeAngle, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -3471,6 +3513,16 @@ struct ModelNumericInput {
             guard command.kind == .spurGear, !command.internalGear else { return nil }
             let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
             self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearSpokeCount, .gearSpokeWidth, .gearSpokeInner, .gearSpokeOuter, .gearSpokeRadius, .gearSpokeAngle:
+            guard command.kind == .spurGear, !command.internalGear, command.gearSpokes else { return nil }
+            if field == .gearSpokeCount {
+                let counts = SpurGearParameters.Spokes.countRange
+                self.init(field, .count, Double(counts.lowerBound)...Double(counts.upperBound))
+            } else if field == .gearSpokeAngle {
+                self.init(field, .angle, SpurGearParameters.phaseRange)
+            } else {
+                self.init(field, .length, 0.1...diameter.upperBound)
+            }
         case .gearHubDiameter, .gearHubStart, .gearHubEnd:
             guard command.kind == .spurGear, !command.internalGear, command.gearHub else { return nil }
             self.init(field, .length, field == .gearHubDiameter ? 0.2...diameter.upperBound : 0...SpurGearParameters.faceWidthRange.upperBound)

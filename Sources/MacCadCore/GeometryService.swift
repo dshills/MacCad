@@ -2169,6 +2169,14 @@ public final class GeometryService: Sendable {
                                           distance: parameters.overallWidth)
             gear = try await cut(gear, with: stock.map(\.solid), joining: true)
         }
+        if let spokes = parameters.spokes {
+            let windows = try await extrude(spokes.windows(id: id), frame: SketchFrame(.xy), start: -1,
+                                            distance: parameters.faceWidth + 2)
+            guard windows.count == spokes.count else {
+                throw GeometryFailure(.invalidShape, "Each spoke needs one separate window.", fields: .gearSpokeCount)
+            }
+            gear = try await cut(gear, with: windows.map(\.solid))
+        }
         guard let key = parameters.keyway else { return gear }
         // Cut after the sweep so even helical and herringbone teeth have a
         // straight slot. Start inside the bore and clear both end faces.

@@ -4282,6 +4282,15 @@ def check_spur_gear(client, scratch):
     assert result["hubDiameterMM"] == 22 and result["maximumBoreDiameterMM"] == 21.8
     assert result["hubStartMM"] == 3 and result["hubEndMM"] == 5 and result["overallWidthMM"] == 16
     call("cancel_plan", planId=boss["planId"])
+    web = dict(keyed, spokeCount=5, spokeWidth=3, windowInnerDiameter=22, windowOuterDiameter=38, windowCornerRadius=1)
+    preview("spur_gear", "failed", **keyed, spokeWidth=3)
+    preview("spur_gear", "failed", **web, hubDiameter=23, hubEnd=4)
+    preview("spur_gear", "failed", **web, formulas={"spokeCount": "5.5"})
+    windows = preview("spur_gear", **web, formulas={"spokeCount": "3 + 3", "spokeAngleDegrees": "-12 deg"})
+    result = windows["results"][0]
+    assert result["spokeCount"] == 6 and result["spokeWidthMM"] == 3 and math.isclose(result["spokeAngleDegrees"], -12)
+    assert result["windowInnerDiameterMM"] == 22 and result["windowOuterDiameterMM"] == 38 and result["windowCornerRadiusMM"] == 1
+    call("cancel_plan", planId=windows["planId"])
     for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"}),
                     dict(toothThinning=0.51), dict(formulas={"phaseDegrees": "-361 deg"})):
         preview("spur_gear", "failed", **dict(solid, **invalid))

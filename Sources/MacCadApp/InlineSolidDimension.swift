@@ -79,6 +79,11 @@ struct InlineSolidDimension: Identifiable, Equatable {
             ]
             if !p.isInternal {
                 fields.append((.gearProfileShift, "Profile Shift", p.profileShift))
+                if let s = p.spokes {
+                    fields += [(.gearSpokeCount, "Spokes", Double(s.count)), (.gearSpokeWidth, "Spoke Width", s.width),
+                               (.gearSpokeInner, "Window Inner Diameter", s.innerDiameter), (.gearSpokeOuter, "Window Outer Diameter", s.outerDiameter),
+                               (.gearSpokeRadius, "Corner Radius", s.cornerRadius), (.gearSpokeAngle, "Spoke Angle", s.angle)]
+                }
                 if let hub = p.hub {
                     fields += [(.gearHubDiameter, "Hub Diameter", hub.diameter), (.gearHubStart, "Start Extension", hub.start),
                                (.gearHubEnd, "End Extension", hub.end)]

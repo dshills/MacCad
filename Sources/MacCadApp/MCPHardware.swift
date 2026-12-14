@@ -24,6 +24,8 @@ extension MacCadMCP {
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
         "keywayWidth": .gearKeyWidth, "keywayDepth": .gearKeyDepth, "keywayAngleDegrees": .gearKeyAngle,
         "hubDiameter": .gearHubDiameter, "hubStart": .gearHubStart, "hubEnd": .gearHubEnd,
+        "spokeCount": .gearSpokeCount, "spokeWidth": .gearSpokeWidth, "windowInnerDiameter": .gearSpokeInner,
+        "windowOuterDiameter": .gearSpokeOuter, "windowCornerRadius": .gearSpokeRadius, "spokeAngleDegrees": .gearSpokeAngle,
         "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase,
         "pressureAngleDegrees": .gearPressure, "profileShift": .gearProfileShift, "helixAngleDegrees": .gearHelix
     ]
@@ -83,6 +85,17 @@ extension MacCadMCP {
         let phase = SpurGearParameters.phaseRange, rim = SpurGearParameters.rimThicknessRange
         let shift = SpurGearParameters.profileShiftRange, helix = SpurGearParameters.helixAngleRange
         arguments["boreDiameter"] = ["type": "number", "minimum": 0] as Object
+        let counts = SpurGearParameters.Spokes.countRange
+        arguments["spokeCount"] = ["type": "integer", "minimum": counts.lowerBound, "maximum": counts.upperBound,
+            "description": "External gears only. Supply spokeWidth, windowInnerDiameter, windowOuterDiameter and windowCornerRadius in mm for straight radial spokes."] as Object
+        arguments["spokeWidth"] = ["type": "number", "minimum": 0.1] as Object
+        arguments["windowInnerDiameter"] = ["type": "number", "minimum": 0.2,
+            "description": "Inner limit of through windows. Leave at least 0.1 mm around the hub, keyway or bore."] as Object
+        arguments["windowOuterDiameter"] = ["type": "number", "minimum": 0.2,
+            "description": "Outer limit of through windows. Leave at least 0.1 mm below the tooth roots."] as Object
+        arguments["windowCornerRadius"] = ["type": "number", "minimum": 0.1] as Object
+        arguments["spokeAngleDegrees"] = ["type": "number", "minimum": -360, "maximum": 360,
+            "description": "First spoke centerline measured from +X toward +Y, independent of tooth phase. Defaults to zero."] as Object
         arguments["hubDiameter"] = ["type": "number", "minimum": 0.2,
             "description": "Integral external gear hub in mm. Supply hubStart or hubEnd. Leave 0.1 mm below the roots and around the bore and keyway."] as Object
         for (field, side) in [("hubStart", "start face toward -Z"), ("hubEnd", "end face toward +Z")] {
@@ -135,6 +148,14 @@ extension MacCadMCP {
     }
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        var spokes: SpurGearParameters.Spokes?
+        let spokeFields = ["spokeCount", "spokeWidth", "windowInnerDiameter", "windowOuterDiameter", "windowCornerRadius", "spokeAngleDegrees"]
+        if spokeFields.contains(where: { args.values[$0] != nil }) {
+            let angle: Double = try args.optional("spokeAngleDegrees") ?? 0
+            spokes = try .init(count: args.required("spokeCount"), width: args.required("spokeWidth"),
+                               innerDiameter: args.required("windowInnerDiameter"), outerDiameter: args.required("windowOuterDiameter"),
+                               cornerRadius: args.required("windowCornerRadius"), angle: angle * .pi / 180)
+        }
         var hub: SpurGearParameters.Hub?
         if ["hubDiameter", "hubStart", "hubEnd"].contains(where: { args.values[$0] != nil }) {
             hub = try .init(diameter: args.required("hubDiameter"), start: args.optional("hubStart") ?? 0,
@@ -152,7 +173,7 @@ extension MacCadMCP {
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
                                           rimThickness: args.optional("rimThickness"), pressureAngleRadians: gearPressureAngle(args),
                                           profileShift: args.optional("profileShift") ?? 0, helixAngle: helix * .pi / 180,
-                                          herringbone: args.optional("herringbone") ?? false, keyway: keyway, hub: hub)
+                                          herringbone: args.optional("herringbone") ?? false, keyway: keyway, hub: hub, spokes: spokes)
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 

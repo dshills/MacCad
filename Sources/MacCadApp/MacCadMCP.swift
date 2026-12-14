@@ -2041,6 +2041,14 @@ struct MacCadMCP {
                 receipt["rimThicknessMM"] = rim
             } else {
                 receipt["boreDiameterMM"] = gear.boreDiameter
+                if let s = gear.spokes {
+                    receipt["spokeCount"] = s.count
+                    receipt["spokeWidthMM"] = s.width
+                    receipt["windowInnerDiameterMM"] = s.innerDiameter
+                    receipt["windowOuterDiameterMM"] = s.outerDiameter
+                    receipt["windowCornerRadiusMM"] = s.cornerRadius
+                    receipt["spokeAngleDegrees"] = s.angle * 180 / .pi
+                }
                 if let hub = gear.hub {
                     receipt["hubDiameterMM"] = hub.diameter
                     receipt["hubStartMM"] = hub.start

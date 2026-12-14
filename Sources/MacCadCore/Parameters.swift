@@ -689,6 +689,10 @@ extension Feature.Parameters {
                 (.gearPressure, .angle)
             ]
             if !p.isInternal { fields.append((.gearProfileShift, .number)) }
+            if p.spokes != nil {
+                fields += [(.gearSpokeCount, .number), (.gearSpokeWidth, .length), (.gearSpokeInner, .length),
+                           (.gearSpokeOuter, .length), (.gearSpokeRadius, .length), (.gearSpokeAngle, .angle)]
+            }
             if p.hub != nil {
                 fields += [(.gearHubDiameter, .length), (.gearHubStart, .length), (.gearHubEnd, .length)]
             }
@@ -988,6 +992,12 @@ extension Feature.Parameters {
                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
+            let spokes = try p.spokes.map {
+                try SpurGearParameters.Spokes(count: count(.gearSpokeCount, $0.count, message: "Enter a whole number of spokes."),
+                                              width: value(.gearSpokeWidth, $0.width), innerDiameter: value(.gearSpokeInner, $0.innerDiameter),
+                                              outerDiameter: value(.gearSpokeOuter, $0.outerDiameter), cornerRadius: value(.gearSpokeRadius, $0.cornerRadius),
+                                              angle: value(.gearSpokeAngle, $0.angle))
+            }
             let hub = p.hub.map {
                 SpurGearParameters.Hub(diameter: value(.gearHubDiameter, $0.diameter), start: value(.gearHubStart, $0.start),
                                        end: value(.gearHubEnd, $0.end))
@@ -1004,7 +1014,7 @@ extension Feature.Parameters {
                                                      pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
                                                      profileShift: value(.gearProfileShift, p.profileShift),
                                                      helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone,
-                                                     keyway: keyway, hub: hub))
+                                                     keyway: keyway, hub: hub, spokes: spokes))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length),
                                                                         seatAlignment: p.seatAlignment.map(resolvedAlignment)))

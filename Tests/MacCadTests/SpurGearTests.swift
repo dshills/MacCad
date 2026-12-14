@@ -6,6 +6,89 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testSpokedGearCutsStraightRoundedWindowsThroughHelicalTeethAndSurvivesSTEP() async throws {
+        let service = geometry, id = CADID()
+        let web = try SpurGearParameters.Spokes(count: 5, width: 4, innerDiameter: 20, outerDiameter: 38,
+                                                cornerRadius: 1, angle: 0.37)
+        func definition(_ spokes: SpurGearParameters.Spokes?) throws -> SpurGearParameters {
+            try .init(teeth: 24, module: 2, faceWidth: 8, boreDiameter: 10, phase: 0.1, helixAngle: 0.42,
+                      keyway: .init(width: 3, depth: 1.5), hub: .init(diameter: 16, start: 3, end: 4), spokes: spokes)
+        }
+        let flat = try await service.spurGear(definition(nil), id: id)
+        let base = try await service.properties(of: flat)
+        let gear = try definition(web)
+        XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: JSONEncoder().encode(gear)), gear)
+        let solid = try await service.spurGear(gear, id: id)
+        let result = try await service.properties(of: solid)
+        XCTAssertEqual(result.solidCount, 1)
+        XCTAssertEqual(result.minimum.z, -3, accuracy: 1e-4)
+        XCTAssertEqual(result.maximum.z, 12, accuracy: 1e-4)
+        // The missing annulus retains at least five 4 mm wide bars and
+        // their fillets. More than half of the annulus is open.
+        let annulus = Double.pi * (19 * 19 - 10 * 10) * 8
+        XCTAssertGreaterThan(base.volume - result.volume, annulus / 2)
+        XCTAssertLessThan(base.volume - result.volume, annulus - 5 * 4 * 8 * 8)
+        for z in [1.0, 7.0] {
+            let section = try await service.section(of: solid, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+            let mesh = try XCTUnwrap(section).mesh
+            for index in 0..<web.count {
+                let angle = web.angle + Double(index) * 2 * .pi / Double(web.count)
+                // Inner fillet center is at radius 11, offset 3 from the spoke axis.
+                let x = sqrt(11.0 * 11 - 3 * 3)
+                for y in [-2.0, 2.0] {
+                    let tangent = SIMD3(x * cos(angle) - y * sin(angle), x * sin(angle) + y * cos(angle), z)
+                    XCTAssertTrue(mesh.vertices.contains { simd_distance($0.position + mesh.origin, tangent) < 1e-5 })
+                }
+            }
+        }
+        let copy = try await roundTripSTEP(solid, geometry: service)
+        let imported = try await service.properties(of: copy)
+        assertSolid(imported, volume: result.volume, volumeAccuracy: 0.001)
+    }
+
+    func testSpokesRejectCrowdedWindowsAndProtectHubKeywayAndRoots() throws {
+        func gear(_ count: Int = 6, inner: Double = 20, outer: Double = 38, radius: Double = 1,
+                  hub: Double? = nil) throws -> SpurGearParameters {
+            try .init(teeth: 24, module: 2, faceWidth: 8, boreDiameter: 10, keyway: .init(width: 4, depth: 2),
+                      hub: hub.map { .init(diameter: $0, end: 5) },
+                      spokes: .init(count: count, width: 4, innerDiameter: inner, outerDiameter: outer, cornerRadius: radius))
+        }
+        XCTAssertThrowsError(try gear(2))
+        XCTAssertThrowsError(try gear(16))
+        XCTAssertThrowsError(try gear(inner: 14.5))
+        XCTAssertThrowsError(try gear(hub: 19.9))
+        XCTAssertThrowsError(try gear(outer: 43))
+        XCTAssertThrowsError(try gear(radius: 4.5))
+        XCTAssertThrowsError(try gear(radius: .nan))
+        let valid = try gear()
+        XCTAssertEqual(valid.maximumBoreDiameter, 19.8)
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 48, module: 2, faceWidth: 8, rimThickness: 4, spokes: valid.spokes))
+    }
+
+    @MainActor func testSpokeEditorRestoresLinkedCountAndCanReturnToSolidWeb() async throws {
+        let history = makeHistory()
+        try await setParameters([.init(name: "arms", kind: .number, formula: .init("5", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.beginCommand(.spurGear)
+        await doc.applyCommand {
+            $0.setGearSpokes(true, unit: .mm)
+            ModelNumericInput(.gearSpokeCount, for: $0, sketchSpace: .datum)?.setText("arms", in: &$0)
+        }
+        let feature = try XCTUnwrap(doc.selectedRecord)
+        let spoked = try doc.firstBody()
+        XCTAssertEqual(feature.expressions.map(\.field), [.gearSpokeCount])
+        doc.editFeature(feature.id)
+        let edited = try XCTUnwrap(doc.command)
+        XCTAssertEqual(try edited.resolvedSpurGear(unit: .mm).spokes?.count, 5)
+        XCTAssertEqual(ModelNumericInput(.gearSpokeCount, for: edited, sketchSpace: .datum)?.text(in: edited), "arms")
+        await doc.applyCommand { $0.setGearSpokes(false, unit: .mm) }
+        let flat = try doc.firstBody()
+        XCTAssertEqual(flat.id, spoked.id)
+        XCTAssertGreaterThan(flat.scene.properties.volume, spoked.scene.properties.volume)
+        XCTAssertEqual(try XCTUnwrap(doc.selectedRecord).expressions.map(\.field), [])
+    }
+
     func testHubAddsOnlyTheExtensionsAndCarriesTheKeywayThroughBothFaces() async throws {
         let service = geometry, id = CADID()
         let key = SpurGearParameters.Keyway(width: 4, depth: 2)

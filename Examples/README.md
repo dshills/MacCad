@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | Rotate a gear keyway | [Alphard](#211-alphard-keyed-gear) | [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) |
 | Extend a pinion hub | [Thuban](#212-thuban-hub-drive) | [Extend a gear hub](../docs/solid-modeling.md#extend-a-gear-hub) |
+| Lighten a gear with spokes | [Denebola](#213-denebola-spoked-drive) | [Make a spoked gear](../docs/solid-modeling.md#make-a-spoked-gear) |
 | Run a powered lathe | [Open Drive](#209-monarch-open-drive) | [Export a motor animation](../docs/assembly-motion.md#export-a-movie) |
 | Photograph an assembly | [Spica](#210-spica-bearing-showcase) | [Light an exploded view](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly) |
 | Explore a toolroom lathe | [Monarch](#204-monarch-toolroom-lathe) | [Animate an exploded view](../docs/inspection-and-exchange.md#exploded-views) |
@@ -2665,3 +2666,11 @@ Use the [development build](../docs/development.md#build-and-test) for this exam
 [![Thuban’s steel helical pinion with a raised keyed hub beside the brass driven wheel](screenshots/212-thuban-hub-drive.png)](screenshots/212-thuban-hub-drive.png)
 
 Open the drive in the [development build](../docs/development.md#build-and-test) and recall **Hub shoulders**. In **Model → Parameters…**, change `reach` from **12 mm** to **6 mm**, then preview and apply. The steel hub now stands level with the brass hub. Set `back` from **3 mm** to **0 mm** to make the pinion flush underneath. Its overall width drops from the original 31 mm to 22 mm while the teeth remain 16 mm wide. Recall **Raised pinion** to see the keyways.
+
+### 213 Denebola Spoked Drive
+
+[Editable gear train](213%20Denebola%20Spoked%20Drive.maccad) · [Make a spoked gear](../docs/solid-modeling.md#make-a-spoked-gear) · [Build the center wheel with MCP](../docs/mcp.md#make-a-spoked-gear)
+
+[![Denebola’s six-spoke brass wheel between a turned steel pinion and a cobalt output gear](screenshots/213-denebola-spoked-drive.png)](screenshots/213-denebola-spoked-drive.png)
+
+Open the drive in the [development build](../docs/development.md#build-and-test) and recall **Open web**. In **Model → Parameters…**, change `arms` from **6** to **8**, then preview and apply. Only the brass wheel gains two spokes. Change `clocking` from **18 deg** to **40.5 deg** to move a spoke into the middle of the previous opening. Watch the keyway and the teeth as you apply the change. Both stay in place.

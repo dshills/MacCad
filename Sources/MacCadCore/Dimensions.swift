@@ -13,6 +13,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case gearTeeth, gearModule, gearBore, gearRim, gearThinning, gearPhase, gearPressure, gearProfileShift, gearHelix
         case gearKeyWidth, gearKeyDepth, gearKeyAngle
         case gearHubDiameter, gearHubStart, gearHubEnd
+        case gearSpokeCount, gearSpokeWidth, gearSpokeInner, gearSpokeOuter, gearSpokeRadius, gearSpokeAngle
         case rackBase, rackTravel, rackLeftExtension, rackRightExtension
         case filletMiddleRadius, filletMiddlePercent, filletStationRadius(Int), filletStationPercent(Int)
 

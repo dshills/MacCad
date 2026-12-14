@@ -1094,6 +1094,23 @@ For an external gear, supply `hubDiameter` and at least one positive extension. 
 
 Check `hubDiameterMM`, `hubStartMM`, `hubEndMM` and `overallWidthMM` in the preview. The overall width is 31 mm here. `faceWidthMM` remains 16 mm and sets the tooth twist. With a hub, `maximumBoreDiameterMM` accounts for the hub wall. The keyway corners must also clear that wall.
 
+#### Make a spoked gear
+
+This plan step makes the center gear of [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) before the circular grooves are cut.
+
+```json
+{"command":"maccad_spur_gear","as":"wheel",
+ "arguments":{"teeth":44,"module":2,"faceWidth":10,"helixAngleDegrees":22,
+              "toothThinning":0.12,"boreDiameter":12,"hubDiameter":23,"hubEnd":5,
+              "keywayWidth":4,"keywayDepth":2,"keywayAngleDegrees":55,
+              "spokeCount":6,"spokeWidth":5,"windowInnerDiameter":31,
+              "windowOuterDiameter":72,"windowCornerRadius":2.4,"spokeAngleDegrees":18}}
+```
+
+For external gears, supply the whole `spokeCount` (3–16) and all four lengths together. The two diameters bound the openings. `spokeAngleDegrees` defaults to zero and rotates the web independently of the teeth. All six inputs support `formulas`. See [spoke dimensions](solid-modeling.md#make-a-spoked-gear).
+
+Check `spokeCount`, `spokeWidthMM`, `windowInnerDiameterMM`, `windowOuterDiameterMM`, `windowCornerRadiusMM` and `spokeAngleDegrees` in the ready plan. To try a different web on a copy of Denebola, set `arms` to `8` with [`maccad_edit_parameter`](#edit-a-single-parameter), preview and apply.
+
 #### Mesh two helical gears
 
 Open a copy of [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.
