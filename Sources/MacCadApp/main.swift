@@ -1218,6 +1218,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func editExplodedView() { current?.sceneDocument.beginExplodedView() }
     @objc private func editMotor() { current?.sceneDocument.beginMotor() }
     @objc private func exportMotionMovie() { current?.sceneDocument.chooseMovie() }
+    @objc private func moveJoint() { current?.sceneDocument.beginMovingJoint() }
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
     @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
@@ -1385,6 +1386,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(editExplodedView): return doc?.canEditExplodedView == true
         case #selector(editMotor): return doc?.canBeginMotor == true
         case #selector(exportMotionMovie): return doc?.canExportMovie == true
+        case #selector(moveJoint): return doc?.canMoveJoint == true
         case #selector(editAssemblyMotion): return doc?.canEditAssemblyMotion == true
         case #selector(toggleExplodedView):
             menuItem.title = doc?.isShowingExplodedView == true ? "Show Assembled View" : "Show Exploded View"
@@ -1515,6 +1517,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
+        add("Move Joint", #selector(moveJoint), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
         add("Measure", #selector(measure), to: modeling)
 

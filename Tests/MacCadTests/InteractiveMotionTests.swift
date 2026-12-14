@@ -1,0 +1,197 @@
+import AppKit
+import MacCadSketch
+import simd
+import XCTest
+@testable import MacCad
+@testable import MacCadCore
+
+final class InteractiveMotionTests: XCTestCase {
+    @MainActor private func example(_ name: String) async throws -> SceneDocument {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = try temporaryFolder().appendingPathComponent(name + ".maccad")
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name + ".maccad"), to: url)
+        return try await openDocument(at: url)
+    }
+
+    @MainActor func testLinearRailFollowsTheInclinedAxisAndClampsAtTheStops() async throws {
+        let doc = try await example("128 Acrux Incline Gauge")
+        defer { doc.cancelOperations() }
+        doc.beginMovingJoint()
+        let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? "")
+        var camera = doc.camera
+        camera.projection = .perspective
+        let size = CGSize(width: 1040, height: 760)
+        let guide = try XCTUnwrap(state.rail(camera, size))
+        let start = guide.start
+        let world = try XCTUnwrap(state.slideOrigin)
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        var drag = try XCTUnwrap(JointPointerDrag(state: state, cursor: start, camera: camera, size: size, picked: { nil }))
+        let axis = state.motion.axis.direction
+        let target = try XCTUnwrap(camera.screenPoint(world + axis * 15, matrix: matrix, size: size))
+        let moved = drag.update(at: target)
+        XCTAssertEqual(moved, 39, accuracy: 0.0001)
+        doc.scrubJoint(to: moved)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(doc.viewportMotion[state.motion.primary]).translation, axis * 15), 0.0001)
+        doc.scrubJoint(to: 500, finish: true)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(doc.jointPlayback?.position, 74)
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        doc.cancelEditing()
+        XCTAssertEqual(doc.assemblyMotionJoints.first?.position, 24)
+    }
+
+    @MainActor private func captureIfRequested() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["MACCAD_JOINT_SHOT"] else { return }
+        let document = try await example("215 Saros Crank")
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let window = try XCTUnwrap(controller.window)
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1440, height: 865))
+        window.orderBack(nil)
+        defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
+        let host = try XCTUnwrap(window.contentView)
+        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first { $0.name == "Swing plane" })
+        document.recallCameraView(view.id)
+        if document.showsStudio { document.toggleStudio() }
+        document.beginMovingJoint()
+        XCTAssertNotNil(document.jointPlayback)
+        func capture(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(80))
+            host.layoutSubtreeIfNeeded()
+            let viewport = try XCTUnwrap(document.solidViewport)
+            viewport.update(increasedContrast: false, light: false)
+            let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+            let slot = try XCTUnwrap(viewport.superview)
+            let frame = NSImageView(frame: viewport.frame)
+            frame.imageScaling = .scaleAxesIndependently
+            frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
+            slot.addSubview(frame, positioned: .above, relativeTo: viewport)
+            defer { frame.removeFromSuperview() }
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("motion-" + name + ".png"))
+        }
+        await document.waitUntilIdle()
+        try await Task.sleep(for: .milliseconds(280))
+        let record = ProcessInfo.processInfo.environment["MACCAD_JOINT_SEQUENCE"] == "1"
+        if record {
+            try await capture("start")
+            for step in 0...30 {
+                document.scrubJoint(to: Double(step) * .pi / 60)
+                try await capture(String(format: "%02d", step))
+            }
+        }
+        document.scrubJoint(to: .pi / 2, finish: true)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyJointPosition, document.error ?? "")
+        try await capture("quarter")
+        document.cancelAssemblyMotion()
+    }
+
+    @MainActor func testCrankDragRotatesFollowersAndCommitsOnlyOnApply() async throws {
+        try await captureIfRequested()
+        let doc = try await example("215 Saros Crank")
+        defer { doc.cancelOperations() }
+        let original = doc.part.package.manifest
+        let size = CGSize(width: 960, height: 720)
+        let viewport = try DrawableViewport(document: doc)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        doc.beginMovingJoint()
+        let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? "")
+        XCTAssertEqual(state.motion.members.count, 5)
+        let crank = try XCTUnwrap(state.ring())
+        var camera = doc.camera
+        camera.angles = Camera.Orientation.top.angles
+        camera.projection = .perspective
+        doc.camera = camera
+        let matrix = camera.matrix(aspect: 4.0 / 3, relativeTo: camera.center)
+        func mouse(_ type: NSEvent.EventType, degrees: Double) throws -> NSEvent {
+            var point = try XCTUnwrap(camera.screenPoint(crank.point(degrees * .pi / 180), matrix: matrix, size: size))
+            if !viewport.isFlipped { point.y = size.height - point.y }
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(point, to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        viewport.mouseDown(with: try mouse(.leftMouseDown, degrees: 135))
+        viewport.mouseDragged(with: try mouse(.leftMouseDragged, degrees: 180))
+        XCTAssertEqual(doc.viewportMotion.count, 5)
+        for pose in doc.viewportMotion.values { XCTAssertEqual(pose.angle, .pi / 4, accuracy: 0.00001) }
+        viewport.mouseUp(with: try mouse(.leftMouseUp, degrees: -135))
+        await doc.waitUntilIdle()
+        XCTAssertEqual(doc.part.package.manifest, original)
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        XCTAssertEqual(doc.camera, camera)
+        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        XCTAssertNotNil(doc.assemblyMotionInterference)
+        doc.applyAssemblyMotion()
+        XCTAssertNil(doc.jointPlayback)
+        XCTAssertEqual(try XCTUnwrap(doc.assemblyMotionJoints.first).position, .pi / 2, accuracy: 0.00001)
+        doc.undo()
+        XCTAssertEqual(doc.assemblyMotionJoints, original.assemblyJoints)
+    }
+
+    @MainActor func testScrewDriveMovesBothBranchesAndReversesAtStops() async throws {
+        let doc = try await example("18 Meridian Screw Lift")
+        defer { doc.cancelOperations() }
+        let original = doc.part.package.manifest
+        doc.beginMovingJoint()
+        let state = try XCTUnwrap(doc.jointPlayback, doc.error ?? "")
+        let motion = state.motion
+        let drive = try XCTUnwrap(original.screwDrives.first)
+        let sample = motion.cycle(from: motion.limits.upperBound, forward: true, distance: 2.25 * motion.span)
+        XCTAssertEqual(sample.value, motion.limits.upperBound - 0.25 * motion.span, accuracy: 1e-8)
+        XCTAssertFalse(sample.forward)
+        doc.scrubJoint(to: 0)
+        XCTAssertEqual(doc.viewportMotion.count, 5)
+        let guardBody = try XCTUnwrap(original.bodies.first { $0.name == "Adaptive polymer nut guard" })
+        XCTAssertTrue(motion.translating.contains(guardBody.id))
+        for (id, pose) in doc.viewportMotion {
+            if motion.translating.contains(id) {
+                XCTAssertEqual(pose.angle, 0)
+                XCTAssertEqual(simd_dot(pose.translation, motion.axis.direction), -10, accuracy: 1e-8)
+            } else {
+                XCTAssertEqual(pose.angle, 2 * .pi, accuracy: 1e-8)
+                XCTAssertEqual(pose.translation, .zero)
+            }
+        }
+        XCTAssertTrue(motion.translating.contains(drive.nut.bodyID))
+        XCTAssertFalse(motion.translating.contains(drive.shaft.bodyID))
+        doc.scrubJoint(to: motion.limits.upperBound + 10)
+        XCTAssertTrue(doc.jointPlayback?.atStop == true)
+        doc.toggleJointCycle()
+        try await waitUntil { doc.jointPlayback?.atStop == false }
+        doc.cancelAssemblyMotion()
+        XCTAssertNil(doc.jointPlayback)
+        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        XCTAssertEqual(doc.part.package.manifest, original)
+    }
+
+    @MainActor func testCarinaHelicalMotionPreviewsTheSameRiseAsTheSavedJoint() async throws {
+        let doc = try await example("132 Carina Helical Dial")
+        defer { doc.cancelOperations() }
+        doc.beginMovingJoint()
+        let state = try XCTUnwrap(doc.jointPlayback)
+        doc.scrubJoint(to: .pi)
+        XCTAssertEqual(doc.viewportMotion.count, 3)
+        for pose in doc.viewportMotion.values {
+            XCTAssertEqual(pose.angle, .pi / 2, accuracy: 1e-9)
+            XCTAssertEqual(simd_dot(pose.translation, state.motion.axis.direction), 3, accuracy: 1e-8)
+        }
+        doc.settleJoint()
+        await doc.waitUntilIdle()
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(doc.displayPart.package.manifest.assemblyJoints.first).position, .pi)
+        doc.scrubJoint(to: state.motion.saved, finish: true)
+        await doc.waitUntilIdle()
+        XCTAssertFalse(doc.canApplyJointPosition)
+        XCTAssertTrue(doc.viewportMotion.isEmpty)
+        doc.cancelAssemblyMotion()
+    }
+}

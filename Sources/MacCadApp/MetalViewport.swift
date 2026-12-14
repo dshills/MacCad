@@ -234,6 +234,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
     private var placementDrag: PlacementDrag?
+    private var jointDrag: JointPointerDrag?
     private var crankDragPoint: CGPoint?
     private var keyboardComponentHandle: (draft: UUID, handle: ComponentViewportHandle)?
     private var keyboardDepth: (command: CADID, field: ModelInputError.Field)?
@@ -276,7 +277,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
             }
-            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.motorPose[body.id])
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.viewportMotion[body.id])
         }
         var camera = document.camera
         if let body {
@@ -676,16 +677,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 self.pendingPlacement = nil
             }
         }
-        for (id, motion) in document.motorPose where motion.translation != .zero {
+        let motionByBody = document.viewportMotion
+        for (id, motion) in motionByBody where motion.translation != .zero {
             bodyOffsets[id, default: .zero] += motion.translation
         }
         if rebuild || bodyOffsets != displayedBodyOffsets {
             displayedBodyTranslations = bodyOffsets.isEmpty ? [] : displayedBodies.map { bodyOffsets[$0.id] ?? .zero }
             displayedBodyOffsets = bodyOffsets
         }
-        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = if !document.motorPose.isEmpty {
+        let bodyRotations: [Int: ViewportRenderer.BodyRotation] = if !motionByBody.isEmpty {
             Dictionary(uniqueKeysWithValues: displayedBodies.enumerated().compactMap { index, body in
-                guard let pose = document.motorPose[body.id], pose.angle != 0 else { return nil }
+                guard let pose = motionByBody[body.id], pose.angle != 0 else { return nil }
                 return (index, ViewportRenderer.BodyRotation(pivot: pose.pivot, axis: pose.axis, angle: pose.angle))
             })
         } else if let rotation {
@@ -774,6 +776,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     @discardableResult
     private func cancelViewportPlacementDrag() -> Bool {
+        if let drag = jointDrag {
+            jointDrag = nil
+            if document?.jointPlayback?.motion.id == drag.id {
+                document?.scrubJoint(to: drag.startValue, finish: true)
+            }
+            return true
+        }
         if faceDrag != nil {
             facePreviewTask?.cancel()
             faceDrag = nil
@@ -926,6 +935,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let point = convert(event.locationInWindow, from: nil)
         let cursor = viewportPoint(point)
         crankDragPoint = nil
+        if let document, let state = document.jointPlayback, !ViewportNavigation.spaceHeld, !renderingFailed,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           let drag = JointPointerDrag(state: state, cursor: cursor, camera: document.camera, size: bounds.size,
+                                       picked: { self.faceAtCursor(cursor)?.version.bodyId }) {
+            jointDrag = drag
+            if state.playing { document.scrubJoint(to: state.position) }
+            mouseDownPoint = nil
+            previousDragLocation = nil
+            return
+        }
         if let document, let crank = document.handCrank, !ViewportNavigation.spaceHeld,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
            crank.hitTest(cursor, camera: document.camera, size: bounds.size) {
@@ -978,6 +997,15 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
+    private func updateJointDrag(_ event: NSEvent, finishing: Bool) {
+        guard var drag = jointDrag else { return }
+        guard let document, document.jointPlayback?.motion.id == drag.id else { jointDrag = nil; return }
+        let point = viewportPoint(convert(event.locationInWindow, from: nil))
+        let value = drag.update(at: point)
+        jointDrag = finishing ? nil : drag
+        document.scrubJoint(to: value, finish: finishing)
+    }
+
     private func updateCrank(_ event: NSEvent) {
         let cursor = viewportPoint(convert(event.locationInWindow, from: nil))
         defer { crankDragPoint = cursor }
@@ -1023,6 +1051,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if jointDrag != nil { updateJointDrag(event, finishing: false); return }
         if faceDrag != nil { updateFaceDrag(event, finishing: false); return }
         if crankDragPoint != nil { updateCrank(event); return }
         if placementDrag != nil {
@@ -1038,6 +1067,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if jointDrag != nil { updateJointDrag(event, finishing: true); return }
         if faceDrag != nil {
             if faceDraftID != nil { updateFaceDrag(event, finishing: true) }
             faceDrag = nil; faceDraftID = nil

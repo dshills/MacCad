@@ -69,6 +69,6 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>Start | [First part](docs/getting-started.md) · [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Example gallery](Examples/README.md) |
 | Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
-| <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Inspection and exchange](docs/inspection-and-exchange.md) |
+| <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Move a joint](docs/assembly-motion.md#move-a-joint-by-hand) · [Inspection and exchange](docs/inspection-and-exchange.md) |
 | Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Assembly drawings](docs/shop-drawings.md#draw-an-assembly) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |

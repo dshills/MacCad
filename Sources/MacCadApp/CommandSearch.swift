@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
+        case vertexPlaneSketch, explodedView, assemblyMotion, moveJoint, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
@@ -153,6 +153,10 @@ struct CommandSearch: View {
             case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
                 $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
             }) { $0.beginExplodedView() }
+            case .moveJoint: Spec("Move Joint", "interactive motion cycle drag hinge slider screw crank", {
+                guard $0.hasMovableJoint else { return "Save a movable joint or screw drive in Assembly Motion" }
+                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
+            }) { $0.beginMovingJoint() }
             case .playDrive: Spec("Play Drive", "motion animate animation motor run start playback", {
                 guard $0.part.package.manifest.motorDrive != nil else { return "Set up and save a Motor Drive first" }
                 return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
@@ -339,6 +343,7 @@ struct CommandSearch: View {
             case .explodedView: "square.3.layers.3d"
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
+            case .moveJoint: "hand.draw"
             case .assemblyMotion: "gearshape.2"
             case .motorDrive, .playDrive, .playExplosion: "play.circle"
             case .exportAnimation: "film"
@@ -412,7 +417,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
-                       .assemblyMotion, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .assemblyMotion, .moveJoint, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

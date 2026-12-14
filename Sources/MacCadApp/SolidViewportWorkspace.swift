@@ -279,7 +279,9 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if let drive = document.playbackDrive {
+                if let playback = document.jointPlayback {
+                    JointPlaybackOverlay(document: document, camera: viewportCamera, playback: playback)
+                } else if let drive = document.playbackDrive {
                     PlaybackControls(document: document, camera: viewportCamera, drive: drive)
                 } else if !inspectingSketchGeometry, !studio, document.showsBodyIsolation || document.canRestoreCanvasParts {
                     VStack(alignment: .leading, spacing: 8) {

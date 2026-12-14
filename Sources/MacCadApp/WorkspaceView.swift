@@ -1186,6 +1186,9 @@ struct WorkspaceView: View {
             ForEach(Camera.Projection.allCases, id: \.self) { projection in
                 Button(projection.rawValue) { document.setProjection(projection, animated: !reduceMotion) }
             }
+            if document.hasMovableJoint {
+                Button("Move Joint", action: document.beginMovingJoint).disabled(!document.canMoveJoint)
+            }
             Button("Motion Setup…", action: document.beginMotor).disabled(!document.canBeginMotor)
             Section("Inspect") {
                 Toggle("Blueprint", isOn: Binding(get: {
@@ -1254,7 +1257,11 @@ struct WorkspaceView: View {
         } else if let motorID = document.motorEditorID {
             MotorEditor(document: document).id(motorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
-            AssemblyMotionEditor(document: document).id(motionEditorID)
+            if let playback = document.jointPlayback {
+                JointPlaybackInspector(document: document, playback: playback).id(motionEditorID)
+            } else {
+                AssemblyMotionEditor(document: document).id(motionEditorID)
+            }
         } else if let explodedEditorID = document.explodedEditorID {
             ExplodedViewEditor(document: document, openDrawing: openExplodedDrawing).id(explodedEditorID)
         } else if !document.importIssues.isEmpty {

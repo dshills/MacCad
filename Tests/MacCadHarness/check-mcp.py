@@ -106,7 +106,7 @@ def check(client, scratch):
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern",
-            "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_point_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_point_pattern", "maccad_list_motions", "maccad_set_motion", "maccad_joint_playback",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -6258,6 +6258,16 @@ def check_joint_definitions(client, scratch):
     assert lift["motionID"] == jid and lift["unit"] == "mm" and lift["maximum"] == 10
     moved = next(b for b in applied["bodies"] if b["id"] == arm)
     assert_body_bounds(moved, [8, -1, 11], [12, 11, 14])
+    playing = call("joint_playback", action="open", motionID=jid, revision=applied["revision"])
+    token = dict(revision=applied["revision"], sessionID=playing["sessionID"])
+    assert playing["position"] == 6 and playing["movingBodyIDs"] == [arm]
+    call("joint_playback", action="show", target=11, error=True, **token)
+    assert call("joint_playback", action="show", target=3, **token)["position"] == 3
+    assert call("joint_playback", action="cycle", speed=2, **token)["playing"]
+    assert not call("joint_playback", action="pause", **token)["playing"]
+    assert not call("joint_playback", action="close", **token)["active"]
+    call("joint_playback", action="cycle", error=True, **token)
+    assert call("list_motions")["motions"] == [lift]
     request = dict(motionID=jid, target=2, revision=applied["revision"])
     call("check_travel", **request, minimumClearanceMM=-1, error=True)
     call("check_travel", **request, clearanceBodyID=arm, error=True)

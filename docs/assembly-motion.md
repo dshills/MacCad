@@ -14,6 +14,27 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Move a joint by hand
+
+Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank) in the development build. Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
+
+[![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.png)](../Examples/screenshots/215-saros-move-joint.png)
+
+1. Choose **Model → Move Joint**. In the inspector, select **Crank swing** and choose **View → Swing plane**. You can also start from the **Motion** menu in the workspace. MacCad starts with the selected body’s saved motion when possible.
+2. Drag the cyan ring or a moving part. The white mark shows where you started. Drag the background to orbit and Shift-drag to pan. If the ring is edge-on, choose **View → Face the shaft** in the inspector. Choose **View → View from the side** to follow a slider. Use the slider or enter **90** in the angle field and press Return for a precise quarter turn.
+3. Press **Cycle** to reverse at both limits. At 1× a one-way stroke takes six seconds. Try 0.25× to inspect the mechanism slowly. **Pause** or release the mouse to solve the current pose and check it for overlap. Orange indicates a travel limit.
+4. **Reset** returns to the saved position. **Cancel** leaves the model unchanged. **Apply** stores the checked position as a single undoable edit. Save the model to keep it.
+
+| Try this mechanism | What moves |
+| --- | --- |
+| [Acrux incline gauge](../Examples/README.md#128-acrux-incline-gauge) | Drag the arrow along the incline. **Climb** stops at 24 and 74 mm. |
+| [Carina helical dial](../Examples/README.md#132-carina-helical-dial) | Turn from 90° to 180°. The dial rotates a quarter turn and rises 3 mm. |
+| [Meridian screw lift](../Examples/README.md#try-the-meridian-screw-lift) | Drag the nut or turn the handwheel. Going from −360° to 0° moves the nut, guard and carriage 10 mm along the shaft. |
+
+Move Joint previews one saved motion at a time. Switching joints drops the uncommitted pose. For a moving branch with dependent alignment constraints, use **Assembly Motion…** to solve each position. Use [Motor Drive](#run-a-motor-drive) to play a transmission.
+
+The endpoint check reports overlaps at the stopped pose. The mechanism can pass through a collision between stops. Use [Check Travel](solid-modeling.md#interpret-a-travel-check) to inspect the path before relying on a fit. For automation, see [Preview a joint interactively](mcp.md#preview-a-joint-interactively).
+
 ## Smart joints
 
 In the [development build](development.md#build-and-test), open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.

@@ -3,6 +3,65 @@ import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
+    func jointPlayback(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        let action: String = try args.required("action")
+        let revision = doc.part.package.manifest.revision
+        let speed: Double? = try args.optional("speed")
+        guard (action == "open") == (args.values["motionID"] != nil),
+              (action == "show") == (args.values["target"] != nil),
+              action == "cycle" || speed == nil,
+              speed.map({ [0.25, 0.5, 1, 2].contains($0) }) ?? true else {
+            throw MCPFailure("Use motionID for open, target for show and a supported speed for cycle.")
+        }
+        if action != "status" || args.values["revision"] != nil {
+            let expected: UInt64 = try args.required("revision")
+            guard expected == revision else { throw MCPFailure("Read the current revision before moving a joint.") }
+        }
+        if action == "open" {
+            guard doc.canMoveJoint, args.values["sessionID"] == nil else { throw MCPFailure("Finish any active edit before opening Move Joint.") }
+            let motion = try InteractiveMotion(id: args.required("motionID"), in: doc.part)
+            guard !motion.members.isDisjoint(with: doc.visibleBodyIDs) else { throw MCPFailure("Show a moving body first.") }
+            doc.openJointPlayback(JointPlayback(motion, bodies: doc.part.assembledBodies), automated: true)
+        } else if action != "status" || args.values["sessionID"] != nil {
+            let id: UUID = try args.required("sessionID")
+            guard doc.automatedJointSession == id, let playback = doc.jointPlayback else { throw MCPFailure("This playback session is no longer active.") }
+            switch action {
+            case "status": break
+            case "show":
+                let target: Double = try args.required("target")
+                guard playback.motion.limits.contains(target) else { throw MCPFailure("The target is outside the motion limits.") }
+                doc.scrubJoint(to: target, finish: true)
+            case "cycle":
+                if let speed { doc.setJointSpeed(speed) }
+                if !playback.playing { doc.toggleJointCycle() }
+            case "pause":
+                if playback.playing { doc.settleJoint() }
+            case "close": doc.cancelAssemblyMotion()
+            default: throw MCPFailure("Unknown joint playback action.")
+            }
+        }
+        var result: Object = ["revision": revision, "active": doc.jointPlayback != nil]
+        if let playback = doc.jointPlayback {
+            let motion = playback.motion
+            result["sessionID"] = doc.automatedJointSession?.uuidString.lowercased()
+            result["motionID"] = motion.id.description
+            result["position"] = playback.position
+            result["unit"] = motion.angular ? "rad" : "mm"
+            result["axialPositionMM"] = motion.axialPosition(playback.position)
+            result["movingBodyIDs"] = motion.members.sorted().map(\.description)
+            result["playing"] = playback.playing
+            result["speed"] = playback.speed
+            result["atLimit"] = playback.atStop
+            result["checking"] = doc.isWorking
+            if let report = doc.assemblyMotionInterference {
+                result["complete"] = report.isComplete
+                result["overlaps"] = report.overlaps.count
+            }
+            result["issue"] = doc.error
+        }
+        return result
+    }
+
     func motionList(in part: PartEvaluation) -> Object {
         let manifest = part.package.manifest
         var motions: [Object] = []

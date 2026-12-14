@@ -420,6 +420,9 @@ final class SceneDocument: ObservableObject {
     var movieTicket: ShopDrawingExportTicket?
     var movieTask: Task<Void, Never>?
     @Published private(set) var assemblyMotionEditorID: UUID?
+    @Published private(set) var jointPlayback: JointPlayback?
+    private(set) var automatedJointSession: UUID?
+    private var jointCycleTask: Task<Void, Never>?
     @Published private var assemblyMotionCandidate: PartHistory.Candidate?
     @Published private(set) var assemblyMotionInterference: AssemblyInterference.Report?
     @Published private(set) var assemblyMotionTravel: [AssemblyInterference.Sample] = []
@@ -4475,7 +4478,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func recallPlaybackCamera(_ id: CADID) {
-        guard playbackDrive != nil, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
+        guard playbackDrive != nil || jointPlayback != nil, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
         stopCameraAnimations()
         fittedAssemblyCamera = nil
         camera = Camera(savedPose: view.pose)
@@ -12473,6 +12476,130 @@ final class SceneDocument: ObservableObject {
         displayPart.assembly.axisByJoint[joint]?.direction
     }
 
+    var hasMovableJoint: Bool {
+        !assemblyMotionScrewDrives.isEmpty || assemblyMotionJoints.contains { $0.kind.hasTravel && $0.minimum < $0.maximum }
+    }
+
+    var canMoveJoint: Bool {
+        canEditAssemblyMotion && hasMovableJoint && !isExporting && viewportSection == nil && blueprintSplit == nil
+    }
+
+    var jointChoices: [(id: CADID, name: String)] {
+        assemblyMotionJoints.filter { $0.kind.hasTravel && $0.minimum < $0.maximum }.map { ($0.id, $0.name) }
+            + assemblyMotionScrewDrives.map { ($0.id, $0.name) }
+    }
+
+    /// Exact candidates already contain the transforms. Never draw them twice.
+    var viewportMotion: [CADID: MotorDrive.Motion] {
+        if let jointPlayback { return assemblyMotionCandidate == nil ? jointPlayback.pose : [:] }
+        return motorPose
+    }
+
+    func beginMovingJoint() {
+        guard canMoveJoint else { return }
+        let choices = jointChoices
+        let selected = selectedBody
+        var initial: JointPlayback?
+        var failure: Error?
+        for choice in choices {
+            do {
+                let motion = try InteractiveMotion(id: choice.id, in: part)
+                guard !motion.members.isDisjoint(with: visibleBodyIDs) else { continue }
+                if initial == nil || selected.map(motion.members.contains) == true {
+                    initial = JointPlayback(motion, bodies: part.assembledBodies)
+                }
+                if selected == nil || motion.primary == selected { break }
+            } catch { failure = error }
+        }
+        guard let initial else {
+            if let failure { report(failure) }
+            else { error = "Show the moving body before starting Move Joint." }
+            return
+        }
+        openJointPlayback(initial, automated: false)
+    }
+
+    func openJointPlayback(_ state: JointPlayback, automated: Bool) {
+        guard canMoveJoint else { return }
+        finishMeasurement()
+        stopCameraTurn()
+        picks = []
+        automatedJointSession = automated ? UUID() : nil
+        jointPlayback = state
+        assemblyMotionEditorID = UUID()
+        checkCurrentAssemblyInterference()
+    }
+
+    func selectMovingJoint(_ id: CADID) {
+        guard let current = jointPlayback, id != current.motion.id else { return }
+        do {
+            let next = try InteractiveMotion(id: id, in: part)
+            guard !next.members.isDisjoint(with: visibleBodyIDs) else {
+                error = "Show the moving body before choosing this motion."
+                return
+            }
+            stopJointCycle()
+            assemblyMotionDraftChanged()
+            jointPlayback = JointPlayback(next, bodies: part.assembledBodies)
+            checkCurrentAssemblyInterference()
+        } catch { report(error) }
+    }
+
+    private func stopJointCycle() {
+        jointCycleTask?.cancel()
+        jointCycleTask = nil
+        if jointPlayback?.playing == true { jointPlayback?.playing = false }
+    }
+
+    func scrubJoint(to value: Double, finish: Bool = false) {
+        guard jointPlayback != nil, value.isFinite else { return }
+        stopJointCycle()
+        if isWorking || assemblyMotionCandidate != nil || assemblyMotionInterference != nil || error != nil {
+            assemblyMotionDraftChanged()
+        }
+        jointPlayback?.move(to: value)
+        if finish { settleJoint() }
+    }
+
+    func settleJoint() {
+        stopJointCycle()
+        guard let playback = jointPlayback else { return }
+        if playback.position == playback.motion.saved {
+            checkCurrentAssemblyInterference()
+        } else {
+            do { previewAssemblyMotion(try playback.motion.configuration(at: playback.position)) }
+            catch { report(error) }
+        }
+    }
+
+    var canApplyJointPosition: Bool {
+        guard let playback = jointPlayback, !playback.playing,
+              let configuration = try? playback.motion.configuration(at: playback.position) else { return false }
+        return canApplyAssemblyMotion(configuration)
+    }
+
+    func setJointSpeed(_ multiplier: Double) {
+        guard [0.25, 0.5, 1, 2].contains(multiplier) else { return }
+        jointPlayback?.speed = multiplier
+    }
+
+    func toggleJointCycle() {
+        guard let playback = jointPlayback, let editor = assemblyMotionEditorID else { return }
+        if playback.playing { settleJoint(); return }
+        assemblyMotionDraftChanged()
+        jointPlayback?.playing = true
+        jointCycleTask = Task { @MainActor [weak self] in
+            var previous = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                guard let self, self.assemblyMotionEditorID == editor, self.jointPlayback?.playing == true else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                self.jointPlayback?.advance(seconds: min(now - previous, 0.1))
+                previous = now
+            }
+        }
+    }
+
     func beginAssemblyMotion() {
         openAssemblyMotion(start: .standard)
     }
@@ -12672,6 +12799,9 @@ final class SceneDocument: ObservableObject {
     func cancelAssemblyMotion() {
         guard assemblyMotionEditorID != nil else { return }
         cancelLoad()
+        stopJointCycle()
+        jointPlayback = nil
+        automatedJointSession = nil
         assemblyMotionEditorID = nil
         assemblyMotionStart = .standard
         assemblyMotionFaceRequest = nil

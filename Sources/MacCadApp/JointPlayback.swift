@@ -1,0 +1,387 @@
+import SwiftUI
+import MacCadCore
+import MacCadSketch
+import simd
+
+struct JointPlayback {
+    let motion: InteractiveMotion
+    let crank: HandCrank?
+    let slideOrigin: SIMD3<Double>?
+    private(set) var position: Double
+    private(set) var pose: [CADID: MotorDrive.Motion] = [:]
+    var playing = false
+    var speed = 1.0
+    private var forward = true
+
+    init(_ motion: InteractiveMotion, bodies: [EvaluatedBody]) {
+        self.motion = motion
+        position = motion.saved
+        let axis = motion.axis.direction, origin = motion.axis.origin
+        var radius = SIMD3<Double>.zero, center = origin, extent = 0.0
+        var nut: SIMD3<Double>?
+        for body in bodies where motion.members.contains(body.id) {
+            let box = body.scene.properties
+            let middle = (box.minimum + box.maximum) / 2
+            if motion.translating.contains(body.id) {
+                if nut == nil { nut = middle }
+                continue
+            }
+            let projection = origin + axis * simd_dot(middle - origin, axis)
+            let radial = middle - projection
+            if !motion.angular && body.id == motion.primary { nut = middle }
+            if simd_length_squared(radial) > simd_length_squared(radius) {
+                radius = radial
+                center = projection
+            }
+            let span = box.maximum - box.minimum
+            let transverse = span * (SIMD3(repeating: 1) - simd_abs(axis))
+            if transverse.max() / 2 > extent {
+                extent = transverse.max() / 2
+                if simd_length(radius) < extent * 0.25 { center = projection }
+            }
+        }
+        if simd_length(radius) < extent * 0.25 || simd_length(radius) < 1e-7 {
+            let reference = abs(axis.x) < 0.85 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+            radius = simd_normalize(reference - axis * simd_dot(reference, axis)) * max(0.001, extent)
+        }
+        crank = motion.angular ? HandCrank(center: center, axis: axis, radius: radius) : nil
+        slideOrigin = nut
+    }
+
+    var delta: Double { position - motion.saved }
+    var shift: Double { motion.axialPosition(position) - motion.axialPosition(motion.saved) }
+    var atStop: Bool { position == motion.limits.lowerBound || position == motion.limits.upperBound }
+
+    mutating func move(to value: Double) {
+        position = motion.clamped(value)
+        pose = motion.pose(at: position)
+    }
+
+    mutating func advance(seconds: Double) {
+        let sample = motion.cycle(from: position, forward: forward, distance: seconds * speed * motion.span / 6)
+        forward = sample.forward
+        move(to: sample.value)
+    }
+
+    func label(_ value: Double, unit: LengthUnit) -> String {
+        let displayed = motion.angular ? value * 180 / .pi : value / unit.multiplier
+        let number = Dimensions.formatMeasurement(displayed, fractionDigits: motion.angular ? 1 : 4)
+        return number + (motion.angular ? "°" : " \(unit.rawValue)")
+    }
+
+    func ring() -> HandCrank? {
+        guard let crank else { return nil }
+        let travel = motion.kind == .helical ? shift : 0
+        return HandCrank(center: crank.center + travel * crank.axis, axis: crank.axis, radius: crank.radius)
+    }
+
+    func rail(_ camera: Camera, _ size: CGSize) -> BodyPlacementHandles.ProjectedAxis? {
+        guard let slideOrigin, size.width > 0, size.height > 0,
+              abs(simd_dot(SIMD3<Double>(camera.eyeDirection), motion.axis.direction)) < 0.995 else { return nil }
+        let matrix = ViewportClip.preciseTransform(camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center))
+        let anchor = matrix * SIMD4(slideOrigin + motion.axis.direction * shift - camera.center, 1)
+        guard let start = ViewportClip.screenPoint(anchor, size: size, clipDepth: true) else { return nil }
+        return .init(start: start, anchor: anchor, step: matrix * SIMD4(motion.axis.direction, 0), size: size)
+    }
+}
+
+/// The camera and guide stay fixed for a pointer gesture. Integrating the signed
+/// angle between samples allows multiple turns across the ±π branch cut.
+struct JointPointerDrag {
+    let id: CADID
+    let startValue: Double
+    private let state: JointPlayback
+    private let camera: Camera
+    private let size: CGSize
+    private let rail: BodyPlacementHandles.ProjectedAxis?
+    private var previous: CGPoint
+    private var value: Double
+
+    init?(state: JointPlayback, cursor: CGPoint, camera: Camera, size: CGSize, picked: () -> CADID?) {
+        let guide = state.rail(camera, size)
+        let directRail = guide.map { axis in
+            let offset = SIMD2(cursor.x - axis.start.x, cursor.y - axis.start.y)
+            return abs(simd_dot(offset, axis.direction)) <= 78 &&
+                abs(offset.x * axis.direction.y - offset.y * axis.direction.x) <= 13
+        } ?? false
+        let directRing = state.ring()?.hitTest(cursor, camera: camera, size: size) == true
+        let body = directRail || directRing ? nil : picked()
+        let linear = directRail || body.map { state.motion.translating.contains($0) || (!state.motion.angular && state.motion.members.contains($0)) } == true
+        if linear {
+            guard guide?.coordinate(at: cursor) != nil else { return nil }
+            rail = guide
+        } else {
+            guard directRing || body.map(state.motion.members.contains) == true,
+                  let ring = state.ring(), ring.ring(camera: camera, size: size) != nil,
+                  ring.angle(from: cursor, to: cursor, camera: camera, size: size) != nil else { return nil }
+            rail = nil
+        }
+        self.state = state
+        self.camera = camera
+        self.size = size
+        id = state.motion.id
+        startValue = state.position
+        value = state.position
+        previous = cursor
+    }
+
+    mutating func update(at point: CGPoint) -> Double {
+        defer { previous = point }
+        let delta: Double
+        if let rail {
+            guard let p = rail.coordinate(at: previous), let q = rail.coordinate(at: point) else { return value }
+            delta = (q - p) * (state.motion.angular ? 2 * .pi / state.motion.lead : 1)
+        } else {
+            guard let angle = state.ring()?.angle(from: previous, to: point, camera: camera, size: size) else { return value }
+            delta = angle
+        }
+        value = state.motion.clamped(value + delta)
+        return value
+    }
+}
+
+struct JointPlaybackOverlay: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var camera: ViewportCamera
+    let playback: JointPlayback
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let lens = camera.value
+            let rail = playback.rail(lens, size)
+            let crank = playback.ring()
+            let path = crank?.ring(camera: lens, size: size)
+            let matrix = lens.matrix(aspect: Float(max(size.width, 1) / max(size.height, 1)), relativeTo: lens.center)
+            let accent = playback.atStop ? Color.orange : Color.cyan
+            ZStack(alignment: .topLeading) {
+                if let path, let crank, let knob = lens.screenPoint(crank.point(playback.delta), matrix: matrix, size: size) {
+                    Path(path).stroke(.black.opacity(0.6), lineWidth: 5)
+                    Path(path).stroke(accent, style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
+                    if let start = lens.screenPoint(crank.point(0), matrix: matrix, size: size) {
+                        Circle().stroke(.white, lineWidth: 2).frame(width: 10, height: 10).position(start)
+                    }
+                    let arc = Path { p in
+                        let sweep = max(-2 * .pi, min(2 * .pi, playback.delta))
+                        for index in 0...80 {
+                            guard let point = lens.screenPoint(crank.point(sweep * Double(index) / 80), matrix: matrix, size: size) else { return }
+                            if index == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                        }
+                    }
+                    arc.stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    knobView(knob, accent)
+                }
+                if let rail {
+                    let arrows = Path { path in
+                        path.move(to: rail.screenPoint(at: -70))
+                        path.addLine(to: rail.screenPoint(at: 70))
+                        for sign in [-1.0, 1] {
+                            let from = rail.screenPoint(at: 58 * sign)
+                            for side in [-1.0, 1] {
+                                path.move(to: rail.screenPoint(at: 70 * sign))
+                                path.addLine(to: CGPoint(x: from.x + rail.direction.y * 6 * side,
+                                                         y: from.y - rail.direction.x * 6 * side))
+                            }
+                        }
+                    }
+                    arrows.stroke(.black.opacity(0.7), lineWidth: 5)
+                    arrows.stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    knobView(rail.start, accent)
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: playback.playing ? "repeat" : "hand.draw").foregroundStyle(accent)
+                    Text(playback.motion.name).lineLimit(1)
+                    Text(playback.label(playback.position, unit: document.unit)).monospacedDigit().fontWeight(.semibold)
+                }
+                if path == nil && rail == nil {
+                    Text("Orbit to see the motion axis or use the slider.").font(.caption)
+                } else if playback.atStop {
+                    Text("Travel limit reached").font(.caption).foregroundStyle(.orange)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: max(130, size.width - 180), alignment: .leading)
+            .padding(12).allowsHitTesting(false)
+        }.clipped()
+    }
+
+    private func knobView(_ point: CGPoint, _ color: Color) -> some View {
+        Circle().fill(color).overlay { Circle().stroke(.white, lineWidth: 2) }
+            .frame(width: 16, height: 16).shadow(color: .black.opacity(0.65), radius: 3).position(point)
+    }
+}
+
+struct JointPlaybackInspector: View {
+    @ObservedObject var document: SceneDocument
+    let playback: JointPlayback
+    @State private var entry = ""
+    @State private var warning: String?
+    @FocusState private var editing: Bool
+    @State private var sliding = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var motion: InteractiveMotion { playback.motion }
+    private func label(_ value: Double) -> String { playback.label(value, unit: document.unit) }
+    private func length(_ value: Double) -> String {
+        Dimensions.formatMeasurement(value / document.unit.multiplier, fractionDigits: 4) + " " + document.unit.rawValue
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Move Joint", systemImage: "hand.draw").font(.headline)
+                Spacer()
+                Menu {
+                    if motion.angular {
+                        Button("Face the shaft") {
+                            document.orient(to: Camera.angles(facing: motion.axis.direction), animated: !reduceMotion)
+                        }
+                    }
+                    Button("View from the side") {
+                        let axis = motion.axis.direction
+                        let reference = abs(axis.z) > 0.9 ? SIMD3<Double>(0, -1, 0) : SIMD3<Double>(0, 0, 1)
+                        let normal = simd_normalize(reference - axis * simd_dot(reference, axis))
+                        document.orient(to: Camera.angles(facing: normal), animated: !reduceMotion)
+                    }
+                    Divider()
+                    ForEach(document.part.package.manifest.savedCameraViews, id: \.id) { view in
+                        Button(view.name) { document.recallPlaybackCamera(view.id) }
+                    }
+                } label: { Label("View", systemImage: "viewfinder") }
+                    .fixedSize().help("Line up the axis or recall a saved camera")
+            }
+            Picker("Joint", selection: Binding(get: { motion.id }, set: { document.selectMovingJoint($0) })) {
+                ForEach(document.jointChoices, id: \.id) { choice in Text(choice.name).tag(choice.id) }
+            }.labelsHidden().frame(maxWidth: .infinity)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    HStack {
+                        Text(motion.kind.rawValue).fontWeight(.medium)
+                        Spacer()
+                        Text("\(motion.members.count) moving").foregroundStyle(.secondary)
+                    }
+                    position
+                    HStack {
+                        Button(playback.playing ? "Pause" : "Cycle", systemImage: playback.playing ? "pause.fill" : "repeat",
+                               action: document.toggleJointCycle)
+                            .help("Move back and forth between both limits. Pause to check the current position.")
+                        Picker("Speed", selection: Binding(get: { playback.speed }, set: { document.setJointSpeed($0) })) {
+                            ForEach([0.25, 0.5, 1, 2], id: \.self) { rate in
+                                Text(rate.formatted() + "×").tag(rate)
+                            }
+                        }.labelsHidden()
+                    }
+                    Text(motion.kind == .screw ? "Turn the ring or drag the nut along the arrow. Orbit by dragging the background." :
+                         motion.angular ? "Drag the ring or a moving part to turn it. Drag the background to orbit." :
+                         "Drag the arrow or a moving part along the joint axis. Drag the background to orbit.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    review
+                    if let message = document.error { ErrorBanner(message: message) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 2)
+            }
+            Divider()
+            HStack {
+                Button("Cancel", action: document.cancelAssemblyMotion).keyboardShortcut(.cancelAction)
+                Button("Reset") { target(motion.saved) }.disabled(playback.delta == 0 && !playback.playing)
+                Spacer(minLength: 0)
+                Button("Apply", action: document.applyAssemblyMotion)
+                    .buttonStyle(.borderedProminent).disabled(!document.canApplyJointPosition || editing)
+            }
+        }
+        .padding(14)
+        .onChange(of: motion.id) { _, _ in editing = false; entry = ""; warning = nil }
+        .onChange(of: playback.position) { _, _ in
+            if !editing { entry = ""; warning = nil }
+        }
+        .onChange(of: editing) { _, focused in
+            if focused {
+                if playback.playing { document.settleJoint() }
+                entry = motion.angular ? Dimensions.formatAngle(playback.position) : Dimensions.format(playback.position, unit: document.unit)
+            }
+        }
+    }
+
+    private func target(_ value: Double) {
+        editing = false
+        warning = nil
+        document.scrubJoint(to: value, finish: true)
+    }
+
+    private var position: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text(label(playback.position)).font(.system(size: 24, weight: .medium, design: .rounded))
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                Spacer()
+                if playback.atStop { Text("Limit").foregroundStyle(.orange).fontWeight(.semibold) }
+            }
+            Slider(value: Binding(get: { playback.position }, set: { value in
+                warning = nil
+                document.scrubJoint(to: value, finish: !sliding)
+            }), in: motion.limits, onEditingChanged: { active in
+                sliding = active
+                if active { editing = false; document.scrubJoint(to: playback.position) }
+                else { document.settleJoint() }
+            }) { Text("Joint position") }.labelsHidden()
+            HStack {
+                Button(label(motion.limits.lowerBound)) { target(motion.limits.lowerBound) }
+                Spacer()
+                Button(label(motion.limits.upperBound)) { target(motion.limits.upperBound) }
+            }.buttonStyle(.link).font(.callout.monospacedDigit())
+            let step = motion.angular ? Double.pi / 12 : 1
+            HStack {
+                Button("Decrease", systemImage: "minus") { target(playback.position - step) }
+                    .labelStyle(.iconOnly).help("Decrease by \(label(step))")
+                TextField(motion.angular ? "Angle (°)" : "Position (\(document.unit.rawValue))", text: $entry)
+                    .focused($editing).onSubmit {
+                        do {
+                            let value = try motion.angular ? Dimensions.angle(entry) : Dimensions.length(entry, unit: document.unit)
+                            guard motion.limits.contains(value) else {
+                                warning = "Enter a value between \(label(motion.limits.lowerBound)) and \(label(motion.limits.upperBound))."
+                                return
+                            }
+                            target(value)
+                        } catch { warning = error.localizedDescription }
+                    }
+                Button("Increase", systemImage: "plus") { target(playback.position + step) }
+                    .labelStyle(.iconOnly).help("Increase by \(label(step))")
+            }
+            if let warning { Text(warning).font(.caption).foregroundStyle(.orange) }
+            if motion.kind == .screw || motion.kind == .helical {
+                LabeledContent(motion.kind == .screw ? "Nut position" : "Axial offset",
+                               value: length(motion.axialPosition(playback.position))).monospacedDigit()
+            }
+            LabeledContent("Saved", value: label(motion.saved)).foregroundStyle(.secondary)
+        }.padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var review: some View {
+        if document.isWorking {
+            HStack { ProgressView().controlSize(.small); Text("Checking position…") }
+        } else if let report = document.assemblyMotionInterference {
+            if report.hasViolation {
+                Label("Overlap at this position", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                ForEach(Array(report.overlaps.prefix(5).enumerated()), id: \.offset) { _, pair in
+                    Text(document.bodyDisplayNames.label(for: pair.firstBodyID) + " · " + document.bodyDisplayNames.label(for: pair.secondBodyID))
+                        .font(.callout)
+                }
+                if report.overlaps.count > 5 { Text("\(report.overlaps.count - 5) more pairs") }
+            } else if report.isComplete {
+                Label("No overlap at this position", systemImage: "checkmark.circle").foregroundStyle(.green)
+            }
+            if !report.isComplete { Label("Some pairs could not be checked.", systemImage: "questionmark.circle") }
+        } else if document.error == nil {
+            Label(playback.playing ? "Pause to check this position." : "Release to check this position.", systemImage: "eye")
+        }
+        Text("To check the path between positions, use Assembly Motion → Check Travel.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}

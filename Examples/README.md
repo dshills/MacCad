@@ -2716,6 +2716,10 @@ To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views 
 | --- | --- |
 | ![Brass crank and red grip on the Saros gear stack](screenshots/215-saros-crank.png) | ![Crank after a 90 degree swing](screenshots/215-saros-quarter-turn.png) |
 
+[![The Saros crank swings through 90 degrees and back while the gear stack stays still](videos/saros-move-joint.gif)](screenshots/215-saros-move-joint.png)
+
+For a hands-on test in the [development build](../docs/development.md#build-and-test), choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
+
 Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swing**, change **Angle** from **0°** to **90°** and preview. The handle and all four grip parts swing about the 9 mm bore. The gear stack stays still. Expand **Suggested joints** to see how MacCad found the pivot away from the center of the pierced arm.
 
 ### 216 Alhena Gear Cluster

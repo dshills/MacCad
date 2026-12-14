@@ -371,6 +371,9 @@ struct MacCadMCP {
         suggestJointsTool, jointEdgesTool, createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
+        tool("joint_playback", "Open the interactive Move Joint preview with motionID and revision. Use sessionID and revision for show (absolute target in radians or slider mm), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Status returns the live position and endpoint check. Closing restores the model. Persist a pose separately with set_motion and apply_plan.",
+             ["action": choice(["open", "show", "cycle", "pause", "close", "status"]), "revision": integer,
+              "motionID": string, "sessionID": string, "target": number, "speed": number], requiring: ["action"]),
         tool("list_motions", "List saved hinges, sliders, helical joints and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges, helical joints or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
@@ -754,6 +757,7 @@ struct MacCadMCP {
         case "maccad_create_joint": return try previewSingleStep(.createJoint, args, in: doc)
         case "maccad_edit_joint": return try previewSingleStep(.editJoint, args, in: doc)
         case "maccad_remove_joint": return try previewSingleStep(.removeJoint, args, in: doc)
+        case "maccad_joint_playback": return try jointPlayback(args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
         case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)

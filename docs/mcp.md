@@ -2843,6 +2843,16 @@ The input turns clockwise about +Z. The response reports `fraction` 0.25 and `du
 
 For a compound shaft, put the pinions in the stage’s `followers` and use each native gear ID as the `driver` of its own branch. For a moving pivot, add a final `orbit` stage with a parallel axis and a fixed-axis driver. Supply `spinTurns` from 0 to 100000, measured relative to the fixed model per carrier turn. Zero holds orientation. One turns with the carrier. The stage’s `reverse` flag reverses spin while the pivot continues to follow its carrier.
 
+### Preview a joint interactively
+
+In the development build, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
+
+1. Call `maccad_joint_playback` with the `document`, `revision`, `motionID` and `action` set to `open`. Keep the returned `sessionID`.
+2. Send the same document and revision with the session ID and `action` set to `show`. A `target` of 1.5707963267948966 radians turns the crank 90°. Sliders use millimeters.
+3. Read `status` until `checking` is false. Check `complete`, `overlaps` and any `issue`. The live position and moving body IDs describe the preview. The model revision stays unchanged.
+4. Use `cycle` with `speed` set to 0.25, 0.5, 1 or 2. Use `pause` to check the stopped pose. During playback there is no collision report for the swept path.
+5. Record the desired position and send `close` to restore the model. To keep the change, [check travel](#check-assembly-travel) and preview that position with `maccad_set_motion`, then apply its plan.
+
 ### Check assembly travel
 
 Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge, helical joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.

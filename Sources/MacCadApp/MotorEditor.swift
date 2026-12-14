@@ -388,6 +388,10 @@ struct MotionControls: View {
                 Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
                     .buttonStyle(.borderedProminent)
                     .help("Run the saved motor in Model. Close the preview to return here.")
+            } else if document.canMoveJoint {
+                Button("Move Joint", systemImage: "hand.draw", action: document.beginMovingJoint)
+                    .buttonStyle(.borderedProminent)
+                    .help("Drag a saved joint or cycle between its travel limits")
             } else if document.part.package.manifest.explodedView != nil, document.canEditExplodedView {
                 Button("Play Explosion", systemImage: "play.fill", action: document.playSavedExplosion)
                     .buttonStyle(.borderedProminent)
@@ -421,6 +425,10 @@ private struct MotionChoices: View {
             row(hasDrive ? "Edit Motor Drive" : "Set Up Motor Drive", "gearshape.2",
                 hasDrive ? "Adjust speed, scrub the drive or check for collisions." : "Spin a body, then connect gears, belts or a sliding rack.",
                 document.canBeginMotor, document.beginMotor)
+            if document.hasMovableJoint {
+                row("Move Joint", "hand.draw", "Drag a part, turn a shaft or cycle a joint between its limits.",
+                    document.canMoveJoint, document.beginMovingJoint)
+            }
             row("Assembly Motion", "link",
                 document.canEditAssemblyMotion ? "Preview a hinge, slider or screw drive and check its travel." : "Add a second body to connect parts with a joint.",
                 document.canEditAssemblyMotion, document.beginAssemblyMotion)
@@ -552,6 +560,12 @@ struct PlaybackCameraMenu: View {
 /// offset follower (a handle or timing mark), falling back to the wheel rim.
 struct HandCrank {
     let center, axis, radius: SIMD3<Double>
+
+    init(center: SIMD3<Double>, axis: SIMD3<Double>, radius: SIMD3<Double>) {
+        self.center = center
+        self.axis = axis
+        self.radius = radius
+    }
 
     init(step: MotorDrive.Resolved.Step, bodies: [EvaluatedBody]) {
         let normal = step.stage.axis.vector
