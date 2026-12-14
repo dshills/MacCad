@@ -399,6 +399,8 @@ MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, do
 MCGStatus mcg_draft_wall_faces(const MCGShape *target, const char *neutralKey,
                                uint32_t *ordinals, size_t capacity, size_t *count);
 // A positive angle in radians tapers material inward away from the neutral face.
+MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distance, int heal,
+                         const char *seed, MCGShape **out);
 MCGStatus mcg_draft_faces(const MCGShape *target, const char *neutralKey, const char *const *wallKeys,
                          size_t count, double angle, const char *seed, MCGShape **out);
 MCGStatus mcg_cut(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);

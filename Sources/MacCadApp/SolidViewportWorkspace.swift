@@ -2916,6 +2916,7 @@ extension Feature.Parameters {
         case .loft, .hollowLoft, .loftOnBody: "square.stack.3d.up"
         case .sweep: "point.topleft.down.to.point.bottomright.curvepath"
         case .fillet, .variableFillet: "link"
+        case .localFace(let edit): edit.operation == .move ? "arrow.up.and.down.square" : "bandage"
         case .importSTEP: "square.and.arrow.down"
         }
     }

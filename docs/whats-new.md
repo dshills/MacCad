@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Supplier geometry · local preview
+
+[Chara Selector Plate](../Examples/README.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
+
 ## Enclosures · local preview
 
 [Errai Control Housing](../Examples/README.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.

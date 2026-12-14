@@ -8893,6 +8893,8 @@ final class SceneDocument: ObservableObject {
         return [0, 0, 0]
     }
 
+    @Published var localFaceEditor: LocalFaceEdit?
+    @Published var meshInspection: MeshInspection?
     @Published var engravingEditor: Engraving?
     var planarSupport: Pick? {
         guard picks.count == 1, let pick = picks.first, pick.kind == .face, authoringPart.active[pick.version.bodyId] == pick.version,
@@ -9646,6 +9648,10 @@ final class SceneDocument: ObservableObject {
 
     func editSelected() {
         guard let feature = selectedRecord, !editing else { return }
+        if let edit = selectedLocalEdit, part.blockedInput(for: feature.id) == nil {
+            localFaceEditor = edit
+            return
+        }
         finishMeasurement()
         updateComponentContext(componentOwner(ofFeature: feature.id))
         defer { reframeCommandIfOffscreen() }
@@ -9679,7 +9685,7 @@ final class SceneDocument: ObservableObject {
             return
         }
         let repairsFace: Bool = switch feature.parameters {
-        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .twoDistanceChamfer, .distanceAngleChamfer:
+        case .bodyPattern, .bodyMirror, .bodySplit, .shell, .draft, .localFace, .twoDistanceChamfer, .distanceAngleChamfer:
             blockedInput?.fields.contains(.support) == true
         case .extrude(let p) where p.extent == .toFace: blockedInput?.fields.contains(.support) == true
         case .hole:
@@ -9984,7 +9990,7 @@ final class SceneDocument: ObservableObject {
             draft.sweep.wallPlacement = p.wallPlacement
             if profile.flatMap({ part.sketches[$0] }) != nil { draft.sweep.picking = .path }
             return ready(draft)
-        case .sketch, .importSTEP: return nil
+        case .sketch, .importSTEP, .localFace: return nil
         }
     }
 

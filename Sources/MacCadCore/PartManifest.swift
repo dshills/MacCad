@@ -1718,6 +1718,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
             case .shell:
                 guard validUpdate(feature.outputs, try feature.validatedShellInputs().target) else { throw invalidRoles() }
+            case .localFace:
+                guard validUpdate(feature.outputs, try feature.validatedLocalFaceInputs().target) else { throw invalidRoles() }
             case .draft:
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:

@@ -346,6 +346,28 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions. If removal of a discarded snapshot was interrupted, the next recovery scan finishes removing that snapshot and preserves any newer saved recovery point.
 - If a folder cannot be written or space runs out during a save, choose **Save a Copy** to try another location or **Cancel** to keep working in the same window. This also applies to a first save and a failed copy. Your edits and Undo history stay open.
 
+### Rework a STEP solid
+
+Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
+
+1. Select the broad top face. Choose **Model → Move Face…** and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
+2. Select the cylindrical wall of the small center hole. The same menu item now reads **Model → Heal Hole…**. Preview the repair. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
+3. Save as a new MacCad document. Reopen it and change the **Move Face** offset to **4 mm**. The 14 mm plate keeps its healed center. [Verify the STEP export](#verify-a-step-export) before sending it out.
+
+**Move Face** supports a straight prism with two parallel end faces, perpendicular planar sides and axial cylindrical walls. The current check handles up to 64 faces and 256 edges. Pick an end perpendicular to the through-holes. A side move that crosses a bore, a step or a taper is unsupported. **Heal Hole** requires one uninterrupted cylindrical wall between flat mouths spanning the stock. Blind holes, counterbores, split cylinders and external bosses are excluded. A rejected preview leaves the design unchanged.
+
+### Inspect an STL reference
+
+With a document open, choose **File → Inspect STL Reference…** and select [Chara-open.stl](../Examples/exchange/Chara-open.stl). Set **Scale** to **1** for millimeters or **25.4** for inch coordinates. X, Y and Z are offsets in millimeters applied after scaling. Choose **Inspect**.
+
+At scale 1 the example spans **112 × 74 × 10 mm**. One missing triangle leaves three pink boundary edges. Step through them to read each length and both endpoints. The first edge measures **92.542 mm**. Choose **Show facets** to see every triangle. Orbit the mesh or switch to **Z section** at **5 mm** to trace its cut in gold.
+
+![Chara STL inspection with a missing triangle outlined in pink and its 92.542 mm diagonal selected in gold](../Examples/screenshots/223-chara-inspection.png)
+
+Inspection is temporary. Closing the panel leaves the document and the original STL unchanged. The inspector accepts single-solid ASCII and binary STL files up to 32 MB and 100,000 triangles. It matches exact vertex coordinates and counts open edges, edges shared by more than two facets and inconsistent winding. These checks do not certify a printable solid or test self-intersections.
+
+[Automate both exercises with MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate)
+
 ### Verify a STEP export
 
 Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.

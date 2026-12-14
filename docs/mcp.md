@@ -76,6 +76,21 @@ Pass the `revision` from `maccad_get_model` to export the same model you inspect
 
 If a feature or assembly relationship fails, both `maccad_export_model` and `maccad_export_print` stop before writing. Check the reported problems first. A failed drive can leave solids at their original positions. To export an unaffected part, supply its ID in `bodies`, the current `revision` and `allowPartial: true` on the write request. The receipt lists the unresolved `problems`. For separate shells, the usual inspection and warning review still apply.
 
+### Inspect an STL and rework a STEP plate
+
+Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). Supply the current document ID in each call and the current revision on every edit.
+
+1. Call `maccad_inspect_stl` with the absolute `path` to `Chara-open.stl`, `mmPerUnit: 1`, `openEdge: 1` and `sectionZMM: 5`. Expect 6,275 triangles and three open edges. The first edge measures 92.542 mm. Optional `translationMM` is an array of three numbers. The measurement is read-only.
+2. Import `Chara.step` with `maccad_import_step`. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"`, `expectedCount: 1` and the filter below. The proximity filter uses the measured center of the face.
+
+```json
+{"surface":"plane","nearPointMM":[0,0,10],"withinMM":0.001}
+```
+
+3. Pass the returned `selector` as `support` to `maccad_edit_face` with `operation: "move"`, `distance: 2` and `preview: true`. Check `volumeChangeMM3`. Repeat without preview to commit and retain the returned move `featureID`.
+4. Read topology again on the new body version. Filter for `surface: "cylinder"` near `[0,0,6]` with the same tolerance. Pass that selector to `maccad_edit_face` with `operation: "heal"` and no distance. The center bore adds 339.292 mm³ when filled.
+5. To revise the move, call `maccad_edit_face` with the saved move `featureID` and `distance: 4`, omitting `support` and `operation`. Read `maccad_get_model` for the final body after downstream edits. The edit receipt describes the solid at the edited feature.
+
 ### Choose STL mesh quality
 
 Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.

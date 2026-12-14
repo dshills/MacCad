@@ -4,7 +4,7 @@
 
 [Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Use the matching app and examples from this checkout.
+**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Use the matching app and examples from this checkout.
 
 **New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
 | Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
+| Modify a supplier plate and inspect an open mesh | [Chara Selector Plate](#223-chara-selector-plate) | [Rework a STEP solid](../docs/inspection-and-exchange.md#rework-a-step-solid) |
 | Fit a board above an engraved floor | [Errai Control Housing](#222-errai-control-housing) | [Adjust mounting bosses](../docs/solid-modeling.md#add-mounting-bosses) |
 | Develop a four-sided sheet-metal blank | [Grus Instrument Tray](#221-grus-instrument-tray) | [Change thickness and check the bend lines](../docs/solid-modeling.md#fold-an-instrument-tray) |
 | Stop a moving part before contact | [Saros Contact Stop](#220-saros-contact-stop) | [Swing the handle toward the trip pin](../docs/assembly-motion.md#stop-at-contact) |
@@ -2802,3 +2803,11 @@ Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat
 | [![Errai control housing with six ribbed posts and the MC-222 engraving on the floor](screenshots/222-errai.png)](screenshots/222-errai.png) | [![Thicker walls and ribs with the outer columns closer to the center](screenshots/222-errai-adjusted.png)](screenshots/222-errai-adjusted.png) |
 
 On a copy, recall **Mounting deck** and edit **Shell**. Change **Wall Thickness** from **2 to 3 mm** and **X pitch** from **40 to 36 mm**. Preview the fit. The outer columns move 4 mm inward, the linked floor rises 1 mm and the pilot readout shows **5 mm** remaining. Apply and check that **MC-222** is still engraved between the two rows.
+
+### 223 Chara Selector Plate
+
+[Editable plate](223%20Chara%20Selector%20Plate.maccad) · [Original STEP](exchange/Chara.step) · [STL with one missing triangle](exchange/Chara-open.stl) · [STEP edits](../docs/inspection-and-exchange.md#rework-a-step-solid) · [MCP](../docs/mcp.md#inspect-an-stl-and-rework-a-step-plate)
+
+[![Chara in turned brass with two rings of bores, a healed center and two long slots](screenshots/223-chara.png)](screenshots/223-chara.png)
+
+Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** and choose **Edit Feature**. Change **Offset** from **2 to 4 mm**. Preview and apply. The original 10 mm plate grows from 12 to 14 mm and **Heal Hole** keeps the center filled. To inspect the original mesh, open the companion STL with [**Inspect STL Reference…**](../docs/inspection-and-exchange.md#inspect-an-stl-reference) at **1 mm per unit**. The missing triangle leaves three open edges.

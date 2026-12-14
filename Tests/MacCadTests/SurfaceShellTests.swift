@@ -1,3 +1,4 @@
+import simd
 import XCTest
 import MacCadSketch
 @testable import MacCad
@@ -482,5 +483,86 @@ extension SurfaceShellTests {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, mounts: mounts))
         XCTAssertThrowsError(try ShellParameters(thickness: 2, mounts: .init(pitchX: 13)))
         XCTAssertThrowsError(try ShellParameters(thickness: 2, method: .thickenSymmetric, mounts: mounts))
+    }
+}
+
+extension SurfaceShellTests {
+    @MainActor func testLocalFaceEditsOnImportedRingPreviewReplayAndUndo() async throws {
+        let history = makeHistory()
+        let ring = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
+                                                        SketchEntity(.circle(center: .zero, radius: 10))]))
+        try await append([ring, .extrude(ring.id, distance: 12)], to: history)
+        let url = try temporaryFolder().appendingPathComponent("Ring.step")
+        try await geometry.writeSTEP(firstBody(in: history).scene.solid, to: url)
+        let input = try Data(contentsOf: url)
+        let doc = try await openSTEPDocument(at: url)
+        defer { doc.cancelOperations() }
+        let source = try doc.firstBody()
+        let top = try await source.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let move = LocalFaceEdit(id: CADID(), version: source.version, key: top, operation: .move, editing: false, distance: -2)
+        let start = doc.part.package.manifest.revision
+        var outward = move
+        outward.distance = 2
+        let longer = try await outward.run(in: doc, revision: start, preview: true)
+        XCTAssertEqual(longer.change, 600 * .pi, accuracy: 0.0001)
+        let proof = try await move.run(in: doc, revision: start, preview: true)
+        XCTAssertEqual(proof.change, -600 * .pi, accuracy: 0.0001)
+        XCTAssertEqual(doc.part.package.manifest.revision, start)
+        let moved = try await move.run(in: doc, revision: start, preview: false).body
+        let mesh = moved.scene.mesh
+        func wall(inner: Bool) throws -> String {
+            let i = try XCTUnwrap(mesh.faceKeys.indices.first { i in
+                let p = mesh.worldPoint(mesh.vertices[Int(mesh.indices[i * 3])].position)
+                return mesh.cylindricalFaceKeys.contains(mesh.faceKeys[i]) && (hypot(p.x, p.y) < 11) == inner
+            })
+            return try XCTUnwrap(mesh.faceReferences[mesh.faceKeys[i]])
+        }
+        let exterior = LocalFaceEdit(id: CADID(), version: moved.version, key: try wall(inner: false), operation: .heal,
+                                     editing: false, distance: nil)
+        let revision = doc.part.package.manifest.revision
+        do {
+            _ = try await exterior.run(in: doc, revision: revision, preview: false)
+            XCTFail("An outside cylinder is not a hole")
+        } catch { XCTAssertEqual(doc.part.package.manifest.revision, revision) }
+        let heal = LocalFaceEdit(id: CADID(), version: moved.version, key: try wall(inner: true), operation: .heal,
+                                 editing: false, distance: nil)
+        let filled = try await heal.run(in: doc, revision: revision, preview: false)
+        XCTAssertEqual(filled.change, 1000 * .pi, accuracy: 0.0001)
+        let reopened = try await openDocument(copyOf: doc.part.package)
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 4000 * .pi, accuracy: 0.0001)
+        doc.undo()
+        await doc.waitUntilIdle()
+        XCTAssertEqual(try doc.firstBody().version, moved.version)
+        XCTAssertEqual(try Data(contentsOf: url), input)
+    }
+
+    func testSTLReferenceScaleBoundaryAndSection() throws {
+        let ascii = Data("""
+        solid wedge
+        facet normal 0 0 0
+        outer loop
+        vertex 0 0 0
+        vertex 1 0 0
+        vertex 0 0 1
+        endloop
+        endfacet
+        endsolid wedge
+        """.utf8)
+        let mesh = try MeshReference(data: ascii, scale: 25.4, offset: SIMD3(1,2,3))
+        XCTAssertEqual(mesh.open.count, 3)
+        XCTAssertEqual(mesh.maximum, SIMD3(26.4,2,28.4))
+        let line = try XCTUnwrap(mesh.section(z: 15.7).first)
+        XCTAssertEqual(simd_distance(line.a, line.b), 12.7, accuracy: 1e-10)
+        XCTAssertThrowsError(try MeshReference(data: ascii, scale: 0))
+        var binary = Data("solid".utf8) + Data(repeating: 0, count: 129)
+        binary[80] = 1
+        binary[110] = 128
+        binary[111] = 63
+        binary[130] = 128
+        binary[131] = 63
+        XCTAssertEqual(try MeshReference(data: binary, scale: 25.4, offset: SIMD3(1,2,3)).points, mesh.points)
+        binary.removeLast()
+        XCTAssertThrowsError(try MeshReference(data: binary, scale: 1))
     }
 }

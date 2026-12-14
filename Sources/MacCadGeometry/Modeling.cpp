@@ -14846,6 +14846,139 @@ MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, 
     });
 }
 
+// Local edits are limited to a straight extrusion of the selected boundary
+// or a complete cylindrical void between two parallel, planar mouth faces.
+MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distance, int heal,
+                         const char *seed, MCGShape **out) {
+    if (!out || !target || !key || !seed) { return status(MCG_INVALID_INPUT, "Select a face on a solid."); }
+    *out = nullptr;
+    return guarded([&] {
+        const ShellTopology topology(target->solid);
+        const auto *selected = resolve(target, TopAbs_FACE, key);
+        const int ordinal = selected ? topology.faces.FindIndex(*selected) : 0;
+        if (!ordinal) { return status(MCG_REFERENCE_ERROR, "The selected face is missing or ambiguous.", MCG_INPUT_SUPPORT); }
+        const auto face = TopoDS::Face(topology.faces(ordinal));
+        auto adjacent = [&](const TopoDS_Shape &edge) -> TopoDS_Face {
+            const auto *pair = topology.incident.Seek(edge);
+            if (!pair || pair->Size() != 2) { return {}; }
+            return TopoDS::Face(pair->First().IsSame(face) ? pair->Last() : pair->First());
+        };
+        MCGProperties before{};
+        if (auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        TopoDS_Shape tool;
+        double expected;
+        gp_Pln plane;
+        if (heal) {
+            const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
+                "Select one straight through-hole with complete circular rims on two flat faces. Blind, stepped and split bores cannot be healed.",
+                MCG_INPUT_SUPPORT);
+            ThreadWall wall;
+            if (inspectThreadWall(face, wall).code != MCG_OK || !wall.internal) { return unsupported; }
+            const gp_Dir axis(gp_Vec(wall.centers[0], wall.centers[1]));
+            // An annular counterbore shoulder also surrounds an empty center.
+            // Require the two mouth planes to span the entire stock.
+            gp_Trsf toBore;
+            toBore.SetTransformation(gp_Ax3(wall.centers[0], axis));
+            Bnd_Box extent;
+            BRepBndLib::AddOptimal(target->solid.Moved(TopLoc_Location(toBore)), extent, false, false);
+            if (extent.IsVoid() || extent.IsOpen() || extent.CornerMin().Z() < -tolerance
+                || extent.CornerMax().Z() > wall.length + tolerance) { return unsupported; }
+            for (size_t i = 0; i < 2; ++i) {
+                const auto cap = adjacent(wall.rims[i]);
+                gp_Pln mouth;
+                if (cap.IsNull() || !supportPlane(cap, mouth)
+                    || !mouth.Axis().Direction().IsEqual(i ? axis : axis.Reversed(), 1e-8)
+                    || mapShapes(BRepTools::OuterWire(cap), TopAbs_EDGE).Contains(wall.rims[i])
+                    || BRepClass_FaceClassifier(cap, wall.centers[i], tolerance).State() != TopAbs_OUT) { return unsupported; }
+            }
+            const double r = wall.cylinder.Radius();
+            tool = BRepPrimAPI_MakeCylinder(gp_Ax2(wall.centers[0], axis), r, wall.length).Shape();
+            expected = kPi * r * r * wall.length;
+        } else {
+            if (!std::isfinite(distance) || std::abs(distance) < 0.001 || std::abs(distance) > kEnvelopeLimit) {
+                return status(MCG_INVALID_INPUT, "Enter a nonzero face offset in the modeling range.", MCG_INPUT_AMOUNT);
+            }
+            if (!supportPlane(face, plane)) { return status(MCG_UNSUPPORTED_TOPOLOGY, "Select a planar end.", MCG_INPUT_SUPPORT); }
+            const auto normal = plane.Axis().Direction();
+            const auto prism = axialPrism(target->solid, normal, 1e-9);
+            const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
+                "Move Face needs a straight prism with two parallel ends and uninterrupted sides. Drafts, steps, cross holes and blends are unsupported.",
+                MCG_INPUT_SUPPORT);
+            if (!prism) { return unsupported; }
+            const double depth = prism->depth + distance;
+            if (depth < 0.001) { return status(MCG_INVALID_INPUT, "The move would consume the solid. Reduce the inward distance.", MCG_INPUT_AMOUNT); }
+
+            // Re-sweep the opposite cap. Fusing an extension can leave a second
+            // cylindrical face at every periodic STEP seam, breaking later picks.
+            BRepPrimAPI_MakePrism sweep(prism->trailing, gp_Vec(normal) * depth, true);
+            MCGProperties after{};
+            if (!sweep.IsDone() || oneValidSolid(sweep.Shape(), after).code != MCG_OK) { return unsupported; }
+            GProp_GProps area;
+            BRepGProp::SurfaceProperties(face, area, 1e-12);
+            const double section = area.Mass();
+            if (!std::isfinite(section) || section <= 0
+                || std::abs(section * prism->depth - before.volume) > std::max(1e-7, before.volume * 1e-8)
+                || std::abs(section * depth - after.volume) > std::max(1e-7, after.volume * 1e-8)) { return unsupported; }
+
+            auto result = makeResultShape(soleSolid(sweep.Shape()), target->bodyKey);
+            const auto final = maps(result->solid);
+            const auto &faces = final[MCG_FACE];
+            const auto count = topology.faces.Extent();
+            if (faces.Extent() != count) { return unsupported; }
+            ShapeMap sources, descendants;
+            auto bind = [&](const TopoDS_Shape &from, const TopoDS_Shape &to) {
+                const int i = topology.faces.FindIndex(from), j = faces.FindIndex(to);
+                if (!i || !j || sources.Contains(from) || descendants.Contains(to)) { return false; }
+                const char *source = mcg_subshape_key(target, MCG_FACE, static_cast<uint32_t>(i));
+                if (!source) { return false; }
+                sources.Add(from);
+                descendants.Add(to);
+                const std::string name = from.IsSame(face) ? subshapeKey("history", "move-face", {seed, source}) : std::string(source);
+                result->tags.push_back({faces(j), name, static_cast<uint32_t>(j)});
+                return true;
+            };
+            if (!bind(prism->trailing, sweep.FirstShape()) || !bind(face, sweep.LastShape())) { return unsupported; }
+            for (TopExp_Explorer e(prism->trailing, TopAbs_EDGE); e.More(); e.Next()) {
+                const auto *pair = topology.incident.Seek(e.Current());
+                if (!pair || pair->Size() != 2) { return unsupported; }
+                const auto &side = pair->First().IsSame(prism->trailing) ? pair->Last() : pair->First();
+                const auto &images = sweep.Generated(e.Current());
+                if (images.Size() != 1 || !bind(side, images.First())) { return unsupported; }
+            }
+            if (sources.Extent() != count) { return unsupported; }
+            tagAnalyticIncidences(*result, final[MCG_EDGE], TopAbs_EDGE, "move-edge", 0, count, 2);
+            tagAnalyticIncidences(*result, final[MCG_VERTEX], TopAbs_VERTEX, "move-vertex", count, result->tags.size(), 2);
+            *out = result.release();
+            return status();
+        }
+
+        const auto failed = status(MCG_UNSUPPORTED_TOPOLOGY,
+            "Healing would split or merge neighboring features. Select a simpler through-hole.", MCG_INPUT_SUPPORT);
+        BRepAlgoAPI_Fuse operation;
+        if (!runBoolean(operation, target->solid, tool, true) || operation.HasWarnings()) { return failed; }
+        operation.SimplifyResult();
+        MCGProperties after{};
+        if (oneValidSolid(operation.Shape(), after).code != MCG_OK || !std::isfinite(expected)
+            || std::abs(after.volume - before.volume - expected) > std::max(1e-7, expected * 1e-7)
+            || after.volume <= before.volume) { return failed; }
+        auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
+        const auto finished = mapShapes(result->solid, TopAbs_FACE);
+        if (finished.Extent() != topology.faces.Extent() - 1) { return failed; }
+        ShapeMap retained;
+        for (const auto &original : topology.faces) {
+            if (original.IsSame(face)) { continue; }
+            const auto &images = operation.Modified(original);
+            if (images.Size() > 1) { return failed; }
+            const auto &image = images.IsEmpty() ? original : images.First();
+            if (!finished.Contains(image) || retained.Contains(image)) { return failed; }
+            retained.Add(image);
+        }
+        mapHistory(*result, operation, {target});
+        *out = result.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPlane *out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A plane output is required."); }
     *out = {};

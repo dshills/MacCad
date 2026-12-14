@@ -265,6 +265,7 @@ def check(client, scratch):
     check_body_finish_presets(client, scratch)
     check_multi_shell(client, scratch)
     check_edit_shell(client, scratch)
+    check_local_face_exchange(client, scratch)
     check_spherical_thicken(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
@@ -3732,6 +3733,57 @@ def check_body_finish_presets(client, scratch):
     doc = client.call("open_document", path=path)["id"]
     assert palette() == expected
     client.call("close_document", document=doc)
+
+
+def check_local_face_exchange(client, scratch):
+    folder = Path(__file__).resolve().parents[2] / "Examples" / "exchange"
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    ref = str(folder / "Chara-open.stl")
+    missing = client.request("tools/call", name="maccad_inspect_stl", arguments=dict(document=doc, path=ref))
+    assert missing["error"]["code"] == -32602
+    call("inspect_stl", path=ref, mmPerUnit=0, error=True)
+    report = call("inspect_stl", path=ref, mmPerUnit=2, translationMM=[1, 2, 3], sectionZMM=13, openEdge=1)
+    assert report["openEdges"] == 3 and report["maximumMM"] == [113, 76, 23]
+    assert math.isclose(report["openEdge"]["lengthMM"], 2 * math.hypot(92, 10))
+    assert report["sectionLengthMM"] > 0
+    call("inspect_stl", path=ref, mmPerUnit=1, openEdge=4, error=True)
+    supplier = folder / "Chara.step"
+    original = supplier.read_bytes()
+    stock = call("import_step", revision=0, path=str(supplier))["bodies"][0]
+    body = stock["id"]
+
+    def face(surface, z):
+        return call("get_topology", body=body, kind="face", space="authored", expectedCount=1,
+                    filter=dict(surface=surface, nearPointMM=[0, 0, z], withinMM=.001))["items"][0]["selector"]
+
+    def edit(**options):
+        revision = call("get_model")["document"]["revision"]
+        return call("edit_face", revision=revision, **options)
+
+    move = dict(operation="move", support=face("plane", 10), distance=2)
+    before = call("get_model")["manifest"]
+    edit(**dict(move, distance=-11), error=True)
+    preview = edit(**move, preview=True)
+    assert math.isclose(preview["volumeMM3"], stock["volumeMM3"] * 1.2)
+    assert call("get_model")["manifest"] == before
+    moved = edit(**move)
+    edit(**move, error=True)  # the supplied face version is now stale
+    filled = edit(operation="heal", support=face("cylinder", 6))
+    assert math.isclose(filled["volumeChangeMM3"], math.pi * 9 * 12)
+    path = str(scratch / "Chara rework.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    edit(featureID=moved["featureID"], distance=4)
+    updated = call("get_model")["document"]["bodies"][0]
+    assert updated["id"] == body and math.isclose(updated["volumeMM3"], filled["volumeMM3"] * 14 / 12)
+    assert supplier.read_bytes() == original
+    call("save_document")
+    call("close_document")
 
 
 def check_edit_shell(client, scratch):

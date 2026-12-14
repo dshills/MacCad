@@ -2435,6 +2435,16 @@ public final class GeometryService: Sendable {
     }
 
     /// A positive angle in radians tapers material inward away from the neutral face.
+    func localFace(_ solid: Solid, key: String, parameters: LocalFaceParameters, id: CADID) async throws -> Solid {
+        try await runWithCString(key) { reference in
+            try id.description.withCString { seed in
+                try self.makeSolid {
+                    mcg_local_face(solid.pointer, reference, parameters.distance ?? 0, parameters.operation == .heal ? 1 : 0, seed, $0)
+                }
+            }
+        }
+    }
+
     func draft(_ solid: Solid, neutral: String, walls: [String], angle: Double, id: CADID) async throws -> Solid {
         try await runWithCString(neutral) { key in
             try Self.withCStrings(walls) { keys in

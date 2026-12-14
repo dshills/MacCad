@@ -764,7 +764,7 @@ extension Feature.Parameters {
             return fields + p.constraints.flatMap { constraint in
                 SketchDimensionField.fields(of: constraint).map { (.sketchDimension($0), constraint.kind == .angle ? .angle : .length) }
             }
-        case .loft, .boolean, .importSTEP, .pointPattern: return []
+        case .loft, .boolean, .importSTEP, .pointPattern, .localFace: return []
         }
     }
 
@@ -1104,7 +1104,7 @@ extension Feature.Parameters {
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
                 sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
                 preset: p.preset, multipleTargets: p.multipleTargets, sketchDirection: p.sketchDirection).preservingLegacyPlacement(from: p))
-        case .loft, .boolean, .importSTEP, .pointPattern: return self
+        case .loft, .boolean, .importSTEP, .pointPattern, .localFace: return self
         }
     }
 }

@@ -1060,6 +1060,20 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return canonical
     }
 
+    @objc private func inspectSTL() {
+        guard let window = current?.window, let document = current?.sceneDocument else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "stl") ?? .data]
+        panel.prompt = "Inspect Reference"
+        panel.beginSheetModal(for: window) { [weak document] result in
+            guard result == .OK, let url = panel.url else { return }
+            document?.meshInspection = MeshInspection(url: url)
+        }
+    }
+    @objc private func editLocalFace() {
+        guard let document = current?.sceneDocument else { return }
+        document.localFaceEditor = document.localFaceSelection
+    }
     @objc private func openSTEP() { chooseSTEP(addingTo: nil) }
     @objc private func importSTEP() { if let document = current?.sceneDocument { chooseSTEP(addingTo: document) } }
     @objc private func insertReusablePart() { current?.chooseReusablePart() }
@@ -1328,6 +1342,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
+        case #selector(editLocalFace):
+            let edit = doc?.localFaceSelection
+            menuItem.title = edit.map { $0.operation == .move ? "Move Face…" : "Heal Hole…" } ?? "Move Face or Heal Hole…"
+            return doc?.canStartFeature == true && edit != nil
+        case #selector(inspectSTL): return doc?.editing == false && current?.window?.attachedSheet == nil
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
         case #selector(insertReusablePart):
             return current?.window?.attachedSheet == nil && doc?.canInsertReusablePart == true
@@ -1481,6 +1500,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Part Library…", #selector(showPartLibrary), ""), ("Save to Part Library…", #selector(saveBodyToLibrary), ""),
                   ("Save Component to Part Library…", #selector(saveComponentToLibrary), ""),
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
+                  ("Inspect STL Reference…", #selector(inspectSTL), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
                   ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
@@ -1509,7 +1529,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Dependency Inspector…", #selector(showDependencyInspector), ""),
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
-                  ("New Sketch", #selector(newSketch), ""), ("Engrave Text…", #selector(engraveText), ""), nil], to: modeling)
+                  ("New Sketch", #selector(newSketch), ""), ("Engrave Text…", #selector(engraveText), ""),
+                  ("Move Face or Heal Hole…", #selector(editLocalFace), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
             if kind == .hole { add("Hole from Sketch Plane…", #selector(sketchPlaneHole), to: modeling) }

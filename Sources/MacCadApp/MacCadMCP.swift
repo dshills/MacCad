@@ -357,7 +357,7 @@ struct MacCadMCP {
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "adaptiveDetail": boolean, "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
-        studioTool, shotTool, shotJobTool, engravingTool,
+        studioTool, shotTool, shotJobTool, engravingTool, localFaceTool, meshTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
               "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
@@ -701,6 +701,8 @@ struct MacCadMCP {
                 result["section"] = sectionSummary(section)
             } else { result["section"] = NSNull() }
             return result
+        case "maccad_inspect_stl": return try await inspectSTL(args)
+        case "maccad_edit_face": return try await editFace(args, in: doc)
         case "maccad_engrave": return try await engrave(args, in: doc)
         case "maccad_studio_batch_job": return try studioBatchJob(args, in: doc)
         case "maccad_studio_batch": return try await studioBatch(args, in: window)
@@ -774,7 +776,7 @@ struct MacCadMCP {
         try supportFace(args, in: part, authored: authored, shellMethod: nil)
     }
 
-    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, shellMethod: ShellParameters.Method?,
+    func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, shellMethod: ShellParameters.Method?,
                              stock: EvaluatedBody? = nil) throws -> ResolvedFace {
         let body: EvaluatedBody
         if let stock {

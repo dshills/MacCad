@@ -1377,6 +1377,28 @@ extension ShellParameters {
 }
 
 
+public struct LocalFaceParameters: Codable, Equatable, Sendable {
+    public enum Operation: String, Codable, Sendable { case move, heal }
+    public let operation: Operation
+    public let distance: Double?
+    public init(operation: Operation, distance: Double? = nil) throws {
+        switch operation {
+        case .move:
+            guard let distance, (0.001...100_000).contains(abs(distance)) else {
+                throw ModelInputError("Enter a signed move of 0.001 to 100,000 mm.", fields: .amount)
+            }
+        case .heal:
+            guard distance == nil else { throw ModelInputError("Heal Hole takes no distance.", fields: .amount) }
+        }
+        self.operation = operation
+        self.distance = distance
+    }
+    public init(from decoder: Decoder) throws {
+        let input = try decoder.wireContainer(requiring: ["operation", "distance"])
+        try self.init(operation: input.get("operation"), distance: input.getPresent("distance"))
+    }
+}
+
 public struct DraftParameters: Codable, Equatable, Sendable {
     public static let angleMagnitude = 1e-6...(Double.pi / 6)
     /// Signed draft angle in radians. Positive angles taper in toward the end opposite the neutral face.
@@ -2872,6 +2894,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
+        case localFace(LocalFaceParameters)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
         case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
@@ -2911,6 +2934,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
+            case .localFace(let p): p.operation == .move ? "Move Face" : "Heal Hole"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .pathPattern: "Path Pattern"
             case .pointPattern: "Sketch Point Pattern"
@@ -3323,6 +3347,14 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (target, openings)
     }
 
+    public func validatedLocalFaceInputs() throws -> (target: BodyVersion, key: String) {
+        guard inputs.count == 2, case .target(let version) = inputs[0], case .face(let owner, let key) = inputs[1],
+              owner == version, key.isProvenanceKey else {
+            throw GeometryFailure(.invalidInput, "Select a persistent face on the target solid.", fields: .support)
+        }
+        return (version, key)
+    }
+
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {
         guard case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body for Draft Faces.", fields: .target)
@@ -3427,6 +3459,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
         case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
         case "shell": parameters = .shell(try object.get("parameters"))
+        case "localFace": parameters = .localFace(try object.get("parameters"))
         case "draft": parameters = .draft(try object.get("parameters"))
         case "transform": parameters = .transform(try object.get("parameters"))
         case "bodyScale": parameters = .bodyScale(try object.get("parameters"))
@@ -3525,6 +3558,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .leadScrew(let p): try encodePayload("leadScrew", p)
         case .matchingNut(let p): try encodePayload("matchingNut", p)
         case .shell(let p): try encodePayload("shell", p)
+        case .localFace(let p): try encodePayload("localFace", p)
         case .draft(let p): try encodePayload("draft", p)
         case .transform(let p): try encodePayload("transform", p)
         case .bodyScale(let p): try encodePayload("bodyScale", p)

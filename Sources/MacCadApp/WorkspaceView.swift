@@ -356,7 +356,7 @@ struct FeatureReferences {
         let names = BodyDisplayNames(part.package.manifest.bodies), bodyIDs = Set(part.package.manifest.bodies.map(\.id))
         let edgeInputs = feature.inputs.indices.filter { Role(feature.inputs[$0], for: feature.parameters) == .edge }
         let showsFaceOrdinals = switch feature.parameters {
-        case .draft, .twoDistanceChamfer, .distanceAngleChamfer, .hole, .thread: true
+        case .draft, .localFace, .twoDistanceChamfer, .distanceAngleChamfer, .hole, .thread: true
         default: feature.isMidplaneSketch || feature.isAngledSketch
         }
         inputs = feature.inputs.enumerated().compactMap { index, input in
@@ -657,6 +657,8 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
+        .sheet(item: $document.meshInspection) { MeshReferencePanel(request: $0) }
+        .sheet(item: $document.localFaceEditor) { LocalFaceEditor(document: document, item: $0) }
         .sheet(item: $document.engravingEditor) { item in EngravingSheet(document: document, item: item) }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $bodyGroupMoveRequest, onDismiss: previewBodyGroupMove) { request in
@@ -1914,8 +1916,10 @@ struct WorkspaceView: View {
             }
             if case .importSTEP = feature.parameters {} else {
                 let blocked = part.states[feature.id]?.title == "Blocked"
-                Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
-                    .buttonStyle(.borderedProminent).disabled(document.editing)
+                if blocked || document.selectedLocalEdit?.operation != .heal {
+                    Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
+                        .buttonStyle(.borderedProminent).disabled(document.editing)
+                }
                 if document.selectedEngraving != nil {
                     Button("Edit Engraving…", systemImage: "character.cursor.ibeam") { document.beginEngraving(edit: true) }
                         .disabled(!document.canStartFeature)
@@ -2595,6 +2599,8 @@ struct WorkspaceView: View {
             }
             return values
         case .boolean(let op, let keep): return [.init("Operation", .text(op.title)), .init("Keep Tools", .text(keep ? "On" : "Off"))]
+        case .localFace(let p):
+            return p.distance.map { [.init("Face offset", .length($0))] } ?? [.init("Repair", .text("Through-hole"))]
         case .importSTEP: return []
         }
     }

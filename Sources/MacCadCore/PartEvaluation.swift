@@ -5,7 +5,7 @@ import simd
 
 public enum ModelDiagnostics {
     public enum Command: String {
-        case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
+        case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, localFace, draft
         case transform, bodyScale, bodyPattern, pathPattern, pointPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, spurGear, gearRack, helicalCoil, sheetMetal
         case repeatFeature, stepImport, open, save
     }
@@ -1628,6 +1628,12 @@ public struct PartEvaluator: Sendable {
                                                floor: parameters.effectiveFloorThickness, id: feature.id, geometry: geometry)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
+        case .localFace(let parameters):
+            let input = try feature.validatedLocalFaceInputs(), target = try result.target(input.target)
+            let solid = try await resolvingReference(from: input.target.featureId, role: .support) {
+                try await geometry.localFace(target, key: input.key, parameters: parameters, id: feature.id)
+            }
+            try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .draft(let parameters):
             let input = try feature.validatedDraftInputs(), target = try result.target(input.target)
             let solid = try await resolvingReference(from: input.target.featureId, role: .support) {
@@ -2681,7 +2687,7 @@ extension Feature {
         case .pointPattern(let p) where p.result == .joinSource: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
-        case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .boolean, .bodyScale,
+        case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .localFace, .boolean, .bodyScale,
              .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return []
         }
@@ -2694,6 +2700,7 @@ extension Feature {
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
         case .repeatFeature: .repeatFeature
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
+        case .localFace: .localFace
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
         case .sheetMetal: .sheetMetal
