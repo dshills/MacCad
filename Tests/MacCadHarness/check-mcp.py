@@ -184,6 +184,7 @@ def check(client, scratch):
     client.call("shop_drawing", document=reopened["id"], body=body_id, action="export", path=str(pdf_path))
     assert pdf_path.read_bytes().startswith(b"%PDF-")
     check_saved_view(client, reopened, model_path)
+    check_studio_review(client, scratch)
     check_studio_zebra(client, scratch)
     check_studio_draft_analysis(client, scratch)
     check_stl_quality(client, scratch)
@@ -8971,6 +8972,38 @@ def studio_hd_png(call, output):
     data = output.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
     return data
+
+
+def check_studio_review(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "217 Capella Bearing Carrier.maccad"
+    model = client.call("open_document", path=str(shutil.copytree(source, scratch / source.name)))
+
+    def call(tool, **args):
+        return client.call(tool, document=model["id"], **args)
+
+    views = call("saved_view", action="list")["views"]
+    shot = next(view for view in views if view["name"] == "Capella • North light")
+    call("saved_view", action="recall", viewID=shot["id"])
+    state = call("studio", action="status")
+    assert state["settings"]["matchEnvironment"] and state["environmentGain"] > 1
+    mark = state["decal"]
+    assert mark["widthMM"] == 18 and mark["offsetY"] == -22 and "pixels" not in mark
+    for fmt in ("glb", "usdz"):
+        target = scratch / f"Capella.{fmt}"
+        args = dict(format=fmt, path=str(target), revision=model["revision"])
+        assert call("export_model", **args)["bodies"] == 9
+        call("export_model", error=True, **args)
+    data = (scratch / "Capella.glb").read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    root = json.loads(data[20:20+length])
+    image = root["bufferViews"][root["images"][0]["bufferView"]]
+    start = 28 + length + image["byteOffset"]
+    with ZipFile(scratch / "Capella.usdz") as archive:
+        assert archive.read("Decal.png") == data[start:start+image["byteLength"]]
+    assert call("studio", action="status") == state
+    assert call("studio", action="show", decal=dict(angle=180, offsetY=22))["decal"]["angle"] == 180
+    assert not call("studio", action="show", removeDecal=True)["decal"]
+    call("close_document")
 
 
 def check_studio_zebra(client, scratch):

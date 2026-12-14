@@ -329,7 +329,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let rgb = body.rgba.flatMap { values in
                 values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
             }
-            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.viewportMotion[body.id])
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset, motion: document.viewportMotion[body.id], id: body.id)
         }
         var camera = document.camera
         if let body {
@@ -680,6 +680,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                                 checkingInterference: checkingInterference,
                                                 changedBodies: changed,
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets,
+                                                sources: parts.map { ($0.id, $0.scene.mesh) },
                                                 interactionColors: interactionColors)
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil
                 try updateSketchPaths(for: document)

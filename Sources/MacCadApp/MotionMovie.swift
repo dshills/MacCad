@@ -74,7 +74,8 @@ struct MotionMovie {
         try viewport.setMeshes(bodies.map(\.scene.mesh), colors: colors, light: light)
         let presets = document.viewportAppearancePresets
         viewport.bodyAppearance = .init(increasedContrast: false, light: light, showsTangentEdges: document.viewportShowsTangentEdges,
-            presets: Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, presets[$0.element.id] ?? .default) }))
+            presets: Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, presets[$0.element.id] ?? .default) }),
+            sources: bodies.map { ($0.id, $0.scene.mesh) })
         renderer = viewport
     }
 

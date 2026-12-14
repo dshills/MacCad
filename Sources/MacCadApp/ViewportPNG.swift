@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MacCadCore
+import MacCadSketch
 import MacCadPersistence
 import Metal
 import UniformTypeIdentifiers
@@ -122,8 +123,10 @@ enum ViewportPNG {
         let preset: BodyAppearancePreset
         let offset: SIMD3<Double>
         let motion: MotorDrive.Motion?
+        let id: CADID?
 
-        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default, offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil) {
+        init(mesh: DisplayMesh, color: SIMD3<Float>? = nil, preset: BodyAppearancePreset = .default, offset: SIMD3<Double> = .zero, motion: MotorDrive.Motion? = nil, id: CADID? = nil) {
+            self.id = id
             self.motion = motion
             self.mesh = mesh; self.color = color; self.preset = preset; self.offset = offset
         }
@@ -196,7 +199,8 @@ enum ViewportPNG {
         if snapshot.section != nil { try renderer.setSection(snapshot.sectionGeometry) }
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })
         renderer.bodyAppearance = .init(increasedContrast: snapshot.increasedContrast, light: snapshot.light,
-                                        showsTangentEdges: snapshot.showsTangentEdges, presets: presets)
+                                        showsTangentEdges: snapshot.showsTangentEdges, presets: presets,
+                                        sources: snapshot.bodies.map { ($0.id, $0.mesh) })
         let background = StudioSettings.clearColor(snapshot.studio, light: snapshot.light, increasedContrast: snapshot.increasedContrast,
                                                    forPNG: true)
         let image = try await renderer.captureViewport(width: dimensions.width, height: dimensions.height,

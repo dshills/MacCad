@@ -185,6 +185,25 @@ final class ViewportRenderer {
     private struct SurfaceStyle {
         let tint: SIMD4<Float>
         let response: SIMD4<Float>
+        var decalU = SIMD4<Float>.zero
+        var decalV = SIMD4<Float>.zero
+    }
+
+    private var decalCache: (UUID, StudioDecal, StudioDecalPlacement, MTLTexture)?
+
+    private func decalSurface(_ decal: StudioDecal, mesh: DisplayMesh) -> (StudioDecalPlacement, MTLTexture)? {
+        if let cache = decalCache, cache.0 == mesh.bufferID, cache.1 == decal { return (cache.2, cache.3) }
+        guard let placement = StudioDecalPlacement(decal, mesh: mesh) else { return nil }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+            width: decal.width, height: decal.height, mipmapped: false)
+        descriptor.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+        decal.pixels.withUnsafeBytes { bytes in
+            texture.replace(region: MTLRegionMake2D(0, 0, decal.width, decal.height), mipmapLevel: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: decal.width * 4)
+        }
+        decalCache = (mesh.bufferID, decal, placement, texture)
+        return (placement, texture)
     }
 
     struct InteractionColors {
@@ -203,6 +222,7 @@ final class ViewportRenderer {
         var light = false
         var showsTangentEdges = false
         var presets: [Int: BodyAppearancePreset] = [:]
+        var sources: [(CADID?, DisplayMesh)] = []
         var interactionColors: InteractionColors?
     }
 
@@ -1763,7 +1783,7 @@ final class ViewportRenderer {
             Self.setVertexRotation(rotation, on: encoder)
             currentRotation = rotation
         }
-        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, mesh: CachedMesh? = nil) {
+        func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil, mesh: CachedMesh? = nil, decal: StudioDecalPlacement? = nil) {
             let turnedAxis = mesh?.turnedAxis ?? 2
             var response = finish?.response ?? .zero
             if response.w == 4 && turnedAxis != 2 { response.w = turnedAxis == 0 ? 6 : 7 }
@@ -1776,6 +1796,7 @@ final class ViewportRenderer {
                 if turnedAxis != 2 { response.w = turnedAxis == 0 ? 10 : 11 }
             }
             var surface = SurfaceStyle(tint: tint, response: response)
+            if let decal { surface.decalU = decal.u; surface.decalV = decal.v }
             encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
         }
         func sectionPlane(_ e: SIMD4<Float>) { var e = e; encoder.setFragmentBytes(&e, length: MemoryLayout<SIMD4<Float>>.stride, index: 1) }
@@ -1858,16 +1879,25 @@ final class ViewportRenderer {
                     else { SIMD4(base, -1) }
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
-                func triangles(_ range: Range<Int>, color surfaceTint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
+                var mark: StudioDecalPlacement?
+                if let decal = studio?.decal, style.sources.indices.contains(index), style.sources[index].0 == decal.body,
+                   let (placement, texture) = decalSurface(decal, mesh: style.sources[index].1) {
+                    mark = placement
+                    encoder.setFragmentTexture(texture, index: 2)
+                }
+                func triangles(_ range: Range<Int>, color surfaceTint: SIMD4<Float>, finish: SurfaceFinish? = nil,
+                               decal: StudioDecalPlacement? = nil) {
                     guard !range.isEmpty else { return }
-                    color(surfaceTint, finish: finish, mesh: mesh)
+                    color(surfaceTint, finish: finish, mesh: mesh, decal: decal)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.count, indexType: .uint32,
                                                   indexBuffer: mesh.indices, indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
                 }
                 var start = 0
-                for selected in studio == nil ? selectedFaces[index] ?? [] : [] {
+                let ranges = studio == nil ? selectedFaces[index] ?? [] : mark.flatMap { mesh.faces[$0.face] } ?? []
+                for selected in ranges {
                     triangles(start..<selected.lowerBound, color: tint, finish: finish)
-                    triangles(selected, color: SIMD4(selectionTint, -1))
+                    if let mark { triangles(selected, color: tint, finish: finish, decal: mark) }
+                    else { triangles(selected, color: SIMD4(selectionTint, -1)) }
                     start = selected.upperBound
                 }
                 triangles(start..<mesh.indexCount, color: tint, finish: finish)

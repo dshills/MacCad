@@ -128,7 +128,7 @@ struct MacCadMCP {
         let settings: Object = [
             "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
             "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
-            "environmentIntensity": range(0...300), "environmentRotation": range(-180...180),
+            "matchEnvironment": boolean, "environmentIntensity": range(0...300), "environmentRotation": range(-180...180),
             "focalLengthMM": range(SavedCameraView.Studio.lensRange), "aperture": range(SavedCameraView.Studio.apertureRange),
             "focusOffsetMM": range(SavedCameraView.Studio.focusRange), "depthOfField": boolean, "explodedPercent": range(0...100),
             "finish": choice(StudioSettings.Finish.allCases.map(\.rawValue)),
@@ -156,9 +156,13 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm and angle in degrees. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96), "environmentPath": string,
+                     "removeDecal": boolean,
+                     "decal": modelingObject(["body": string, "reference": string, "path": string,
+                         "widthMM": range(0.01...100000), "offsetX": number, "offsetY": number,
+                         "angle": range(-360...360)], requiring: []),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
                      "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
     }()
@@ -330,8 +334,8 @@ struct MacCadMCP {
         tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Use sourceComponent for one complete component, bodies for an active solid group, or body for one solid. Omit selection to copy the full model.",
              ["revision": integer, "path": string, "sourceComponent": string, "body": string, "bodies": strings, "preview": boolean],
              requiring: ["revision", "path"]),
-        tool("export_model", "Export visible or specified active bodies to STEP or STL. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
-             ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean,
+        tool("export_model", "Export visible or specified active bodies to STEP, STL, GLB or USDZ. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
+             ["format": choice(["step", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
               "revision": integer, "allowPartial": boolean,
               "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
         tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
@@ -2204,8 +2208,8 @@ struct MacCadMCP {
         if args.values["revision"] != nil { try requireRevision(args, in: doc) }
         guard !doc.editing, !doc.saving else { throw MCPFailure("Finish the current operation before exporting.") }
         let format: String = try args.required("format")
-        let suffixes = format == "step" ? ["step", "stp"] : ["stl"]
-        guard format == "step" || format == "stl" else { throw MCPFailure("Choose step or stl.") }
+        let suffixes = format == "step" ? ["step", "stp"] : [format]
+        guard ["step", "stl", "glb", "usdz"].contains(format) else { throw MCPFailure("Choose step, stl, glb or usdz.") }
         let quality: STLQuality?
         if format == "stl" {
             quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
@@ -2222,10 +2226,13 @@ struct MacCadMCP {
             throw MCPFailure("Choose one or more distinct active bodies to export.")
         }
         try checkExportProblems(scope.problems, args)
+        let review = try ["glb", "usdz"].contains(format)
+            ? ReviewExport(doc, bodies: ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies) : nil
         let geometry = doc.geometry
         try await withModelExportTicket(in: window) { ticket in
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
+                if let review { try review.write(to: staged, format: format) }
+                else if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
                 else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
             }
         }
@@ -2539,6 +2546,35 @@ struct MacCadMCP {
             let orientation = try args.choice("orientation", as: Camera.Orientation.self)
             let angles = try orbitAngles(args)
             var settings = preset?.settings ?? doc.studioSettings
+            settings.decal = doc.studioSettings.decal
+            settings.environmentMap = doc.studioSettings.environmentMap
+            settings.matchEnvironment = doc.studioSettings.matchEnvironment
+            if try args.optional("removeDecal") ?? false {
+                guard args.values["decal"] == nil else { throw MCPFailure("Choose either decal or removeDecal.") }
+                settings.decal = nil
+            }
+            if args.values["decal"] != nil {
+                let input = try Arguments(values: args.object("decal"))
+                if input.values["path"] != nil {
+                    settings.decal = try StudioDecal.load(input.path(extensions: ["png"]), body: input.required("body"),
+                        reference: input.required("reference"), widthMM: input.required("widthMM"))
+                } else if input.values["body"] != nil || input.values["reference"] != nil {
+                    throw MCPFailure("Supply a PNG path and widthMM to place the decal on a different face.")
+                }
+                guard var mark = settings.decal,
+                      let body = doc.visibleGeometry.first(where: { $0.id == mark.body }) else {
+                    throw MCPFailure("Supply a PNG path, visible body, planar reference and widthMM.")
+                }
+                mark.widthMM = try input.optional("widthMM") ?? mark.widthMM
+                mark.angle = try input.optional("angle") ?? mark.angle
+                mark.offsetX = try input.optional("offsetX") ?? mark.offsetX
+                mark.offsetY = try input.optional("offsetY") ?? mark.offsetY
+                try mark.validate()
+                guard StudioDecalPlacement(mark, mesh: body.scene.mesh) != nil else {
+                    throw MCPFailure("Select a persistent planar face on the visible body.")
+                }
+                settings.decal = mark
+            }
             if let path: String = try args.optional("environmentPath") {
                 let url = try Arguments(values: ["path": path]).path(extensions: ["hdr"])
                 try settings.importEnvironment(url)
@@ -2546,6 +2582,7 @@ struct MacCadMCP {
             if args.values["settings"] != nil {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
                 var overrides = try args.object("settings")
+                guard overrides["decal"] == nil else { throw MCPFailure("Specify decal outside settings.") }
                 guard overrides["environmentMap"] == nil else { throw MCPFailure("Choose an HDR panorama with environmentPath.") }
                 let draft = overrides["draftAnalysis"] as? Bool == true
                 let zebra = overrides["zebraStripes"] as? Bool == true
@@ -2592,8 +2629,11 @@ struct MacCadMCP {
         let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
         var values = try json(settings.snapshot()) as? Object ?? [:]
         values.removeValue(forKey: "environmentMap")
+        var mark = values.removeValue(forKey: "decal") as? Object
+        mark?.removeValue(forKey: "pixels")
         return ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": values,
                 "hasImportedEnvironment": settings.environmentMap != nil,
+                "decal": mark ?? [:], "environmentGain": settings.matchEnvironment && settings.environment == .imported ? settings.exposureGain : 1,
                 "rayTracingSupported": StudioSettings.rayTracingSupported,
                 "cameraAngles": orbitSummary(doc.camera),
                 "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,

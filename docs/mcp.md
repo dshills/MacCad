@@ -2592,6 +2592,40 @@ To run a cancellable batch, add `background: true` to the request. Pass the retu
 
 Recall **Nocturne** and call `maccad_export_animation` with mode `motor`, 24 fps, 6 seconds and an absolute MP4 path to [recreate the study](../Examples/videos/218-aurelia.mp4). Save the edited document with `maccad_save_document` and reopen it to check the text and track values.
 
+### Share a branded assembly
+
+Use a copy of [Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) in the local build. Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
+
+Move the artwork to the other side with `maccad_studio`.
+
+~~~json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "decal": { "offsetY": 22, "angle": 180 }
+}
+~~~
+
+To place new artwork, use `maccad_get_topology` on **Carrier** with `kind: "face"`, `filter: {"surface":"plane","nearPointMM":[0,0,10],"withinMM":0.02}` and `expectedCount: 1`. Use the returned face reference and the body ID in this `maccad_studio` request. Omit `environmentPath` to keep the recalled panorama.
+
+~~~json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "environmentPath": "/absolute/path/studio.hdr",
+  "settings": { "matchEnvironment": true, "environmentIntensity": 46 },
+  "decal": {
+    "body": "<carrier ID>", "reference": "<face reference>",
+    "path": "/absolute/path/brand.png", "widthMM": 18,
+    "offsetX": 0, "offsetY": -22, "angle": 0
+  }
+}
+~~~
+
+Offsets are millimeters and angles are degrees. Send `removeDecal: true` to clear the image or recall the original shot to restore it. Save a variation with `maccad_saved_view` action `save`, a name and the current revision. Save the document to keep it between sessions.
+
+While Studio is active, call `maccad_export_model` with `format: "glb"` and an absolute `.glb` path. Repeat with `format: "usdz"` and a `.usdz` path. Each receipt should report nine bodies on Capella. Specify `bodies` to restrict the export, `revision` to guard against stale edits and `overwrite: true` only when replacing an existing file. See [what review viewers reproduce](inspection-and-exchange.md#share-a-3d-review).
+
 ### Render a native Studio image
 
 Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.

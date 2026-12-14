@@ -9,6 +9,75 @@ import XCTest
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testDecalStaysOnOneFaceAndMetersTheSameAfterReopening() async throws {
+        let history = makeHistory()
+        let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: 12)), to: history)
+        let (body, _) = try await addBody(.extrude(.init(distance: 9)), inputs: [.profile(sketch.id)], to: history)
+        let scene = body.scene, id = body.id
+        let mesh = scene.mesh
+        let top = try XCTUnwrap(mesh.faceKeys.enumerated().first {
+            mesh.vertices[Int(mesh.indices[3 * $0.offset])].normal.z > 0.99
+        }?.element)
+        let key = try XCTUnwrap(mesh.faceReferences[top])
+        var pixels = Data(count: 6 * 6 * 4)
+        for y in 1...4 {
+            for x in 1...4 {
+                pixels[(y * 6 + x) * 4] = 255
+                pixels[(y * 6 + x) * 4 + 3] = 255
+            }
+        }
+        var studio = StudioSettings()
+        studio.decal = try StudioDecal(body: id, reference: key, width: 6, height: 6, pixels: pixels, widthMM: 8)
+        studio.matchEnvironment = true
+        studio.environment = .imported
+        let light = [Float16](repeating: 4, count: 128 * 64 * 4)
+        studio.environmentMap = light.withUnsafeBytes { Data($0) }
+        let data = try JSONEncoder().encode(studio.snapshot())
+        let reopened = try StudioSettings(saved: JSONDecoder().decode(SavedCameraView.Studio.self, from: data))
+        XCTAssertEqual(reopened, studio)
+        XCTAssertEqual(reopened.exposureGain, 0.25, accuracy: 1e-6)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        func render(_ settings: StudioSettings, body: CADID) async throws -> Raster {
+            let shot = ViewportPNG.Snapshot(bodies: [.init(mesh: mesh, preset: .plastic, id: body)], camera: camera,
+                                            viewportSize: CGSize(width: 240, height: 180), studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+        }
+        let marked = try await render(reopened, body: id)
+        let other = try await render(reopened, body: CADID())
+        XCTAssertGreaterThan(marked.center.x, other.center.x)
+        studio.decal?.offsetX = 9
+        let shifted = try await render(studio, body: id)
+        XCTAssertEqual(shifted.center, other.center)
+        XCTAssertNotEqual(shifted.bytes, other.bytes)
+        let document = try await saveAndOpenDocument(history)
+        document.toggleStudio()
+        document.studioSettings = reopened
+        let export = try ReviewExport(document, bodies: document.exportScope().visibleBodies)
+        let folder = try temporaryFolder()
+        let glb = folder.appendingPathComponent("Shot.glb")
+        try export.write(to: glb, format: "glb")
+        let file = try Data(contentsOf: glb)
+        XCTAssertEqual(String(decoding: file.prefix(4), as: UTF8.self), "glTF")
+        let count = file.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 12, as: UInt32.self)) }
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: file[20..<(20+count)]) as? [String: Any])
+        let accessors = try XCTUnwrap(root["accessors"] as? [[String: Any]])
+        let bounds = try XCTUnwrap(accessors.first?["max"] as? [Double])
+        XCTAssertEqual(bounds[0], 0.012, accuracy: 0.0001)
+        XCTAssertEqual(bounds[1], 0.009, accuracy: 0.0001)
+        XCTAssertEqual((root["images"] as? [Any])?.count, 1)
+        let usdz = folder.appendingPathComponent("Shot.usdz")
+        try export.write(to: usdz, format: "usdz")
+        let archive = try Data(contentsOf: usdz)
+        for signature in [Data("#usda 1.0".utf8), Data([137,80,78,71,13,10,26,10])] {
+            let start = try XCTUnwrap(archive.range(of: signature)?.lowerBound)
+            XCTAssertEqual(start % 64, 0)
+        }
+        studio.decal?.widthMM = 0
+        XCTAssertThrowsError(try studio.snapshot())
+    }
+
     @MainActor func testMotorRotationKeepsStudioShadowsOcclusionAndTracingInSync() async throws {
         let scene = try await box()
         let renderer = try ViewportRenderer()

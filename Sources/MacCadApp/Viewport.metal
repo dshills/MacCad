@@ -22,6 +22,7 @@ struct Varying {
 struct SurfaceStyle {
     float4 tint;
     float4 response;
+    float4 decalU, decalV;
 };
 
 struct StudioLighting {
@@ -349,7 +350,7 @@ static float3 relief(float3 p, float3 n, float height) {
 
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
-                            float4 visibility, float4 reflectedScene, texture2d<half> probe, float3 indirect = float3(0)) {
+                            float4 visibility, float4 reflectedScene, texture2d<half> probe, texture2d<half> logo, float3 indirect = float3(0)) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -432,6 +433,13 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         color *= mix(1.0, 0.71 + 0.32 * smoothstep(0.0, 0.19, crest), side);
         normal = relief(v.color.rgb, normal, side * 0.38 * min(0.40, crest));
     }
+    if (any(style.decalU.xyz != 0) && !is_null_texture(logo)) {
+        const float4 local = float4(v.color.rgb, 1);
+        const float2 uv = float2(dot(local, style.decalU), dot(local, style.decalV));
+        constexpr sampler inkSampler(filter::linear, address::clamp_to_edge);
+        const float4 ink = float4(logo.sample(inkSampler, uv));
+        color = ink.rgb + color * (1 - ink.a);
+    }
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
@@ -490,8 +498,8 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
                                  constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
-                                 constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]]) {
-    return viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe);
+                                 constant StudioLighting &lighting [[buffer(3)]], texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
+    return viewportColor(v, style, section, eye, lighting, float4(1), float4(0), probe, logo);
 }
 
 // One expanded triangle list for the acceleration structure and barycentric hit shading.
@@ -565,7 +573,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                                     raytracing::primitive_acceleration_structure scene [[buffer(4)]],
                                     const device StudioTraceVertex *vertices [[buffer(5)]],
                                     const device SurfaceStyle *materials [[buffer(6)]],
-                                    constant float4 &relativeOrigin [[buffer(7)]], texture2d<half> probe [[texture(1)]]) {
+                                    constant float4 &relativeOrigin [[buffer(7)]], texture2d<half> probe [[texture(1)]], texture2d<half> logo [[texture(2)]]) {
     if (dot(section, float4(v.cameraRelative, 1)) < 0) { discard_fragment(); }
     const float3 n = normalize(v.normal);
     const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
@@ -688,7 +696,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         bounce.rgb /= max(bounce.a, 1.0);
         bounce.a /= max(valid, 1.0);
     }
-    return viewportColor(v, style, section, eye, lighting, visibility, bounce, probe, indirect);
+    return viewportColor(v, style, section, eye, lighting, visibility, bounce, probe, logo, indirect);
 }
 
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {

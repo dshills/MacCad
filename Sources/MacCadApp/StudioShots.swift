@@ -57,7 +57,7 @@ struct StudioShots: Sendable {
                     ViewportPNG.Body(mesh: body.scene.mesh,
                         color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
                         preset: presets[body.id] ?? .default,
-                        offset: (offsets[body.id] ?? .zero) * (settings.explodedPercent / 100))
+                        offset: (offsets[body.id] ?? .zero) * (settings.explodedPercent / 100), id: body.id)
                 }
                 frames.append(.init(bodies: meshes, camera: Camera(savedPose: view.pose),
                                     viewportSize: CGSize(width: 1920, height: 1080),

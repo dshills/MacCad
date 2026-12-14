@@ -70,7 +70,7 @@ final class StoredZIPWriter {
         return normalized.isEmpty ? "unnamed" : String(normalized.prefix(48))
     }
 
-    func append(path: String, data: Data) throws {
+    func append(path: String, data: Data, align64: Bool = false) throws {
         guard let handle else { throw Failure.closed }
         do {
             try Task.checkCancellation()
@@ -78,7 +78,10 @@ final class StoredZIPWriter {
             let nameBytes = UInt64(name.count), size = UInt64(data.count)
             guard entries.count < Self.maximumEntries, size <= Self.zip32Limit else { throw Failure.archiveLimit }
 
-            let nextOffset = writtenBytes + Self.localHeaderSize + nameBytes + size
+            let payload = writtenBytes + Self.localHeaderSize + nameBytes
+            var padding: UInt64 = align64 ? (64 - payload % 64) % 64 : 0
+            if padding > 0 && padding < 4 { padding += 64 }
+            let nextOffset = payload + padding + size
             let nextDirectorySize = directoryBytes + Self.directoryHeaderSize + nameBytes
             // Reserve the complete central directory and end record on every append.
             guard nextOffset + nextDirectorySize + Self.endSize <= maximumBytes else { throw Failure.archiveLimit }
@@ -86,7 +89,7 @@ final class StoredZIPWriter {
 
             let entry = Entry(name: name, checksum: try Self.checksum(data), size: UInt32(size), offset: UInt32(writtenBytes))
             try Task.checkCancellation()
-            try handle.write(contentsOf: Self.localHeader(for: entry))
+            try handle.write(contentsOf: Self.localHeader(for: entry, padding: Int(padding)))
             var start = data.startIndex
             while start < data.endIndex {
                 try Task.checkCancellation()
@@ -202,11 +205,16 @@ final class StoredZIPWriter {
         }
     }
 
-    private static func localHeader(for entry: Entry) -> Data {
+    private static func localHeader(for entry: Entry, padding: Int) -> Data {
         var header = Data(capacity: Int(localHeaderSize) + entry.name.count)
         header.appendLittleEndian(UInt32(0x04034b50))
-        appendEntryFields(for: entry, to: &header)
+        appendEntryFields(for: entry, to: &header, padding: padding)
         header.append(entry.name)
+        if padding > 0 {
+            header.appendLittleEndian(UInt16(0x1986))
+            header.appendLittleEndian(UInt16(padding - 4))
+            header.append(Data(count: padding - 4))
+        }
         return header
     }
 
@@ -224,7 +232,7 @@ final class StoredZIPWriter {
         return header
     }
 
-    private static func appendEntryFields(for entry: Entry, to header: inout Data) {
+    private static func appendEntryFields(for entry: Entry, to header: inout Data, padding: Int = 0) {
         header.appendLittleEndian(version)
         header.appendLittleEndian(utf8Flag)
         header.appendLittleEndian(UInt16(0)) // Stored, with no compression.
@@ -234,7 +242,7 @@ final class StoredZIPWriter {
         header.appendLittleEndian(entry.size)
         header.appendLittleEndian(entry.size)
         header.appendLittleEndian(UInt16(entry.name.count))
-        header.appendLittleEndian(UInt16(0)) // No extra fields.
+        header.appendLittleEndian(UInt16(padding))
     }
 
     private func endRecord() -> Data {
@@ -274,5 +282,15 @@ public enum StudioArchive {
             }
             try writer.finish()
         }
+    }
+}
+
+/// USDZ requires an uncompressed root layer first and aligned file contents.
+public enum USDZArchive {
+    public static func write(to url: URL, layer: Data, texture: Data?) throws {
+        let writer = try StoredZIPWriter(url: url, maximumBytes: 512 * 1024 * 1024)
+        try writer.append(path: "Assembly.usda", data: layer, align64: true)
+        if let texture { try writer.append(path: "Decal.png", data: texture, align64: true) }
+        try writer.finish()
     }
 }

@@ -17,6 +17,8 @@ struct StudioPanel: View {
         settings.draftAngle = document.studioSettings.draftAngle
         settings.explodedPercent = document.studioSettings.explodedPercent
         settings.environmentMap = document.studioSettings.environmentMap
+        settings.decal = document.studioSettings.decal
+        settings.matchEnvironment = document.studioSettings.matchEnvironment
         return settings
     }
 
@@ -89,6 +91,7 @@ struct StudioPanel: View {
                 }
                 if !inspecting {
                     environmentControls
+                    decalControls
                     lightingControls
                     lensControls
                 }
@@ -158,11 +161,66 @@ struct StudioPanel: View {
             }
             if let panoramaError { Text(panoramaError).font(.caption).foregroundStyle(.secondary) }
             if document.studioSettings.environment != .off {
+                if document.studioSettings.environment == .imported {
+                    Toggle("Match panorama brightness", isOn: $document.studioSettings.matchEnvironment)
+                    if document.studioSettings.matchEnvironment {
+                        Text(String(format: "Dome correction  %+.2f EV", log2(document.studioSettings.exposureGain)))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
                 slider("Dome brightness", value: $document.studioSettings.environmentIntensity, in: 0...300,
                        step: 1, suffix: "%", fractionalDigits: 0)
                 slider("Dome rotation", value: $document.studioSettings.environmentRotation, in: -180...180,
                        step: 1, suffix: "°", fractionalDigits: 0)
             }
+        }
+    }
+
+    @State private var decalError: String?
+
+    private var decalControls: some View {
+        DisclosureGroup("Face Decal") {
+            if let pick = document.planarSupport {
+                Button("Place PNG…", systemImage: "photo.badge.plus") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.png]
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do {
+                        document.studioSettings.decal = try StudioDecal.load(url, body: pick.version.bodyId,
+                            reference: pick.key, widthMM: document.studioSettings.decal?.widthMM ?? 20)
+                        decalError = nil
+                    } catch { decalError = error.localizedDescription }
+                }
+            } else {
+                Text("Select one flat face in Model, then return here to place a PNG.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let decalError { Text(decalError).font(.caption).foregroundStyle(.secondary) }
+            if let mark = Binding($document.studioSettings.decal) {
+                if let body = document.visibleGeometry.first(where: { $0.id == mark.wrappedValue.body }),
+                   body.scene.mesh.hasPersistentPlanarFace(for: body.scene.mesh.preferredFaceReference(mark.wrappedValue.reference)) {
+                    Text(mark.wrappedValue.reference).lineLimit(1).truncationMode(.middle).font(.caption)
+                } else {
+                    Label("Decal face unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+                decalField("Width", mark.widthMM, range: 0.01...100000)
+                decalField("Horizontal", mark.offsetX)
+                decalField("Vertical", mark.offsetY)
+                slider("Rotation", value: mark.angle, in: -360...360, step: 1, suffix: "°", fractionalDigits: 0)
+                Button("Remove Decal", systemImage: "trash") { document.studioSettings.decal = nil }
+            }
+        }
+    }
+
+    private func decalField(_ title: String, _ value: Binding<Double>,
+                            range: ClosedRange<Double> = -100000...100000) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(title, value: Binding(get: { value.wrappedValue }, set: {
+                if range.contains($0) { value.wrappedValue = $0 }
+            }), format: .number).labelsHidden().multilineTextAlignment(.trailing).frame(width: 82)
+            Text("mm").foregroundStyle(.secondary)
         }
     }
 

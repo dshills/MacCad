@@ -11,6 +11,39 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let environmentIntensity, environmentRotation: Double
         /// Little-endian linear RGBA16F, embedded so a saved view needs no access to the source file.
         public let environmentMap: Data?
+        public let matchEnvironment: Bool
+        public let decal: Decal?
+
+        /// Premultiplied sRGB with a transparent texel around the artwork.
+        public struct Decal: Codable, Equatable, Sendable {
+            public let body: CADID
+            public let reference: String
+            public let width, height: Int
+            public let pixels: Data
+            public var widthMM, offsetX, offsetY, angle: Double
+
+            public init(body: CADID, reference: String, width: Int, height: Int, pixels: Data,
+                        widthMM: Double, offsetX: Double = 0, offsetY: Double = 0, angle: Double = 0) throws {
+                self.body = body
+                self.reference = reference
+                self.width = width
+                self.height = height
+                self.pixels = pixels
+                self.widthMM = widthMM
+                self.offsetX = offsetX
+                self.offsetY = offsetY
+                self.angle = angle
+                try validate()
+            }
+
+            public func validate() throws {
+                guard reference.isProvenanceKey, (3...512).contains(width), (3...512).contains(height),
+                      pixels.count == width * height * 4, (0.01...100000).contains(widthMM),
+                      abs(offsetX) <= 100000, abs(offsetY) <= 100000, abs(angle) <= 360 else {
+                    throw SketchError.invalid("Check the decal image, planar face, size, offsets and angle.")
+                }
+            }
+        }
         public let focalLengthMM, aperture, focusOffsetMM, explodedPercent: Double
         public let depthOfField: Bool
         public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm, gallery }
@@ -90,7 +123,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     zebraStripes: Bool = false, zebraAngle: Double = 0, zebraCount: Int = 16,
                     draftAnalysis: Bool = false, draftDirection: PullDirection = .positiveZ, draftAngle: Double = 3,
                     environment: Environment = .off, environmentIntensity: Double = 100, environmentRotation: Double = 0,
-                    environmentMap: Data? = nil, focalLengthMM: Double = 37, depthOfField: Bool = false,
+                    environmentMap: Data? = nil, matchEnvironment: Bool = false, decal: Decal? = nil,
+                    focalLengthMM: Double = 37, depthOfField: Bool = false,
                     aperture: Double = 4, focusOffsetMM: Double = 0, explodedPercent: Double = 0) throws {
             guard Self.lensRange.contains(focalLengthMM), Self.apertureRange.contains(aperture),
                   Self.focusRange.contains(focusOffsetMM), (0...100).contains(explodedPercent),
@@ -109,6 +143,9 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.environmentIntensity = environmentIntensity
             self.environmentRotation = environmentRotation
             self.environmentMap = environmentMap
+            self.matchEnvironment = matchEnvironment
+            try decal?.validate()
+            self.decal = decal
             self.focalLengthMM = focalLengthMM
             self.depthOfField = depthOfField
             self.aperture = aperture
@@ -181,7 +218,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                 "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle",
                 "zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle",
-                "environment", "environmentIntensity", "environmentRotation", "environmentMap",
+                "environment", "environmentIntensity", "environmentRotation", "environmentMap", "matchEnvironment", "decal",
                 "focalLengthMM", "depthOfField", "aperture", "focusOffsetMM", "explodedPercent"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
@@ -218,6 +255,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           environmentIntensity: object.getPresent("environmentIntensity") ?? 100,
                           environmentRotation: object.getPresent("environmentRotation") ?? 0,
                           environmentMap: object.getPresent("environmentMap"),
+                          matchEnvironment: object.getPresent("matchEnvironment") ?? false,
+                          decal: object.getPresent("decal"),
                           focalLengthMM: object.getPresent("focalLengthMM") ?? 37,
                           depthOfField: object.getPresent("depthOfField") ?? false,
                           aperture: object.getPresent("aperture") ?? 4,

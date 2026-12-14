@@ -1236,6 +1236,30 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func editAssemblyMotion() { current?.sceneDocument.beginAssemblyMotion() }
     @objc private func toggleExplodedView() { current?.sceneDocument.toggleSavedExplodedView() }
     @objc private func makeInstanceIndependent() { current?.sceneDocument.beginMakeInstanceIndependent() }
+    @objc private func exportGLB() { exportReview("glb") }
+    @objc private func exportUSDZ() { exportReview("usdz") }
+
+    private func exportReview(_ format: String) {
+        guard let target = current, let window = target.window, window.attachedSheet == nil else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: format) ?? .data]
+        panel.nameFieldStringValue = "\((window.title as NSString).deletingPathExtension).\(format)"
+        panel.message = "Export visible assembled solids with body finishes and the active Studio decal."
+        let revision = target.sceneDocument.part.package.manifest.revision
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    _ = try await MacCadMCP(application: self).export(.init(values: [
+                        "format": format, "path": url.path, "revision": revision, "overwrite": true
+                    ]), from: target)
+                } catch {
+                    _ = await NSAlert(error: error).beginSheetModal(for: window)
+                }
+            }
+        }
+    }
+
     private func chooseExport(_ format: SceneDocument.ExchangeFormat) {
         if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(format) }
     }
@@ -1386,7 +1410,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menuItem.title = label
             return NSApp.target(forAction: textAction, to: nil, from: menuItem) != nil
         case #selector(cancelCommand), #selector(fit): return current != nil
-        case #selector(exportCurrent), #selector(exportSTL):
+        case #selector(exportCurrent), #selector(exportSTL), #selector(exportGLB), #selector(exportUSDZ):
             return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
         case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil
         case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
@@ -1502,6 +1526,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Inspect STL Reference…", #selector(inspectSTL), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
+                  ("Export GLB…", #selector(exportGLB), ""), ("Export USDZ…", #selector(exportUSDZ), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
                   ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
                   ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),

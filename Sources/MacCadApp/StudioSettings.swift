@@ -40,7 +40,37 @@ struct StudioSettings: Equatable, Sendable {
     var environment = Environment.off
     var environmentIntensity = 100.0
     var environmentRotation = 0.0
-    var environmentMap: Data?
+    private var probe: Data?
+    var environmentMap: Data? {
+        get { probe }
+        set {
+            if probe != newValue { exposureGain = Self.meter(newValue) }
+            probe = newValue
+        }
+    }
+    var matchEnvironment = false
+    var decal: SavedCameraView.Studio.Decal?
+    private(set) var exposureGain = 1.0
+
+    // Weight each equirectangular row by the solid angle it covers.
+    static func meter(_ data: Data?) -> Double {
+        let w = SavedCameraView.Studio.environmentWidth, h = SavedCameraView.Studio.environmentHeight
+        guard let data, data.count == w * h * 8 else { return 1 }
+        return data.withUnsafeBytes { bytes in
+            let values = bytes.bindMemory(to: Float16.self)
+            var total = 0.0, area = 0.0
+            for row in 0..<h {
+                let weight = sin(.pi * (Double(row) + 0.5) / Double(h))
+                area += weight * Double(w)
+                for column in 0..<w {
+                    let i = (row * w + column) * 4
+                    let y = 0.2126 * Double(values[i]) + 0.7152 * Double(values[i+1]) + 0.0722 * Double(values[i+2])
+                    total += weight * y
+                }
+            }
+            return total > 0 ? min(1024, max(1.0 / 1024, area / total)) : 1
+        }
+    }
     var focalLengthMM = 37.0
     var depthOfField = false
     var aperture = 4.0
@@ -98,6 +128,8 @@ struct StudioSettings: Equatable, Sendable {
         environmentRotation = saved.environmentRotation
         environmentIntensity = saved.environmentIntensity
         environmentMap = saved.environmentMap
+        matchEnvironment = saved.matchEnvironment
+        decal = saved.decal
         focalLengthMM = saved.focalLengthMM
         depthOfField = saved.depthOfField
         aperture = saved.aperture
@@ -148,6 +180,7 @@ struct StudioSettings: Equatable, Sendable {
                   draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle,
                   environment: environment, environmentIntensity: environmentIntensity,
                   environmentRotation: environmentRotation, environmentMap: environmentMap,
+                  matchEnvironment: matchEnvironment, decal: decal,
                   focalLengthMM: focalLengthMM, depthOfField: depthOfField, aperture: aperture,
                   focusOffsetMM: focusOffsetMM, explodedPercent: explodedPercent)
     }
@@ -377,7 +410,7 @@ struct StudioSettings: Equatable, Sendable {
         case .fine: 48
         }
         let angle = Float(environmentRotation * .pi / 180)
-        let dome = SIMD4(cos(angle), sin(angle), Float(environmentIntensity / 100),
+        let dome = SIMD4(cos(angle), sin(angle), Float(environmentIntensity / 100 * (environment == .imported && matchEnvironment ? exposureGain : 1)),
                          Float(Environment.allCases.firstIndex(of: environment) ?? 0))
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),

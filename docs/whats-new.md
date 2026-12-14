@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Studio and 3D review · local preview
+
+[Capella in north light](../Examples/README.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.
+
 ## Supplier geometry · local preview
 
 [Chara Selector Plate](../Examples/README.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).

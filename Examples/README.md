@@ -2758,6 +2758,10 @@ Choose [**Auxiliary · 6**](../docs/shop-drawings.md#show-an-inclined-face-at-tr
 
 Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).
 
+[![Capella in north light with a gold and white decal on the cobalt carrier, a matte nylon collar and turned steel spindle](screenshots/217-capella-north-light.png)](screenshots/217-capella-north-light.png)
+
+In the local build, recall **Capella • North light**. Open **Face Decal**, change **Vertical** from **−22 to 22 mm** and set **Rotation** to **180°**. The lettering moves to the far side and faces the opposite edge. Recall the view to restore it. [Try your own logo](../docs/inspection-and-exchange.md#put-a-decal-on-capella) or inspect the [Quick Look USDZ](exchange/Capella.usdz) and [web GLB](exchange/Capella.glb).
+
 ### 218 Aurelia Chronograph
 
 [Editable chronograph](218%20Aurelia%20Chronograph.maccad) · [Six-second movie](videos/218-aurelia.mp4) · [Studio comparison](screenshots/218-aurelia-comparison.png) · [MCP walkthrough](../docs/mcp.md#automate-the-aurelia-chronograph)

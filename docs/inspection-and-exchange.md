@@ -202,6 +202,23 @@ Open [Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.macca
 
 Choose **Saved Views** to save the lighting, lens, focus and exploded percentage. **Export Studio PNG** uses the same settings.
 
+### Put a decal on Capella
+
+In the local build, open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.maccad) and choose **Saved Views → Capella • North light**. Look at the broad highlight on the cobalt clearcoat, the rings on the turned steel spindle and the soft reflection on the textured nylon collar. They share one light setup.
+
+[![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.png)](../Examples/README.md#217-capella-bearing-carrier)
+
+1. Open **HDR Environment**. With an imported panorama, **Match panorama brightness** balances the dome using its mean linear brightness, weighted by the sky area each pixel covers. Switch it off to compare the original intensity. The correction applies before **Dome brightness** and leaves the camera exposure and other lamps alone. Different skies can still produce very different highlights.
+2. Open **Face Decal**. Set **Vertical** to **22 mm** and **Rotation** to **180°** to move the 18 mm logo to the opposite side. Recall the saved view to discard those changes.
+3. To place your own artwork, return to **Model**, select just the broad blue top face and switch to **Studio → Face Decal → Place PNG…**. Choose a transparent PNG up to 4096 × 4096 and 10 MB. Set **Width** to **18 mm**, **Horizontal** to **0**, **Vertical** to **−22 mm** and **Rotation** to **0°**. A new decal starts at the face’s area center, which can fall inside the bore. Offsets move the center along the face before rotation. Holes and edges clip the image.
+4. Choose **Saved Views → Save Current View…** for a variation or **Update from Current View** on the existing shot, then save the document. Each Studio view holds one planar decal, scaled to fit 510 × 510 pixels, and its own lighting. Both travel with the document. **Remove Decal** clears the current shot. If the face disappears during modeling, select a new face and place the artwork again.
+
+### Share a 3D review
+
+Keep the saved Studio shot active to include its decal. Choose **File → Export USDZ…** for [Quick Look](../Examples/exchange/Capella.usdz) or **File → Export GLB…** for a [glTF 2.0 web viewer](../Examples/exchange/Capella.glb). In Finder, select the USDZ and press Space. Orbit toward the top face and check the lettering between the brass flange and the bolt circle. The carrier is 84 mm across.
+
+Both files contain the visible assembled display meshes in meters, with Y up. They preserve the committed assembly pose and body colors. Temporary motion, exploded offsets, section cuts and Studio lighting stay in MacCad. The marked face uses an embedded color texture. Other finishes use base color, metallic response, roughness and approximate opacity. Turning marks, grain, knurling and the extra layer of clearcoat depend on MacCad’s renderer. Use **Export Studio PNG** for those details and **STEP** for exact solids.
+
 ### Inspect zebra stripes
 
 Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in MacCad 0.6.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
