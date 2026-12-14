@@ -245,6 +245,9 @@ struct SolidViewportWorkspace: View {
                         VStack(alignment: .trailing, spacing: 8) {
                             SolidViewportToolRows(spacing: 8) {
                                 savedViewsButton
+                                if !document.editing && !inspectingSketchGeometry && !bodies.isEmpty && comparison == nil && activeSection == nil {
+                                    MotionControls(document: document)
+                                }
                                 if let split = comparison {
                                     HStack(spacing: 8) {
                                         dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,

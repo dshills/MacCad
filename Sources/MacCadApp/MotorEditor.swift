@@ -5,7 +5,7 @@ import simd
 
 extension SceneDocument {
     var canBeginMotor: Bool {
-        canStartFeature && !showsStudio && !saving && !isExporting && !commandSearch && featureInsertion == nil
+        canStartFeature && !saving && !isExporting && !commandSearch && featureInsertion == nil
             && !part.assembledBodies.isEmpty && viewportSection == nil && blueprintSplit == nil
     }
 
@@ -13,6 +13,21 @@ extension SceneDocument {
         guard canBeginMotor else { return }
         finishMeasurement()
         motorEditorID = UUID()
+    }
+
+    // The motor editor temporarily suspends Studio just like other drafts.
+    // Keep the saved lighting and framing intact when the preview closes.
+    func playSavedDrive() {
+        guard canBeginMotor, let drive = part.package.manifest.motorDrive else { return }
+        beginMotor()
+        do { playMotor(try drive.resolve(in: part)) }
+        catch { report(error) }
+    }
+
+    func playSavedExplosion() {
+        guard canEditExplodedView, !isExporting, part.package.manifest.explodedView != nil else { return }
+        beginExplodedView()
+        playExplosion()
     }
 
     func pauseMotor() {
@@ -94,24 +109,47 @@ struct MotorEditor: View {
     var body: some View {
         let motion = try? resolved.get()
         VStack(alignment: .leading, spacing: 10) {
-            Label("Motor Drive", systemImage: "gearshape.2").font(.headline)
             HStack {
-                field("RPM", $draft.rpm)
-                field("Turns", $draft.turns)
+                Label("Motor Drive", systemImage: "gearshape.2").font(.headline)
+                Spacer()
+                if let motion {
+                    Text("\(motion.duration.formatted(.number.precision(.fractionLength(0...2)))) s")
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
             }
-            HStack {
-                Button {
-                    guard let motion else { return }
-                    if document.motorPlaying { document.pauseMotor() } else { document.playMotor(motion) }
-                } label: { Image(systemName: document.motorPlaying ? "pause.fill" : "play.fill") }
-                .accessibilityLabel(document.motorPlaying ? "Pause motor" : "Play motor")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Button {
+                        guard let motion else { return }
+                        if document.motorPlaying { document.pauseMotor() } else { document.playMotor(motion) }
+                    } label: {
+                        Label(document.motorPlaying ? "Pause" : document.motorFraction == 1 ? "Replay" : "Play",
+                              systemImage: document.motorPlaying ? "pause.fill" : "play.fill")
+                            .frame(minWidth: 60)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.regular)
+                    Button("Rewind", systemImage: "backward.end.fill") {
+                        guard let motion else { return }
+                        document.pauseMotor()
+                        document.positionMotor(motion, at: 0)
+                    }.disabled(document.motorFraction == 0 && !document.motorPlaying)
+                    Spacer()
+                    Text(document.motorFraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                }
                 Slider(value: Binding(get: { document.motorFraction }, set: { fraction in
                     guard let motion else { return }
                     document.pauseMotor()
                     document.positionMotor(motion, at: fraction)
                 }), in: 0...1).accessibilityLabel("Motor position")
-                Text(document.motorFraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-            }.disabled(motion == nil || scan != nil)
+                Text("Drag to inspect a position. Close returns the parts to the start.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(motion == nil || scan != nil)
+            .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            HStack {
+                field("RPM", $draft.rpm).help("Speed in revolutions per minute. Use a negative number to run backwards.")
+                field("Turns", $draft.turns).help("Total revolutions of the motor.")
+            }
             HStack {
                 Picker("Stage", selection: $selected) {
                     ForEach(draft.stages.indices, id: \.self) { i in
@@ -130,6 +168,10 @@ struct MotorEditor: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
+                    Text(selected == 0
+                         ? "Choose the body that turns first and its axis. Use + to connect another moving part."
+                         : "Choose a driven body, the wheel that moves it and how they connect.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
                     if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
                     if let motion {
@@ -155,6 +197,17 @@ struct MotorEditor: View {
                     if let message { Text(message).font(.callout) }
                     if let error = document.error { Text(error).foregroundStyle(.red) }
                 }
+            }
+            if draft == document.part.package.manifest.motorDrive {
+                Button("Export Animation…", systemImage: "film") {
+                    document.closeMotor()
+                    document.chooseMovie()
+                }
+                .disabled(scan != nil || motion == nil || document.isExporting)
+                .help("Close the preview and export the saved drive as a movie")
+            } else {
+                Text("Save Drive to keep these settings and enable movie export.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Button("Close", action: document.closeMotor).keyboardShortcut(.cancelAction)
@@ -270,5 +323,88 @@ struct MotorEditor: View {
                 message = "No overlap at the \(count) sampled positions."
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
+    }
+}
+
+/// The same entry point sits beside Saved Views in Model and above Studio's lighting controls.
+struct MotionControls: View {
+    @ObservedObject var document: SceneDocument
+    @State private var showing = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if document.part.package.manifest.motorDrive != nil, document.canBeginMotor {
+                Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
+                    .buttonStyle(.borderedProminent)
+                    .help("Run the saved motor in Model. Close the preview to return here.")
+            } else if document.part.package.manifest.explodedView != nil, document.canEditExplodedView {
+                Button("Play Explosion", systemImage: "play.fill", action: document.playSavedExplosion)
+                    .buttonStyle(.borderedProminent)
+                    .help("Watch the saved groups move apart")
+            }
+            Button("Motion", systemImage: "play.circle") { showing.toggle() }
+                .help("Animate parts, connect joints or export a movie")
+                .popover(isPresented: $showing) {
+                    MotionChoices(document: document) { showing = false }
+                }
+        }
+        .disabled(document.isExporting || document.saving)
+        .fixedSize()
+    }
+}
+
+private struct MotionChoices: View {
+    @ObservedObject var document: SceneDocument
+    let dismiss: () -> Void
+
+    var body: some View {
+        let manifest = document.part.package.manifest
+        let hasDrive = manifest.motorDrive != nil
+        let hasLayout = manifest.explodedView != nil
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Motion").font(.headline).padding(.horizontal, 8).padding(.vertical, 5)
+            if document.viewportSection != nil || document.blueprintSplit != nil {
+                Text("Close Section and Blueprint to play a motor or export a movie.")
+                    .font(.callout).foregroundStyle(.secondary).padding(8)
+            }
+            row(hasDrive ? "Edit Motor Drive" : "Set Up Motor Drive", "gearshape.2",
+                hasDrive ? "Adjust speed, scrub the drive or check for collisions." : "Spin a body, then connect gears, belts or a sliding rack.",
+                document.canBeginMotor, document.beginMotor)
+            row("Assembly Motion", "link",
+                document.canEditAssemblyMotion ? "Preview a hinge, slider or screw drive and check its travel." : "Add a second body to connect parts with a joint.",
+                document.canEditAssemblyMotion, document.beginAssemblyMotion)
+            if hasLayout {
+                row("Play Exploded View", "play.square.stack", "Watch the saved groups move apart.",
+                    document.canEditExplodedView, document.playSavedExplosion)
+            }
+            row(hasLayout ? "Edit Exploded Layout" : "Set Up Exploded View", "square.3.layers.3d",
+                "Group parts and choose how far each group moves.", document.canEditExplodedView, document.beginExplodedView)
+            Divider().padding(.vertical, 3)
+            row("Export Animation…", "film", "Save a turntable, saved drive or exploded layout as a 1080p MP4.",
+                document.canExportMovie) {
+                // Let the popover dismiss before entering the modal save panel.
+                Task { @MainActor in document.chooseMovie() }
+            }
+        }
+        .padding(10).frame(width: 304)
+    }
+
+    private func row(_ title: String, _ icon: String, _ detail: String, _ enabled: Bool,
+                     _ action: @escaping () -> Void) -> some View {
+        Button {
+            dismiss()
+            action()
+        } label: {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(width: 24)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.medium))
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .multilineTextAlignment(.leading).padding(8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
     }
 }

@@ -2,9 +2,9 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-[Download the 0.6.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 0.7.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**New in 0.6.0** · [Explore 34 new models](../docs/whats-new.md) starting with [Menkent Twin Pinion](#165-menkent-twin-pinion). Try a [herringbone planetary drive](#195-dabih-planetary-drive), a [guided loft](#193-sabik-venturi) or a [watch dial in two finishes](#168-kitalpha-regulator).
+**New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
 
 ## Find an example by task
 
@@ -1841,7 +1841,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 ### 144 Mintaka Opposed Racks
 
-In the development build, open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy and drag to the end. The pinion turns 45° and the racks move **18.85 mm** each in opposite directions.
+Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy and drag to the end. The pinion turns 45° and the racks move **18.85 mm** each in opposite directions.
 
 [Editable rack drive](144%20Mintaka%20Opposed%20Racks.maccad) · [Build a gear rack](../docs/solid-modeling.md#build-a-gear-rack) · [MCP](../docs/mcp.md#create-and-edit-a-gear-rack)
 
@@ -2216,7 +2216,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 ### 174 Algedi Belt Drive
 
-In the development build, open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2 and change **Open belt** to **Crossed belt**. The small pulley changes from +37.78 to −37.78 RPM. The belt sketch stays put. If you change either radius below, update the corresponding pitch diameter in the drive.
+Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2 and change **Open belt** to **Crossed belt**. The small pulley changes from +37.78 to −37.78 RPM. The belt sketch stays put. If you change either radius below, update the corresponding pitch diameter in the drive.
 
 [Editable drive](174%20Algedi%20Belt%20Drive.maccad) · [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) · [MCP](../docs/mcp.md#sketch-a-belt-path)
 
@@ -2522,19 +2522,19 @@ Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Save
 | --- | --- |
 | [![Six bronze bushes and six socket inserts around the spindle bore](screenshots/199-riverton-register.png)](screenshots/199-riverton-register.png) | [![The same assembly with the finned housing closed](screenshots/199-riverton-closed.png)](screenshots/199-riverton-closed.png) |
 
-1. Open a copy from the current checkout. Riverton was added after the 0.6.0 archive. Recall **Spindle nose** for the opening shot.
+1. Open a copy of Riverton. Recall **Spindle nose** for the opening shot.
 2. In **Model → Parameters…**, change `coverage` from **242°** to **360°**. Choose **Preview** and **Apply** to close the jacket and bearing cups together. Return to **242°** to see inside again.
 3. Recall **Register**. Change `mount_pcd` from **114 mm** to **120 mm**. Each bronze bush and its counterbore move outward by 3 mm. The six dark sockets stay put. Change `bar_bore` from **36 mm** to **37 mm** to widen the through-bore.
 4. Return to Model and choose **View → Exploded View…**. The saved layout lifts the housing above the bearings and drops the shaft below them. All 228 solids belong to 17 groups.
-5. In the current build, choose **Drawing…** to see the complete spindle on one A3 sheet. Compare the [Engineering PDF](drawings/riverton-engineering.pdf) with the [Presentation PDF](drawings/riverton-presentation.pdf) or [export your own](../docs/shop-drawings.md#export-an-exploded-assembly-drawing).
+5. Choose **Drawing…** to see the complete spindle on one A3 sheet. Compare the [Engineering PDF](drawings/riverton-engineering.pdf) with the [Presentation PDF](drawings/riverton-presentation.pdf) or [export your own](../docs/shop-drawings.md#export-an-exploded-assembly-drawing).
 
-In the development build, press **Command-K** and choose **Product Configurations**. Compare **Cutaway** with **Enclosed** to switch between the two without entering an angle. Both configurations keep all 228 solids.
+Press **Command-K** and choose **Product Configurations**. Compare **Cutaway** with **Enclosed** to switch between the two without entering an angle. Both configurations keep all 228 solids.
 
 Riverton is a study model. Its clearances and bearing arrangement are illustrative.
 
 ## Project Monarch
 
-Use the [current development build](../docs/development.md#build-and-test) for these ten models. Duplicate a package before editing it. You can also start fresh from **File → New from Template** for the three shaft examples and the change gears.
+Use MacCad 0.7.0 or later for these ten models. Duplicate a package before editing it. You can also start fresh from **File → New from Template** for the three shaft examples and the change gears.
 
 ### 200 Monarch Pin Bed
 
@@ -2634,7 +2634,7 @@ To reuse these parts, [import the eight-part library](../docs/solid-modeling.md#
 
 [![Monarch with the change gears exposed on the headstock](screenshots/209-monarch-open-drive.png)](screenshots/209-monarch-open-drive.png)
 
-Recall **Power feed** for the whole machine or **Gear quadrant** for the transmission. Return to Model and open **Model → Motor Drive…**. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed. This 597-solid model illustrates the motion of a lathe.
+Click **Play Drive** beside **Saved Views**. Pause and drag the slider to follow the carriage. Close the preview, recall **Power feed** or **Gear quadrant** and choose **Motion → Edit Motor Drive**. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM. Set **60 RPM** and press **Play**. The same 24 mm of travel now takes three seconds. Choose **Save Drive** to keep the speed. This 597-solid model illustrates the motion of a lathe.
 
 ## Studio studies
 
@@ -2644,4 +2644,4 @@ Recall **Power feed** for the whole machine or **Gear quadrant** for the transmi
 
 [![Spica bearing and housing separated in Photo Studio](screenshots/210-spica-bearing-showcase.png)](screenshots/210-spica-bearing-showcase.png)
 
-In the development build, recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.
+Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.

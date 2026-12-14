@@ -1,6 +1,20 @@
-# What’s new in MacCad 0.6.0
+# What’s new in MacCad 0.7.0
 
 [MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All examples](../Examples/README.md) · [MCP guide](mcp.md)
+
+[Download the 0.7.0 examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip) and unzip the archive. Open a copy of **Examples/209 Monarch Open Drive.maccad**. Click **Play Drive** beside **Saved Views** and watch three turns of the spindle advance the carriage 24 mm.
+
+[![Monarch in the MacCad workspace with Play Drive beside Saved Views](screenshots/monarch-motion-controls.png)](assembly-motion.md#run-a-motor-drive)
+
+## Try the 12 new models
+
+- **Run the lathe.** Set Monarch to 60 RPM and press Play again. The same move takes three seconds. [Check the motion for collisions](assembly-motion.md#check-for-collisions), [export a movie](assembly-motion.md#export-a-movie) or [automate the run through MCP](mcp.md#run-a-motor-and-export-a-movie).
+- **Build a spindle.** Explore the [228-solid Riverton](../Examples/README.md#199-riverton-lathe-spindle), then [change the nose taper and bearing seat](solid-modeling.md#turn-a-precision-shaft) or [machine a knurled grip](solid-modeling.md#make-a-knurled-grip). [Import eight mechanical parts](solid-modeling.md#import-the-monarch-mechanical-parts) to use in your own models.
+- **Prepare drawings.** [Dimension a shaft](shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements), mark circularity, runout and surface finish, or [check a fit and stack up tolerances](shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack). Follow item balloons across the [36-page lathe parts list](../Examples/drawings/monarch-parts-list.pdf).
+- **Light an assembly.** Recall **Unpacked** in [Spica](../Examples/README.md#210-spica-bearing-showcase). [Rotate the HDR lighting](inspection-and-exchange.md#photograph-an-exploded-assembly), adjust focus and bring the bearing back together. Try glass, acrylic, cast iron and knurled finishes.
+- **Make room for the model.** Expand the window to give the viewport more space while the sidebar stays compact. MacCad remembers the window size and position between launches.
+
+## MacCad 0.6.0
 
 Open any of the 34 new models in [the 0.6.0 example set](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip). Try reversing the teeth inside a planetary gearbox, steering a loft with two guides or moving a whole row of cooling fins with one angle.
 

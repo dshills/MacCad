@@ -2737,7 +2737,7 @@ On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with T
 
 ### Run a motor and export a movie
 
-In the development build, open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
+Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
 
 1. Call `maccad_motor` with `action: "status"`. The saved drive makes two turns at 20 RPM. The three `stages` have ratios 1, −⅔ and ½ turns per input turn.
 2. Use `action: "show", fraction: 0.125`. The wheels rotate +90°, −60° and +45°. Use `play`, `pause` and `close` to return to the starting pose. Previewing leaves the revision unchanged.

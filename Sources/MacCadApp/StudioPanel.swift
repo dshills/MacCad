@@ -40,6 +40,9 @@ struct StudioPanel: View {
                 Button("Model", systemImage: "cube", action: document.toggleStudio)
                     .help("Return to the modeling view")
             }
+            if !document.editing {
+                MotionControls(document: document)
+            }
             ViewThatFits(in: .horizontal) {
                 surfacePicker.pickerStyle(.segmented).labelsHidden().fixedSize()
                 surfacePicker.pickerStyle(.menu)

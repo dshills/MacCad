@@ -16,16 +16,16 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models are a separate download. For MacCad 0.6.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
+The models are a separate download. For MacCad 0.7.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.7.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
 
-For the [Monarch lathe](../Examples/README.md#209-monarch-open-drive) and [Spica bearing](../Examples/README.md#210-spica-bearing-showcase), use the matching [development build](development.md#build-and-test). Open a copy of Monarch and choose **Model → Motor Drive… → Play**. Close the panel, recall **Power feed** in Saved Views and choose **File → Export Animation… → Motor drive** to make a six-second movie.
+For the [Monarch lathe](../Examples/README.md#209-monarch-open-drive) and [Spica bearing](../Examples/README.md#210-spica-bearing-showcase), open a copy of the model in MacCad 0.7.0 or later. In Monarch, click **Play Drive** beside **Saved Views**. Close the panel, recall **Power feed** in Saved Views and choose **File → Export Animation… → Motor drive** to make a six-second movie.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.6.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.7.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 

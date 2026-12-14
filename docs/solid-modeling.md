@@ -6,7 +6,7 @@
 
 ## Choose a modeling tool
 
-Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.6.0 tour](whats-new.md) shows the changes on finished models.
+Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.7.0 tour](whats-new.md) shows the changes on finished models.
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |

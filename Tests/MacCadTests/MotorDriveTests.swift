@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import MacCadSketch
 import XCTest
@@ -5,6 +6,112 @@ import XCTest
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    @MainActor func testMotionShortcutsUseSavedStudyAndReturnToStudioWithoutEditing() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.changeGearTrain).value
+        XCTAssertNotNil(CommandSearch.Command.playDrive.prerequisite(in: document))
+        XCTAssertEqual(CommandSearch.Command.search("animate", in: document).defaultCommand, .motorDrive)
+        XCTAssertEqual(CommandSearch.Command.search("video", in: document).defaultCommand, .exportAnimation)
+        let body = try XCTUnwrap(document.part.assembledBodies.first?.id)
+        try document.saveMotor(.init(rpm: 30, turns: 3, stages: [.init(body: body, kind: .motor, axis: .z)]))
+        let before = document.part.package.manifest
+        document.showBlueprint(true)
+        document.playSavedDrive()
+        XCTAssertNil(document.motorEditorID)
+        document.showBlueprint(false)
+        document.toggleStudio()
+        let settings = try XCTUnwrap(document.effectiveStudioSettings)
+        document.showCommandSearch()
+        let play = try XCTUnwrap(CommandSearch.Command.search("play", in: document).defaultCommand)
+        XCTAssertEqual(play, .playDrive)
+        play.run(in: document)
+        XCTAssertTrue(document.motorPlaying)
+        XCTAssertNotNil(document.motorEditorID)
+        XCTAssertNil(document.effectiveStudioSettings)
+        document.closeMotor()
+        XCTAssertEqual(document.effectiveStudioSettings, settings)
+        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertFalse(document.motorPlaying)
+        XCTAssertTrue(document.motorPose.isEmpty)
+        try await captureMotionIfRequested()
+    }
+
+    @MainActor func testPlayExplodedViewRequiresSavedLayoutAndReturnsToAssembledPose() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.changeGearTrain).value
+        document.playSavedExplosion()
+        XCTAssertNil(document.explodedEditorID)
+        let body = try XCTUnwrap(document.part.assembledBodies.first?.id)
+        let group = try ExplodedViewLayout.Group(name: "Wheel", bodyIDs: [body], direction: SIMD3(0, 0, 1), distance: 30)
+        let layout = try ExplodedViewLayout(groups: [group])
+        document.beginExplodedView()
+        XCTAssertTrue(document.saveExplodedView(layout))
+        document.closeExplodedEditor()
+        let camera = document.camera
+        let revision = document.part.package.manifest.revision
+        let command = try XCTUnwrap(CommandSearch.Command.search("play", in: document).defaultCommand)
+        XCTAssertEqual(command, .playExplosion)
+        command.run(in: document)
+        XCTAssertTrue(document.explosionPlaying)
+        XCTAssertTrue(document.isShowingExplodedView)
+        document.closeExplodedEditor()
+        XCTAssertFalse(document.explosionPlaying)
+        XCTAssertFalse(document.isShowingExplodedView)
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+    }
+
+    @MainActor private func captureMotionIfRequested() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["MACCAD_MOTION_SCREENSHOT"] else { return }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = try temporaryFolder().appendingPathComponent("Motion.maccad")
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/209 Monarch Open Drive.maccad"), to: url)
+        let document = try await openDocument(at: url)
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let window = try XCTUnwrap(controller.window)
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1390, height: 740))
+        window.orderBack(nil)
+        defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
+        let host = try XCTUnwrap(window.contentView)
+        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first { $0.name == "Power feed" })
+        document.recallCameraView(view.id)
+        if document.showsStudio { document.toggleStudio() }
+        document.camera.zoom(-0.23, anchoredAt: .init(x: 500, y: 350), in: .init(width: 1000, height: 700))
+        for name in ["workspace", "playback"] {
+            if name == "playback" {
+                document.playSavedDrive()
+                XCTAssertTrue(document.motorPlaying)
+                try await Task.sleep(for: .milliseconds(900))
+                document.pauseMotor()
+            }
+            try await Task.sleep(for: .milliseconds(360))
+            host.layoutSubtreeIfNeeded()
+            let viewport = try XCTUnwrap(document.solidViewport)
+            viewport.update(increasedContrast: false, light: false)
+            let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+            let slot = try XCTUnwrap(viewport.superview)
+            let frame = NSImageView(frame: viewport.frame)
+            frame.imageScaling = .scaleAxesIndependently
+            frame.image = NSImage(cgImage: model, size: viewport.bounds.size)
+            slot.addSubview(frame, positioned: .above, relativeTo: viewport)
+            defer { frame.removeFromSuperview() }
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("motion-" + name + ".png"))
+        }
+        document.closeMotor()
+        document.playSavedExplosion()
+        XCTAssertTrue(document.explosionPlaying)
+        document.closeExplodedEditor()
+    }
+
     @MainActor func testNativeGearsResolveAndCarryFollowersThroughSaveAndUndo() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }

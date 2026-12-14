@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
 
-To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require the development build.
+To drive gears, pulleys or a feed together, [set up a motor](#run-a-motor-drive). You can also [export an MP4](#export-a-movie) from Model or Studio. These tools require MacCad 0.7.0 or later.
 
 For joints, open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.
 
@@ -61,15 +61,26 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 ## Run a motor drive
 
-Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) in Model. Close any section, Blueprint or active edit. Choose **Model → Motor Drive…** and press **Play**. Drag the slider to stop at any position. **Close** returns you to the original assembly.
+Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Click **Play Drive** beside **Saved Views**. Choose **Pause**, drag the slider to inspect a position or use **Rewind** to start again. **Close** restores the assembled pose. In Photo Studio, the same button previews motion in Model and returns to Studio when you close the preview.
 
-[![Monarch Open Drive](../Examples/screenshots/209-monarch-open-drive.png)](../Examples/videos/monarch-power-feed.mp4)
+[![Monarch in Model with Play Drive and Motion beside Saved Views in the upper right](screenshots/monarch-motion-controls.png)](screenshots/monarch-motion-controls.png)
+
+Use **Motion** to choose what moves. If you don’t see it, return to Model, close Section or Blueprint and finish any active edit. You can also press **Command-K** and search for `play`, `animate` or `video`.
+
+| What you want to do | Choose in Motion |
+| --- | --- |
+| Turn a shaft or drive gears together | **Set Up Motor Drive** or **Edit Motor Drive** |
+| Try a hinge, slider or screw drive | **Assembly Motion** |
+| Pull an assembly apart | **Set Up Exploded View** or **Play Exploded View** |
+| Make an MP4 | **Export Animation…** |
+
+[![Motor Drive with Play, Rewind, position, speed and movie export in the left sidebar](screenshots/monarch-motor-drive.png)](screenshots/monarch-motor-drive.png)
 
 The spindle makes three turns in six seconds. The 20-tooth input drives a 30-tooth idler and a 40-tooth output. At 30 RPM the output turns at 15 RPM. Its feed moves 16 mm per output turn, so the carriage travels 24 mm. Double the RPM and replay. **Save Drive** keeps the new timing as one undoable edit. Save the document to keep the study between sessions.
 
 ### Build a transmission
 
-1. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
+1. Choose **Motion → Set Up Motor Drive** or **Model → Motor Drive…**. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
 2. Expand **Move together** and filter by name to include a chuck, its jaws or a timing mark. A moving body can belong to only one stage.
 3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver.
 4. Check the signed RPM or mm/min below the stage settings. Use **Reverse direction** to flip one branch. A native gear supplies its pitch diameter. For other wheels, enable **Manual pulley diameter** and enter the pitch diameter in millimeters. Update manual values when you resize a pulley.
@@ -89,7 +100,7 @@ Choose **2–61 sample positions** and press **Check for Collisions**. The check
 
 ## Export a movie
 
-Close the motor editor. Choose Model or recall a Photo Studio view, then choose **File → Export Animation…**. Select a mode in the save panel and save the MP4. MacCad renders 1920 × 1080 H.264 at 24 fps with an opaque background.
+With a saved drive, use **Export Animation…** in the motor editor. To use a specific camera, close the editor, choose Model or recall a Photo Studio view, then choose **Motion → Export Animation…** or **File → Export Animation…**. Select a mode in the save panel and save the MP4. MacCad renders 1920 × 1080 H.264 at 24 fps with an opaque background.
 
 - **Motor drive** uses the saved turns and RPM. Keep the duration between 0.25 and 60 seconds. For the [Monarch movie](../Examples/videos/monarch-power-feed.mp4), recall **Power feed** first.
 - **Turntable** orbits the subject once and keeps the Studio separation. [Watch Spica rotate](../Examples/videos/spica-turntable.mp4).

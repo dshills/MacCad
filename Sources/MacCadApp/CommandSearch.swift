@@ -48,7 +48,7 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive, motorDrive
+        case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive, motorDrive, playDrive, playExplosion, exportAnimation
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
@@ -153,9 +153,19 @@ struct CommandSearch: View {
             case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
                 $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
             }) { $0.beginExplodedView() }
-            case .motorDrive: Spec("Motor Drive", "rpm gear mate pulley belt rack pinion playback", {
+            case .playDrive: Spec("Play Drive", "motion animate animation motor run start playback", {
+                guard $0.part.package.manifest.motorDrive != nil else { return "Set up and save a Motor Drive first" }
+                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
+            }) { $0.playSavedDrive() }
+            case .playExplosion: Spec("Play Exploded View", "motion animate animation explosion playback", {
+                $0.part.package.manifest.explodedView == nil ? "Save an exploded layout first" : nil
+            }) { $0.playSavedExplosion() }
+            case .exportAnimation: Spec("Export Animation", "video mp4 movie turntable motion", {
+                $0.canExportMovie ? nil : "Show a solid without Section or Blueprint"
+            }) { document in Task { @MainActor in document.chooseMovie() } }
+            case .motorDrive: Spec("Motor Drive", "motion animate animation rpm gear mate pulley belt rack pinion playback", {
                 guard !$0.part.bodies.isEmpty else { return "Create or import a solid first" }
-                return $0.showsStudio || $0.viewportSection != nil || $0.blueprintSplit != nil ? "Return to Model" : nil
+                return $0.viewportSection != nil || $0.blueprintSplit != nil ? "Close Section and Blueprint" : nil
             }) { $0.beginMotor() }
             case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical lead drive travel interference", {
                 $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
@@ -330,7 +340,8 @@ struct CommandSearch: View {
             case .imageExport: "photo"
             case .saveOrExport: "square.and.arrow.up"
             case .assemblyMotion: "gearshape.2"
-            case .motorDrive: "play.circle"
+            case .motorDrive, .playDrive, .playExplosion: "play.circle"
+            case .exportAnimation: "film"
             case .productConfigurations: "slider.horizontal.3"
             case .fit, .fitSelection: "viewfinder"
             case .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance, .clearance,
@@ -400,8 +411,8 @@ struct CommandSearch: View {
                        .insertReusablePart, .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
-                       .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .motorDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
+                       .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .playDrive, .playExplosion, .explodedView,
+                       .assemblyMotion, .screwDrive, .motorDrive, .exportAnimation, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector,
                        .savedViews, .studio, .zebraStripes, .draftAnalysis, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

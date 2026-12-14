@@ -4,11 +4,16 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, drive an assembly with a single dimension, and see how the light catches a machined edge. Your geometry, saved views and shop drawings live in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.6.0](docs/whats-new.md) · [Explore 210 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.7.0](docs/whats-new.md) · [Explore 210 editable models](Examples/README.md)
 
-[![Monarch Open Drive with its three change gears, chuck and live center in Photo Studio](Examples/screenshots/209-monarch-open-drive.png)](Examples/videos/monarch-power-feed.mp4)
+<a href="Examples/videos/monarch-power-feed.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/209-monarch-open-drive.png">
+    <img src="Examples/videos/monarch-power-feed.gif" width="960" alt="Monarch running in MacCad, followed by a close-up of its three meshing change gears">
+  </picture>
+</a>
 
-**On the workbench in the development build** · [Watch the lathe run](Examples/videos/monarch-power-feed.mp4). One motor drives three gears, the chuck and the carriage across [597 editable solids](Examples/README.md#209-monarch-open-drive). Double the RPM, [check for collisions](docs/assembly-motion.md#check-for-collisions) and export the motion straight from MacCad.
+**One motor. 597 editable solids.** Watch the gears turn, the chuck spin and the carriage advance. Open [Monarch Open Drive](Examples/README.md#209-monarch-open-drive) and click **Play Drive**. Double the RPM, [check for collisions](docs/assembly-motion.md#check-for-collisions) or [watch the full machine in HD](Examples/videos/monarch-power-feed.mp4).
 
 | [Take apart a bearing in Photo Studio](Examples/videos/spica-exploded.mp4) | [Inspect a turned shaft](Examples/drawings/monarch-turning.pdf) |
 | --- | --- |

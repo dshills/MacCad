@@ -102,8 +102,10 @@ struct ExplodedViewEditor: View {
                         if document.explosionPlaying { document.stopExplosion() }
                         else { document.playExplosion() }
                     } label: {
-                        Image(systemName: document.explosionPlaying ? "pause.fill" : "play.fill")
+                        Label(document.explosionPlaying ? "Pause" : "Play",
+                              systemImage: document.explosionPlaying ? "pause.fill" : "play.fill")
                     }
+                    .buttonStyle(.borderedProminent)
                     .accessibilityLabel(document.explosionPlaying ? "Pause explosion" : "Play explosion")
                     Slider(value: Binding(get: { document.explodedFraction }, set: { document.scrubExplosion($0) }), in: 0...1)
                         .accessibilityLabel("Explosion progress")
