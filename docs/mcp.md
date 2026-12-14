@@ -70,11 +70,19 @@ The tools available to a client come from the executable it starts. Use `tools/l
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [export verified STL files](#export-verified-stl-files) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
-For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
+For STEP, `maccad_export_model` reads each generated file back and verifies each selected occurrence before publishing it. Each STEP stream supports up to 256 bodies and 64 MiB. Use a [verified STEP set](#export-a-verified-step-set) for larger assemblies.
 
 Pass the `revision` from `maccad_get_model` to export the same model you inspected. The receipt includes the exported revision. List each body ID once. If the document changes or closes during export, MacCad leaves the destination untouched.
 
 If a feature or assembly relationship fails, both `maccad_export_model` and `maccad_export_print` stop before writing. Check the reported problems first. A failed drive can leave solids at their original positions. To export an unaffected part, supply its ID in `bodies`, the current `revision` and `allowPartial: true` on the write request. The receipt lists the unresolved `problems`. For separate shells, the usual inspection and warning review still apply.
+
+### Export a verified STEP set
+
+Open [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) and pass its `document` handle to both tools.
+
+1. Call `maccad_plan_step_export`. Omit `bodies` for all visible bodies or supply distinct active body IDs. Check `problems`, `revision`, `limitPerFile` and each file’s `bodyIDs`. The original lathe yields three groups of 256, 256 and 55. Planning leaves the filesystem untouched. Geometry verification runs during export.
+2. Call `maccad_export_model` with `format` set to `stepZip`, the returned `revision`, the same body selection and an absolute `.zip` path. The default protects existing files. Set `overwrite` to true to replace an earlier set. A stale revision or failed verification leaves the destination unchanged.
+3. Compare the receipt’s `files` with the plan. Read `manifest.json` from the ZIP, check each file’s `sha256` against its uncompressed bytes and match imported names to `files[].bodies[].stepName`. To [reassemble in MacCad](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), call `maccad_import_step` for each extracted file in one empty document, passing the latest revision each time.
 
 ### Compare and restore design snapshots
 

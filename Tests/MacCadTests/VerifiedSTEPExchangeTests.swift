@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import Foundation
 import MacCadCore
 import MacCadSketch
@@ -34,6 +36,17 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         XCTAssertEqual(proof.occurrenceCount, 2)
         XCTAssertGreaterThan(proof.byteCount, 1_000)
         XCTAssertFalse(job(request, selected: [first.bodyId], proof: proof).hasPreparedSTEP)
+        let archiveProof = try await document.prepareSTEPExport(request, bodyIDs: selected, asZIP: true)
+        var archive = job(request, selected: selected, proof: archiveProof)
+        XCTAssertFalse(archive.hasPreparedSTEP)
+        archive.stepZIP = true
+        XCTAssertTrue(archive.hasPreparedSTEP)
+        XCTAssertEqual(archive.fileExtension, "zip")
+        XCTAssertTrue(archive.fileName.hasSuffix("-STEP.zip"))
+        let zip = folder.appendingPathComponent(archive.fileName)
+        await (try XCTUnwrap(document.exportSelection(archive, to: zip))).value
+        XCTAssertNil(document.error)
+        XCTAssertTrue(try Data(contentsOf: zip).starts(with: [0x50, 0x4b, 3, 4]))
         document.exportRequest = nil
         let ready = job(request, selected: selected, proof: proof)
         XCTAssertTrue(ready.hasPreparedSTEP)
@@ -95,11 +108,11 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
         let body = try await addImportedBody(box, name: "Test stock", to: history, geometry: gate.geometry).0
         let document = try await openDocument(copyOf: history.current.package, geometry: gate.geometry)
         defer { gate.signal(); document.cancelOperations() }
-        for cancel in [true, false] {
+        for (cancel, archive) in [(true, false), (true, true), (false, true)] {
             document.chooseExport(.step)
             let request = try XCTUnwrap(document.exportRequest)
             gate.arm()
-            let attempt = Task { try await document.prepareSTEPExport(request, bodyIDs: [body.bodyId]) }
+            let attempt = Task { try await document.prepareSTEPExport(request, bodyIDs: [body.bodyId], asZIP: archive) }
             _ = try await waitForObservation("STEP verification worker", timeout: .seconds(5)) { gate.isEntered ? true : nil }
             if cancel { attempt.cancel() }
             else { document.setBodyVisibility(false, for: [body.bodyId]) }
@@ -115,6 +128,59 @@ final class VerifiedSTEPExchangeTests: XCTestCase {
             }
             document.exportRequest = nil
         }
+    }
+
+    @MainActor func testSTEPPackingKeepsComponentsTogetherAndSplitsOnlyOversizedGroups() async throws {
+        let service = geometry
+        let shape = try await service.box(width: 1, depth: 2, height: 3)
+        let properties = try await service.properties(of: shape)
+        func group(_ count: Int) -> [SceneDocument.ExportScope.Body] {
+            let id = CADID()
+            return (0..<count).map { _ in
+                .init(id: CADID(), label: "Stock", assemblyPath: [], visible: true,
+                      item: .init(solid: shape, name: "Stock"), properties: properties, componentID: id, componentName: "Stock")
+            }
+        }
+        let limit = GeometryService.maximumVerifiedSTEPExchangeBodies
+        let big = group(limit + 1), medium = group(180), small = group(76)
+        let mixed = big + medium + small
+        let files = STEPSet(mixed).files
+        XCTAssertEqual(files.map { $0.bodies.count }, [256, 256, 1])
+        XCTAssertEqual(files[1].bodies.map(\.id), (medium + small).map(\.id))
+        XCTAssertEqual(files.flatMap { $0.bodies.map(\.id) }.sorted(), mixed.map(\.id).sorted())
+        XCTAssertEqual(files.map(\.name), ["Assembly-001.step", "Assembly-002.step", "Assembly-003.step"])
+        XCTAssertEqual(STEPSet(group(1000)).files.map { $0.bodies.count }, [256, 256, 256, 232])
+        if let output = ProcessInfo.processInfo.environment["MACCAD_STEP_SHOT"] {
+            try await renderMonarchPanel(path: output)
+        }
+    }
+
+    @MainActor private func renderMonarchPanel(path: String) async throws {
+        let name = "204 Monarch Toolroom Lathe.maccad"
+        let copy = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples").appendingPathComponent(name), to: copy)
+        let document = try await openDocument(at: copy)
+        defer { document.cancelOperations() }
+        document.chooseExport(.step)
+        let request = try XCTUnwrap(document.exportRequest)
+        let panel = ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
+            verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1) }, chooseFile: { _ in }, cancel: {})
+        let host = NSHostingView(rootView: panel.environment(\.colorScheme, .dark))
+        let window = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
 
     private func job(_ request: SceneDocument.ExportRequest, selected: [CADID],

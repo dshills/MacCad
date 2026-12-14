@@ -2606,6 +2606,12 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 5. Close the exploded view and open **Model → Motor Drive…**. Press **Play**. The spindle turns three times while the carriage advances **24 mm**. Close the preview to restore the starting position.
 6. In **Views → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](drawings/monarch-parts-list.pdf).
 
+**Send the complete lathe as STEP**
+
+Open **File → Export STEP…**. Switch from **Choose Bodies** with just one part checked to **All Visible**. The planned ZIP shows three files with **256, 256 and 55 bodies**. Choose **Verify STEP Set → Save STEP ZIP…**. [Import the three files](../docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set) into one blank document to see all 567 bodies line up again. [Try the MCP workflow](../docs/mcp.md#export-a-verified-step-set).
+
+[![MacCad previews the three STEP files and manifest for the complete lathe](screenshots/204-monarch-step-set.png)](screenshots/204-monarch-step-set.png)
+
 The 11-second video uses MacCad viewport frames captured through MCP and encoded with FFmpeg. It plays the layout forward, orbits the separated groups and brings them back together. In the editor, drag the slider left to reassemble.
 
 The 567 solids form a visual assembly study. The controls and gearbox exterior illustrate the machine layout. The model does not simulate the internal gear train, powered cutting or a scroll mechanism. The example dimensions and tolerances are for practicing CAD.

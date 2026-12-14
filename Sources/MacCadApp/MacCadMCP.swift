@@ -344,8 +344,10 @@ struct MacCadMCP {
         tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Use sourceComponent for one complete component, bodies for an active solid group, or body for one solid. Omit selection to copy the full model.",
              ["revision": integer, "path": string, "sourceComponent": string, "body": string, "bodies": strings, "preview": boolean],
              requiring: ["revision", "path"]),
-        tool("export_model", "Export visible or specified active bodies to STEP, STL, GLB or USDZ. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
-             ["format": choice(["step", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
+        tool("plan_step_export", "Preview component-aware STEP file membership and rebuild issues for the current selection. Omit bodies for all visible. No file is written. Use export_model with format stepZip and the returned revision for a verified ZIP.",
+             ["bodies": strings], readOnly: true),
+        tool("export_model", "Export visible or specified active bodies to STEP, STEP ZIP, STL, GLB or USDZ. Use stepZip with revision and a .zip path for multiple verified STEP files with a body manifest. Ordinary step supports at most 256 bodies. GLB and USDZ use assembled meshes in meters with body finishes and the active Studio decal. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
+             ["format": choice(["step", "stepZip", "stl", "glb", "usdz"]), "path": string, "bodies": strings, "overwrite": boolean,
               "revision": integer, "allowPartial": boolean,
               "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
         tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
@@ -680,6 +682,14 @@ struct MacCadMCP {
             guard doc.part.package.manifest.features.count > before else {
                 throw MCPFailure(doc.error ?? "STEP import did not create a feature.")
             }
+        case "maccad_plan_step_export":
+            let scope = doc.exportScope()
+            let bodies = try exchangeSelection(args, scope: scope)
+            var result = stepFilePlan(STEPSet(bodies))
+            result["revision"] = doc.part.package.manifest.revision
+            result["bodies"] = bodies.count
+            result["problems"] = scope.problems
+            return result
         case "maccad_export_model": return try await export(args, from: window)
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
@@ -2220,14 +2230,35 @@ struct MacCadMCP {
         }
     }
 
+    private func exchangeSelection(_ args: Arguments, scope: SceneDocument.ExportScope) throws -> [SceneDocument.ExportScope.Body] {
+        let ids: [CADID]? = try args.optional("bodies")
+        let selected = ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies
+        guard !selected.isEmpty, ids == nil || ids?.count == selected.count else {
+            throw MCPFailure("Choose one or more distinct active bodies to export.")
+        }
+        return selected
+    }
+
+    private func stepFilePlan(_ plan: STEPSet) -> Object {
+        let files: [Object] = plan.files.map { ["file": $0.name, "bodyIDs": $0.bodies.map { $0.id.description }] }
+        return ["files": files, "limitPerFile": GeometryService.maximumVerifiedSTEPExchangeBodies]
+    }
+
     func export(_ args: Arguments, from window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument
         let revision = doc.part.package.manifest.revision
         if args.values["revision"] != nil { try requireRevision(args, in: doc) }
         guard !doc.editing, !doc.saving else { throw MCPFailure("Finish the current operation before exporting.") }
         let format: String = try args.required("format")
-        let suffixes = format == "step" ? ["step", "stp"] : [format]
-        guard ["step", "stl", "glb", "usdz"].contains(format) else { throw MCPFailure("Choose step, stl, glb or usdz.") }
+        let suffixes: [String]
+        switch format {
+        case "step": suffixes = ["step", "stp"]
+        case "stepZip":
+            try requireRevision(args, in: doc)
+            suffixes = ["zip"]
+        case "stl", "glb", "usdz": suffixes = [format]
+        default: throw MCPFailure("Choose step, stepZip, stl, glb or usdz.")
+        }
         let quality: STLQuality?
         if format == "stl" {
             quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
@@ -2237,24 +2268,31 @@ struct MacCadMCP {
         }
         let url = try args.path(extensions: suffixes)
         let overwrite = try args.optional("overwrite") ?? false
-        let ids: [CADID]? = try args.optional("bodies")
         let scope = doc.exportScope()
-        let bodies = ids.map { scope.chosen(Set($0)) } ?? scope.visible
-        guard !bodies.isEmpty, ids == nil || ids?.count == bodies.count else {
-            throw MCPFailure("Choose one or more distinct active bodies to export.")
-        }
+        let selected = try exchangeSelection(args, scope: scope)
+        let bodies = selected.map(\.item)
         try checkExportProblems(scope.problems, args)
-        let review = try ["glb", "usdz"].contains(format)
-            ? ReviewExport(doc, bodies: ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies) : nil
+        if format == "step", bodies.count > GeometryService.maximumVerifiedSTEPExchangeBodies {
+            throw MCPFailure("A single STEP supports 256 bodies. Use stepZip with the current revision and a .zip path.")
+        }
+        let plan = format == "stepZip" ? STEPSet(selected) : nil
+        let documentID = doc.part.package.manifest.documentId
+        let review = try ["glb", "usdz"].contains(format) ? ReviewExport(doc, bodies: selected) : nil
         let geometry = doc.geometry
         try await withModelExportTicket(in: window) { ticket in
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-                if let review { try review.write(to: staged, format: format) }
+                if let plan {
+                    let prepared = try await plan.prepare(using: geometry, documentID: documentID, revision: revision,
+                                                         problems: scope.problems)
+                    try ticket.validate()
+                    try prepared.write(to: staged)
+                } else if let review { try review.write(to: staged, format: format) }
                 else if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
                 else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
             }
         }
         var receipt: Object = ["path": url.path, "bodies": bodies.count, "revision": revision]
+        if let plan { receipt.merge(stepFilePlan(plan)) { _, value in value } }
         if !scope.problems.isEmpty { receipt["problems"] = scope.problems }
         if let quality {
             receipt["stlQuality"] = quality.rawValue

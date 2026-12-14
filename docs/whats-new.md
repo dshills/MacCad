@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Large assembly STEP export · local preview
+
+[Send the entire Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) in one ZIP. [Plan a STEP set](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), verify each file and match every imported part to its MacCad body ID. [Automate the handoff through MCP](mcp.md#export-a-verified-step-set).
+
 ## Faster assembly rendering · local preview
 
 Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/README.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).

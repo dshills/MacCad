@@ -2,6 +2,7 @@
 
 import base64
 import csv
+import hashlib
 import json
 import math
 import os
@@ -69,6 +70,36 @@ def initialize(client):
     client.send({"method": "notifications/initialized"})
 
 
+def check_step_archive(client, model, scratch):
+    def call(tool, **options):
+        return client.call(tool, document=model["id"], **options)
+
+    body = model["bodies"][0]["id"]
+    plan = call("plan_step_export", bodies=[body])
+    assert plan["files"] == [{"file": "Assembly-001.step", "bodyIDs": [body]}]
+    assert plan["revision"] == model["revision"] and plan["limitPerFile"] == 256
+    call("plan_step_export", bodies=[body, body], error=True)
+    path = scratch / "Verified.zip"
+    options = dict(format="stepZip", path=str(path), bodies=[body])
+    call("export_model", **options, error=True)
+    assert not path.exists()
+    receipt = call("export_model", **options, revision=plan["revision"])
+    assert receipt["files"] == plan["files"]
+    with ZipFile(path) as archive:
+        assert archive.testzip() is None
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["revision"] == model["revision"] and manifest["units"] == "mm"
+        entry, = manifest["files"]
+        row, = entry["bodies"]
+        assert row["bodyID"] == body and body in row["stepName"]
+        assert math.isclose(row["volumeMM3"], model["bodies"][0]["volumeMM3"], rel_tol=1e-6)
+        assert hashlib.sha256(archive.read(entry["file"])).hexdigest() == entry["sha256"]
+    original = path.read_bytes()
+    call("export_model", **options, revision=plan["revision"], error=True)
+    call("export_model", **options, revision=plan["revision"] + 1, overwrite=True, error=True)
+    assert path.read_bytes() == original
+
+
 def check(client, scratch):
     client.process.stdin.write(b"{broken json}\n")
     client.process.stdin.flush()
@@ -106,7 +137,7 @@ def check(client, scratch):
             "maccad_measure_section",
             "maccad_get_sketch",
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
-            "maccad_check_clearances", "maccad_nest_sheet", "maccad_export_nested_dxf",
+            "maccad_check_clearances", "maccad_nest_sheet", "maccad_export_nested_dxf", "maccad_plan_step_export",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern",
             "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_point_pattern", "maccad_list_motions", "maccad_set_motion", "maccad_joint_playback",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
@@ -182,6 +213,7 @@ def check(client, scratch):
     assert contents.startswith(b"ISO-10303-21;")
     client.call("export_model", error=True, document=reopened["id"], path=str(step), format="step")
     assert step.read_bytes() == contents
+    check_step_archive(client, reopened, scratch)
     pdf_path = scratch / "MCP Drawing.pdf"
     client.call("shop_drawing", document=reopened["id"], body=body_id, action="export", path=str(pdf_path))
     assert pdf_path.read_bytes().startswith(b"%PDF-")

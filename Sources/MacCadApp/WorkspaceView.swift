@@ -695,7 +695,7 @@ struct WorkspaceView: View {
         }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
-                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0) }) { job in
+                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0, asZIP: $1) }) { job in
                 pendingExport = job; document.exportRequest = nil
             } cancel: { document.exportRequest = nil }
         }

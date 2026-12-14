@@ -389,7 +389,20 @@ Inspection is temporary. Closing the panel leaves the document and the original 
 
 Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.
 
-Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. One verified export supports up to 256 bodies, 64 MiB of STEP data, and 60 seconds of native verification.
+Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. Each file supports up to 256 bodies, 64 MiB of STEP data and 60 seconds of native verification.
+
+### Share a large assembly as a STEP set
+
+Send the complete [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) to another CAD system in one ZIP. MacCad places each solid at its assembled position in millimeters.
+
+1. Open **File → Export STEP…** and select **All Visible**. Above 256 bodies, the panel automatically shows the planned files. For a smaller selection, enable **Include body manifest in a STEP ZIP** to get the same index.
+2. Check the counts. Monarch’s 567 bodies fit in three files of **256, 256 and 55**. MacCad groups bodies by component before packing files. Components over 256 bodies span multiple files.
+3. Choose **Verify STEP Set**. MacCad reads every STEP file back. If any check fails, adjust the selection and verify again. Choose **Save STEP ZIP…** when the entire set passes.
+4. Unzip the archive. In a blank document, use **File → Import STEP…** once per file. Keep the same origin and scale for all three. Re-centering individual files moves the parts out of alignment.
+
+Each STEP name ends with the source body ID. Match it to `stepName` in `manifest.json` to recover the original name, component information where available, bounds, volume and surface area. The manifest also records the source document ID, revision, any unresolved problems and a SHA-256 checksum per STEP file. The geometry carries the assembled pose. Keep the editable MacCad document for feature history, joints and configurations.
+
+[Plan and export the same set with MCP](mcp.md#export-a-verified-step-set)
 
 ### Export bodies for printing
 

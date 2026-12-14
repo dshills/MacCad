@@ -294,3 +294,13 @@ public enum USDZArchive {
         try writer.finish()
     }
 }
+
+/// Writes a new, unpublished staging file. The caller owns revision checks and replacement.
+public enum STEPArchive {
+    public static func write(to file: URL, parts: [(name: String, bytes: Data)], manifest: Data) throws {
+        let archive = try StoredZIPWriter(url: file, maximumBytes: 512 * 1024 * 1024)
+        for part in parts { try archive.append(path: part.name, data: part.bytes) }
+        try archive.append(path: "manifest.json", data: manifest)
+        try archive.finish()
+    }
+}

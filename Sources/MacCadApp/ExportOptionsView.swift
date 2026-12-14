@@ -131,11 +131,11 @@ struct ExportBodyChecklist {
 struct ExportOptionsView: View {
     private enum Mode: Hashable { case visible, isolated, chosen }
     private struct ShellCheck: Hashable { let bodyIDs: [CADID]; let attempt: Int }
-    private struct STEPCheck: Hashable { let id = UUID(); let bodyIDs: [CADID] }
+    private struct STEPCheck: Hashable { let id = UUID(); let bodyIDs: [CADID]; let asZIP: Bool }
 
     let request: SceneDocument.ExportRequest
     let inspect: ([CADID]) async throws -> SceneDocument.STLShellReview
-    let verifySTEP: ([CADID]) async throws -> SceneDocument.STEPPreparation
+    let verifySTEP: ([CADID], Bool) async throws -> SceneDocument.STEPPreparation
     let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void
     let cancel: () -> Void
     @CurrentWorkspaceStyle private var style
@@ -147,13 +147,14 @@ struct ExportOptionsView: View {
     @State private var reviewError: String?
     @State private var acknowledged = false
     @State private var attempt = 0
+    @State private var prefersSTEPSet = false
     @State private var pendingSTEP: STEPCheck?
     @State private var verifiedSTEP: SceneDocument.STEPPreparation?
     @State private var stepError: String?
     @FocusState private var filtering: Bool
 
     init(request: SceneDocument.ExportRequest, inspect: @escaping ([CADID]) async throws -> SceneDocument.STLShellReview,
-         verifySTEP: @escaping ([CADID]) async throws -> SceneDocument.STEPPreparation,
+         verifySTEP: @escaping ([CADID], Bool) async throws -> SceneDocument.STEPPreparation,
          chooseFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
          cancel: @escaping () -> Void) {
         self.request = request; self.inspect = inspect; self.verifySTEP = verifySTEP
@@ -171,13 +172,14 @@ struct ExportOptionsView: View {
         case .chosen: checklist.chosen
         }
         let ids = items.map(\.id)
+        let needsZIP = items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
+        let stepZIP = request.format == .step && (needsZIP || prefersSTEPSet)
         let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: stlMode, stlQuality: stlQuality,
-                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP)
+                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP, stepZIP: stepZIP)
         let check = request.format == .stl && stlMode == .separateShells && items.count > 1
             ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
         let unionTooLarge = request.format == .stl && stlMode == .nativeUnion
             && items.count > PrintingSTLExport.maximumUnionBodies
-        let stepTooLarge = request.format == .step && items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         return VStack(alignment: .leading, spacing: 12) {
             Text("Export \(request.format.rawValue)").font(.headline)
             if request.format == .stl {
@@ -203,7 +205,13 @@ struct ExportOptionsView: View {
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let check { shellReview(for: check) }
-                    if request.format == .step { stepReview(for: job, tooLarge: stepTooLarge) }
+                    if request.format == .step, !items.isEmpty {
+                        if !needsZIP {
+                            Toggle("Include body manifest in a STEP ZIP", isOn: $prefersSTEPSet)
+                        }
+                        if stepZIP { STEPSetSummary(plan: STEPSet(items)) }
+                        stepReview(for: job)
+                    }
                     if !scope.problems.isEmpty {
                         Label("Some features failed or are blocked.", systemImage: "exclamationmark.triangle")
                             .font(.callout.weight(.semibold))
@@ -223,15 +231,15 @@ struct ExportOptionsView: View {
                     if pendingSTEP != nil {
                         Button("Stop Verification") { pendingSTEP = nil }
                     } else {
-                        Button("Verify STEP") {
+                        Button(stepZIP ? "Verify STEP Set" : "Verify STEP") {
                             stepError = nil
-                            pendingSTEP = STEPCheck(bodyIDs: ids)
+                            pendingSTEP = STEPCheck(bodyIDs: ids, asZIP: stepZIP)
                         }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(items.isEmpty || stepTooLarge)
+                        .disabled(items.isEmpty)
                     }
                 } else {
-                    Button(saveTitle) { chooseFile(job) }
+                    Button(stepZIP && scope.problems.isEmpty ? "Save STEP ZIP…" : saveTitle) { chooseFile(job) }
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                         .disabled(items.isEmpty || unionTooLarge || !job.hasCurrentShellReview)
                 }
@@ -249,13 +257,16 @@ struct ExportOptionsView: View {
             } catch is CancellationError {
             } catch { if !Task.isCancelled { reviewError = error.localizedDescription } }
         }
+        .onChange(of: stepZIP) {
+            pendingSTEP = nil; verifiedSTEP = nil; stepError = nil
+        }
         .onChange(of: ids) {
             pendingSTEP = nil; verifiedSTEP = nil; stepError = nil
         }
         .task(id: pendingSTEP) {
             guard let check = pendingSTEP else { return }
             do {
-                let result = try await verifySTEP(check.bodyIDs)
+                let result = try await verifySTEP(check.bodyIDs, check.asZIP)
                 try Task.checkCancellation()
                 guard pendingSTEP == check else { return }
                 verifiedSTEP = result
@@ -273,11 +284,8 @@ struct ExportOptionsView: View {
         return request.format == .step ? "Save STEP…" : "Choose File…"
     }
 
-    @ViewBuilder private func stepReview(for job: SceneDocument.ExchangeSaveJob, tooLarge: Bool) -> some View {
-        if tooLarge {
-            Text("Choose up to \(GeometryService.maximumVerifiedSTEPExchangeBodies) bodies for one verified STEP file.")
-                .font(.callout).foregroundStyle(.secondary)
-        } else if pendingSTEP != nil {
+    @ViewBuilder private func stepReview(for job: SceneDocument.ExchangeSaveJob) -> some View {
+        if pendingSTEP != nil {
             ProgressView("Writing and reading back STEP…").controlSize(.small).font(.caption)
         } else if let stepError {
             Label(stepError, systemImage: "exclamationmark.circle").font(.callout)
@@ -441,5 +449,26 @@ struct ExportOptionsView: View {
             Text(bodies.count == 1 ? "Volume \(reading)" : "Volume (sum) \(reading)").monospacedDigit()
         }
         .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct STEPSetSummary: View {
+    let plan: STEPSet
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("STEP ZIP · \(plan.files.count) \(plan.files.count == 1 ? "file" : "files") + manifest.json",
+                  systemImage: "archivebox").font(.callout.weight(.semibold))
+            ForEach(plan.files, id: \.name) { file in
+                HStack {
+                    Text(file.name)
+                    Spacer()
+                    Text("\(file.bodies.count) \(file.bodies.count == 1 ? "body" : "bodies")").foregroundStyle(.secondary)
+                }.font(.caption.monospacedDigit())
+            }
+            Text("Up to \(GeometryService.maximumVerifiedSTEPExchangeBodies) bodies per file. Import all files at the same origin in millimeters. The manifest maps STEP names to MacCad bodies.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
     }
 }
