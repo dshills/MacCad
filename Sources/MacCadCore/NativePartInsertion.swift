@@ -751,10 +751,21 @@ public struct NativePartInsertion: Sendable {
         do {
             // Resolve the source exactly as the solver did. An older anchor without
             // an explicit edge can have a different orientation from a new joint.
-            let origin = try await anchor.frame(on: old, using: geometry)
+            if joint.kind == .gearMesh {
+                let mesh = new.scene.mesh
+                guard let ordinal = mesh.planarFaceKeys.sorted().first(where: { mesh.faceReferences[$0]?.isProvenanceKey == true }),
+                      let cap = mesh.faceReferences[ordinal] else { throw Self.invalid("The gear has no end face.") }
+                return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: cap)
+            }
             let face = try await IndependentReference.matching(.face, key: anchor.faceKey, from: old.scene, to: new.scene, using: geometry)
+            if joint.kind.usesPlanes { return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: face) }
+            let origin = try await anchor.frame(on: old, using: geometry)
             let edge = try await IndependentReference.matching(.edge, key: origin.clockingEdge, from: old.scene,
                                                                to: new.scene, using: geometry)
+            if let rim = anchor.rim {
+                return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: face,
+                    rim: .init(edgeKey: edge, inner: rim.inner, offsetMM: rim.offsetMM, phase: rim.phase))
+            }
             return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: face, clockingEdgeKey: edge)
         } catch is CancellationError { throw CancellationError() }
         catch { throw Self.invalid("Could not verify a face or clocking edge of assembly joint ‘\(joint.name)’.") }

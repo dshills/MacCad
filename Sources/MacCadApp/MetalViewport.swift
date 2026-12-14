@@ -230,6 +230,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
     private var placementDrag: PlacementDrag?
+    private var crankDragPoint: CGPoint?
     private var keyboardComponentHandle: (draft: UUID, handle: ComponentViewportHandle)?
     private var keyboardDepth: (command: CADID, field: ModelInputError.Field)?
     private var pendingPlacement: PendingPlacement?
@@ -909,6 +910,15 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         let point = convert(event.locationInWindow, from: nil)
         let cursor = viewportPoint(point)
+        crankDragPoint = nil
+        if let document, let crank = document.handCrank, !ViewportNavigation.spaceHeld,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           crank.hitTest(cursor, camera: document.camera, size: bounds.size) {
+            crankDragPoint = cursor
+            mouseDownPoint = nil
+            previousDragLocation = nil
+            return
+        }
         if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
            showsDirectPlacement, document.componentAlignmentPicking == nil, displayedGeneration == document.viewportGeneration {
@@ -946,7 +956,17 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
+    private func updateCrank(_ event: NSEvent) {
+        let cursor = viewportPoint(convert(event.locationInWindow, from: nil))
+        defer { crankDragPoint = cursor }
+        guard let previous = crankDragPoint, let document, let motion = document.playbackDrive,
+              let crank = document.handCrank,
+              let delta = crank.angle(from: previous, to: cursor, camera: document.camera, size: bounds.size) else { return }
+        document.turnMotor(motion, radians: delta)
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        if crankDragPoint != nil { updateCrank(event); return }
         if placementDrag != nil {
             updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil)))
             return
@@ -960,6 +980,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if crankDragPoint != nil {
+            updateCrank(event)
+            crankDragPoint = nil
+            return
+        }
         defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false; placementDrag = nil }
         if case .extrusion(let token, _) = placementDrag {
             if updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {

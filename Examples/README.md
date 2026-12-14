@@ -4,6 +4,8 @@
 
 [Download the 0.8.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development preview** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). They need the [current source build](../docs/development.md#build-and-test). The 0.8.0 archive includes models 01–213.
+
 **New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
 
 **New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md#maccad-070). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
@@ -12,6 +14,9 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Change a gear without losing tooth alignment | [Alhena](#216-alhena-gear-cluster) | [Try Smart Joints](../docs/assembly-motion.md#smart-joints) |
+| Fit a shaft and seat two screws | [Capella](#217-capella-bearing-carrier) | [Inspect a running fit](../docs/assembly-motion.md#smart-joints) |
+| Turn the crank of a planetarium | [Saros](#214-saros-orrery) | [Try an orbiting shaft](../docs/assembly-motion.md#turn-the-crank-on-saros) |
 | Rotate a gear keyway | [Alphard](#211-alphard-keyed-gear) | [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) |
 | Extend a pinion hub | [Thuban](#212-thuban-hub-drive) | [Extend a gear hub](../docs/solid-modeling.md#extend-a-gear-hub) |
 | Lighten a gear with spokes | [Denebola](#213-denebola-spoked-drive) | [Make a spoked gear](../docs/solid-modeling.md#make-a-spoked-gear) |
@@ -2680,3 +2685,53 @@ Open the drive and recall **Hub shoulders**. In **Model → Parameters…**, cha
 Open the drive and recall **Open web**. [Compare six and eight spokes](../docs/solid-modeling.md#compare-six-and-eight-spokes) in **Edit Gear**, then choose **Cancel** to preserve the formula.
 
 In **Model → Parameters…**, change `arms` from **6** to **8**, then preview and apply. Only the brass wheel gains two spokes. Change `clocking` from **18 deg** to **40.5 deg** to move a spoke into the middle of the previous opening. Watch the keyway and the teeth as you apply the change. Both stay in place.
+
+### 214 Saros Orrery
+
+[Editable orrery](214%20Saros%20Orrery.maccad) · [Watch one Earth year in HD](videos/saros-orbit.mp4) · [Drive the mechanism](../docs/assembly-motion.md#turn-the-crank-on-saros) · [Control it with MCP](../docs/mcp.md#turn-the-saros-crank)
+
+[![Saros in Photo Studio with a gold Sun, cobalt Earth and pearl Moon over an open brass gear train](screenshots/214-saros-orrery.png)](videos/saros-orbit.mp4)
+
+Open a copy with the [development build](../docs/development.md#build-and-test). Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
+
+| [Lunar carriage](screenshots/214-saros-lunar.png) | [Clockwork](screenshots/214-saros-clockwork.png) | [Suspended](screenshots/214-saros-suspended.png) |
+| --- | --- | --- |
+| [![Earth and its moving lunar bridge](screenshots/214-saros-lunar.png)](screenshots/214-saros-lunar.png) | [![Pierced crank and the stack of pinions](screenshots/214-saros-clockwork.png)](screenshots/214-saros-clockwork.png) | [![Exploded view separating the four planet trains](screenshots/214-saros-suspended.png)](screenshots/214-saros-suspended.png) |
+
+Choose **Done**, then recall **Suspended** from **Saved Views** to separate the gear trains. In **Model → Parameters…**, change `earth_spokes` from **8** to **6**, preview and apply. The Earth wheel loses two spokes while its 36 teeth and eight-second year stay the same. Return to **Observatory** for the assembled portrait.
+
+| [Through the shafts](screenshots/214-saros-section.png) | [Blueprint cutaway](screenshots/214-saros-blueprint.png) |
+| --- | --- |
+| [![Front section through the concentric shafts and their pinions](screenshots/214-saros-section.png)](screenshots/214-saros-section.png) | [![Saros in a split Blueprint view with the central stack exposed](screenshots/214-saros-blueprint.png)](screenshots/214-saros-blueprint.png) |
+
+To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views → Section**, select **XZ** and set the offset to **0 mm**. Keep the positive Y side. For the split view, start from **Time machine**, make the same cut and move the Blueprint divider just left of the Sun.
+
+### 215 Saros Crank
+
+[Editable crank](215%20Saros%20Crank.maccad) · [Smart Joints](../docs/assembly-motion.md#smart-joints) · [See the joint inspector](../docs/screenshots/saros-smart-joint.png)
+
+| [At rest](screenshots/215-saros-crank.png) | [Quarter turn](screenshots/215-saros-quarter-turn.png) |
+| --- | --- |
+| ![Brass crank and red grip on the Saros gear stack](screenshots/215-saros-crank.png) | ![Crank after a 90 degree swing](screenshots/215-saros-quarter-turn.png) |
+
+Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swing**, change **Angle** from **0°** to **90°** and preview. The handle and all four grip parts swing about the 9 mm bore. The gear stack stays still. Expand **Suggested joints** to see how MacCad found the pivot away from the center of the pierced arm.
+
+### 216 Alhena Gear Cluster
+
+[Editable gear cluster](216%20Alhena%20Gear%20Cluster.maccad) · [Gear Mesh](../docs/assembly-motion.md#smart-joints)
+
+| [28 teeth](screenshots/216-alhena.png) | [34 teeth](screenshots/216-alhena-34.png) |
+| --- | --- |
+| ![Alhena with a 28-tooth output wheel](screenshots/216-alhena.png) | ![The enlarged output wheel moves out to maintain pitch contact](screenshots/216-alhena-34.png) |
+
+Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` from **28** to **34** and apply. The output wheel moves 6 mm farther from the central wheel, increasing center distance from **72 to 78 mm**. MacCad turns the teeth into the new gaps. Recall **Tooth contact** for a closer look.
+
+### 217 Capella Bearing Carrier
+
+[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints)
+
+| [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
+| --- | --- |
+| ![Capella carrier with a steel spindle, brass sleeve and two socket screws](screenshots/217-capella.png) | ![The gold index ring lifted clear of the blue carrier](screenshots/217-capella-raised.png) |
+
+Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).

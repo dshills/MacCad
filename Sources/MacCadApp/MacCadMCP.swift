@@ -368,7 +368,7 @@ struct MacCadMCP {
         tool("remove_screw_drive", "Preview removing a drive. Use keepPose true to detach both members with editable moves or false to restore their authored placements. Apply or cancel the plan.",
              ["revision": integer, "driveID": string, "keepPose": boolean], requiring: ["revision", "driveID", "keepPose"]),
         tool("list_joints", "List saved fixed joints, hinges, sliders and helical joints with their anchors, limits and diagnostics.", readOnly: true),
-        jointEdgesTool, createJointTool, editJointTool,
+        suggestJointsTool, jointEdgesTool, createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
         tool("list_motions", "List saved hinges, sliders, helical joints and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
@@ -747,6 +747,7 @@ struct MacCadMCP {
         case "maccad_create_screw_drive": return try previewSingleStep(.createScrewDrive, args, in: doc)
         case "maccad_edit_screw_drive": return try previewSingleStep(.editScrewDrive, args, in: doc)
         case "maccad_remove_screw_drive": return try previewSingleStep(.removeScrewDrive, args, in: doc)
+        case "maccad_suggest_joints": return try await suggestJoints(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_joint_edges": return try await jointEdges(args, in: doc.part, geometry: doc.geometry)
         case "maccad_list_joints": return jointList(in: doc.part)
         case "maccad_create_joint": return try previewSingleStep(.createJoint, args, in: doc)
@@ -1694,6 +1695,7 @@ struct MacCadMCP {
                 case .listScrewDrives: result = try screwDriveList(args, in: part)
                 case .createScrewDrive, .editScrewDrive, .removeScrewDrive:
                     result = try await screwDriveStep(step.command, args: args, history: history)
+                case .suggestJoints: result = try await suggestJoints(args, in: part, geometry: geometry)
                 case .getJointEdges: result = try await jointEdges(args, in: part, geometry: geometry)
                 case .listJoints: result = jointList(in: part)
                 case .createJoint, .editJoint, .removeJoint:

@@ -14,6 +14,53 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Smart joints
+
+In the [development build](development.md#build-and-test), open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
+
+[![The Saros crank inspector shows two 9 mm rims, their seat coordinates and the one remaining rotation](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
+
+### Find a joint
+
+1. Choose **Add Joint → Smart Joint**. Choose a **Fixed Body** as the reference and a **Moving Body** to position. A fixed body can itself follow an upstream joint.
+2. With **Type** set to **Automatic**, inspect **Suggested joints**. Click a match to preview its anchors. For a shaft and bore, compare the diameters, seat coordinates, radial clearance and insertion depth. A negative axial offset inserts the shaft. Clearance here measures only the selected rims.
+3. To control the motion, choose a specific **Type**. For example, change a suggested hinge to **Concentric** to allow axial slide as well as rotation. For planes you can pick the two faces directly in the viewport. For a **Distance** constraint, enter **Separation** in document units.
+4. Choose **Preview** and check the highlighted parts for interference. Choose **Apply** and save the document. When dimensions change, MacCad resolves the saved references again. If a cut removes a reference, edit the joint and choose a replacement.
+
+### Rebuild a missing relationship
+
+Use a disposable copy and the original dimensions. In **Assembly Motion**, choose the joint below, click **Remove Joint**, then preview and apply. Reopen **Assembly Motion** and choose **Add Joint → Smart Joint**. Select these bodies and click the suggested match. Preview and apply again.
+
+| Example and joint to remove | Fixed Body | Moving Body | Match to choose |
+| --- | --- | --- | --- |
+| [Saros Crank](../Examples/README.md#215-saros-crank) · Crank swing | Crank spindle | Pierced crank | Ø9 mm hinge at −4.6 mm axial offset |
+| [Alhena](../Examples/README.md#216-alhena-gear-cluster) · Mesh · Output wheel | Center wheel | Output wheel | Gear Mesh at 72 mm centers |
+| [Capella](../Examples/README.md#217-capella-bearing-carrier) · Socket B | Carrier | East screw | Fastener at (30, 0, 10) mm |
+
+The moving part returns to its original location. In Capella, **Socket A** still occupies the west seat, so only the east seat should appear for the screw.
+
+### Read the freedom indicator
+
+The six marks count independent motions relative to the fixed body. **U** and **V** are translations along the plane, **Normal** is a translation perpendicular to it and **Spin** is rotation about the axis. These describe the relationship. Use a hinge or slider for an interactive travel control.
+
+| Type | What MacCad maintains | Free motions |
+| --- | --- | --- |
+| Concentric | Align circular axes and retain axial position. A shaft must fit its bore. | Slide and spin |
+| Coincident | Bring opposing planes together without centering their faces. | U, V and spin |
+| Parallel | Align plane normals in the nearer direction while keeping the moving face center in place. | U, V, normal and spin |
+| Tangent | Set two parallel round parts an outside radius sum apart along the line between their axes. | Slide, spin and orbit |
+| Distance | Keep opposing planes at a signed separation along the fixed face normal. | U, V and spin |
+| Gear Mesh | Center the face widths, set pitch distance and turn a tooth into a gap. | None independent of the driver |
+| Fastener | Center a socket screw in a hole and seat the underside of the head. | None |
+
+**Gears.** Start with two native gears near the desired line of centers. Choose the driver first. Match module, pressure angle, tooth style and absolute helix angle. External gears need opposite hands. A ring and pinion need the same hand. Automatic spacing requires zero profile shift. Try changing [Alhena](../Examples/README.md#216-alhena-gear-cluster) from 28 to 34 output teeth and inspect the 78 mm center distance. For timed playback use [Motor Drive](#run-a-motor-drive).
+
+**Bearings and screws.** Use parallel ends with complete circular boundaries. In [Capella](../Examples/README.md#217-capella-bearing-carrier), compare the fixed sleeve with the concentric spindle. For a socket screw, choose the plate first and the screw second. MacCad skips occupied seats and recalculates shank depth when length changes. Check the surrounding solids and the far side of the hole in Preview.
+
+**Conflicts.** Each moving body takes one placement relationship. Edit its existing joint to change how it moves. To break a cycle, choose a reference outside the moving body’s followers. If two screw joints name the same seat, choose a different hole for one screw. A shaft larger than its bore requires a dimension change. Review a failed joint before moving its followers.
+
+[Suggest the same relationships through MCP](mcp.md#suggest-assembly-joints)
+
 ## Choose between a joint and a parameter
 
 Use **Assembly Motion** when you want to move existing parts through a range and check the space they sweep. Use **Model → Parameters…** when changing the mechanism also changes its geometry.
@@ -99,11 +146,23 @@ For a drive with multiple linear stages, **Travel** shows the first one. Hover o
 
 On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Three input turns produce 1½ output turns. At 16 mm per output turn, the carriage travels 24 mm regardless of speed. **Save Drive** records changes as one undoable edit. Save the document to keep the study between sessions.
 
+### Turn the crank on Saros
+
+With the [development build](development.md#build-and-test), open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
+
+1. Choose **Play Drive**, then **Hand Crank** beside the camera menu. This pauses playback. Choose **Time machine** or the overhead **Celestial** view. If the shaft is edge-on, turn the camera until you can see the ring.
+2. Press **Rewind** and drag anywhere on the cyan ring clockwise. The dot follows the handle. At **−120°** the timeline reads **2 s** and Earth has moved 90°. Drag backward to retrace the motion. The crank stops at either end of the study.
+3. Press **Play** to resume timed playback. Choose **Edit Drive** and change **RPM** from **−10** to **−20**. The same 1⅓ crank turns now take four seconds. **Save Drive** keeps the change.
+
+[![Saros at 2.4 seconds with the cyan crank ring around the input shaft and the angle at −144°](screenshots/saros-hand-crank.png)](screenshots/saros-hand-crank.png)
+
+In this view, another 24° of clockwise travel has moved the timeline from **2 s** to **2.4 s**. To see the Moon up close, finish playback and recall **Lunar carriage**. For the [eight-second movie](../Examples/videos/saros-orbit.mp4), use the original speed, recall **In motion** and export **Motor drive** at **24 fps**.
+
 ### Build a transmission
 
 1. Choose **Motion → Set Up Motor Drive** or **Model → Motor Drive…**. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
 2. Expand **Move together** and filter by name to include a chuck, its jaws or a timing mark. A moving body can belong to only one stage.
-3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver.
+3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver. In the development build, a native gear included under **Move together** can also drive a branch. It shares the shaft speed and supplies its own pitch diameter. In Saros the 27-tooth Earth pinion drives the 36-tooth Earth wheel, which turns three quarters of a revolution in the opposite direction per crank turn.
 4. Check the signed RPM or mm/min below the stage settings. Use **Reverse direction** to flip one branch. A native gear supplies its pitch diameter. For other wheels, enable **Manual pulley diameter** and enter the pitch diameter in millimeters. Update manual values when you resize a pulley.
 
 | Link | Result for one turn of its driver |
@@ -112,6 +171,9 @@ On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Thr
 | [Open belt or Crossed belt](../Examples/README.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
 | [Rack and pinion](../Examples/README.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
 | [Linear feed](../Examples/README.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
+| [Orbit](#turn-the-crank-on-saros) (development build) | The selected center travels around the **Carrier** once. **Spin turns** sets the body's own rotation against the fixed model. |
+
+For **Orbit**, select an earlier fixed-axis stage or one of its native gears as the **Carrier**. Set a parallel axis and use **Custom center (mm)** to locate the moving pivot in the starting pose. Set **Spin turns** to **0** to hold the body’s orientation as it travels or **1** to turn with the carrier. **Reverse direction** reverses the spin alone. Add the parts riding on this pivot under **Move together**. An orbit ends its branch.
 
 Use parallel axes for wheels and matching modules for meshing teeth. MacCad applies motion to the starting arrangement. Place the parts, phase the teeth and model the belt path before playing. The study preserves the modeled geometry and does not calculate forces, slip or belt deformation.
 

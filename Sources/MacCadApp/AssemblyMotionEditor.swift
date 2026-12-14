@@ -5,7 +5,8 @@ import SwiftUI
 extension AssemblyJoint.Kind {
     var defaultTravelRange: ClosedRange<Double> {
         switch self {
-        case .fixed: 0...0
+        case .fixed, .parallel, .coincident, .concentric, .tangent, .gearMesh, .fastener: 0...0
+        case .distance: positionRange
         case .hinge: -.pi ... .pi
         case .slider: -10...10
         case .helical: 0...(2 * .pi)
@@ -22,7 +23,7 @@ struct AssemblyMotionEditor: View {
         var viewportRole: SceneDocument.AssemblyMotionFaceRole { self == .parent ? .parent : .child }
     }
 
-    private enum TextInput: Hashable { case name, minimum, maximum, position, lead }
+    private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset }
 
     private struct AnchorDraft: Equatable {
         var bodyID: CADID?
@@ -75,6 +76,8 @@ struct AssemblyMotionEditor: View {
         var minimum: NumberDraft
         var maximum: NumberDraft
         var lead: NumberDraft
+        var offset: NumberDraft
+        var suggestKind = false
 
         init(_ joint: AssemblyJoint, unit: LengthUnit) {
             id = joint.id
@@ -85,6 +88,7 @@ struct AssemblyMotionEditor: View {
             position = NumberDraft(joint.position, kind: kind, unit: unit)
             minimum = NumberDraft(joint.minimum, kind: kind, unit: unit)
             maximum = NumberDraft(joint.maximum, kind: kind, unit: unit)
+            offset = NumberDraft(joint.parent.rim?.offsetMM ?? 0, kind: .slider, unit: unit)
             lead = NumberDraft(joint.leadMMPerTurn ?? 1, kind: .slider, unit: unit)
         }
 
@@ -94,6 +98,7 @@ struct AssemblyMotionEditor: View {
             self.kind = kind
             parent = AnchorDraft(body: fixed)
             child = AnchorDraft(body: moving)
+            offset = NumberDraft(0, kind: .slider, unit: unit)
             lead = NumberDraft(1, kind: .slider, unit: unit)
             let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
@@ -104,6 +109,10 @@ struct AssemblyMotionEditor: View {
         mutating func setKind(_ kind: AssemblyJoint.Kind, unit: LengthUnit) {
             guard self.kind != kind else { return }
             self.kind = kind
+            if kind.usesPlanes || kind == .gearMesh {
+                parent.original = nil
+                child.original = nil
+            }
             let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
             minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
@@ -112,11 +121,20 @@ struct AssemblyMotionEditor: View {
 
         func anchor(for side: Side) -> AnchorDraft { side == .parent ? parent : child }
         mutating func setAnchor(_ anchor: AnchorDraft, for side: Side) {
+            if parent.original?.rim != nil {
+                parent.original = nil
+                child.original = nil
+            }
             if side == .parent { parent = anchor } else { child = anchor }
         }
 
         func joint(unit: LengthUnit) throws -> AssemblyJoint {
-            let parent = try self.parent.anchor(for: .parent)
+            var parent = try self.parent.anchor(for: .parent)
+            if let rim = parent.rim {
+                let distance = try offset.value(kind: .slider, unit: unit)
+                parent = try AssemblyJoint.Anchor(bodyID: parent.bodyID, faceKey: parent.faceKey,
+                    rim: .init(edgeKey: rim.edgeKey, inner: rim.inner, offsetMM: distance, phase: rim.phase))
+            }
             let child = try self.child.anchor(for: .child)
             return try AssemblyJoint(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind,
                                      parent: parent, child: child, position: position.value(kind: kind, unit: unit),
@@ -125,7 +143,7 @@ struct AssemblyMotionEditor: View {
         }
 
         func sliderRange(unit: LengthUnit) -> ClosedRange<Double>? {
-            guard kind != .fixed, let lower = try? minimum.value(kind: kind, unit: unit),
+            guard kind.hasTravel, let lower = try? minimum.value(kind: kind, unit: unit),
                   let upper = try? maximum.value(kind: kind, unit: unit), lower < upper,
                   kind.positionRange.contains(lower), kind.positionRange.contains(upper) else { return nil }
             return lower...upper
@@ -254,7 +272,9 @@ struct AssemblyMotionEditor: View {
                         Text("Add two bodies with planar faces or build a lead screw and matching nut.")
                             .font(.callout).foregroundStyle(.secondary)
                     } else {
-                        Text("Choose Add Joint to connect bodies.")
+                        Button("Smart Joint", systemImage: "sparkles") { addJoint(.fixed, smart: true) }
+                            .disabled(!canAddPlanarJoint || !hasJointCapacity)
+                        Text("Choose two bodies to find matching rims and opposing faces.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                     if let report = document.assemblyMotionInterference { overlapSummary(report) }
@@ -327,6 +347,8 @@ struct AssemblyMotionEditor: View {
                 }
             }
             Menu {
+                Button("Smart Joint", systemImage: "sparkles") { addJoint(.fixed, smart: true) }.disabled(!canAddPlanarJoint)
+                Divider()
                 ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in
                     Button(kindTitle(kind)) { addJoint(kind) }.disabled(!canAddPlanarJoint)
                 }
@@ -349,15 +371,68 @@ struct AssemblyMotionEditor: View {
                     .labelsHidden().accessibilityLabel("Joint name").focused($editingText, equals: .name)
                     .frame(maxWidth: 180)
             }
-            Picker("Type", selection: Binding(get: { draft.kind }, set: { kind in update(draft.id) { $0.setKind(kind, unit: unit) } })) {
-                ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in Text(kindTitle(kind)).tag(kind) }
+            Picker("Type", selection: Binding<AssemblyJoint.Kind?>(get: { draft.suggestKind ? nil : draft.kind }, set: { kind in
+                guard let kind else { return }
+                update(draft.id) { $0.suggestKind = false; $0.setKind(kind, unit: unit) }
+            })) {
+                if draft.suggestKind { Text("Automatic").tag(nil as AssemblyJoint.Kind?) }
+                ForEach(AssemblyJoint.Kind.allCases, id: \.self) { kind in Text(kindTitle(kind)).tag(Optional(kind)) }
             }
             anchorFields(draft, side: .parent)
             anchorFields(draft, side: .child)
-            if draft.kind == .fixed {
-                Text("The joint aligns the face centers with opposing normals.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let parent = draft.parent.bodyID, let child = draft.child.bodyID {
+                let otherJoints = drafts.filter { $0.id != draft.id }.compactMap { try? $0.joint(unit: unit) }
+                let layout = AssemblyConfiguration(joints: otherJoints, drives: driveDrafts.compactMap { try? $0.drive(unit: unit) })
+                JointSuggestions(part: document.part, geometry: document.geometry, parent: parent, child: child,
+                                 layout: layout, unit: unit, filter: draft.suggestKind ? nil : draft.kind, hasFaces: draft.parent.isComplete && draft.child.isComplete) { fit in
+                    update(draft.id, livePreview: true) { joint in
+                        if joint.suggestKind {
+                            joint.suggestKind = false
+                            joint.setKind(fit.kind, unit: unit)
+                            if joint.name.hasPrefix("Smart Joint") {
+                                joint.name = Self.availableName(fit.kind == .hinge ? "Concentric hinge" : kindTitle(fit.kind),
+                                    used: drafts.map(\.name) + driveDrafts.map(\.name))
+                            }
+                        }
+                        joint.parent = AnchorDraft(fit.parent)
+                        joint.child = AnchorDraft(fit.child)
+                        joint.offset = NumberDraft(fit.parent.rim?.offsetMM ?? 0, kind: .slider, unit: unit)
+                    }
+                }
+                .id("\(draft.id)-\(parent)-\(child)")
+                .disabled(isPickingFace || document.isWorking)
             } else {
+                Text("Choose two bodies to see suggested joints. You can also pick faces in the viewport.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !draft.suggestKind {
+                JointFreedomIndicator(kind: draft.kind)
+            }
+            if draft.parent.original?.rim != nil && !draft.kind.isConstraint {
+                LabeledContent("Axial offset (\(unit.rawValue))") {
+                    TextField("Offset", text: draftBinding(draft, \.offset.text))
+                        .labelsHidden().focused($editingText, equals: .offset).frame(maxWidth: 110)
+                }
+                Text("Concentric · Negative offsets insert the shaft. Review the preview for interference.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if draft.suggestKind {
+                Text("Choose a suggestion to preview a hinge or fixed joint. Manual face pairs default to Fixed.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if draft.kind == .distance {
+                LabeledContent("Separation (\(unit.rawValue))") {
+                    TextField("Separation", text: draftBinding(draft, \.position.text))
+                        .labelsHidden().focused($editingText, equals: .position).frame(maxWidth: 110)
+                }
+                Text("Measured along the fixed face normal. A negative value reverses the side.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if draft.kind == .gearMesh {
+                Text("Pitch diameters set the centers. Tooth alignment is recalculated at the middle of the gear faces.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if draft.kind == .fixed {
+                Text(draft.parent.original?.rim == nil ? "The joint aligns the face centers with opposing normals." : "Fixed · No relative motion.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if draft.kind.hasTravel {
                 motionFields(draft).disabled(isPickingFace)
             }
             if let message = document.assemblyMotionDiagnostics[draft.id] {
@@ -425,7 +500,10 @@ struct AssemblyMotionEditor: View {
                 Text("Click the \(side.faceTitle.lowercased()) in the viewport.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let bodyID = anchor.bodyID, let version = document.part.active[bodyID],
+            if let rim = anchor.original?.rim {
+                Label(rim.inner ? "Bore center" : "Shaft center", systemImage: "scope")
+                    .font(.caption).foregroundStyle(style.linear)
+            } else if !draft.kind.isConstraint, let bodyID = anchor.bodyID, let version = document.part.active[bodyID],
                let body = document.part.versions[version], let faceKey, choices.contains(where: { $0.key == faceKey }) {
                 JointEdgePicker(title: side.rawValue + " Edge", stock: body, faceKey: faceKey,
                                 geometry: document.geometry, selected: anchor.original?.clockingEdgeKey) { edge in
@@ -516,7 +594,7 @@ struct AssemblyMotionEditor: View {
         }
         let hasTravel = travel.map { $0.start != $0.end } ?? false
         return VStack(alignment: .leading, spacing: 7) {
-            if draft.kind != .fixed {
+            if draft.kind.hasTravel {
                 travelControls(draft.id, layout: layout, enabled: hasTravel)
                 if let travel, hasTravel {
                     Text("Check from \(amount(travel.start, kind: draft.kind)) to \(amount(travel.end, kind: draft.kind)).")
@@ -873,7 +951,7 @@ struct AssemblyMotionEditor: View {
             .joined(separator: ", ")
     }
 
-    private func kindTitle(_ kind: AssemblyJoint.Kind) -> String { kind.rawValue.capitalized }
+    private func kindTitle(_ kind: AssemblyJoint.Kind) -> String { kind == .gearMesh ? "Gear Mesh" : kind.rawValue.capitalized }
     private func jointTitle(_ draft: JointDraft) -> String {
         draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? kindTitle(draft.kind) : draft.name
     }
@@ -913,15 +991,16 @@ struct AssemblyMotionEditor: View {
         update(joint) { $0.setAnchor(replacement, for: side) }
     }
 
-    private func addJoint(_ kind: AssemblyJoint.Kind) {
+    private func addJoint(_ kind: AssemblyJoint.Kind, smart: Bool = false) {
         let bodies = eligibleBodies
         guard canAddPlanarJoint, hasJointCapacity else { return }
         let movingOptions = bodies.filter { !driveBodyIDs.contains($0.id) }
         let selectedBody = document.selectedBody.flatMap { selected in movingOptions.first { $0.id == selected }?.id }
         let moving = selectedBody ?? (bodies.count == 2 ? movingOptions.last?.id : nil)
         let fixed = bodies.count == 2 ? bodies.first { $0.id != moving }?.id : nil
-        let name = Self.availableName(kindTitle(kind), used: drafts.map(\.name) + driveDrafts.map(\.name))
-        let draft = JointDraft(name: name, kind: kind, fixed: fixed, moving: moving, unit: unit)
+        let name = Self.availableName(smart ? "Smart Joint" : kindTitle(kind), used: drafts.map(\.name) + driveDrafts.map(\.name))
+        var draft = JointDraft(name: name, kind: kind, fixed: fixed, moving: moving, unit: unit)
+        draft.suggestKind = smart
         drafts.append(draft)
         selectedID = draft.id
         invalidatePreview()
@@ -1040,5 +1119,152 @@ private struct JointEdgePicker: View {
             return (direction[index] > 0 ? "+" : "−") + axis
         }
         return String(format: "(%.2f, %.2f, %.2f)", direction.x, direction.y, direction.z)
+    }
+}
+
+private struct JointSuggestions: View {
+    let part: PartEvaluation
+    let geometry: GeometryService
+    let parent, child: CADID
+    let layout: AssemblyConfiguration
+    let unit: LengthUnit
+    let filter: AssemblyJoint.Kind?
+    let hasFaces: Bool
+    let choose: (AssemblyJoint.Suggestion) -> Void
+    @State private var expanded = false
+    @State private var choices: [AssemblyJoint.Suggestion] = []
+    @State private var status: String?
+    @CurrentWorkspaceStyle private var style
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let status {
+                    Text(status).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(choices.indices, id: \.self) { index in
+                        let fit = choices[index]
+                        Button {
+                            expanded = false
+                            choose(fit)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: fit.parent.rim == nil ? "square.stack.3d.up" : "scope")
+                                    .foregroundStyle(style.linear)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    if filter == nil {
+                                        Text(fit.kind == .hinge ? "Concentric hinge" : fit.kind == .fixed ? "Fixed face mate" : title(fit))
+                                            .font(.caption.weight(.semibold)).foregroundStyle(style.linear)
+                                    }
+                                    if filter != nil || fit.kind == .hinge || fit.kind == .fixed {
+                                        Text(title(fit)).font(.callout.weight(.medium))
+                                    }
+                                    Text(detail(fit)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption)
+                            }
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            .padding(8).background(style.linear.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help("Preview these anchors. Apply to keep the joint.")
+                    }
+                }
+            }.padding(.top, 4)
+        } label: {
+            Label("Suggested joints", systemImage: "sparkles").font(.callout.weight(.medium))
+        }
+        .onAppear { expanded = !hasFaces }
+        .task(id: Request(layout: layout, expanded: expanded, filter: filter)) {
+            guard expanded else { return }
+            status = "Comparing circular rims and planes…"
+            do {
+                let result = try await AssemblyJoint.suggestions(parent: parent, child: child, in: part,
+                                                                 using: geometry, configuration: layout)
+                try Task.checkCancellation()
+                choices = result.filter { item in
+                    guard let filter else { return true }
+                    if filter.usesPlanes { return item.kind == .fixed }
+                    if filter == .concentric { return item.kind == .hinge || item.kind == .concentric }
+                    if filter.isConstraint { return item.kind == filter }
+                    return item.kind == .hinge || item.kind == .fixed
+                }
+                if choices.isEmpty {
+                    switch filter {
+                    case .gearMesh: status = "Select two native gears with matching modules."
+                    case .concentric: status = "No compatible circular rims. Check diameters and select parallel end faces."
+                    case .tangent: status = "Choose two outside circular rims with parallel, distinct axes."
+                    case .fastener: status = "Choose a hole and a socket head screw with a matching shank."
+                    default: status = "No opposing planes found. Pick the faces manually."
+                    }
+                } else { status = nil }
+            } catch {
+                if !Task.isCancelled { status = error.localizedDescription }
+            }
+        }
+    }
+
+    private struct Request: Equatable {
+        let layout: AssemblyConfiguration
+        let expanded: Bool
+        let filter: AssemblyJoint.Kind?
+    }
+
+    private func length(_ value: Double) -> String {
+        Dimensions.format(value, unit: unit) + " " + unit.rawValue
+    }
+
+    private func title(_ fit: AssemblyJoint.Suggestion) -> String {
+        if fit.kind == .gearMesh { return "Gear Mesh" }
+        if fit.kind == .concentric { return fit.parent.rim?.inner == true ? "Concentric bores" : "Concentric shafts" }
+        if fit.kind == .tangent { return "External tangent" }
+        if fit.kind == .fastener { return "Seat fastener" }
+        if let shaft = fit.shaftRadius, let bore = fit.boreRadius {
+            return "Ø\(length(2 * shaft)) shaft · Ø\(length(2 * bore)) bore"
+        }
+        return "Face \(fit.parentFace) ↔ Face \(fit.childFace)"
+    }
+
+    private func detail(_ fit: AssemblyJoint.Suggestion) -> String {
+        if let pitch = fit.pitchDistance { return "\(length(pitch)) centers · Align teeth" }
+        if fit.kind == .tangent || fit.kind == .concentric { return "Faces \(fit.parentFace), \(fit.childFace) · Move \(length(fit.travelMM))" }
+        if let gap = fit.radialClearance {
+            let offset = fit.parent.rim?.offsetMM ?? 0
+            let point = fit.seatCenter.map { p in
+                let xyz = [p.x, p.y, p.z].map { Dimensions.format($0, unit: unit) }.joined(separator: ", ")
+                return "Seat (\(xyz)) \(unit.rawValue)"
+            } ?? ""
+            return "\(length(gap)) radial clearance · \(length(offset)) axial offset\n\(point) · Faces \(fit.parentFace), \(fit.childFace)"
+        }
+        return "Opposed planes · Centers \(length(fit.travelMM)) apart"
+    }
+}
+
+private struct JointFreedomIndicator: View {
+    let kind: AssemblyJoint.Kind
+    @CurrentWorkspaceStyle private var style
+
+    var body: some View {
+        let free = kind.freedoms
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label(free.isEmpty ? "Fully constrained" : "\(free.count) of 6 DOF free",
+                      systemImage: free.isEmpty ? "lock.fill" : "move.3d")
+                Spacer()
+                HStack(spacing: 3) {
+                    ForEach(0..<6, id: \.self) { index in
+                        Capsule().fill(index < free.count ? style.linear : Color.secondary.opacity(0.25))
+                            .frame(width: 9, height: 5)
+                    }
+                }.accessibilityHidden(true)
+            }
+            if !free.isEmpty {
+                Text(free.joined(separator: "  ·  ")).foregroundStyle(style.linear)
+            }
+        }
+        .font(.caption.weight(.medium)).padding(8)
+        .background(style.linear.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .help("Local degrees of freedom relative to the parent. U and V lie in the fixed plane.")
     }
 }

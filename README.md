@@ -4,7 +4,9 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.8.0](docs/whats-new.md#maccad-080) · [Explore 213 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.8.0](docs/whats-new.md#maccad-080) · [Explore 217 editable models](Examples/README.md)
+
+**Development preview** · [Turn the crank on Saros](Examples/README.md#214-saros-orrery) to drive four planets and the Moon. [Watch one Earth year in eight seconds](Examples/videos/saros-orbit.mp4). Change a gear’s tooth count and watch [Smart Joints](docs/assembly-motion.md#smart-joints) move it back into mesh.
 
 <a href="Examples/videos/monarch-power-feed.mp4">
   <picture>
@@ -57,7 +59,7 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 ## Get started
 
 1. On an **Apple Silicon Mac running macOS 15 or later**, unzip the [Apple-notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) and move it to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
-2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download all 213 models](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) and open the **Examples** folder.
+2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 213 models for 0.8.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.8.0.zip) and open the **Examples** folder.
 
 ## Guides
 

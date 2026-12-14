@@ -7,13 +7,13 @@ extension MacCadMCP {
         let stage = modelingObject(["body": string, "driver": string, "followers": strings, "reverse": boolean,
             "kind": choice(MotorDrive.Kind.allCases.map(\.rawValue)), "axis": choice(["x", "y", "z"]),
             "pivot": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
-            "diameterMM": number, "feedMM": number], requiring: ["body", "kind", "axis"])
+            "diameterMM": number, "feedMM": number, "spinTurns": number], requiring: ["body", "kind", "axis"])
         let drive = modelingObject(["rpm": number, "turns": number,
             "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
         return [
-            tool("motor", "Use status to read a saved kinematic drive. Resolve or save a drive in transmission order. First stage motor, then gear, belt, crossedBelt, rack or feed with driver body ID. Native gears supply pitch, otherwise set diameterMM. Feed needs feedMM per turn. Optional pivot is world mm. Check samples OCCT overlaps, not continuous contact. Show a saved fraction, play, pause, or close the preview. Save and remove require revision.",
-                 ["action": choice(["status","resolve","save","remove","show","play","pause","close","check"]),
-                  "revision": integer, "drive": drive, "fraction": number, "samples": integer], requiring: ["action"]),
+            tool("motor", "Use status to read a saved kinematic drive. Start with a motor, then gear, belt, crossedBelt, rack, feed or orbit. A driver can be an earlier fixed-axis stage body or a native gear among its followers. Native gears supply pitch, otherwise set diameterMM. Feed needs feedMM per turn. Orbit moves the pivot around its driver on a parallel axis and needs spinTurns measured in world turns per carrier turn. Optional pivot is world mm. Check samples OCCT overlaps, not continuous contact. Show a saved fraction, turn the input by signed angleDegrees within the study limits, play, pause, or close the preview. Save and remove require revision.",
+                 ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check"]),
+                  "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer], requiring: ["action"]),
             tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds.",
                  ["path": string, "mode": choice(["motor","turntable","exploded"]), "revision": integer,
                   "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision","mode","path"])
@@ -26,7 +26,9 @@ extension MacCadMCP {
         let manifest = part.package.manifest
         let drive: MotorDrive? = try args.optional("drive")
         let fraction: Double? = try args.optional("fraction")
-        guard (drive == nil || ["resolve","save","check"].contains(action)),
+        let degrees: Double? = try args.optional("angleDegrees")
+        guard (action == "turn" ? degrees?.isFinite == true : degrees == nil),
+              (drive == nil || ["resolve","save","check"].contains(action)),
               (fraction == nil || action == "show" && (0...1).contains(fraction ?? -1)),
               (args.values["samples"] == nil || action == "check") else { throw MCPFailure("Check the motor action and arguments.") }
         if let rev: UInt64 = try args.optional("revision"), rev != manifest.revision { throw MCPFailure("Refresh the model revision.") }
@@ -40,7 +42,7 @@ extension MacCadMCP {
             try doc.saveMotor(drive)
         case "resolve":
             guard drive != nil else { throw MCPFailure("Supply the drive to resolve.") }
-        case "show", "play":
+        case "show", "turn", "play":
             guard let motion = try definition?.resolve(in: part) else { throw MCPFailure("Save a motor first.") }
             if doc.motorEditorID == nil {
                 guard doc.canBeginMotor else { throw MCPFailure("Return to Model and finish editing first.") }
@@ -49,6 +51,7 @@ extension MacCadMCP {
             }
             guard doc.automatedMotor else { throw MCPFailure("Close the manual drive editor first.") }
             if action == "play" { doc.playMotor(motion) }
+            else if let degrees { doc.turnMotor(motion, radians: degrees / 180 * .pi) }
             else { doc.pauseMotor(); doc.positionMotor(motion, at: fraction ?? 0) }
         case "pause", "close":
             guard doc.automatedMotor else { throw MCPFailure("Start a motor preview first.") }
@@ -85,10 +88,15 @@ extension MacCadMCP {
             do {
                 let motion = try definition.resolve(in: part)
                 result["durationSeconds"] = motion.duration
+                let pose = motion.pose(at: doc.motorFraction)
                 result["stages"] = motion.steps.map { step -> Object in
                     var info: Object = ["body":step.stage.body.description, "ratio":step.ratio, "pivot":vector(step.pivot),
                                         "unit":step.stage.kind.linear ? "mm/turn" : "turn/turn"]
                     info["pitchDiameterMM"] = step.pitch
+                    if step.stage.kind == .orbit, let position = pose[step.stage.body] {
+                        info["currentPivot"] = vector(step.pivot + position.translation)
+                        info["spinRadians"] = position.angle
+                    }
                     return info
                 }
             } catch {

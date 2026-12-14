@@ -226,6 +226,23 @@ struct Camera: Equatable {
                     for y in [bounds.minimum.y, bounds.maximum.y] {
                         for z in [bounds.minimum.z, bounds.maximum.z] {
                             let point = SIMD3(x, y, z)
+                            if let rotation, let carrier = rotation.carrierPivot {
+                                // The two rotations can peak at different times. Bound both
+                                // circles even when the final pose coincides with the start.
+                                let axis = rotation.axis
+                                let center = carrier + axis * simd_dot(point - carrier, axis)
+                                let radius = simd_length(simd_cross(rotation.pivot - carrier, axis))
+                                    + simd_length(simd_cross(point - rotation.pivot, axis))
+                                for direction in directions {
+                                    let radial = direction - axis * simd_dot(direction, axis)
+                                    if simd_length_squared(radial) > 0 {
+                                        let extent = radius * simd_normalize(radial)
+                                        include(center + extent)
+                                        include(center - extent)
+                                    }
+                                }
+                                continue
+                            }
                             include(point)
                             if offset != .zero { include(point + offset) }
                             if let rotation, rotation.angle != 0 { includeArc(point, rotation) }

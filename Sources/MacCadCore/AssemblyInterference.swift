@@ -241,7 +241,7 @@ public enum AssemblyInterference {
                 sample.drives[index] = try drive.withAngle(value)
                 return sample
             }
-        } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
+        } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind.hasTravel {
             let joint = prepared.joints[index]
             if !adaptive { sampling = .quick }
             else if joint.kind == .helical { sampling = .helical }

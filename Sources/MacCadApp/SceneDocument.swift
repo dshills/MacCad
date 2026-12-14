@@ -408,6 +408,7 @@ final class SceneDocument: ObservableObject {
     @Published var motorEditorID: UUID?
     // Playback controls are ephemeral. The editor and automation retain their own behavior.
     @Published var playbackDrive: MotorDrive.Resolved?
+    @Published var handCrank: HandCrank?
     @Published var playbackRate = 1.0
     @Published var playbackLoops = false
     var automatedMotor = false
@@ -12525,6 +12526,7 @@ final class SceneDocument: ObservableObject {
         var prepared: [AssemblyJoint] = []
         for joint in joints {
             try Task.checkCancellation()
+            if joint.kind.isConstraint { prepared.append(joint); continue }
             let before = saved[joint.id]
             let parent = try await capture(joint.parent, prior: before?.parent)
             let child = try await capture(joint.child, prior: before?.child)

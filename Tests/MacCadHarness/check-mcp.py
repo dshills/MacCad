@@ -82,7 +82,7 @@ def check(client, scratch):
             "maccad_motor", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
-            "maccad_list_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
+            "maccad_list_joints", "maccad_suggest_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
             "maccad_export_print", "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package",
@@ -6206,6 +6206,9 @@ def check_joint_definitions(client, scratch):
         return call("get_topology", body=body, kind="face", space="authored", expectedCount=1,
                     filter={"extrusionCap": end})["items"][0]["selector"]
 
+    matches = call("suggest_joints", parentBody=base, childBody=arm)
+    assert matches["items"][0]["arguments"]["kind"] == "fixed"
+    assert not call("list_joints")["joints"]
     top, bottom = cap(base, "end"), cap(arm, "start")
     edges = call("get_joint_edges", face=bottom)["items"]
     assert len(edges) == 4 and edges[0]["direction"] == [1, 0, 0]
@@ -10277,6 +10280,10 @@ def check_motor(client, scratch):
     for stage, ratio in zip(initial["stages"], [1, -2 / 3, 0.5], strict=True):
         assert stage["unit"] == "turn/turn" and math.isclose(stage["ratio"], ratio)
     assert motor("show", fraction=0.125)["fraction"] == 0.125
+    assert math.isclose(motor("turn", angleDegrees=90)["fraction"], 0.25)
+    assert motor("turn", angleDegrees=-360)["fraction"] == 0
+    motor("turn", error=True)
+    motor("show", angleDegrees=30, error=True)
     client.call("set_view", document=doc, blueprintSplit=0.5, error=True)
     client.call("set_view", document=doc, section=dict(axis="z", offset=0), error=True)
     motor("remove", revision=revision, error=True)

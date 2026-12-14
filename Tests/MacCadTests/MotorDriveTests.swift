@@ -7,6 +7,96 @@ import XCTest
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    @MainActor func testHandCrankUsesShaftPlaneAcrossAngleWrapAndStopsAtStudyLimits() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        let body = try XCTUnwrap(doc.part.assembledBodies.first)
+        let drive = MotorDrive(rpm: -24, turns: 1.5, stages: [.init(body: body.id, kind: .motor, axis: .z)])
+        let motion = try drive.resolve(in: doc.part)
+        let crank = HandCrank(step: motion.steps[0], bodies: [body])
+        let size = CGSize(width: 960, height: 720)
+        let viewport = try DrawableViewport(document: doc)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        doc.beginMotor()
+        doc.playbackDrive = motion
+        doc.handCrank = crank
+        for projection in [Camera.Projection.orthographic, .perspective] {
+            var camera = doc.camera
+            camera.projection = projection
+            camera.angles = Camera.Orientation.isometric.angles
+            camera = try XCTUnwrap(camera.framedForMotor([body], travel: motion.pose(at: 1), aspect: 4.0 / 3))
+            let matrix = camera.matrix(aspect: 4.0 / 3, relativeTo: camera.center)
+            doc.camera = camera
+            func mouse(_ type: NSEvent.EventType, degrees: Double) throws -> NSEvent {
+                var point = try XCTUnwrap(camera.screenPoint(crank.point(degrees * .pi / 180), matrix: matrix, size: size))
+                if !viewport.isFlipped { point.y = size.height - point.y }
+                return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(point, to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            doc.positionMotor(motion, at: 0)
+            viewport.mouseDown(with: try mouse(.leftMouseDown, degrees: -170))
+            viewport.mouseDragged(with: try mouse(.leftMouseDragged, degrees: 180))
+            viewport.mouseUp(with: try mouse(.leftMouseUp, degrees: 170))
+            XCTAssertEqual(doc.camera, camera)
+            XCTAssertEqual(doc.motorFraction, 20.0 / 540, accuracy: 1e-5)
+            doc.turnMotor(motion, radians: -4 * .pi)
+            XCTAssertEqual(doc.motorFraction, 1)
+            doc.turnMotor(motion, radians: 4 * .pi)
+            XCTAssertEqual(doc.motorFraction, 0)
+        }
+        doc.closeMotor()
+        XCTAssertNil(doc.handCrank)
+    }
+
+    @MainActor func testCompoundShaftAndOrbitKeepCarrierTravelSeparateFromSpin() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.changeGearTrain).value
+        let names = Dictionary(uniqueKeysWithValues: doc.part.package.manifest.bodies.map { ($0.name, $0.id) })
+        let input = try XCTUnwrap(names["Input gear"]), pinion = try XCTUnwrap(names["Idler gear"])
+        let arm = try XCTUnwrap(names["Output gear"]), moon = try XCTUnwrap(names["Output timing mark"])
+        var drive = MotorDrive(rpm: 20, turns: 4, stages: [
+            .init(body: input, kind: .motor, axis: .z, followers: [pinion]),
+            .init(body: arm, kind: .gear, axis: .z, driver: pinion, pivot: .zero),
+            .init(body: moon, kind: .orbit, axis: .z, driver: arm, pivot: SIMD3(10, 0, 3), spinTurns: 2)
+        ])
+        let motion = try drive.resolve(in: doc.part)
+        XCTAssertEqual(motion.steps[1].ratio, -0.75, accuracy: 1e-10)
+        let position = try XCTUnwrap(motion.pose(at: 1.0 / 12)[moon])
+        assertXY(position.pivot + position.translation, 0, -10)
+        XCTAssertEqual(position.angle, -.pi, accuracy: 1e-10)
+        let moonBody = try XCTUnwrap(doc.part.assembledBodies.first { $0.id == moon })
+        let camera = try XCTUnwrap(doc.camera.framedForMotor([moonBody], travel: motion.pose(at: 1), aspect: 1))
+        let matrix = camera.matrix(aspect: 1, relativeTo: camera.center)
+        for index in 0...48 {
+            let pose = try XCTUnwrap(motion.pose(at: Double(index) / 48)[moon])
+            let rotation = simd_quatd(angle: pose.angle, axis: pose.axis)
+            let point = pose.pivot + pose.translation + rotation.act(moonBody.scene.properties.maximum - pose.pivot)
+            let clip = matrix * SIMD4(SIMD3<Float>(point - camera.center), 1)
+            XCTAssertLessThanOrEqual(max(abs(clip.x), abs(clip.y)) / clip.w, 0.901)
+        }
+        try doc.saveMotor(drive)
+        let (reopened, _) = try await saveAndReopenDocument(doc, named: "Orbit.maccad")
+        defer { reopened.cancelOperations() }
+        let restored = try XCTUnwrap(reopened.part.package.manifest.motorDrive)
+        XCTAssertEqual(try restored.resolve(in: reopened.part).pose(at: 1.0 / 12)[moon], position)
+        drive.stages[2].spinTurns = 0
+        drive.rpm = -20
+        let stationary = try XCTUnwrap(drive.resolve(in: doc.part).pose(at: 1.0 / 12)[moon])
+        assertXY(stationary.pivot + stationary.translation, 0, 10)
+        XCTAssertEqual(stationary.angle, 0)
+        drive.stages[2].axis = .x
+        XCTAssertThrowsError(try drive.resolve(in: doc.part))
+        drive.stages[2].spinTurns = nil
+        XCTAssertThrowsError(try drive.validate())
+    }
+
     @MainActor func testMotorMovieFramesOffsetRotationsThroughoutTravel() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }

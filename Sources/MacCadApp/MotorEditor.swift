@@ -42,6 +42,7 @@ extension SceneDocument {
     func editPlayingDrive() {
         guard playbackDrive != nil else { return }
         pauseMotor()
+        handCrank = nil
         playbackDrive = nil
         playbackRate = 1
         playbackLoops = false
@@ -50,6 +51,7 @@ extension SceneDocument {
     func closeMotor() {
         guard motorEditorID != nil else { return }
         pauseMotor()
+        handCrank = nil
         playbackDrive = nil
         playbackRate = 1
         playbackLoops = false
@@ -64,8 +66,14 @@ extension SceneDocument {
         motorPose = motion.pose(at: motorFraction)
     }
 
+    func turnMotor(_ motion: MotorDrive.Resolved, radians: Double) {
+        pauseMotor()
+        positionMotor(motion, at: motorFraction + radians / motion.inputAngle)
+    }
+
     func playMotor(_ motion: MotorDrive.Resolved) {
         pauseMotor()
+        handCrank = nil
         if motorFraction == 1 { positionMotor(motion, at: 0) }
         let duration = motion.duration / playbackRate
         let start = ProcessInfo.processInfo.systemUptime - motorFraction * duration
@@ -90,6 +98,7 @@ extension MotorDrive.Kind {
         case .crossedBelt: "Crossed belt"
         case .rack: "Rack and pinion"
         case .feed: "Linear feed"
+        case .orbit: "Orbit"
         }
     }
 }
@@ -115,7 +124,15 @@ struct MotorEditor: View {
 
     private func name(_ id: CADID) -> String { document.bodyDisplayNames.label(for: id) }
     private var ids: [CADID] { document.part.assembledBodies.map(\.id) }
-    private var previous: [MotorDrive.Stage] { draft.stages.prefix(selected).filter { !$0.kind.linear } }
+    private var drivers: [CADID] {
+        let gears = Set(document.part.package.manifest.features.flatMap { feature -> [CADID] in
+            guard case .spurGear = feature.parameters else { return [] }
+            return feature.outputs.map(\.bodyId)
+        })
+        return draft.stages.prefix(selected).filter { $0.kind.canDrive }.flatMap {
+            [$0.body] + ($0.followers ?? []).filter { gears.contains($0) }
+        }
+    }
     private var free: [CADID] {
         let reserved = Set(draft.stages.flatMap(\.members))
         return ids.filter { !reserved.contains($0) }
@@ -172,7 +189,7 @@ struct MotorEditor: View {
                     }
                 }
                 Button {
-                    guard let next = free.first, let source = draft.stages.last(where: { !$0.kind.linear }) else { return }
+                    guard let next = free.first, let source = draft.stages.last(where: { $0.kind.canDrive }) else { return }
                     draft.stages.append(.init(body: next, kind: .gear, axis: source.axis, driver: source.body))
                     selected = draft.stages.count - 1
                 } label: { Image(systemName: "plus") }.disabled(free.isEmpty || draft.stages.count >= 100).help("Add driven body")
@@ -269,14 +286,24 @@ struct MotorEditor: View {
             ForEach([current.body] + free, id: \.self) { id in Text(name(id)).tag(id) }
         }
         if selected > 0 {
-            Picker("Driven by", selection: link.driver) {
-                ForEach(previous, id: \.body) { stage in Text(name(stage.body)).tag(Optional(stage.body)) }
+            Picker(current.kind == .orbit ? "Carrier" : "Driven by", selection: link.driver) {
+                let choices = drivers
+                if let driver = current.driver, !choices.contains(driver) {
+                    Text("Choose another driver").tag(Optional(driver))
+                }
+                ForEach(choices, id: \.self) { id in Text(name(id)).tag(Optional(id)) }
             }
-            Picker("Link", selection: link.kind) {
+            Picker("Link", selection: Binding(get: { current.kind }, set: { kind in
+                guard kind != current.kind else { return }
+                var stage = current
+                stage.kind = kind
+                stage.feedMM = kind == .feed ? 1 : nil
+                stage.spinTurns = kind == .orbit ? 1 : nil
+                if !kind.canDrive { stage.diameterMM = nil }
+                if kind.linear { stage.pivot = nil }
+                link.wrappedValue = stage
+            })) {
                 ForEach(MotorDrive.Kind.allCases.filter { $0 != .motor }, id: \.self) { kind in Text(kind.title).tag(kind) }
-            }.onChange(of: current.kind) { _, kind in
-                link.feedMM.wrappedValue = kind == .feed ? 1 : nil
-                if kind.linear { link.diameterMM.wrappedValue = nil; link.pivot.wrappedValue = nil }
             }
         }
         Picker(current.kind.linear ? "Travel" : "Axis", selection: link.axis) {
@@ -286,13 +313,20 @@ struct MotorEditor: View {
         if current.kind == .feed {
             field("mm / turn", Binding(get: { current.feedMM ?? 1 }, set: { link.feedMM.wrappedValue = $0 }))
         }
-        if !current.kind.linear {
+        if current.kind == .orbit {
+            field("Spin turns", Binding(get: { current.spinTurns ?? 1 }, set: { link.spinTurns.wrappedValue = $0 }))
+            Text("The carrier moves this center. Spin is measured against the fixed model per carrier turn. Use 0 to keep orientation or 1 to turn with the carrier.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        if current.kind.canDrive {
             Toggle("Manual pulley diameter", isOn: Binding(get: { current.diameterMM != nil },
                 set: { link.diameterMM.wrappedValue = $0 ? 40 : nil }))
             if let diameter = current.diameterMM {
                 field("Pitch Ø mm", Binding(get: { diameter }, set: { link.diameterMM.wrappedValue = $0 }))
             }
             Text("Native gears use their pitch diameters. Set the pitch for other wheels.").font(.caption).foregroundStyle(.secondary)
+        }
+        if !current.kind.linear {
             Toggle("Custom center (mm)", isOn: Binding(get: { current.pivot != nil }, set: { value in
                 link.pivot.wrappedValue = value ? .zero : nil
             }))
@@ -511,5 +545,127 @@ struct PlaybackCameraMenu: View {
         } label: {
             Label(name ?? "Saved Views", systemImage: "bookmark")
         }.fixedSize().controlSize(.large)
+    }
+}
+
+/// A crank lies in the input shaft's transverse plane. Pick the farthest
+/// offset follower (a handle or timing mark), falling back to the wheel rim.
+struct HandCrank {
+    let center, axis, radius: SIMD3<Double>
+
+    init(step: MotorDrive.Resolved.Step, bodies: [EvaluatedBody]) {
+        let normal = step.stage.axis.vector
+        let members = Set(step.stage.members)
+        var best = SIMD3<Double>.zero, origin = step.pivot, extent = 0.0
+        for body in bodies where members.contains(body.id) {
+            let box = body.scene.properties
+            let mid = (box.minimum + box.maximum) * 0.5
+            let projected = step.pivot + normal * simd_dot(mid - step.pivot, normal)
+            let radial = mid - projected
+            let span = (box.maximum - box.minimum) * (SIMD3(repeating: 1) - normal)
+            extent = max(extent, span.max() * 0.5)
+            if simd_length_squared(radial) > simd_length_squared(best) {
+                best = radial
+                origin = projected
+            }
+        }
+        axis = normal
+        center = origin
+        let transverse = normal.x == 0 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+        radius = simd_length(best) > extent * 0.25 ? best : transverse * extent
+    }
+
+    func point(_ radians: Double) -> SIMD3<Double> {
+        center + simd_quatd(angle: radians, axis: axis).act(radius)
+    }
+
+    func ring(camera: Camera, size: CGSize) -> CGPath? {
+        guard size.width > 0, size.height > 0, abs(simd_dot(SIMD3<Double>(camera.eyeDirection), axis)) > 0.12 else { return nil }
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let path = CGMutablePath()
+        for i in 0..<96 {
+            guard let p = camera.screenPoint(point(Double(i) * .pi / 48), matrix: matrix, size: size) else { return nil }
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    func hitTest(_ cursor: CGPoint, camera: Camera, size: CGSize) -> Bool {
+        guard let path = ring(camera: camera, size: size) else { return false }
+        return path.copy(strokingWithWidth: 30, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(cursor)
+    }
+
+    func angle(from start: CGPoint, to end: CGPoint, camera: Camera, size: CGSize) -> Double? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        func radial(_ point: CGPoint) -> SIMD3<Double>? {
+            guard let hit = camera.point(onPlaneAt: center, normal: axis, under: point, size: size, matrix: matrix),
+                  simd_distance(hit, center) > 0.1 * simd_length(radius) else { return nil }
+            return hit - center
+        }
+        guard let a = radial(start), let b = radial(end) else { return nil }
+        return atan2(simd_dot(axis, simd_cross(a, b)), simd_dot(a, b))
+    }
+}
+
+struct PlaybackControls: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var camera: ViewportCamera
+    let drive: MotorDrive.Resolved
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let crank = document.handCrank {
+                GeometryReader { proxy in
+                    ring(crank, size: proxy.size)
+                }
+                .allowsHitTesting(false)
+                .clipped()
+            }
+            HStack {
+                PlaybackCameraMenu(document: document, camera: camera)
+                Toggle("Hand Crank", systemImage: "hand.draw", isOn: Binding(get: { document.handCrank != nil }, set: { enabled in
+                    if enabled {
+                        document.pauseMotor()
+                        document.handCrank = HandCrank(step: drive.steps[0], bodies: document.part.assembledBodies)
+                    } else { document.handCrank = nil }
+                }))
+                .toggleStyle(.button).controlSize(.large)
+                .help("Pause and drag the input shaft around its axis")
+            }
+            .padding(14)
+        }
+    }
+
+    @ViewBuilder private func ring(_ crank: HandCrank, size: CGSize) -> some View {
+        let lens = camera.value
+        let matrix = lens.matrix(aspect: Float(max(size.width, 1) / max(1, size.height)), relativeTo: lens.center)
+        let angle = drive.inputAngle * document.motorFraction
+        if let outline = crank.ring(camera: lens, size: size),
+           let knob = lens.screenPoint(crank.point(angle), matrix: matrix, size: size) {
+            let path = Path(outline)
+            ZStack(alignment: .topLeading) {
+                path.stroke(.black.opacity(0.55), lineWidth: 4)
+                path.stroke(.cyan, style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
+                Circle().fill(.cyan).overlay { Circle().stroke(.white, lineWidth: 2) }
+                    .frame(width: 15, height: 15).shadow(radius: 3).position(knob)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Hand crank")
+            .accessibilityValue("\((angle * 180 / .pi).formatted()) degrees")
+            .accessibilityAdjustableAction { direction in
+                document.turnMotor(drive, radians: (direction == .increment ? 1 : -1) * .pi / 12)
+            }
+            hint("Drag the ring  ·  \(Int((angle * 180 / .pi).rounded()))°")
+        } else {
+            hint("Turn the view to face the input shaft")
+        }
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.callout.monospacedDigit()).padding(8)
+            .background(.regularMaterial, in: Capsule()).padding(.leading, 14).padding(.top, 56)
+            .allowsHitTesting(false)
     }
 }

@@ -2691,11 +2691,25 @@ Call `maccad_saved_view` with `document`, `action: "save"`, a unique `name` and 
 
 Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `action: "recall"` to restore it. To capture the current composition in an existing view, use `action: "update"`. The `update`, `rename` and `delete` actions require both `viewID` and the latest `revision`. Include the new `name` for `rename`.
 
+### Suggest assembly joints
+
+The [development build](development.md#build-and-test) can [find Smart Joints](assembly-motion.md#smart-joints) from two body IDs. Call `maccad_suggest_joints` with `document`, `parentBody` (fixed) and `childBody` (moving). Use a moving body without a placement relationship. This read-only call returns the document revision and ranked `items`.
+
+1. Inspect each candidate’s `arguments.kind`, `freeMotions` and `travelMM`. Gear meshes include `pitchDistanceMM`. A shaft fit includes `shaftRadiusMM`, `boreRadiusMM`, `radialClearanceMM` and `seatCenterMM`. Check the seat coordinates when holes share a diameter.
+2. Copy the chosen `arguments` into `maccad_create_joint` and add `document`, the returned `revision` and a unique `name`. Keep both selectors intact, including any nested `rim` reference, `offsetMM` and `phase` in radians. Use `gearMesh`, `fastener` and `tangent` with their matching proposals. To allow slide on a suggested shaft hinge, set `kind` to `concentric`. For opposed planar faces you can change `fixed` to `coincident`, `parallel` or `distance`.
+3. Wait for the preview plan to be ready and inspect the result. Apply with `maccad_apply_plan` or cancel it. Read `maccad_list_joints` again and check `degreesOfFreedom`, `freeMotions` and any `diagnostic`.
+
+Try this plan step on a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Substitute the ID of **Index lift** from `maccad_list_joints`. A distance uses a signed `position` in millimeters. The thin ring’s lower face rises from Z = 10 to Z = 12 mm. The screw heads stay seated.
+
+```json
+{"command":"maccad_edit_joint","arguments":{"jointID":"<Index lift>","position":2}}
+```
+
 ### Define and edit assembly joints
 
-Use `maccad_list_joints` to read the revision and all saved fixed, hinge, slider and helical joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
+Use `maccad_list_joints` to read the revision and all saved joints and geometric constraints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
 
-**Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. At zero, the face centers coincide and their normals oppose. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
+**Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. For the face-center joints below, the face centers coincide and their normals oppose at zero. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
 
 | Kind | Position and limits | Default range |
 | --- | --- | --- |
@@ -2704,7 +2718,7 @@ Use `maccad_list_joints` to read the revision and all saved fixed, hinge, slider
 | `slider` | Millimeters | −10 to 10 mm |
 | [`helical`](assembly-motion.md#drive-a-helical-joint-with-mcp) | Radians and signed `leadMMPerTurn` | 0 to 2π |
 
-**Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. Use this same ID as `motionID` for [travel checks](#check-assembly-travel).
+**Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. For hinge, slider and helical joints, use this same ID as `motionID` for [travel checks](#check-assembly-travel).
 
 **Choose the zero orientation.** Call `maccad_get_joint_edges` with `document` and an authored planar `face` selector. The first item is the automatic choice. Each item supplies a persistent `reference`, the displayed `ordinal` and an authored unit `direction`. Pass the references as `parentEdge` and `childEdge` to `maccad_create_joint` or `maccad_edit_joint`. A reference must belong to the outer boundary of its own face. An omitted edge stays attached to an unchanged face. Use `"auto"` to choose again.
 
@@ -2803,9 +2817,21 @@ Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-
 {"document":"DOCUMENT_ID","revision":42,"mode":"motor","path":"/Users/me/Movies/gears.mp4","fps":24}
 ```
 
-For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack` or `feed`. A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
+For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit` in the development build](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
 
 Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
+
+### Turn the Saros crank
+
+Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery) with the [development build](development.md#build-and-test). From the starting pose, send this to `maccad_motor` with the open document ID.
+
+```json
+{"document":"DOCUMENT_ID","action":"turn","angleDegrees":-120}
+```
+
+The input turns clockwise about +Z. The response reports `fraction` 0.25 and `durationSeconds` 8. The lunar stage’s `currentPivot` is approximately [−30.41, −99.46, 0] mm, a quarter orbit from its original `pivot`. Its `spinRadians` is approximately 21.002. A turn is relative to the current preview, pauses playback and stops at either limit. Send +120 to rewind or use `action: "show", fraction: 0.25` for an absolute position. Finish with `action: "close"`.
+
+For a compound shaft, put the pinions in the stage’s `followers` and use each native gear ID as the `driver` of its own branch. For a moving pivot, add a final `orbit` stage with a parallel axis and a fixed-axis driver. Supply `spinTurns` from 0 to 100000, measured relative to the fixed model per carrier turn. Zero holds orientation. One turns with the carrier. The stage’s `reverse` flag reverses spin while the pivot continues to follow its carrier.
 
 ### Check assembly travel
 

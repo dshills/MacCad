@@ -4,16 +4,16 @@ import simd
 
 public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case fixed, hinge, slider, helical
+        case fixed, hinge, slider, helical, concentric, coincident, parallel, tangent, distance, gearMesh, fastener
 
         public var isAngular: Bool { self == .hinge || self == .helical }
 
         /// Radians for a hinge or helical joint and millimeters for a slider.
         public var positionRange: ClosedRange<Double> {
             switch self {
-            case .fixed: 0...0
+            case .fixed, .coincident, .parallel, .concentric, .tangent, .gearMesh, .fastener: 0...0
             case .hinge: ModelLimits.signedFullTurn
-            case .slider: ModelLimits.signedOffset
+            case .slider, .distance: ModelLimits.signedOffset
             case .helical: ScrewDrive.angleRange
             }
         }
@@ -24,19 +24,42 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         public let faceKey: String
         public let clockingEdgeKey: String?
 
-        public init(bodyID: CADID, faceKey: String, clockingEdgeKey: String? = nil) throws {
+        /// A complete circular boundary locates the pivot independently of the face centroid.
+        public struct Rim: Codable, Equatable, Sendable {
+            public let edgeKey: String
+            public let inner: Bool
+            public let offsetMM: Double
+            public let phase: Double
+
+            public init(edgeKey: String, inner: Bool, offsetMM: Double = 0, phase: Double = 0) {
+                self.edgeKey = edgeKey
+                self.inner = inner
+                self.offsetMM = offsetMM
+                self.phase = phase
+            }
+        }
+        public let rim: Rim?
+
+        public init(bodyID: CADID, faceKey: String, clockingEdgeKey: String? = nil, rim: Rim? = nil) throws {
             guard faceKey.isProvenanceKey, clockingEdgeKey?.isProvenanceKey ?? true else {
                 throw SketchError.invalid("Choose a persistent planar face and boundary edge for the assembly anchor.")
             }
             self.bodyID = bodyID
             self.faceKey = faceKey
+            if let rim {
+                guard clockingEdgeKey == nil, rim.edgeKey.isProvenanceKey, ModelLimits.signedOffset.contains(rim.offsetMM),
+                      ModelLimits.signedFullTurn.contains(rim.phase) else {
+                    throw SketchError.invalid("Choose a circular rim with a valid offset and phase instead of a clocking edge.")
+                }
+            }
+            self.rim = rim
             self.clockingEdgeKey = clockingEdgeKey
         }
 
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["bodyId", "faceKey", "clockingEdgeKey"])
+            let object = try decoder.wireContainer(requiring: ["bodyId", "faceKey", "clockingEdgeKey", "rim"])
             try self.init(bodyID: object.get("bodyId"), faceKey: object.get("faceKey"),
-                          clockingEdgeKey: object.getPresent("clockingEdgeKey"))
+                          clockingEdgeKey: object.getPresent("clockingEdgeKey"), rim: object.getPresent("rim"))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -44,11 +67,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             try object.encode(bodyID, forKey: "bodyId")
             try object.encode(faceKey, forKey: "faceKey")
             try object.encodeIfPresent(clockingEdgeKey, forKey: "clockingEdgeKey")
+            try object.encodeIfPresent(rim, forKey: "rim")
         }
 
         /// Save the native reference that fixes this anchor's rotation around its face normal.
         public func capturingClocking(for body: EvaluatedBody, using geometry: GeometryService) async throws -> Anchor {
             let (_, edge) = try await frame(on: body, using: geometry, capturing: true)
+            if rim != nil { return self }
             return try Anchor(bodyID: bodyID, faceKey: faceKey, clockingEdgeKey: edge)
         }
 
@@ -73,11 +98,37 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
         func frame(on body: EvaluatedBody, using geometry: GeometryService, capturing: Bool = false)
             async throws -> (frame: SketchFrame, clockingEdge: String) {
+            if let rim {
+                let circle = try await resolvedRim(on: body, using: geometry)
+                return (circle.frame, rim.edgeKey)
+            }
             let result = try await frames(on: body, using: geometry, mode: capturing ? .capture : .saved)
             guard let first = result.first else {
                 throw SketchError.invalid("The anchor face needs a persistent straight, circular, or supported spline boundary edge to define its clocking.")
             }
             return first
+        }
+
+        func resolvedRim(on body: EvaluatedBody, using geometry: GeometryService) async throws
+            -> (frame: SketchFrame, radius: Double) {
+            guard let rim, body.id == bodyID else { throw SketchError.invalid("Select a circular joint boundary.") }
+            let solid = body.scene.solid, mesh = body.scene.mesh
+            let key = mesh.preferredEdgeReference(rim.edgeKey)
+            let boundary = try await geometry.faceBoundaryEdges(ofFace: faceKey, on: solid, scope: .all)
+            let outer = try await geometry.faceBoundaryEdges(ofFace: faceKey, on: solid, scope: .outer)
+            guard boundary.contains(where: { mesh.edgeReferences[$0] == key }),
+                  outer.contains(where: { mesh.edgeReferences[$0] == key }) != rim.inner,
+                  case .circle(let center, let axis, let start, let radius, _, true) =
+                    try await geometry.projectionGeometry(ofEdge: key, on: solid) else {
+                throw SketchError.invalid("The circular boundary changed. Find a new shaft and bore pair.")
+            }
+            let (_, outward) = try await geometry.planarFaceCentroid(of: faceKey, on: solid)
+            let normal = simd_normalize(outward)
+            guard abs(simd_dot(normal, axis)) > 0.999999 else {
+                throw SketchError.invalid("The selected rim no longer lies on the anchor plane.")
+            }
+            let x = simd_quatd(angle: rim.phase, axis: normal).act(simd_normalize(start))
+            return (SketchFrame(origin: center + rim.offsetMM * normal, xDirection: x, yDirection: simd_cross(normal, x)), radius)
         }
 
         private func frames(on body: EvaluatedBody, using geometry: GeometryService, mode: Resolution)
@@ -173,14 +224,15 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         guard (1...128).contains(name.unicodeScalars.count), name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw SketchError.invalid("Enter an assembly joint name from 1 to 128 characters.")
         }
+        try kind.validate(parent: parent, child: child)
         guard parent.bodyID != child.bodyID else {
             throw SketchError.invalid("Choose two different bodies for the assembly joint.")
         }
         guard kind.positionRange.contains(minimum), kind.positionRange.contains(maximum), minimum <= maximum else {
             let hint = switch kind {
-            case .fixed: "A fixed joint has zero travel."
+            case .fixed, .coincident, .parallel, .concentric, .tangent, .gearMesh, .fastener: "This constraint has no travel limits."
             case .hinge: "Enter ordered hinge limits between −360° and 360°."
-            case .slider: "Enter ordered slider limits between −100,000 and 100,000 mm."
+            case .slider, .distance: "Use distances between −100,000 and 100,000 mm."
             case .helical: "Enter ordered helical limits between −3,600° and 3,600°."
             }
             throw SketchError.invalid(hint)
@@ -258,14 +310,26 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         guard Set(joints.map(\.id)).count == joints.count else {
             throw SketchError.invalid("Each assembly joint needs a unique identity.")
         }
+        var seats: [CADID: [String: String]] = [:]
+        for joint in joints where joint.kind == .fastener {
+            guard let key = joint.parent.rim?.edgeKey else { continue }
+            if let other = seats[joint.parent.bodyID]?[key] {
+                throw SketchError.invalid("‘\(other)’ and ‘\(joint.name)’ use the same hole. Choose an unused seat for the second fastener.")
+            }
+            seats[joint.parent.bodyID, default: [:]][key] = joint.name
+        }
         var pendingChildren = Set(joints.map(\.child.bodyID))
         guard pendingChildren.count == joints.count else {
-            throw SketchError.invalid("A moving body can have only one parent joint.")
+            let grouped = Dictionary(grouping: joints, by: { $0.child.bodyID })
+            let group = joints.compactMap { grouped[$0.child.bodyID] }.first { $0.count > 1 } ?? []
+            let names = group.map { "‘" + $0.name + "’" }.joined(separator: " and ")
+            throw SketchError.invalid("\(names) both position the same body. Edit its existing constraint or choose a different moving body.")
         }
         var pending = joints, ordered: [Self] = []
         while !pending.isEmpty {
             guard let index = pending.firstIndex(where: { !pendingChildren.contains($0.parent.bodyID) }) else {
-                throw SketchError.invalid("Assembly joints form a cycle. Give each group a body without a parent joint.")
+                let names = pending.map { "‘" + $0.name + "’" }.joined(separator: ", ")
+                throw SketchError.invalid("Placement cycle affecting \(names). Reverse or remove a link so one body stays independent.")
             }
             let joint = pending.remove(at: index)
             pendingChildren.remove(joint.child.bodyID)
@@ -392,8 +456,24 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             let role = body(parent.bodyID) == nil ? "parent" : "moving"
             throw SketchError.invalid("The \(role) body is unavailable. Restore its solid or choose a replacement anchor.")
         }
-        let parentFrame = try await anchorFrame(parent, on: fixed, role: "parent", using: geometry)
-        let childFrame = try await anchorFrame(child, on: moving, role: "moving", using: geometry)
+        if kind.isConstraint {
+            let result = try await constrainedPose(fixed: fixed, moving: moving, in: part, parentPose: parentPose, using: geometry)
+            return (try await result.placement.placed(moving, using: geometry), result.placement, result.axis)
+        }
+        let parentFrame: SketchFrame, childFrame: SketchFrame
+        if let rim = parent.rim {
+            let a = try await parent.resolvedRim(on: fixed, using: geometry)
+            let b = try await child.resolvedRim(on: moving, using: geometry)
+            let clearance = rim.inner ? a.radius - b.radius : b.radius - a.radius
+            guard clearance >= -1e-7 else {
+                throw SketchError.invalid("The shaft is larger than the bore. Resize the fit or find a new pair.")
+            }
+            parentFrame = a.frame
+            childFrame = b.frame
+        } else {
+            parentFrame = try await anchorFrame(parent, on: fixed, role: "parent", using: geometry)
+            childFrame = try await anchorFrame(child, on: moving, role: "moving", using: geometry)
+        }
         let origin = parentPose.point(parentFrame.origin)
         let axis = simd_normalize(parentPose.rotation.act(parentFrame.normal))
         let parentRotation = parentPose.rotation * Self.orientation(of: parentFrame)
@@ -611,5 +691,204 @@ private extension FittedPartFollowLink {
         let placed = try await placement.placed(body, using: geometry,
                                                 volumeFailure: "Following the source could not preserve the fitted body's exact solid volume.")
         return (placed, placement)
+    }
+}
+
+extension AssemblyJoint {
+    public struct Suggestion: Sendable {
+        public let parent, child: Anchor
+        public let parentFace, childFace: UInt32
+        public let shaftRadius, boreRadius: Double?
+        public let travelMM: Double
+        public var kind: Kind = .fixed
+        public var pitchDistance: Double? = nil
+        public var seatCenter: SIMD3<Double>? = nil
+        public var radialClearance: Double? {
+            guard let shaftRadius, let boreRadius else { return nil }
+            return max(0, boreRadius - shaftRadius)
+        }
+    }
+
+    private struct Seat {
+        let face: String
+        let ordinal: UInt32
+        let center, normal: SIMD3<Double>
+        let circles: [Circle]
+        struct Circle {
+            let key: String
+            let inner: Bool
+            let center, x: SIMD3<Double>
+            let radius: Double
+        }
+    }
+
+    /// Read exact boundaries in authored space, then rank them where the bodies are displayed.
+    private static func seats(_ id: CADID, in part: PartEvaluation, using geometry: GeometryService) async throws -> [Seat] {
+        guard let version = part.active[id], let body = part.versions[version], part.assembledBody(version) != nil else {
+            throw SketchError.invalid("Choose two available solids.")
+        }
+        let transform = part.placementFromComponentLocal(for: version)
+        let solid = body.scene.solid, mesh = body.scene.mesh
+        let circular = Set(mesh.edges.filter(\.isCircular).map(\.key))
+        var result: [Seat] = []
+        let faces = mesh.planarFaceKeys.sorted()
+        for ordinal in faces {
+            try Task.checkCancellation()
+            guard let face = mesh.faceReferences[ordinal], face.isProvenanceKey else { continue }
+            let (center, direction) = try await geometry.planarFaceCentroid(of: face, on: solid)
+            let normal = simd_normalize(transform.rotation.act(direction))
+            var circles: [Seat.Circle] = []
+            if !circular.isEmpty {
+                let edges: [UInt32], outer: Set<UInt32>
+                do {
+                    edges = try await geometry.faceBoundaryEdges(ofFace: face, on: solid, scope: .all)
+                    outer = Set(try await geometry.faceBoundaryEdges(ofFace: face, on: solid, scope: .outer))
+                } catch let error as GeometryFailure where error.kind == .reference || error.kind == .unsupportedTopology {
+                    // A face can be usable as a plane even if a trimmed boundary has no persistent edge.
+                    result.append(Seat(face: face, ordinal: ordinal, center: transform.point(center), normal: normal, circles: []))
+                    continue
+                }
+                for edge in edges where circular.contains(edge) {
+                    try Task.checkCancellation()
+                    guard let key = mesh.edgeReferences[edge], key.isProvenanceKey,
+                          case .circle(let origin, _, let start, let radius, _, true) =
+                            try await geometry.projectionGeometry(ofEdge: key, on: solid) else { continue }
+                    circles.append(.init(key: key, inner: !outer.contains(edge), center: transform.point(origin),
+                                         x: transform.rotation.act(start), radius: radius))
+                }
+            }
+            result.append(Seat(face: face, ordinal: ordinal, center: transform.point(center), normal: normal, circles: circles))
+        }
+        return result
+    }
+
+    /// Suggestions are proposals only. The normal joint solver and interference preview still run before Apply.
+    public static func suggestions(parent: CADID, child: CADID, in part: PartEvaluation,
+                                   using geometry: GeometryService, configuration: AssemblyConfiguration? = nil) async throws -> [Suggestion] {
+        guard parent != child else { throw SketchError.invalid("Choose two different bodies.") }
+        let layout = configuration ?? AssemblyConfiguration(joints: part.package.manifest.assemblyJoints,
+                                                            drives: part.package.manifest.screwDrives)
+        guard !layout.joints.contains(where: { $0.child.bodyID == child }),
+              !layout.drives.contains(where: { $0.nut.bodyID == child || $0.shaft.bodyID == child }),
+              !part.fittedPartFollowsSource(child) else {
+            throw SketchError.invalid("The moving body already has a placement constraint. Edit that relationship or swap the bodies.")
+        }
+        guard !movingBodies(from: child, with: layout, in: part).contains(parent) else {
+            throw SketchError.invalid("The fixed body already follows the moving body. This joint would form a cycle.")
+        }
+        if let pair = try GearPair(parent: parent, child: child, in: part) {
+            func cap(_ id: CADID) throws -> (Anchor, UInt32) {
+                guard let version = part.active[id], let mesh = part.versions[version]?.scene.mesh,
+                      let ordinal = mesh.planarFaceKeys.sorted().first(where: { mesh.faceReferences[$0]?.isProvenanceKey == true }),
+                      let key = mesh.faceReferences[ordinal] else {
+                    throw SketchError.invalid("Restore the gear's end face before positioning it.")
+                }
+                return (try Anchor(bodyID: id, faceKey: key), ordinal)
+            }
+            let a = try cap(parent), b = try cap(child)
+            let result = try pair.solve(parentPose: part.assembly.placements[parent] ?? .identity)
+            let shift = simd_distance(result.placement.point(pair.b.translation), pair.b.translation)
+            return [Suggestion(parent: a.0, child: b.0, parentFace: a.1, childFace: b.1, shaftRadius: nil, boreRadius: nil,
+                                travelMM: shift, kind: .gearMesh, pitchDistance: pair.distance)]
+        }
+        let occupied = Set(layout.joints.filter { $0.kind == .fastener && $0.parent.bodyID == parent }
+            .compactMap { $0.parent.rim?.edgeKey })
+        let hardware = fastener(child, in: part)
+        let tip = part.active[child].flatMap { version in
+            hardware.map { part.resolvedPlacement(for: version).point(SIMD3(0, 0, -$0.length)) }
+        }
+        let fixed = try await seats(parent, in: part, using: geometry)
+        let moving = try await seats(child, in: part, using: geometry)
+        func span(_ id: CADID, along axis: SIMD3<Double>) -> ClosedRange<Double>? {
+            guard let version = part.active[id], let box = part.assembledBody(version)?.scene.properties else { return nil }
+            let mid = simd_dot((box.minimum + box.maximum) * 0.5, axis)
+            let half = simd_dot((box.maximum - box.minimum) * 0.5, simd_abs(axis))
+            return (mid - half)...(mid + half)
+        }
+        var coaxial: [Suggestion] = []
+        var fits: [Suggestion] = [], planes: [Suggestion] = [], tangents: [Suggestion] = []
+        let prior = part.package.manifest.assemblyJoints.first { $0.child.bodyID == child && $0.parent.bodyID == parent }
+        for a in fixed {
+            try Task.checkCancellation()
+            guard let fixedSpan = span(parent, along: a.normal), let movingSpan = span(child, along: a.normal) else { continue }
+            let overlap = min(fixedSpan.upperBound, movingSpan.upperBound) - max(fixedSpan.lowerBound, movingSpan.lowerBound)
+            for b in moving where simd_dot(a.normal, b.normal) < -0.99999999 {
+                let distance = simd_distance(a.center, b.center)
+                if planes.count < 3 || distance < planes[2].travelMM {
+                    planes.append(try Suggestion(parent: Anchor(bodyID: parent, faceKey: a.face),
+                        child: Anchor(bodyID: child, faceKey: b.face), parentFace: a.ordinal, childFace: b.ordinal,
+                        shaftRadius: nil, boreRadius: nil, travelMM: distance))
+                    planes.sort { $0.travelMM < $1.travelMM }
+                    if planes.count > 3 { planes.removeLast() }
+                }
+                for p in a.circles {
+                    try Task.checkCancellation()
+                    for q in b.circles {
+                        if !p.inner, !q.inner, overlap > 1e-7, hardware == nil {
+                            let radial = simd_length(simd_cross(q.center - p.center, a.normal))
+                            if radial > 1e-7 {
+                                let travel = abs(radial - p.radius - q.radius)
+                                if tangents.isEmpty || travel < tangents[0].travelMM {
+                                    let pa = try Anchor(bodyID: parent, faceKey: a.face, rim: .init(edgeKey: p.key, inner: false))
+                                    let ca = try Anchor(bodyID: child, faceKey: b.face, rim: .init(edgeKey: q.key, inner: false))
+                                    tangents = [Suggestion(parent: pa, child: ca, parentFace: a.ordinal, childFace: b.ordinal,
+                                                            shaftRadius: nil, boreRadius: nil, travelMM: travel, kind: .tangent)]
+                                }
+                            }
+                        }
+                        if p.inner == q.inner {
+                            // Bores on adjacent plates and end-to-end shafts can share an axis
+                            // without implying that one radius must fit inside the other.
+                            guard hardware == nil, p.inner || overlap <= 1e-7 else { continue }
+                            let travel = simd_length(simd_cross(q.center - p.center, a.normal))
+                            if coaxial.isEmpty || travel < coaxial[0].travelMM {
+                                let pa = try Anchor(bodyID: parent, faceKey: a.face, rim: .init(edgeKey: p.key, inner: p.inner))
+                                let ca = try Anchor(bodyID: child, faceKey: b.face, rim: .init(edgeKey: q.key, inner: q.inner))
+                                coaxial = [Suggestion(parent: pa, child: ca, parentFace: a.ordinal, childFace: b.ordinal,
+                                                       shaftRadius: nil, boreRadius: nil, travelMM: travel,
+                                                       kind: .concentric, seatCenter: p.center)]
+                            }
+                            continue
+                        }
+                        if let tip, !p.inner || occupied.contains(p.key) || simd_distance(tip, q.center) > 1e-5 { continue }
+                        let shaft = p.inner ? q.radius : p.radius, bore = p.inner ? p.radius : q.radius
+                        guard bore + 1e-7 >= shaft, bore - shaft <= max(0.5, shaft * 0.1) else { continue }
+                        let delta = q.center - p.center
+                        let depth = simd_dot(delta, a.normal)
+                        // Opposed end faces pointing into one another have a positive gap.
+                        // Close that gap. Retain insertion depth when the shaft is already inside.
+                        if hardware == nil && depth < -1e-7 && overlap <= 1e-7 { continue }
+                        let target = hardware.map { -$0.length } ?? min(0, depth)
+                        var offset = target
+                        var phase = atan2(simd_dot(a.normal, simd_cross(p.x, q.x)), simd_dot(p.x, q.x))
+                        // Re-selecting a saved study must not add its current angle or stroke twice.
+                        if let prior, let axis = part.assembly.axisByJoint[prior.id] {
+                            let sign = simd_dot(axis.direction, a.normal)
+                            offset -= sign * prior.axialOffset(at: prior.position)
+                            if prior.kind.isAngular { phase -= sign * prior.position }
+                            phase = phase.remainder(dividingBy: 2 * .pi)
+                        }
+                        guard ModelLimits.signedOffset.contains(offset) else { continue }
+                        let pa = try Anchor(bodyID: parent, faceKey: a.face,
+                            rim: .init(edgeKey: p.key, inner: p.inner, offsetMM: offset, phase: phase))
+                        let ca = try Anchor(bodyID: child, faceKey: b.face, rim: .init(edgeKey: q.key, inner: q.inner))
+                        let travel = simd_length(delta - target * a.normal)
+                        fits.append(Suggestion(parent: pa, child: ca, parentFace: a.ordinal, childFace: b.ordinal,
+                                               shaftRadius: shaft, boreRadius: bore, travelMM: travel,
+                                               kind: hardware == nil ? .hinge : .fastener, seatCenter: p.inner ? p.center : q.center))
+                        fits.sort { lhs, rhs in
+                            let l = (lhs.travelMM, lhs.radialClearance ?? 0, abs(lhs.parent.rim?.offsetMM ?? 0))
+                            let r = (rhs.travelMM, rhs.radialClearance ?? 0, abs(rhs.parent.rim?.offsetMM ?? 0))
+                            return l < r
+                        }
+                        if fits.count > 3 { fits.removeLast() }
+                    }
+                }
+            }
+        }
+        if hardware != nil && fits.isEmpty && !occupied.isEmpty {
+            throw SketchError.invalid("No compatible open seat. Check the shank diameter or move a fastener that occupies the hole.")
+        }
+        return fits + coaxial + tangents + planes
     }
 }

@@ -6,6 +6,46 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testSuggestedHingeUsesOffCenterBoreAndRetainsInsertionDepth() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        func turn(_ name: String, _ circles: [(Double, Double)], z: Double, height: Double) async throws -> EvaluatedBody {
+            let sketch = SketchDraft(entities: circles.map { SketchEntity(.circle(center: Point2($0.0, 0), radius: $0.1)) })
+            let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: sketch, planeOffset: z)),
+                                        inputs: [.datum(.xy)], name: name, to: history)
+            let feature = try await add(Feature.extrude(profile.id, distance: height), to: history)
+            return try bodyFor(feature.id, in: history)
+        }
+        let hub = try await turn("Hub", [(0, 20), (8, 3.25)], z: 0, height: 6)
+        let pin = try await turn("Pin", [(35, 3)], z: 2, height: 10)
+        let oversized = try await turn("Oversized", [(60, 4)], z: 1, height: 5)
+        let rejected = try await AssemblyJoint.suggestions(parent: hub.id, child: oversized.id, in: history.current, using: service)
+        XCTAssertFalse(rejected.contains { $0.kind == .hinge })
+        let extensionPin = try await turn("Extension", [(55, 4)], z: 12, height: 4)
+        let axes = try await AssemblyJoint.suggestions(parent: pin.id, child: extensionPin.id, in: history.current, using: service)
+        let axis = try XCTUnwrap(axes.first { $0.kind == .concentric })
+        let align = try AssemblyJoint(name: "Coupling", kind: .concentric, parent: axis.parent, child: axis.child)
+        let preview = try await history.prepareAssemblyJoints([align])
+        let aligned = try XCTUnwrap(preview.result.assembledBody(extensionPin.version))
+        assertBounds(aligned.scene.properties, min: SIMD3(31, -4, 12), max: SIMD3(39, 4, 16), accuracy: 1e-6)
+        let options = try await AssemblyJoint.suggestions(parent: hub.id, child: pin.id, in: history.current, using: service)
+        let fit = try XCTUnwrap(options.first)
+        XCTAssertEqual(fit.kind, .hinge)
+        XCTAssertEqual(try XCTUnwrap(fit.radialClearance), 0.25, accuracy: 1e-7)
+        XCTAssertEqual(fit.travelMM, 27, accuracy: 1e-7)
+        let joint = try AssemblyJoint(name: "Hinge", kind: .hinge, parent: fit.parent, child: fit.child,
+                                      position: .pi / 2, minimum: -.pi, maximum: .pi)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        let reopened = try await roundTrip(history, named: "Eccentric.maccad")
+        XCTAssertEqual(reopened.package.manifest.assemblyJoints.first, joint)
+        let placed = try XCTUnwrap(reopened.assembledBody(pin.version))
+        assertBounds(placed.scene.properties, min: SIMD3(5, -3, 2), max: SIMD3(11, 3, 12), accuracy: 1e-6)
+        do {
+            _ = try await AssemblyJoint.suggestions(parent: pin.id, child: hub.id, in: reopened, using: service)
+            XCTFail("A new joint cannot close a placement cycle")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("cycle")) }
+    }
+
     @MainActor func testFailedRebuildPreventsClearPoseAndTravelReports() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 20), thickness: 5, direction: .reverse, geometry: service)
@@ -944,5 +984,110 @@ final class AssemblyMotionTests: XCTestCase {
     @MainActor private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
         let key = try await body.planarFace(normal: normal, geometry: service)
         return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: key).capturingClocking(for: body, using: service)
+    }
+}
+
+extension AssemblyMotionTests {
+    @MainActor func testPlaneConstraintsPreserveFreeCoordinatesAndFollowThickness() async throws {
+        let service = geometry
+        let (history, base, extrude) = try await makeStockHistory(size: Point2(30, 20), thickness: 6, geometry: service)
+        let (_, cap) = try await makeStock(in: history, size: Point2(4, 3), origin: Point2(11, 2), thickness: 1)
+        let tab = try bodyFor(cap.id, in: history)
+        let a = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let b = try await anchor(tab, normal: SIMD3(0, 0, -1), service: service)
+        for (kind, gap, z, freedoms) in [(AssemblyJoint.Kind.parallel, 0.0, 0.0, 4),
+                                         (.coincident, 0, 6, 3), (.distance, 2.5, 8.5, 3)] {
+            let joint = try AssemblyJoint(name: "Standoff", kind: kind, parent: a, child: b, position: gap, maximum: gap)
+            try history.commit(await history.prepareAssemblyJoints([joint]))
+            let placed = try XCTUnwrap(history.current.assembledBody(tab.version))
+            assertBounds(placed.scene.properties, min: SIMD3(11, 2, z), max: SIMD3(15, 5, z + 1), accuracy: 1e-6)
+            XCTAssertEqual(kind.freedoms.count, freedoms)
+        }
+        try await editFeature(extrude.id, in: history) { $0.parameters = .extrude(try .init(distance: 9)) }
+        let reopened = try await roundTrip(history, named: "Standoff.maccad")
+        let placed = try XCTUnwrap(reopened.assembledBody(tab.version))
+        XCTAssertEqual(placed.scene.properties.minimum.z, 11.5, accuracy: 1e-6)
+    }
+
+    @MainActor func testExternalTangentAndConcentricKeepAxialSlide() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        func wheel(_ center: Double, _ radii: [Double], _ z: Double) async throws -> EvaluatedBody {
+            let draft = SketchDraft(entities: radii.map { SketchEntity(.circle(center: Point2(center, 0), radius: $0)) })
+            let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: draft, planeOffset: z)),
+                                       inputs: [.datum(.xy)], to: history)
+            let feature = try await add(Feature.extrude(sketch.id, distance: 12), to: history)
+            return try bodyFor(feature.id, in: history)
+        }
+        let bearing = try await wheel(0, [8, 3.2], 0)
+        let shaft = try await wheel(25, [3], 2)
+        let choices = try await AssemblyJoint.suggestions(parent: bearing.id, child: shaft.id, in: history.current, using: service)
+        for (kind, x) in [(AssemblyJoint.Kind.tangent, 11.0), (.concentric, 0)] {
+            let match = try XCTUnwrap(choices.first { $0.kind == (kind == .tangent ? .tangent : .hinge) })
+            let joint = try AssemblyJoint(name: "Follower", kind: kind, parent: match.parent, child: match.child)
+            try history.commit(await history.prepareAssemblyJoints([joint]))
+            let placed = try XCTUnwrap(history.current.assembledBody(shaft.version))
+            assertBounds(placed.scene.properties, min: SIMD3(x - 3, -3, 2), max: SIMD3(x + 3, 3, 14), accuracy: 1e-6)
+        }
+    }
+
+    @MainActor func testGearMeshTracksToothCountAndPhaseAndRejectsMismatchedModules() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        func gear(_ count: Int, _ module: Double = 2) throws -> Feature.Parameters {
+            .spurGear(try .init(teeth: count, module: module, faceWidth: 6, boreDiameter: 8, toothThinning: 0.1, phase: 0.13))
+        }
+        let input = try await add(gear(20), inputs: [], to: history)
+        let output = try await add(gear(30), inputs: [], to: history)
+        let a = try bodyFor(input.id, in: history), b = try bodyFor(output.id, in: history)
+        let candidates = try await AssemblyJoint.suggestions(parent: a.id, child: b.id, in: history.current, using: service)
+        let mesh = try XCTUnwrap(candidates.first)
+        XCTAssertEqual(mesh.kind, .gearMesh)
+        let joint = try AssemblyJoint(name: "Mesh", kind: .gearMesh, parent: mesh.parent, child: mesh.child)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        for count in [30, 34] {
+            if count == 34 { try await editFeature(output.id, in: history) { $0.parameters = try gear(count) } }
+            let pose = try XCTUnwrap(history.current.assembly.placements[b.id])
+            XCTAssertEqual(pose.translation.x, Double(20 + count), accuracy: 1e-6)
+            let placed = try XCTUnwrap(history.current.assembledBody(b.version))
+            let overlap = try await service.overlapVolume(between: a.scene.solid, and: placed.scene.solid)
+            XCTAssertEqual(overlap, 0, accuracy: 1e-6)
+        }
+        try await editFeature(output.id, in: history) { $0.parameters = try gear(34, 1.5) }
+        XCTAssertTrue(history.current.assembly.diagnostics[joint.id]?.contains("modules") == true)
+    }
+
+    @MainActor func testFastenerSuggestionKeepsUndersideOnSeatWhenLengthChanges() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let disk = SketchDraft(entities: [SketchEntity(.circle(center: Point2(20, 0), radius: 10)),
+                                          SketchEntity(.circle(center: Point2(20, 0), radius: 2.25))])
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: disk)), inputs: [.datum(.xy)], to: history)
+        let plate = try await add(Feature.extrude(sketch.id, distance: 5), to: history)
+        let bolt = try await add(.socketHeadFastener(.init(size: .m4, length: 10)), inputs: [], to: history)
+        let a = try bodyFor(plate.id, in: history), b = try bodyFor(bolt.id, in: history)
+        let candidates = try await AssemblyJoint.suggestions(parent: a.id, child: b.id, in: history.current, using: service)
+        let match = try XCTUnwrap(candidates.first { $0.kind == .fastener })
+        let joint = try AssemblyJoint(name: "Socket screw", kind: .fastener, parent: match.parent, child: match.child)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        let second = try await add(.socketHeadFastener(.init(size: .m4, length: 10)), inputs: [], to: history)
+        let extra = try bodyFor(second.id, in: history)
+        do {
+            _ = try await AssemblyJoint.suggestions(parent: a.id, child: extra.id, in: history.current, using: service)
+            XCTFail("An occupied seat should be excluded")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("open seat")) }
+        let other = try AssemblyJoint.Anchor(bodyID: extra.id, faceKey: match.child.faceKey, rim: match.child.rim)
+        let collision = try AssemblyJoint(name: "Duplicate", kind: .fastener, parent: match.parent, child: other)
+        XCTAssertThrowsError(try AssemblyJoint.validate([joint, collision])) {
+            XCTAssertTrue($0.localizedDescription.contains("same hole"))
+        }
+        for length in [10.0, 14] {
+            if length == 14 {
+                try await editFeature(bolt.id, in: history) { $0.parameters = .socketHeadFastener(try .init(size: .m4, length: length)) }
+            }
+            let placed = try XCTUnwrap(history.current.assembledBody(b.version))
+            XCTAssertEqual(placed.scene.properties.minimum.z, 5 - length, accuracy: 1e-5)
+            XCTAssertEqual(placed.scene.properties.maximum.z, 9, accuracy: 1e-5)
+        }
     }
 }

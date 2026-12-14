@@ -6,7 +6,7 @@ extension MacCadMCP {
     func motionList(in part: PartEvaluation) -> Object {
         let manifest = part.package.manifest
         var motions: [Object] = []
-        for joint in manifest.assemblyJoints where joint.kind != .fixed {
+        for joint in manifest.assemblyJoints where joint.kind.hasTravel {
             var item: Object = [
                 "motionID": joint.id.description, "name": joint.name, "kind": joint.kind.rawValue,
                 "position": joint.position, "unit": joint.kind == .slider ? "mm" : "rad",
@@ -54,7 +54,7 @@ extension MacCadMCP {
             receipt["nutPositionMM"] = try drive.travel(in: part).nutPosition(for: target)
             moving = AssemblyJoint.movingBodies(for: drive, with: configuration, in: part)
             unit = "rad"
-        } else if let index = configuration.joints.firstIndex(where: { $0.id == id && $0.kind != .fixed }) {
+        } else if let index = configuration.joints.firstIndex(where: { $0.id == id && $0.kind.hasTravel }) {
             let joint = configuration.joints[index]
             configuration.joints[index] = try joint.withPosition(target)
             receipt["previousPosition"] = joint.position
@@ -77,6 +77,39 @@ extension MacCadMCP {
         modelingObject(["body": string, "featureID": string, "reference": string], requiring: ["body", "featureID", "reference"])
     }
 
+    static var suggestJointsTool: Tool {
+        tool("suggest_joints", "Suggest gear meshes, fastener seats, circular fits, external tangencies and opposing planes for two body IDs. Each proposal includes arguments for create_joint. Add name and revision, then preview and review interference. Radial clearance describes only the two rims.",
+             ["parentBody": string, "childBody": string], requiring: ["parentBody", "childBody"], readOnly: true)
+    }
+
+    private func jointAnchor(_ value: AssemblyJoint.Anchor, in part: PartEvaluation) -> Object {
+        var selector: Object = ["body": value.bodyID.description, "reference": value.faceKey]
+        selector["featureID"] = part.active[value.bodyID]?.featureId.description
+        if let rim = value.rim {
+            selector["rim"] = ["edgeKey": rim.edgeKey, "inner": rim.inner, "offsetMM": rim.offsetMM, "phase": rim.phase] as Object
+        }
+        return selector
+    }
+
+    func suggestJoints(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
+        let matches = try await AssemblyJoint.suggestions(parent: args.required("parentBody"), child: args.required("childBody"),
+                                                          in: part, using: geometry)
+        let items = matches.map { match -> Object in
+            let proposal: Object = ["kind": match.kind.rawValue, "parent": jointAnchor(match.parent, in: part),
+                                    "child": jointAnchor(match.child, in: part)]
+            var item: Object = ["arguments": proposal, "travelMM": match.travelMM, "parentFace": Int(match.parentFace),
+                                "childFace": Int(match.childFace)]
+            item["freeMotions"] = match.kind.freedoms
+            item["pitchDistanceMM"] = match.pitchDistance
+            if let seat = match.seatCenter { item["seatCenterMM"] = [seat.x, seat.y, seat.z] }
+            item["radialClearanceMM"] = match.radialClearance
+            item["shaftRadiusMM"] = match.shaftRadius
+            item["boreRadiusMM"] = match.boreRadius
+            return item
+        }
+        return ["revision": part.package.manifest.revision, "items": items]
+    }
+
     static var jointEdgesTool: Tool {
         tool("get_joint_edges", "List usable orientation edges of an authored planar face. Directions are unit vectors in authored coordinates. The first option is automatic. Use reference for parentEdge or childEdge.",
              ["face": jointFace], requiring: ["face"], readOnly: true)
@@ -93,13 +126,17 @@ extension MacCadMCP {
     }
 
     private static var jointArguments: Object {
+        let rim = modelingObject(["edgeKey": string, "inner": boolean, "offsetMM": number, "phase": number],
+                                 requiring: ["edgeKey", "inner", "offsetMM", "phase"])
+        let anchor = modelingObject(["body": string, "featureID": string, "reference": string, "rim": rim],
+                                    requiring: ["body", "featureID", "reference"])
         return ["revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
-                "parent": jointFace, "child": jointFace, "parentEdge": string, "childEdge": string, "position": number,
+                "parent": anchor, "child": anchor, "parentEdge": string, "childEdge": string, "position": number,
                 "minimum": number, "maximum": number, "leadMMPerTurn": number]
     }
 
     static var createJointTool: Tool {
-        tool("create_joint", "Preview a fixed, hinge, slider or helical joint. Choose parent and child planar face selectors from maccad_get_topology in authored space. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge and helical, mm for slider. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
+        tool("create_joint", "Preview a motion joint or geometric constraint. For distance, position is the signed face separation in mm. Use matched circular anchors for concentric, tangent and fastener. Gear Mesh derives spacing and tooth phase from two native gears. Use the paired anchors from maccad_suggest_joints or choose planar face selectors from maccad_get_topology in authored space. Rim offsets use mm and phases use radians. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge and helical, mm for slider. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
              jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
     }
 
@@ -109,16 +146,14 @@ extension MacCadMCP {
     }
 
     private func jointSummary(_ joint: AssemblyJoint, in part: PartEvaluation) -> Object {
-        func anchor(_ value: AssemblyJoint.Anchor) -> Object {
-            var selector: Object = ["body": value.bodyID.description, "reference": value.faceKey]
-            selector["featureID"] = part.active[value.bodyID]?.featureId.description
-            return selector
-        }
         var item: Object = ["id": joint.id.description, "name": joint.name, "kind": joint.kind.rawValue,
-                            "parent": anchor(joint.parent), "child": anchor(joint.child)]
+                            "parent": jointAnchor(joint.parent, in: part), "child": jointAnchor(joint.child, in: part)]
+        item["freeMotions"] = joint.kind.freedoms
+        item["degreesOfFreedom"] = joint.kind.freedoms.count
+        if joint.kind == .distance { item["position"] = joint.position; item["unit"] = "mm" }
         item["parentEdge"] = joint.parent.clockingEdgeKey
         item["childEdge"] = joint.child.clockingEdgeKey
-        if joint.kind != .fixed {
+        if joint.kind.hasTravel {
             item["unit"] = joint.kind.isAngular ? "rad" : "mm"
             item["position"] = joint.position
             item["minimum"] = joint.minimum
@@ -139,23 +174,35 @@ extension MacCadMCP {
 
     private func jointDefinition(_ args: Arguments, replacing prior: AssemblyJoint?,
                                  in part: PartEvaluation, geometry: GeometryService) async throws -> AssemblyJoint {
+        guard let kind: AssemblyJoint.Kind = try args.optional("kind") ?? prior?.kind,
+              let name: String = try args.optional("name") ?? prior?.name else {
+            throw MCPFailure("Choose a joint type and name.")
+        }
         func anchor(_ role: String, prior: AssemblyJoint.Anchor?) async throws -> AssemblyJoint.Anchor {
             let edge: String? = try args.optional(role + "Edge")
             let face: ResolvedFace
             if let prior, args.values[role] == nil {
-                guard edge != nil else { return prior }
+                if edge == nil {
+                    if kind.usesPlanes || kind == .gearMesh {
+                        return try AssemblyJoint.Anchor(bodyID: prior.bodyID, faceKey: prior.faceKey)
+                    }
+                    return prior
+                }
                 face = ResolvedFace(body: try activeBody(prior.bodyID, in: part, authored: true), key: prior.faceKey)
             } else {
-                face = try planarFace(Arguments(values: args.object(role)), in: part)
-                if edge == nil, let prior, prior.bodyID == face.body.id, prior.faceKey == face.key { return prior }
+                let selector = try Arguments(values: args.object(role))
+                face = try planarFace(selector, in: part)
+                if let rim: AssemblyJoint.Anchor.Rim = try selector.optional("rim") {
+                    guard edge == nil else { throw MCPFailure("A circular rim defines its own clocking.") }
+                    let value = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key, rim: rim)
+                    return try await value.capturingClocking(for: face.body, using: geometry)
+                }
+                if edge == nil, let prior, prior.rim == nil, prior.bodyID == face.body.id, prior.faceKey == face.key { return prior }
             }
             let value = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key,
                                                  clockingEdgeKey: edge == "auto" ? nil : edge)
+            if kind.isConstraint { return value }
             return try await value.capturingClocking(for: face.body, using: geometry)
-        }
-        guard let kind: AssemblyJoint.Kind = try args.optional("kind") ?? prior?.kind,
-              let name: String = try args.optional("name") ?? prior?.name else {
-            throw MCPFailure("Choose a joint type and name.")
         }
         let existing = kind == prior?.kind ? prior : nil
         let defaults = kind.defaultTravelRange

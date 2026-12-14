@@ -755,6 +755,8 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 
 ## Connect bodies and check motion
 
+In the development build, choose [**Smart Joint**](assembly-motion.md#smart-joints) to find a bore, seat a screw, mesh gears or constrain planes. The steps below describe manually placing motion joints using face centers.
+
 1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, **Slider**, or [**Helical**](assembly-motion.md#create-a-helical-joint).
 2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes. New joints prefer straight outer edges and match their directions in the original model coordinates, starting with positive X, then Y and Z. Reopening a saved joint preserves its recorded edge.
 3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. For a helical joint, enter the angle, angle limits and signed lead per turn. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.

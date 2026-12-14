@@ -5,8 +5,9 @@ import simd
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
 public struct MotorDrive: Codable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case motor, gear, belt, crossedBelt, rack, feed
+        case motor, gear, belt, crossedBelt, rack, feed, orbit
         public var linear: Bool { self == .rack || self == .feed }
+        public var canDrive: Bool { !linear && self != .orbit }
     }
     public enum Axis: String, CaseIterable, Codable, Sendable {
         case x, y, z
@@ -24,11 +25,15 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         /// Optional pitch diameter for non-gear wheels. Native gear diameters come from the feature.
         public var diameterMM: Double?
         public var feedMM: Double?
+        /// Absolute spin turns about a moving pivot per carrier revolution.
+        public var spinTurns: Double?
         public var reverse: Bool?
         public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, followers: [CADID]? = nil,
-                    pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil, reverse: Bool? = nil) {
+                    pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
+                    spinTurns: Double? = nil, reverse: Bool? = nil) {
             self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.followers = followers
             self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
+            self.spinTurns = spinTurns
         }
         public var members: [CADID] { [body] + (followers ?? []) }
     }
@@ -50,11 +55,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                     : stage.kind != .motor && stage.driver.map(sources.contains) == true else {
                 throw SketchError.invalid("Begin with one motor. Drive each later stage from an earlier rotating wheel.")
             }
-            if !stage.kind.linear { sources.insert(stage.body) }
+            if stage.kind.canDrive { sources.formUnion(stage.members) }
+            guard stage.kind == .orbit ? (0...100000).contains(stage.spinTurns ?? -1) : stage.spinTurns == nil else {
+                throw SketchError.invalid("Set 0–100,000 spin turns per carrier revolution only for an orbit.")
+            }
             for id in stage.members where !used.insert(id).inserted {
                 throw SketchError.invalid("Each moving body belongs to one stage only.")
             }
-            if let diameter = stage.diameterMM, !(0.001...100000).contains(diameter) || stage.kind.linear {
+            if let diameter = stage.diameterMM, !(0.001...100000).contains(diameter) || !stage.kind.canDrive {
                 throw SketchError.invalid("Use a positive pitch diameter on a rotating stage.")
             }
             if let p = stage.pivot, stage.kind.linear || !(0..<3).allSatisfy({ RigidTransform.pivotRange.contains(p[$0]) }) {
@@ -69,6 +77,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
 
     public struct Motion: Sendable, Equatable {
         public let pivot: SIMD3<Double>, axis: SIMD3<Double>, angle: Double, translation: SIMD3<Double>
+        public let carrierPivot: SIMD3<Double>?
         public var transform: RigidTransform {
             .init(rotation: axis * angle.remainder(dividingBy: 2 * .pi), translation: translation,
                   pivot: angle == 0 ? nil : .custom(pivot))
@@ -81,18 +90,30 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             /// Revolutions (or millimeters for linear stages) per motor revolution.
             public let ratio: Double
             public let pitch: Double?
+            fileprivate let carrier: Int?
         }
         public let drive: MotorDrive
         public let steps: [Step]
         fileprivate let evaluationID: UUID
         public var duration: Double { drive.turns * 60 / abs(drive.rpm) }
+        /// Signed angle swept by the input shaft over the entire study.
+        public var inputAngle: Double { (drive.rpm < 0 ? -1 : 1) * drive.turns * steps[0].ratio * 2 * .pi }
         public func pose(at fraction: Double) -> [CADID: Motion] {
             let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * min(1, max(0, fraction))
             var result: [CADID: Motion] = [:]
             for step in steps {
                 let amount = step.ratio * input, axis = step.stage.axis.vector
+                let parent = step.carrier.map { steps[$0] }
+                let translation: SIMD3<Double>
+                if let parent {
+                    let offset = step.pivot - parent.pivot
+                    let orbit = simd_quatd(angle: parent.ratio * input * 2 * .pi, axis: axis)
+                    translation = orbit.act(offset) - offset
+                } else {
+                    translation = step.stage.kind.linear ? amount * axis : .zero
+                }
                 let motion = Motion(pivot: step.pivot, axis: axis, angle: step.stage.kind.linear ? 0 : amount * 2 * .pi,
-                                    translation: step.stage.kind.linear ? amount * axis : .zero)
+                                    translation: translation, carrierPivot: parent?.pivot)
                 for body in step.stage.members { result[body] = motion }
             }
             return result
@@ -161,8 +182,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             let gear = gears[stage.body]
             let pitch = gear?.pitchDiameter ?? stage.diameterMM
             var ratio = 1.0
-            if let source = steps.first(where: { $0.stage.body == stage.driver }) {
-                let drivingGear = gears[source.stage.body]
+            var carrier: Int?
+            if let driver = stage.driver, let index = steps.firstIndex(where: { $0.stage.members.contains(driver) }) {
+                let source = steps[index]
+                let drivingGear = gears[driver]
+                guard driver == source.stage.body || drivingGear != nil else {
+                    throw SketchError.invalid("Drive from a stage body or a native gear on that shaft.")
+                }
                 if (!stage.kind.linear && stage.axis != source.stage.axis) ||
                     (stage.kind == .rack && stage.axis == source.stage.axis) {
                     throw SketchError.invalid("Use parallel wheel axes and a perpendicular rack direction.")
@@ -171,10 +197,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                    let module = gear?.module ?? racks[stage.body]?.module, abs(module - drivingGear.module) > 1e-7 {
                     throw SketchError.invalid("Meshing teeth need matching modules.")
                 }
-                if stage.kind == .feed {
+                if stage.kind == .orbit {
+                    carrier = index
+                    ratio = source.ratio * (stage.spinTurns ?? 0)
+                } else if stage.kind == .feed {
                     ratio = source.ratio * (stage.feedMM ?? 0)
                 } else {
-                    guard let diameter = source.pitch else {
+                    guard let diameter = drivingGear?.pitchDiameter ?? source.pitch else {
                         throw SketchError.invalid("Set the driving pitch diameter or use a native gear.")
                     }
                     if stage.kind == .rack {
@@ -188,10 +217,10 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 }
             }
             if stage.reverse == true { ratio = -ratio }
-            guard ratio.isFinite, abs(ratio * turns) <= 100000, ratio != 0 else {
+            guard ratio.isFinite, abs(ratio * turns) <= 100000, ratio != 0 || stage.kind == .orbit else {
                 throw SketchError.invalid("Reduce the motor travel or transmission ratio.")
             }
-            steps.append(.init(stage: stage, pivot: center, ratio: ratio, pitch: pitch))
+            steps.append(.init(stage: stage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier))
         }
         return Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
     }
