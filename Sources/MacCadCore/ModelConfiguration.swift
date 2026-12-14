@@ -102,3 +102,65 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
         name.folding(options: .caseInsensitive, locale: ParameterFormula.wireLocale)
     }
 }
+
+/// Product options refer to parameter identities so a renamed dimension stays
+/// bound and a deleted dimension cannot silently bind to an unrelated one.
+public struct ConfigurationRule: Codable, Equatable, Sendable {
+    public enum Relation: String, CaseIterable, Codable, Sendable {
+        case lessThan, atMost, requires, excludes
+
+        public var label: String {
+            switch self {
+            case .lessThan: "must be less than"
+            case .atMost: "must not exceed"
+            case .requires: "requires"
+            case .excludes: "excludes"
+            }
+        }
+        public var usesFlags: Bool { self == .requires || self == .excludes }
+    }
+
+    public let left, right: CADID
+    public let relation: Relation
+
+    public init(left: CADID, relation: Relation, right: CADID) throws {
+        guard left != right else { throw SketchError.invalid("Choose two different parameters for each rule.") }
+        self.left = left
+        self.relation = relation
+        self.right = right
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["left", "relation", "right"])
+        try self.init(left: object.get("left"), relation: object.get("relation"), right: object.get("right"))
+    }
+
+    func validate(in manifest: PartManifest, values: [String: ParameterValue]? = nil) throws {
+        guard let a = manifest.parameterName(for: left), let b = manifest.parameterName(for: right),
+              let first = manifest.parameters?.first(where: { $0.name == a }),
+              let second = manifest.parameters?.first(where: { $0.name == b }) else {
+            throw SketchError.invalid("A compatibility rule refers to a deleted parameter. Repair it in Product Configurations.")
+        }
+        let rule = "\(a) \(relation.label) \(b)"
+        guard first.kind == second.kind, !relation.usesFlags || first.kind == .number else {
+            throw SketchError.invalid("Check “\(rule)”. Compare matching units or choose two Number options for requires and excludes.")
+        }
+        guard let values else { return }
+        guard let x = values[a]?.value, let y = values[b]?.value else {
+            throw SketchError.invalid("Resolve both parameters in “\(rule)”.")
+        }
+        let valid: Bool
+        if relation.usesFlags {
+            guard (x == 0 || x == 1), (y == 0 || y == 1) else {
+                throw SketchError.invalid("“\(rule)” needs 0 (off) or 1 (on) for both options.")
+            }
+            valid = x == 0 || (relation == .requires ? y == 1 : y == 0)
+        } else {
+            valid = relation == .lessThan ? x < y : x <= y
+        }
+        guard valid else {
+            let unit = first.kind == .length ? " mm" : first.kind == .angle ? " rad" : ""
+            throw SketchError.invalid("Incompatible options. \(rule). Got \(x)\(unit) and \(y)\(unit).")
+        }
+    }
+}

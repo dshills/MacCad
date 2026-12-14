@@ -1982,6 +1982,10 @@ final class SceneDocument: ObservableObject {
         changeProductConfigurations { try $0.editConfiguration(id, name: name, overriding: overriding) }
     }
 
+    func updateConfigurationRules(_ rules: [ConfigurationRule]) {
+        changeProductConfigurations { try $0.setConfigurationRules(rules) }
+    }
+
     func removeProductConfiguration(_ id: CADID) {
         changeProductConfigurations { try $0.removeConfiguration(id) }
     }
@@ -12489,7 +12493,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var hasMovableJoint: Bool {
-        !assemblyMotionScrewDrives.isEmpty || assemblyMotionJoints.contains { $0.kind.hasTravel && $0.minimum < $0.maximum }
+        !assemblyMotionScrewDrives.isEmpty || assemblyMotionJoints.contains { !$0.movableCoordinates.isEmpty }
     }
 
     var canMoveJoint: Bool {
@@ -12497,7 +12501,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var jointChoices: [(id: CADID, name: String)] {
-        assemblyMotionJoints.filter { $0.kind.hasTravel && $0.minimum < $0.maximum }.map { ($0.id, $0.name) }
+        assemblyMotionJoints.filter { !$0.movableCoordinates.isEmpty }.map { ($0.id, $0.name) }
             + assemblyMotionScrewDrives.map { ($0.id, $0.name) }
     }
 
@@ -12515,7 +12519,7 @@ final class SceneDocument: ObservableObject {
         var failure: Error?
         for choice in choices {
             do {
-                let motion = try InteractiveMotion(id: choice.id, in: part)
+                let motion = try InteractiveMotion(id: choice.id, in: part, coordinate: initialCoordinate(for: choice.id))
                 guard !motion.members.isDisjoint(with: visibleBodyIDs) else { continue }
                 if initial == nil || selected.map(motion.members.contains) == true {
                     initial = JointPlayback(motion, bodies: part.assembledBodies)
@@ -12542,10 +12546,18 @@ final class SceneDocument: ObservableObject {
         checkCurrentAssemblyInterference()
     }
 
+    private func initialCoordinate(for id: CADID) -> AssemblyJoint.Axis? {
+        assemblyMotionJoints.first { $0.id == id }?.movableCoordinates.first ?? nil
+    }
+
     func selectMovingJoint(_ id: CADID) {
-        guard let current = jointPlayback, id != current.motion.id else { return }
+        selectMovingJoint(id, coordinate: initialCoordinate(for: id))
+    }
+
+    func selectMovingJoint(_ id: CADID, coordinate: AssemblyJoint.Axis?) {
+        guard let current = jointPlayback, id != current.motion.id || coordinate != current.motion.coordinate else { return }
         do {
-            let next = try InteractiveMotion(id: id, in: part)
+            let next = try InteractiveMotion(id: id, in: part, coordinate: coordinate)
             guard !next.members.isDisjoint(with: visibleBodyIDs) else {
                 error = "Show the moving body before choosing this motion."
                 return
@@ -12600,6 +12612,7 @@ final class SceneDocument: ObservableObject {
             let end = increasing ? motion.limits.upperBound : motion.limits.lowerBound
             run(previewing: true, then: { document in
                 guard document.assemblyMotionEditorID == editor, document.jointPlayback?.motion.id == motion.id,
+                      document.jointPlayback?.motion.coordinate == motion.coordinate,
                       let latest = document.jointPlayback?.pendingContact else { return }
                 document.jointPlayback?.pendingContact = nil
                 guard document.error == nil else { document.stopJointCycle(); return }
@@ -12607,7 +12620,8 @@ final class SceneDocument: ObservableObject {
             }) { document in
                 let bound = try await motion.contactLimit(toward: end, in: document.part, using: document.geometry)
                 try Task.checkCancellation()
-                guard document.assemblyMotionEditorID == editor, document.jointPlayback?.motion.id == motion.id else { return }
+                guard document.assemblyMotionEditorID == editor, document.jointPlayback?.motion.id == motion.id,
+                      document.jointPlayback?.motion.coordinate == motion.coordinate else { return }
                 document.jointPlayback?.contactBounds[increasing] = bound
             }
         } else {
@@ -12849,11 +12863,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func checkAssemblyTravel(_ id: CADID, configuration: AssemblyConfiguration, adaptive: Bool = false,
+                             coordinate: AssemblyJoint.Axis? = nil,
                              minimumClearance: Double = 0, clearanceBodyID: CADID? = nil) {
         guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
         assemblyMotionTravel = []
         run(previewing: true) { document in
-            let samples = try await document.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive,
+            let samples = try await document.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive, coordinate: coordinate,
                                                                    minimumClearance: minimumClearance, clearanceBodyID: clearanceBodyID)
             try Task.checkCancellation()
             guard document.assemblyMotionEditorID == editor else { return }
@@ -12863,7 +12878,7 @@ final class SceneDocument: ObservableObject {
 
     /// Evaluate the proposed motion against a snapshot, without changing the editor or committed pose.
     func assemblyTravelSamples(_ id: CADID, configuration: AssemblyConfiguration,
-                               adaptive: Bool, minimumClearance: Double = 0,
+                               adaptive: Bool, coordinate: AssemblyJoint.Axis? = nil, minimumClearance: Double = 0,
                                clearanceBodyID: CADID? = nil) async throws -> [AssemblyInterference.Sample] {
         let before = part, service = geometry
         let baseline = assemblyMotionConfiguration
@@ -12871,7 +12886,7 @@ final class SceneDocument: ObservableObject {
         let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
         return try await AssemblyInterference.checkTravel(id, in: before, baseline: baseline,
                                                           configuration: prepared, adaptive: adaptive, minimumClearance: minimumClearance,
-                                                          clearanceBodyID: clearanceBodyID, using: service)
+                                                          clearanceBodyID: clearanceBodyID, coordinate: coordinate, using: service)
     }
 
     func cancelAssemblyMotion() {

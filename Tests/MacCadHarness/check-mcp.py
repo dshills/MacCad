@@ -319,6 +319,7 @@ def check(client, scratch):
     check_component_placement(client, scratch)
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
+    check_independent_motion(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
     check_turning_fit(client, scratch)
@@ -6333,6 +6334,87 @@ def check_screw_drives(client, scratch):
         assert_body_bounds(body, posed[body["id"]]["minimumMM"], posed[body["id"]]["maximumMM"])
     call("history", revision=frozen["revision"], action="undo")
     assert call("list_screw_drives")["drives"] == [saved]
+    call("save_document")
+    call("close_document")
+
+
+def check_independent_motion(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "224 Mirzam Slotted Crank.maccad"
+    path = str(shutil.copytree(source, scratch / source.name))
+    doc = client.call("open_document", path=path)
+
+    def call(tool, **args):
+        return client.call(tool, document=doc["id"], **args)
+
+    def preview(tool, expected="ready", **args):
+        receipt = call(tool, revision=call("list_motions")["revision"], **args)
+        return wait_for_plan(client, doc["id"], receipt, expected)
+
+    def apply(tool, **args):
+        return call("apply_plan", planId=preview(tool, **args)["planId"])
+
+    def motions():
+        return {v["name"]: v for v in call("list_motions")["motions"]}
+
+    original = motions()
+    pin = original["Crank throw"]["motionID"]
+    sleeve = original["Grip lift"]["motionID"]
+    pivot = original["Main pivot"]["motionID"]
+    revision = doc["revision"]
+    shot = call("joint_playback", action="open", axis="spin", motionID=sleeve, revision=revision)
+    assert shot["unit"] == "rad" and shot["axis"] == "spin" and math.isclose(shot["maximum"], math.tau)
+    session = dict(sessionID=shot["sessionID"], revision=revision)
+    call("joint_playback", action="show", target=7, error=True, **session)
+    assert call("joint_playback", action="show", target=1.4, **session)["position"] == 1.4
+    call("joint_playback", action="close", **session)
+    travel = call("check_travel", motionID=pin, axis="spin", target=-1, revision=revision, adaptive=False)
+    assert travel["samples"][0]["position"] == .4 and travel["samples"][-1]["position"] == -1
+    assert travel["unit"] == "rad" and travel["samplesComplete"] and motions() == original
+    preview("set_motion", "failed", motionID=pin, axis="v", target=1)
+    preview("set_motion", "failed", motionID=sleeve, target=6.1)
+    preview("set_motion", "failed", motionID=pin, axis="spin", target=4)
+    apply("preview_plan", steps=[
+        {"command": "maccad_set_motion", "arguments": dict(motionID=pin, target=-14)},
+        {"command": "maccad_set_motion", "arguments": dict(motionID=sleeve, axis="spin", target=1.4)},
+        {"command": "maccad_set_motion", "arguments": dict(motionID=pivot, target=math.pi/2)}])
+    moved = motions()
+    assert moved["Crank throw"]["position"] == -14 and moved["Crank throw"]["axes"] == original["Crank throw"]["axes"]
+    assert moved["Grip lift"]["position"] == 2 and moved["Grip lift"]["axes"]["spin"]["position"] == 1.4
+    model = call("get_model")
+    grip = next(b for b in model["document"]["bodies"] if b["id"] == moved["Grip lift"]["childBodyID"])
+    center = [(a + b) * .5 for a, b in zip(grip["minimumMM"], grip["maximumMM"])]
+    assert all(math.isclose(a, b, abs_tol=1e-5) for a, b in zip(center, [-49, -35, 53])), center
+    call("save_document")
+    call("close_document")
+    doc = client.call("open_document", path=path)
+    assert motions() == moved
+    assert call("get_model")["document"]["bodies"] == model["document"]["bodies"]
+    options = call("list_configurations")
+    low, high = [v["id"] for v in options["configurations"]]
+    assert len(options["rules"]) == 2
+
+    def compare():
+        return call("compare_configurations", revision=call("list_configurations")["revision"], configurationIDs=[low, high])["rows"]
+
+    rows = compare()
+    assert all("diagnostic" not in row for row in rows)
+    shallow = model["manifest"]["parameterIdentities"]["shallow_case"]
+    change = dict(parameterID=shallow, formula=dict(text="1", lengthUnit="mm"))
+    applied = apply("edit_configuration", configurationID=high, overrides=[change])
+    valid, blocked = compare()
+    assert valid == rows[0] and "excludes" in blocked["diagnostic"]
+    preview("preview_configuration", "failed", configurationID=high)
+    target = scratch / "blocked.zip"
+    target.write_bytes(b"keep")
+    call("export_configuration_stl_archive", revision=applied["revision"], configurationIDs=[low, high],
+         path=str(target), overwrite=True, error=True)
+    assert target.read_bytes() == b"keep"
+    candidate = preview("set_configuration_rules", rules=options["rules"][1:])
+    assert "headroom" in candidate["results"][0]["incompatible"][0]["diagnostic"]
+    call("cancel_plan", planId=candidate["planId"])
+    assert call("list_configurations")["rules"] == options["rules"]
+    call("history", action="undo", revision=applied["revision"])
+    assert compare() == rows
     call("save_document")
     call("close_document")
 

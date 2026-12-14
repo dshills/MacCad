@@ -1017,6 +1017,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public private(set) var parameters: [DocumentParameter]?
     private var savedParameterIdentities: [String: CADID]?
     private var savedLockedParameterIDs: [CADID]?
+    private var savedConfigurationRules: [ConfigurationRule]?
+    public var configurationRules: [ConfigurationRule] { savedConfigurationRules ?? [] }
     private var savedConfigurations: [ModelConfiguration]?
     public var configurations: [ModelConfiguration] { savedConfigurations ?? [] }
     public var bodies: [BodyRecord]
@@ -1052,6 +1054,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case savedScrewDrives = "screwDrives"
         case savedParameterIdentities = "parameterIdentities"
         case savedLockedParameterIDs = "lockedParameterIds"
+        case savedConfigurationRules = "configurationRules"
         case savedConfigurations = "configurations"
         case savedComponents = "components"
     }
@@ -1175,7 +1178,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
                                                            "assemblyDrawing", "shopDrawings", "motorDrive", "explodedView", "assemblyJoints", "screwDrives",
-                                                           "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews",
+                                                           "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
@@ -1187,6 +1190,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedLockedParameterIDs = locked?.isEmpty == false ? locked?.sorted() : nil
         let variants: [ModelConfiguration]? = try object.getPresent("configurations")
         savedConfigurations = variants?.isEmpty == false ? variants : nil
+        let rules: [ConfigurationRule]? = try object.getPresent("configurationRules")
+        try Self.checkRuleList(rules ?? [])
+        savedConfigurationRules = rules?.isEmpty == false ? rules : nil
         let components: [PartComponent]? = try object.getPresent("components")
         savedComponents = components?.isEmpty == false ? components : nil
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
@@ -1294,6 +1300,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         candidate.savedParameterIdentities = base.savedParameterIdentities
         candidate.savedLockedParameterIDs = base.savedLockedParameterIDs
         candidate.savedConfigurations = base.savedConfigurations
+        candidate.savedConfigurationRules = base.savedConfigurationRules
         return candidate == base
     }
 
@@ -1379,6 +1386,26 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedConfigurations = variants.isEmpty ? nil : variants
     }
 
+    public static let maximumConfigurationRules = 32
+
+    private static func checkRuleList(_ rules: [ConfigurationRule]) throws {
+        guard rules.count <= maximumConfigurationRules else {
+            throw SketchError.invalid("Use at most 32 compatibility rules.")
+        }
+        for (index, rule) in rules.enumerated() {
+            guard !rules[..<index].contains(where: { existing in
+                existing == rule || (rule.relation == .excludes && existing.relation == .excludes &&
+                    existing.left == rule.right && existing.right == rule.left)
+            }) else { throw SketchError.invalid("Remove the duplicate compatibility rule.") }
+        }
+    }
+
+    public mutating func setConfigurationRules(_ rules: [ConfigurationRule]) throws {
+        try Self.checkRuleList(rules)
+        for rule in rules { try rule.validate(in: self) }
+        savedConfigurationRules = rules.isEmpty ? nil : rules
+    }
+
     public mutating func applyConfiguration(_ id: CADID) throws {
         let variant = configurations[try configurationIndex(id)]
         var overrides: [String: ParameterFormula] = [:]
@@ -1398,7 +1425,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var staged = self
         staged.setParameters(updated)
         try staged.bindParameterReferences()
-        _ = try staged.parameterValues()
+        let values = try staged.parameterValues()
+        for rule in configurationRules { try rule.validate(in: staged, values: values) }
         self = staged
     }
 
@@ -1452,6 +1480,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         for formula in authoredParameterFormulas {
             if let bindings = formula.parameterBindings { ids.formUnion(bindings.values) }
         }
+        for rule in configurationRules { ids.formUnion([rule.left, rule.right]) }
         for configuration in configurations {
             ids.insert(configuration.id)
             for entry in configuration.overrides { ids.formUnion(entry.referencedParameterIDs) }
@@ -1858,6 +1887,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         for configuration in configurations { try define(configuration.id) }
         // Retired parameters may remain in inactive variants for repair.
         let configuredIDs = Set(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) })
+            .union(configurationRules.flatMap { [$0.left, $0.right] })
         guard configuredIDs.intersection(identities).isSubset(of: parameterIDs) else {
             throw SketchError.invalid("A configuration references an identity that is not a parameter.")
         }

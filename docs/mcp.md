@@ -2844,7 +2844,9 @@ Use `maccad_list_joints` to read the revision and all saved joints and geometric
 
 **Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. For moving joints, use this same ID as `motionID` for [travel checks](#check-assembly-travel).
 
-**Set independent axes.** Both create and edit accept `axes`. For each supported axis set any of `position`, `minimum` and `maximum`. Omitted fields retain their prior values on the same kind. New axes start at zero with limits of ±π radians or ±10 mm. Read `primaryAxis`, `axes` and `axisUnits` in `maccad_list_joints` or `maccad_list_motions`. Travel checks, playback and `maccad_set_motion` vary only the primary coordinate.
+**Set independent axes.** Both create and edit accept `axes`. For each supported axis set any of `position`, `minimum` and `maximum`. Omitted fields retain their prior values on the same kind. New axes start at zero with limits of ±π radians or ±10 mm. Read `primaryAxis`, `axes` and `axisUnits` in `maccad_list_joints` or `maccad_list_motions`. Omit `axis` to drive the primary coordinate. For a secondary coordinate pass `spin`, `v`, `pitch` or `roll` to `maccad_set_motion`, `maccad_check_travel` or the `open` action of `maccad_joint_playback`. Use radians for spin, pitch and roll, and millimeters for V. Each request holds the other coordinates fixed.
+
+On [Mirzam](../Examples/README.md#224-mirzam-slotted-crank), read the ID of **Grip lift** with `maccad_list_motions`. Call `maccad_check_travel` with the document, revision, that `motionID`, `axis: "spin"` and `target: 1.5707963267948966`. Check the reported intervals before staging the same arguments with `maccad_set_motion`. The axial position stays at 2 mm. Use `stopAtContact: true` on the motion plan to require a clear path. For a conservative stop, try **Crank throw** with `axis: "spin"` and `target: -0.7853981633974483`. The adaptive check reports `unresolved` and the guarded plan fails without changing the pose.
 
 On [Lacerta](../Examples/README.md#219-lacerta-optical-stage), use the ID of **Traverse slot** in this plan step to slide left 26 mm and square the saddle. Preview and review the pose before applying. [See the axis conventions](assembly-motion.md#move-independent-axes).
 
@@ -2899,6 +2901,25 @@ Poll `maccad_plan_status`. The nut starts at a neutral position of 1 mm. A quart
 - **Remove or detach.** Use `maccad_remove_screw_drive` with `driveID` and an explicit `keepPose`. Choose `false` to restore the authored positions or `true` to preserve the verified poses as two editable Move / Rotate features. The latter returns `shaftMoveID` and `nutMoveID`.
 
 Each edit is also available individually with `document` and `revision` and opens a reviewable plan. To compare opposite thread hands, open a copy of [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Set **Left feed** and **Right feed** to `angle: 9.42477796076938` (540°) in one plan. Check the proposed nut positions of 28 mm and 4 mm before applying.
+
+### Set configuration rules
+
+On [Mirzam](../Examples/README.md#224-mirzam-slotted-crank), call `maccad_list_configurations` for the revision, existing `rules` and stable parameter IDs in the overrides. Use `maccad_set_configuration_rules` to preview replacing the entire list. These are the two rules in the example.
+
+~~~json
+{
+  "document": "<window handle>",
+  "revision": 12,
+  "rules": [
+    {"left": "<long_grip ID>", "relation": "excludes", "right": "<shallow_case ID>"},
+    {"left": "<grip_height ID>", "relation": "lessThan", "right": "<headroom ID>"}
+  ]
+}
+~~~
+
+Substitute the current revision and IDs. The plan step reports `incompatible` rows before Apply. An unchanged rules list has no edit to stage. To try a change, keep only the second rule. Use `maccad_cancel_plan` to discard the preview or `maccad_apply_plan` to save the list. An empty array clears all rules. The other relations are `requires` and `atMost`. See [option checks](solid-modeling.md#check-product-options) for units and flag values.
+
+Run `maccad_compare_configurations` after editing a variant. A rule failure returns a row diagnostic and blocks `maccad_preview_configuration` and exports containing that row.
 
 ### Compare and switch product configurations
 
@@ -3011,7 +3032,7 @@ Close the session before committing. Pass `stopAtContact: true` to `maccad_set_m
 
 Call `maccad_list_motions` with the document ID. Choose a saved moving joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
 
-Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary axis `unit` from `maccad_list_motions`). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary `unit` or the selected secondary axis’s `axisUnits` from `maccad_list_motions`). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
 Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 

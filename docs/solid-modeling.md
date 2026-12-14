@@ -171,10 +171,22 @@ The viewport editor supports distance Extrude, Revolve angle, custom Hole diamet
 
 Use the inspector to edit a linked depth or to set the termination for **Through All** or **To Face**.
 
+### Check product options
+
+[Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) has a 16 mm grip for a travel case with 19 mm of headroom. Its 22 mm grip fits a deeper case with 25 mm of headroom.
+
+1. On a copy, press **Command-K**, open **Product Configurations** and select **Travel case** and **Extended grip**. Choose **Compare**. Preview each row to see the height change.
+2. Open the **Extended grip** row menu, choose **Edit…**, change `shallow_case` from **0** to **1** and choose **Save Changes**. Compare again. The row explains that `long_grip` excludes `shallow_case`. You can keep an incompatible row for repair. MacCad blocks its preview, application and configuration exports. The valid row still works.
+3. Open **Compatibility Rules** and remove the exclusion in the draft. **Option check** now shows that the 22 mm grip exceeds 19 mm of headroom. Choose **Cancel** to leave both rules intact. Set `shallow_case` back to **0** and compare again.
+
+Choose **Add Rule** to compare two parameters. **Must be less than** requires a positive difference. **Must not exceed** allows equality. Both require matching parameter types. **Requires** and **Excludes** take two Number parameters with 0 for off and 1 for on. When the first is on, the second must be on for **Requires** or off for **Excludes**.
+
+Choose **Apply Rules** to store up to 32 checks together in one undoable edit. Rules follow renamed parameters and flag deleted references. They run when rebuilding saved configurations. Direct edits to the working model remain independent. Run **Compare** for the geometry check after the option check.
+
 ### Compare product configurations
 
 1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
-2. Open **Product Configurations** with Command-K. Choose **Capture Current** to save the unlocked formulas under a name. Select a saved configuration to edit its name and formulas or recapture it from the current model.
+2. Open **Product Configurations** with Command-K. Choose **Save Current…** to save the unlocked formulas under a name. Select a saved configuration to edit its name and formulas or recapture it from the current model.
 3. Select up to eight saved configurations and choose **Compare**. Each row shows its rebuilt bodies, sizes, and volumes or reports what needs repair. Select a successful row and choose **Preview** to inspect it in the viewport.
 4. Choose **Apply** to switch to the previewed variant in one undoable edit, or **Cancel** to close comparison. Save the document to keep the configuration list.
 

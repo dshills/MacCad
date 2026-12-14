@@ -905,7 +905,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private func cancelViewportPlacementDrag() -> Bool {
         if let drag = jointDrag {
             jointDrag = nil
-            if document?.jointPlayback?.motion.id == drag.id {
+            if drag.matches(document?.jointPlayback) {
                 document?.scrubJoint(to: drag.startValue, finish: true)
             }
             return true
@@ -1127,7 +1127,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     private func updateJointDrag(_ event: NSEvent, finishing: Bool) {
         guard var drag = jointDrag else { return }
-        guard let document, document.jointPlayback?.motion.id == drag.id else { jointDrag = nil; return }
+        guard let document, drag.matches(document.jointPlayback) else { jointDrag = nil; return }
         let point = viewportPoint(convert(event.locationInWindow, from: nil))
         let value = drag.update(at: point)
         jointDrag = finishing ? nil : drag

@@ -9,7 +9,7 @@ extension MacCadMCP {
         let speed: Double? = try args.optional("speed")
         let contact: Bool? = try args.optional("stopAtContact")
         guard (action == "open") == (args.values["motionID"] != nil),
-              action == "open" || contact == nil,
+              action == "open" || (contact == nil && args.values["axis"] == nil),
               (action == "show") == (args.values["target"] != nil),
               action == "cycle" || speed == nil,
               speed.map({ [0.25, 0.5, 1, 2].contains($0) }) ?? true else {
@@ -21,7 +21,7 @@ extension MacCadMCP {
         }
         if action == "open" {
             guard doc.canMoveJoint, args.values["sessionID"] == nil else { throw MCPFailure("Finish any active edit before opening Move Joint.") }
-            let motion = try InteractiveMotion(id: args.required("motionID"), in: doc.part)
+            let motion = try InteractiveMotion(id: args.required("motionID"), in: doc.part, coordinate: args.optional("axis"))
             guard !motion.members.isDisjoint(with: doc.visibleBodyIDs) else { throw MCPFailure("Show a moving body first.") }
             var playback = JointPlayback(motion, bodies: doc.part.assembledBodies)
             playback.stopAtContact = contact ?? false
@@ -50,6 +50,9 @@ extension MacCadMCP {
             let motion = playback.motion
             result["sessionID"] = doc.automatedJointSession?.uuidString.lowercased()
             result["motionID"] = motion.id.description
+            result["axis"] = motion.coordinate?.rawValue ?? "primary"
+            result["minimum"] = motion.limits.lowerBound
+            result["maximum"] = motion.limits.upperBound
             result["position"] = playback.position
             result["unit"] = motion.angular ? "rad" : "mm"
             result["axialPositionMM"] = motion.axialPosition(playback.position)
@@ -105,6 +108,7 @@ extension MacCadMCP {
     struct MotionChange {
         let id: CADID
         let unit: String
+        let coordinate: AssemblyJoint.Axis?
         let configuration: AssemblyConfiguration
         let movingBodyIDs: Set<CADID>
         let receipt: Object
@@ -116,10 +120,12 @@ extension MacCadMCP {
         let target: Double = try args.required("target")
         let manifest = part.package.manifest
         var configuration = AssemblyConfiguration(joints: manifest.assemblyJoints, drives: manifest.screwDrives)
-        var receipt: Object = ["motionID": id.description, "position": target]
+        let coordinate: AssemblyJoint.Axis? = try args.optional("axis")
+        var receipt: Object = ["motionID": id.description, "position": target, "axis": coordinate?.rawValue ?? "primary"]
         let unit: String
         let moving: Set<CADID>
         if let index = configuration.drives.firstIndex(where: { $0.id == id }) {
+            guard coordinate == nil else { throw MCPFailure("A screw drive has only one coordinate.") }
             let drive = configuration.drives[index]
             configuration.drives[index] = try drive.withAngle(target)
             receipt["previousPosition"] = drive.angle
@@ -128,19 +134,19 @@ extension MacCadMCP {
             unit = "rad"
         } else if let index = configuration.joints.firstIndex(where: { $0.id == id && $0.kind.hasTravel }) {
             let joint = configuration.joints[index]
-            configuration.joints[index] = try joint.withPosition(target)
-            receipt["previousPosition"] = joint.position
+            configuration.joints[index] = try joint.withPosition(target, on: coordinate)
+            receipt["previousPosition"] = try joint.coordinate(coordinate).position
             if let lead = joint.leadMMPerTurn {
                 receipt["leadMMPerTurn"] = lead
                 receipt["axialOffsetMM"] = joint.axialOffset(at: target)
             }
             moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: configuration, in: part)
-            unit = joint.kind.isAngular ? "rad" : "mm"
+            unit = (coordinate?.isAngular ?? joint.kind.isAngular) ? "rad" : "mm"
         } else {
             throw MCPFailure("Choose the ID of a saved moving joint or screw drive from maccad_list_motions.")
         }
         receipt["unit"] = unit
-        return MotionChange(id: id, unit: unit, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
+        return MotionChange(id: id, unit: unit, coordinate: coordinate, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
     }
 }
 

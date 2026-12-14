@@ -4,7 +4,7 @@
 
 [Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Use the matching app and examples from this checkout.
+**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Try the [Mirzam crank](#224-mirzam-slotted-crank) to move a single axis or check grip and case compatibility. Use the matching app and examples from this checkout.
 
 **New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
@@ -2815,3 +2815,13 @@ On a copy, recall **Mounting deck** and edit **Shell**. Change **Wall Thickness*
 [![Chara in turned brass with two rings of bores, a healed center and two long slots](screenshots/223-chara.png)](screenshots/223-chara.png)
 
 Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** and choose **Edit Feature**. Change **Offset** from **2 to 4 mm**. Preview and apply. The original 10 mm plate grows from 12 to 14 mm and **Heal Hole** keeps the center filled. To inspect the original mesh, open the companion STL with [**Inspect STL Reference…**](../docs/inspection-and-exchange.md#inspect-an-stl-reference) at **1 mm per unit**. The missing triangle leaves three open edges.
+
+### 224 Mirzam Slotted Crank
+
+[Editable crank](224%20Mirzam%20Slotted%20Crank.maccad) · [Independent motion](../docs/assembly-motion.md#move-the-mirzam-crank) · [Compatibility rules](../docs/solid-modeling.md#check-product-options)
+
+| Travel case · 16 mm sleeve, U = 14 mm | Extended grip · 22 mm sleeve, U = −14 mm |
+| --- | --- |
+| [![Mirzam in Photo Studio with a red grip on a brass sliding shoe, a cobalt slotted arm and a turned counterweight](screenshots/224-mirzam.png)](screenshots/224-mirzam.png) | [![The longer grip closer to the pivot with the sleeve raised 4 mm](screenshots/224-mirzam-extended.png)](screenshots/224-mirzam-extended.png) |
+
+Recall **Mirzam • Crank throw**. In **Model → Move Joint**, choose **Crank throw → U** and enter **−14 mm**. The shoe and grip travel 28 mm toward the pivot. Choose **Reset**, switch to **Grip lift → Spin** and set **90°**. The sleeve turns around the spindle and keeps the 2 mm lift. In **Product Configurations**, compare **Travel case** with **Extended grip**. To recreate the second photo, apply **Extended grip** and set **U** to **−14 mm**, **Slide** to **6 mm** and **Spin** on **Grip lift** to **90°**.

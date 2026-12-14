@@ -41,6 +41,31 @@ final class InteractiveMotionTests: XCTestCase {
         return try await openDocument(at: url)
     }
 
+    @MainActor func testMirzamAxisSwitchDiscardsPreviewAndOnlyCommitsSpin() async throws {
+        let doc = try await example("224 Mirzam Slotted Crank")
+        defer { doc.cancelOperations() }
+        let original = doc.assemblyMotionJoints
+        let joint = try XCTUnwrap(original.first { $0.kind == .cylindrical })
+        doc.beginMovingJoint()
+        doc.selectMovingJoint(joint.id)
+        doc.scrubJoint(to: 6, finish: true)
+        doc.selectMovingJoint(joint.id, coordinate: .spin)
+        await doc.waitUntilIdle()
+        let grip = try XCTUnwrap(doc.jointPlayback)
+        XCTAssertEqual(grip.position, joint.axes?["spin"]?.position)
+        XCTAssertNotNil(grip.crank)
+        XCTAssertTrue(grip.pose.isEmpty)
+        doc.scrubJoint(to: .pi / 2, finish: true)
+        await doc.waitUntilIdle()
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        doc.applyAssemblyMotion()
+        let updated = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.id == joint.id })
+        XCTAssertEqual(updated.position, joint.position)
+        XCTAssertEqual(updated.axes?["spin"]?.position, .pi / 2)
+        doc.undo()
+        XCTAssertEqual(doc.assemblyMotionJoints, original)
+    }
+
     @MainActor func testLinearRailFollowsTheInclinedAxisAndClampsAtTheStops() async throws {
         let doc = try await example("128 Acrux Incline Gauge")
         defer { doc.cancelOperations() }
@@ -70,7 +95,8 @@ final class InteractiveMotionTests: XCTestCase {
 
     @MainActor private func captureIfRequested() async throws {
         guard let folder = ProcessInfo.processInfo.environment["MACCAD_JOINT_SHOT"] else { return }
-        let document = try await example("215 Saros Crank")
+        let mirzam = ProcessInfo.processInfo.environment["MACCAD_MIRZAM_SHOT"] == "1"
+        let document = try await example(mirzam ? "224 Mirzam Slotted Crank" : "215 Saros Crank")
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
         let window = try XCTUnwrap(controller.window)
         window.ignoresMouseEvents = true
@@ -80,11 +106,15 @@ final class InteractiveMotionTests: XCTestCase {
         window.orderBack(nil)
         defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
         let host = try XCTUnwrap(window.contentView)
-        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first { $0.name == "Swing plane" })
+        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.first { $0.name == (mirzam ? "Mirzam • Crank throw" : "Swing plane") })
         document.recallCameraView(view.id)
         if document.showsStudio { document.toggleStudio() }
         document.beginMovingJoint()
         XCTAssertNotNil(document.jointPlayback)
+        if mirzam {
+            let joint = try XCTUnwrap(document.assemblyMotionJoints.first { $0.kind == .cylindrical })
+            document.selectMovingJoint(joint.id, coordinate: .spin)
+        }
         func capture(_ name: String) async throws {
             try await Task.sleep(for: .milliseconds(80))
             host.layoutSubtreeIfNeeded()
@@ -116,7 +146,7 @@ final class InteractiveMotionTests: XCTestCase {
         document.scrubJoint(to: .pi / 2, finish: true)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyJointPosition, document.error ?? "")
-        try await capture("quarter")
+        try await capture(mirzam ? "mirzam" : "quarter")
         document.cancelAssemblyMotion()
     }
 

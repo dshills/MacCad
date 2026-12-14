@@ -114,6 +114,10 @@ struct JointPlayback {
 struct JointPointerDrag {
     let id: CADID
     let startValue: Double
+    func matches(_ playback: JointPlayback?) -> Bool {
+        playback?.motion.id == id && playback?.motion.coordinate == state.motion.coordinate
+    }
+
     private let state: JointPlayback
     private let camera: Camera
     private let size: CGSize
@@ -286,6 +290,17 @@ struct JointPlaybackInspector: View {
             Picker("Joint", selection: Binding(get: { motion.id }, set: { document.selectMovingJoint($0) })) {
                 ForEach(document.jointChoices, id: \.id) { choice in Text(choice.name).tag(choice.id) }
             }.labelsHidden().frame(maxWidth: .infinity)
+            if let joint = document.assemblyMotionJoints.first(where: { $0.id == motion.id }),
+               !joint.kind.secondaryAxes.isEmpty {
+                Picker("Axis", selection: Binding(get: { motion.coordinate }, set: {
+                    document.selectMovingJoint(motion.id, coordinate: $0)
+                })) {
+                    ForEach(joint.movableCoordinates, id: \.self) { coordinate in
+                        Text(joint.kind.axisLabel(coordinate)).tag(coordinate)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Motion axis")
+                .help("Switching axes restores the saved pose. Apply first to keep a change.")
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     HStack {
@@ -328,6 +343,7 @@ struct JointPlaybackInspector: View {
         }
         .padding(14)
         .onChange(of: motion.id) { _, _ in editing = false; entry = ""; warning = nil }
+        .onChange(of: motion.coordinate) { _, _ in editing = false; entry = ""; warning = nil }
         .onChange(of: playback.position) { _, _ in
             if !editing { entry = ""; warning = nil }
         }

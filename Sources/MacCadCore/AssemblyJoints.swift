@@ -32,7 +32,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// Additional independently bounded coordinates in the parent anchor frame.
-    public enum Axis: String, CaseIterable, Sendable {
+    public enum Axis: String, CaseIterable, Codable, Sendable {
         case spin, v, pitch, roll
 
         public var isAngular: Bool { self != .v }
@@ -327,9 +327,31 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                       axes: object.getPresent("axes"))
     }
 
-    public func withPosition(_ value: Double) throws -> Self {
-        try Self(id: id, name: name, kind: kind, parent: parent, child: child,
-                 position: value, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn, axes: axes)
+    public var movableCoordinates: [Axis?] {
+        guard kind.hasTravel else { return [] }
+        var result: [Axis?] = minimum < maximum ? [nil] : []
+        for axis in kind.secondaryAxes {
+            if let value = axes?[axis.rawValue], value.minimum < value.maximum { result.append(axis) }
+        }
+        return result
+    }
+
+    public func coordinate(_ axis: Axis?) throws -> Coordinate {
+        guard let axis else { return Coordinate(position: position, minimum: minimum, maximum: maximum) }
+        guard let coordinate = axes?[axis.rawValue] else {
+            throw SketchError.invalid("“\(name)” has no \(axis.rawValue) axis.")
+        }
+        return coordinate
+    }
+
+    public func withPosition(_ value: Double, on axis: Axis? = nil) throws -> Self {
+        var updated = axes
+        if let axis {
+            let limits = try coordinate(axis)
+            updated?[axis.rawValue] = Coordinate(position: value, minimum: limits.minimum, maximum: limits.maximum)
+        }
+        return try Self(id: id, name: name, kind: kind, parent: parent, child: child,
+                 position: axis == nil ? value : position, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn, axes: updated)
     }
 
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }
@@ -458,12 +480,14 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
                         pose.bodies[child] = prior.assembly.bodies[child]
                         pose.placements[child] = prior.assembly.placements[child]
                         pose.axisByJoint[joint.id] = prior.assembly.axisByJoint[joint.id]
+                        pose.secondaryAxes[joint.id] = prior.assembly.secondaryAxes[joint.id]
                         continue
                     }
                     let solved = try await joint.solve(in: part, parentPose: parentPose, using: geometry, reusing: prior)
                     pose.bodies[solved.body.id] = solved.body
                     pose.placements[solved.body.id] = solved.placement
                     pose.axisByJoint[joint.id] = solved.axis
+                    if !solved.secondary.isEmpty { pose.secondaryAxes[joint.id] = solved.secondary }
                 case .fitted(let link):
                     let solved = try await link.solve(in: part, parentPose: parentPose, using: geometry, reusing: prior)
                     pose.bodies[solved.body.id] = solved.body
@@ -536,7 +560,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     private func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService,
                        reusing previous: PartEvaluation) async throws
-        -> (body: EvaluatedBody, placement: AssemblyRigidPose, axis: AssemblyAxis) {
+        -> (body: EvaluatedBody, placement: AssemblyRigidPose, axis: AssemblyAxis, secondary: [Axis: AssemblyAxis]) {
         func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap(part.componentBody) }
         guard let fixed = body(parent.bodyID), let moving = body(child.bodyID) else {
             let role = body(parent.bodyID) == nil ? "parent" : "moving"
@@ -544,7 +568,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         }
         if kind.isConstraint {
             let result = try await constrainedPose(fixed: fixed, moving: moving, in: part, parentPose: parentPose, using: geometry)
-            return (try await result.placement.placed(moving, using: geometry, reusing: previous), result.placement, result.axis)
+            return (try await result.placement.placed(moving, using: geometry, reusing: previous), result.placement, result.axis, [:])
         }
         let parentFrame: SketchFrame, childFrame: SketchFrame
         if let rim = parent.rim {
@@ -568,17 +592,24 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let v = simd_cross(axis, u)
         let angle = kind.isAngular ? position : (axes?["spin"]?.position ?? 0)
         var spin = simd_quatd(angle: angle, axis: axis)
+        var secondary: [Axis: AssemblyAxis] = [:]
         if kind == .ball {
-            // Intrinsic Z-Y-X. Yaw stays the outer rotation for single-axis playback.
+            // Each control rotates about its intrinsic axis after the preceding rotations.
             let pitch = simd_quatd(angle: axes?["pitch"]?.position ?? 0, axis: v)
             let roll = simd_quatd(angle: axes?["roll"]?.position ?? 0, axis: u)
+            secondary[.pitch] = AssemblyAxis(origin: origin, direction: spin.act(v))
+            secondary[.roll] = AssemblyAxis(origin: origin, direction: (spin * pitch).act(u))
             spin = spin * pitch * roll
         }
         let rotation = simd_normalize(spin * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
         let offset = kind.slidesInPlane ? position * u + (axes?["v"]?.position ?? 0) * v : axialOffset(at: position) * axis
         let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
+        if kind.secondaryAxes.contains(.spin) {
+            secondary[.spin] = AssemblyAxis(origin: origin + offset, direction: axis)
+        }
+        if kind == .planar { secondary[.v] = AssemblyAxis(origin: origin + position * u, direction: v) }
         let primary = AssemblyAxis(origin: origin, direction: kind.slidesInPlane ? u : axis)
-        return (try await placement.placed(moving, using: geometry, reusing: previous), placement, primary)
+        return (try await placement.placed(moving, using: geometry, reusing: previous), placement, primary, secondary)
     }
 
     private func anchorFrame(_ anchor: Anchor, on body: EvaluatedBody, role: String, using geometry: GeometryService) async throws -> SketchFrame {
@@ -663,6 +694,13 @@ public struct AssemblyPose: Sendable {
     public fileprivate(set) var fittedDiagnostics: [CADID: String] = [:]
     public fileprivate(set) var screwDriveDiagnostics: [CADID: String] = [:]
     public fileprivate(set) var axisByJoint: [CADID: AssemblyAxis] = [:]
+
+    fileprivate var secondaryAxes: [CADID: [AssemblyJoint.Axis: AssemblyAxis]] = [:]
+
+    public func motionAxis(for joint: CADID, coordinate: AssemblyJoint.Axis?) -> AssemblyAxis? {
+        if let coordinate { return secondaryAxes[joint]?[coordinate] }
+        return axisByJoint[joint]
+    }
 
     public static let empty = Self()
 }

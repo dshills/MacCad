@@ -62,6 +62,7 @@ struct ProductConfigurationsEditor: View {
     @ObservedObject var document: SceneDocument
     let chooseSTLArchive: (UUID) -> Void
     let chooseFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
+    @State private var editingRules = false
     @State private var selected: Set<CADID> = []
     @State private var draft: Draft?
     @State private var originalDraft: Draft?
@@ -81,10 +82,21 @@ struct ProductConfigurationsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Product Configurations").font(.headline).accessibilityAddTraits(.isHeader)
-            if let binding = Binding($draft) {
+            if editingRules {
+                CompatibilityEditor(manifest: document.part.package.manifest, cancel: { editingRules = false }) { rules in
+                    editingRules = false
+                    document.updateConfigurationRules(rules)
+                }
+            } else if let binding = Binding($draft) {
                 editForm(binding)
             } else {
                 comparisonControls
+                Button("Compatibility Rules (\(document.part.package.manifest.configurationRules.count))", systemImage: "checklist") {
+                    document.showCurrentProductGeometry()
+                    editingRules = true
+                }
+                .controlSize(.small)
+                .disabled(isBusy || (document.documentParameters.count < 2 && document.part.package.manifest.configurationRules.isEmpty))
                 comparisonList
                 if !configurations.isEmpty { archiveControls }
                 if let id = document.productConfigurationPreviewID, let configuration = configurations.first(where: { $0.id == id }) {
@@ -350,5 +362,111 @@ struct ProductConfigurationsEditor: View {
 
     private func dimensions(_ size: SIMD3<Double>) -> String {
         [size.x, size.y, size.z].map { Dimensions.format($0, unit: unit) }.joined(separator: " × ") + " " + unit.rawValue
+    }
+}
+
+private struct CompatibilityEditor: View {
+    struct Row: Identifiable {
+        let id = UUID()
+        var left, right: CADID
+        var relation: ConfigurationRule.Relation
+    }
+
+    let manifest: PartManifest
+    let cancel: () -> Void
+    let apply: ([ConfigurationRule]) -> Void
+    @State private var rows: [Row]
+
+    init(manifest: PartManifest, cancel: @escaping () -> Void, apply: @escaping ([ConfigurationRule]) -> Void) {
+        self.manifest = manifest
+        self.cancel = cancel
+        self.apply = apply
+        _rows = State(initialValue: manifest.configurationRules.map {
+            Row(left: $0.left, right: $0.right, relation: $0.relation)
+        })
+    }
+
+    private var ids: [CADID] {
+        (manifest.parameters ?? []).compactMap { manifest.parameterIdentity(named: $0.name) }
+    }
+
+    private var preview: Result<PartManifest, Error> {
+        Result {
+            var next = manifest
+            try next.setConfigurationRules(rows.map {
+                try ConfigurationRule(left: $0.left, relation: $0.relation, right: $0.right)
+            })
+            return next
+        }
+    }
+
+    private func parameter(_ title: String, _ value: Binding<CADID>) -> some View {
+        Picker(title, selection: value) {
+            if manifest.parameterName(for: value.wrappedValue) == nil {
+                Text("Deleted parameter").tag(value.wrappedValue)
+            }
+            ForEach(ids, id: \.self) { id in
+                Text(manifest.parameterName(for: id) ?? "Missing").tag(id)
+            }
+        }.labelsHidden().accessibilityLabel(title)
+    }
+
+    var body: some View {
+        let result = preview
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Compatibility Rules").font(.headline)
+            Text("Each configuration must pass before use. Requires and excludes use Number options with 0 for off and 1 for on.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach($rows) { $row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                parameter("Parameter", $row.left)
+                                Button("Remove rule", systemImage: "minus.circle") {
+                                    let id = row.id
+                                    rows.removeAll { $0.id == id }
+                                }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            }
+                            Picker("Relationship", selection: $row.relation) {
+                                ForEach(ConfigurationRule.Relation.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }.labelsHidden()
+                            parameter("Other parameter", $row.right)
+                        }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    Button("Add Rule", systemImage: "plus") {
+                        guard ids.count >= 2 else { return }
+                        rows.append(Row(left: ids[0], right: ids[1], relation: .lessThan))
+                    }.disabled(ids.count < 2 || rows.count >= PartManifest.maximumConfigurationRules)
+                    Divider()
+                    switch result {
+                    case .failure(let error):
+                        ErrorBanner(message: error.localizedDescription)
+                    case .success(let proposed):
+                        Text("Option check").font(.headline)
+                        ForEach(proposed.configurations) { variant in
+                            let issue = diagnostic(variant, in: proposed)
+                            Label(variant.name, systemImage: issue == nil ? "checkmark.circle" : "exclamationmark.triangle")
+                                .foregroundStyle(issue == nil ? Color.primary : Color.orange)
+                            if let issue { Text(issue).font(.caption).fixedSize(horizontal: false, vertical: true) }
+                        }
+                    }
+                }
+            }
+            HStack {
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Apply Rules") {
+                    if let proposed = try? result.get() { apply(proposed.configurationRules) }
+                }.disabled((try? result.get()) == nil || (try? result.get().configurationRules) == manifest.configurationRules)
+            }
+        }
+        .controlSize(.small)
+    }
+
+    private func diagnostic(_ variant: ModelConfiguration, in manifest: PartManifest) -> String? {
+        var trial = manifest
+        do { try trial.applyConfiguration(variant.id); return nil }
+        catch { return error.localizedDescription }
     }
 }

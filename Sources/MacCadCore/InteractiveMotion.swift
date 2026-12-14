@@ -15,6 +15,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
     public let name: String
     public let kind: Kind
     public let axis: AssemblyAxis
+    public let coordinate: AssemblyJoint.Axis?
     public let limits: ClosedRange<Double>
     public let saved: Double
     public let primary: CADID
@@ -24,15 +25,22 @@ public struct InteractiveMotion: Identifiable, Sendable {
     private let nutTravel: ScrewDrive.Travel?
     private let configuration: AssemblyConfiguration
 
-    public var angular: Bool { kind == .hinge || kind == .ball || kind == .helical || kind == .screw }
+    public var angular: Bool { coordinate?.isAngular ?? (kind == .hinge || kind == .ball || kind == .helical || kind == .screw) }
     public var span: Double { limits.upperBound - limits.lowerBound }
 
-    public init(id: CADID, in part: PartEvaluation) throws {
+    public init(id: CADID, in part: PartEvaluation, coordinate: AssemblyJoint.Axis? = nil) throws {
+        self.coordinate = coordinate
         let manifest = part.package.manifest
         let config = AssemblyConfiguration(joints: manifest.assemblyJoints, drives: manifest.screwDrives)
         self.id = id
         self.configuration = config
-        guard let axis = part.assembly.axisByJoint[id] else {
+        if let coordinate {
+            guard let joint = config.joints.first(where: { $0.id == id }) else {
+                throw SketchError.invalid("Choose a joint with a secondary axis.")
+            }
+            _ = try joint.coordinate(coordinate)
+        }
+        guard let axis = part.assembly.motionAxis(for: id, coordinate: coordinate) else {
             throw SketchError.invalid("Repair the saved motion in Assembly Motion before moving it.")
         }
         self.axis = axis
@@ -48,8 +56,9 @@ public struct InteractiveMotion: Identifiable, Sendable {
             case .ball: kind = .ball
             default: throw SketchError.invalid("Choose a moving joint.")
             }
-            limits = joint.minimum...joint.maximum
-            saved = joint.position
+            let travel = try joint.coordinate(coordinate)
+            limits = travel.minimum...travel.maximum
+            saved = travel.position
             primary = joint.child.bodyID
             members = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: config, in: part)
             translating = []
@@ -87,6 +96,9 @@ public struct InteractiveMotion: Identifiable, Sendable {
     }
 
     public func axialPosition(_ value: Double) -> Double {
+        if coordinate == .spin, kind == .cylindrical {
+            return configuration.joints.first { $0.id == id }?.position ?? 0
+        }
         let bounded = clamped(value)
         if let nutTravel {
             return min(nutTravel.maximumTravel, max(0, nutTravel.neutralPosition + lead * bounded / (2 * .pi)))
@@ -113,7 +125,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
         guard limits.contains(value) else { throw SketchError.invalid("This position is outside the motion limits.") }
         var result = configuration
         if let index = result.joints.firstIndex(where: { $0.id == id }) {
-            result.joints[index] = try result.joints[index].withPosition(value)
+            result.joints[index] = try result.joints[index].withPosition(value, on: coordinate)
         } else if let index = result.drives.firstIndex(where: { $0.id == id }) {
             result.drives[index] = try result.drives[index].withAngle(value)
         }
@@ -150,7 +162,7 @@ extension InteractiveMotion {
         let destination = try configuration(at: target)
         guard saved != target else { return .init(position: saved, status: .clear, pair: [], gapMM: nil) }
         let samples = try await AssemblyInterference.checkTravel(id, in: part, baseline: configuration,
-            configuration: destination, adaptive: true, using: geometry)
+            configuration: destination, adaptive: true, coordinate: coordinate, using: geometry)
         var position = saved
         for (a, b) in zip(samples, samples.dropFirst()) {
             try Task.checkCancellation()

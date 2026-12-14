@@ -385,14 +385,14 @@ struct MacCadMCP {
         suggestJointsTool, jointEdgesTool, createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
-        tool("joint_playback", "Open Move Joint with motionID, revision and optional stopAtContact. Use sessionID and revision for show (absolute target in primary axis units), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Poll status until checking is false. Contact stops at the verified path boundary, reporting stoppedBy, limitingBodyIDs and gapAtStopMM when available. Close restores the model. Persist a pose with set_motion and apply_plan.",
+        tool("joint_playback", "Open Move Joint with motionID, revision and optional stopAtContact. Use sessionID and revision for show (absolute target in selected axis units, optional axis on open), cycle (speed 0.25, 0.5, 1 or 2), pause or close. Poll status until checking is false. Contact stops at the verified path boundary, reporting stoppedBy, limitingBodyIDs and gapAtStopMM when available. Close restores the model. Persist a pose with set_motion and apply_plan.",
              ["action": choice(["open", "show", "cycle", "pause", "close", "status"]), "revision": integer,
-              "motionID": string, "sessionID": string, "target": number, "speed": number, "stopAtContact": boolean], requiring: ["action"]),
+              "motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "sessionID": string, "target": number, "speed": number, "stopAtContact": boolean], requiring: ["action"]),
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
-        tool("set_motion", "Preview a saved motion in primary axis units from list_motions. Set independent axes with edit_joint. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
-             ["motionID": string, "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use the primary axis unit from list_motions. Other axes remain fixed. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
-             ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
+        tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
+             ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Omit axis for primary travel or choose spin, v, pitch or roll in the units from list_motions. Other axes remain fixed. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+             ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
@@ -1712,7 +1712,7 @@ struct MacCadMCP {
                 case .setMotion:
                     let move = try motionChange(args, in: part)
                     if try args.optional("stopAtContact") == true {
-                        let motion = try InteractiveMotion(id: move.id, in: part)
+                        let motion = try InteractiveMotion(id: move.id, in: part, coordinate: move.coordinate)
                         let target: Double = try args.required("target")
                         let limit = try await motion.contactLimit(toward: target, in: part, using: geometry)
                         guard limit.status == .clear else {
@@ -1830,7 +1830,7 @@ struct MacCadMCP {
                 case .compareConfigurations:
                     let comparison = try await history.compareConfigurations(args.required("configurationIDs"))
                     result = comparisonSummary(comparison, revision: part.package.manifest.revision)
-                case .captureConfiguration, .editConfiguration, .removeConfiguration, .previewConfiguration:
+                case .setConfigurationRules, .captureConfiguration, .editConfiguration, .removeConfiguration, .previewConfiguration:
                     result = try await configurationStep(step.command, args: args, history: history)
                 case .listParameters: result = try listParameters(in: part.package.manifest)
                 case .editParameter: result = try await editParameter(args, history: history)
@@ -2767,7 +2767,7 @@ struct MacCadMCP {
         let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
         let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
         let clearanceBodyID: CADID? = try args.optional("clearanceBodyID")
-        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive,
+        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive, coordinate: move.coordinate,
                                                           minimumClearance: minimum, clearanceBodyID: clearanceBodyID)
         try Task.checkCancellation()
         guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision else {
@@ -2800,7 +2800,7 @@ struct MacCadMCP {
             return ["from": a.value, "to": b.value, "status": coverage.rawValue]
         }
         let coverage = AssemblyInterference.travelCoverage(samples)
-        return ["motionID": move.id.description, "revision": doc.part.package.manifest.revision, "unit": move.unit,
+        return ["motionID": move.id.description, "axis": move.coordinate?.rawValue ?? "primary", "revision": doc.part.package.manifest.revision, "unit": move.unit,
                 "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
                 "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
                 "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),

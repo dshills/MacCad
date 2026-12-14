@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Independent joint motion and product rules · local preview
+
+[Move the Mirzam crank](assembly-motion.md#move-the-mirzam-crank) along its slot, turn the sleeve at a fixed lift and swing the arm around its pivot. Check travel on the selected axis. [Compare the two grip heights](solid-modeling.md#check-product-options) and see why the longer one needs a deeper case. Both [axis control](mcp.md#define-and-edit-assembly-joints) and [compatibility rules](mcp.md#set-configuration-rules) are available through MCP.
+
 ## Studio and 3D review · local preview
 
 [Capella in north light](../Examples/README.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.

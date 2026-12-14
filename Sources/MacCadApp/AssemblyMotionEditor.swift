@@ -3,6 +3,16 @@ import MacCadSketch
 import SwiftUI
 
 extension AssemblyJoint.Kind {
+    func axisLabel(_ coordinate: AssemblyJoint.Axis?) -> String {
+        if let coordinate { return coordinate == .v ? "V" : coordinate.rawValue.capitalized }
+        switch self {
+        case .cylindrical: return "Slide"
+        case .pinSlot, .planar: return "U"
+        case .ball: return "Yaw"
+        default: return "Primary"
+        }
+    }
+
     var defaultTravelRange: ClosedRange<Double> {
         switch self {
         case .fixed, .parallel, .coincident, .concentric, .tangent, .gearMesh, .fastener: 0...0
@@ -228,6 +238,12 @@ struct AssemblyMotionEditor: View {
     @State private var driveDrafts: [DriveDraft]
     @State private var selectedID: CADID?
     @State private var travelRequest: TravelRequest?
+    @State private var travelAxis: AssemblyJoint.Axis?
+    private var checkedAxis: AssemblyJoint.Axis? {
+        guard let draft = selectedDraft, let travelAxis, draft.kind.secondaryAxes.contains(travelAxis) else { return nil }
+        return travelAxis
+    }
+
     @State private var adaptiveTravel = true
     @State private var minimumGapText = "0"
     @State private var clearanceBodyID: CADID?
@@ -290,7 +306,7 @@ struct AssemblyMotionEditor: View {
                         jointFields(draft)
                         jointActions(draft, layout: layout, hasChanges: hasChanges)
                         if let travelRequest, travelRequest.joint == draft.id, travelRequest.layout == layout {
-                            travelResults(kind: draft.kind)
+                            travelResults(kind: checkedAxis.map { $0.isAngular ? .hinge : .slider } ?? draft.kind)
                         }
                     } else if let draft = selectedDrive {
                         driveFields(draft)
@@ -657,7 +673,7 @@ struct AssemblyMotionEditor: View {
                 case .ball: "Turn around the fixed normal, then tilt about local V and roll about local U."
                 default: "Slide along the normal and spin independently around it."
                 }
-                Text(hint + " Move Joint and Check Travel vary only " + title.lowercased() + ".")
+                Text(hint + " Check one axis at a time with the other settings held at their proposed values.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if draft.kind == .helical, let joint = try? draft.joint(unit: unit) {
@@ -677,15 +693,29 @@ struct AssemblyMotionEditor: View {
     private func jointActions(_ draft: JointDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
         let travel = layout.flatMap { configuration -> (start: Double, end: Double)? in
             guard let current = configuration.joints.first(where: { $0.id == draft.id }) else { return nil }
-            let saved = document.assemblyMotionJoints.first { $0.id == draft.id && $0.kind == draft.kind }?.position ?? 0
-            return (min(current.maximum, max(current.minimum, saved)), current.position)
+            guard let value = try? current.coordinate(checkedAxis) else { return nil }
+            let saved = document.assemblyMotionJoints.first { $0.id == draft.id && $0.kind == draft.kind }
+            let origin = (try? saved?.coordinate(checkedAxis).position) ?? 0
+            return (min(value.maximum, max(value.minimum, origin)), value.position)
         }
         let hasTravel = travel.map { $0.start != $0.end } ?? false
         return VStack(alignment: .leading, spacing: 7) {
             if draft.kind.hasTravel {
+                if !draft.kind.secondaryAxes.isEmpty {
+                    Picker("Check axis", selection: Binding(get: { checkedAxis }, set: {
+                        travelAxis = $0
+                        travelRequest = nil
+                    })) {
+                        Text(draft.kind.axisLabel(nil)).tag(nil as AssemblyJoint.Axis?)
+                        ForEach(draft.kind.secondaryAxes, id: \.self) { axis in
+                            Text(draft.kind.axisLabel(axis)).tag(Optional(axis))
+                        }
+                    }.pickerStyle(.segmented).disabled(document.isWorking)
+                }
                 travelControls(draft.id, layout: layout, enabled: hasTravel)
                 if let travel, hasTravel {
-                    Text("Check from \(amount(travel.start, kind: draft.kind)) to \(amount(travel.end, kind: draft.kind)).")
+                    let format = checkedAxis.map { $0.isAngular ? AssemblyJoint.Kind.hinge : .slider } ?? draft.kind
+                    Text("Check from \(amount(travel.start, kind: format)) to \(amount(travel.end, kind: format)).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -839,7 +869,7 @@ struct AssemblyMotionEditor: View {
             Button("Check Travel", systemImage: "ruler") {
                 guard let layout, let minimumGap else { return }
                 travelRequest = TravelRequest(joint: id, layout: layout)
-                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel,
+                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel, coordinate: checkedAxis,
                                              minimumClearance: minimumGap, clearanceBodyID: minimumGap > 0 ? clearanceBodyID : nil)
             }
             .disabled(!enabled || document.isWorking || minimumGap == nil)
@@ -930,7 +960,13 @@ struct AssemblyMotionEditor: View {
                         if let draft = selectedDrive {
                             updateDrive(draft.id, livePreview: true) { $0.angle = NumberDraft(first.value, kind: .hinge, unit: unit) }
                         } else if let draft = selectedDraft {
-                            update(draft.id, livePreview: true) { $0.position = NumberDraft(first.value, kind: draft.kind, unit: unit) }
+                            let axis = checkedAxis
+                            update(draft.id, livePreview: true) { item in
+                                let value = NumberDraft(first.value, kind: kind, unit: unit)
+                                if let axis, let i = item.coordinates.firstIndex(where: { $0.id == axis }) {
+                                    item.coordinates[i].position = value
+                                } else { item.position = value }
+                            }
                         }
                     }
                     .disabled(document.isWorking || isPickingFace || first.value == samples.last?.value)

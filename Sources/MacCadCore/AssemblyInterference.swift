@@ -219,7 +219,8 @@ public enum AssemblyInterference {
     /// Freeze all other controls and solve a single joint or screw against a fixed model.
     public static func checkTravel(_ id: CADID, in before: PartEvaluation, baseline: AssemblyConfiguration,
                                    configuration prepared: AssemblyConfiguration, adaptive: Bool, minimumClearance: Double = 0,
-                                   clearanceBodyID: CADID? = nil, using service: GeometryService) async throws -> [Sample] {
+                                   clearanceBodyID: CADID? = nil, coordinate: AssemblyJoint.Axis? = nil,
+                                   using service: GeometryService) async throws -> [Sample] {
         if let clearanceBodyID, !before.bodies.contains(where: { $0.id == clearanceBodyID }) {
             throw GeometryFailure(.invalidInput, "Choose an active body for the minimum gap.")
         }
@@ -228,6 +229,7 @@ public enum AssemblyInterference {
         let start: Double, end: Double, moving: Set<CADID>, translating: Set<CADID>
         let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
         if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
+            guard coordinate == nil else { throw SketchError.invalid("A screw drive has only one coordinate.") }
             let drive = prepared.drives[index]
             sampling = adaptive ? .angular : .quick
             let travel = try drive.travel(in: before)
@@ -243,18 +245,20 @@ public enum AssemblyInterference {
             }
         } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind.hasTravel {
             let joint = prepared.joints[index]
+            let angular = coordinate?.isAngular ?? joint.kind.isAngular
+            let travel = try joint.coordinate(coordinate)
             if !adaptive { sampling = .quick }
             else if joint.kind == .helical { sampling = .helical }
-            else { sampling = joint.kind.isAngular ? .angular : .linear }
-            axialPosition = { joint.kind.isAngular ? joint.axialOffset(at: $0) : $0 }
-            let saved = baseline.joints.first(where: { $0.id == id && $0.kind == joint.kind })?.position ?? 0
-            start = min(joint.maximum, max(joint.minimum, saved))
-            end = joint.position
+            else { sampling = angular ? .angular : .linear }
+            axialPosition = { angular ? (coordinate == nil ? joint.axialOffset(at: $0) : 0) : $0 }
+            let saved = try baseline.joints.first(where: { $0.id == id && $0.kind == joint.kind })?.coordinate(coordinate).position ?? 0
+            start = min(travel.maximum, max(travel.minimum, saved))
+            end = travel.position
             moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
             translating = []
             configurationAt = { value in
                 var sample = prepared
-                sample.joints[index] = try joint.withPosition(value)
+                sample.joints[index] = try joint.withPosition(value, on: coordinate)
                 return sample
             }
         } else {
@@ -271,7 +275,7 @@ public enum AssemblyInterference {
             let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
                 + Array(result.screwDriveDiagnostics.values)
             if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
-            guard let axis = result.axisByJoint[id] else { throw SketchError.invalid("Missing motion axis.") }
+            guard let axis = result.motionAxis(for: id, coordinate: coordinate) else { throw SketchError.invalid("Missing motion axis.") }
             return (before.bodies.map { result.bodies[$0.id] ?? $0 },
                     TravelPose(axis: axis, placements: result.placements, translating: translating,
                                axialPosition: try axialPosition(value)))

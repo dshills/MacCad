@@ -6,6 +6,42 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelConfigurationTests: XCTestCase {
+    @MainActor func testCompatibilityRulesFollowIdentityAndRejectOptionsBeforeRebuilding() async throws {
+        let history = makeHistory()
+        try await setParameters([parameter("pin", "8 mm"), parameter("slot", "9 mm"),
+                                 parameter("guard_a", "1", kind: .number), parameter("guard_b", "0", kind: .number)], in: history)
+        var manifest = history.current.package.manifest
+        let good = try manifest.captureConfiguration(name: "Sliding fit")
+        let bad = try manifest.captureConfiguration(name: "Interference")
+        let both = try manifest.captureConfiguration(name: "Both guards")
+        let pin = try XCTUnwrap(manifest.parameterIdentity(named: "pin"))
+        let slot = try XCTUnwrap(manifest.parameterIdentity(named: "slot"))
+        let a = try XCTUnwrap(manifest.parameterIdentity(named: "guard_a"))
+        let b = try XCTUnwrap(manifest.parameterIdentity(named: "guard_b"))
+        let fit = try ConfigurationRule(left: pin, relation: .lessThan, right: slot)
+        let exclusion = try ConfigurationRule(left: a, relation: .excludes, right: b)
+        try manifest.setConfigurationRules([fit, exclusion])
+        XCTAssertThrowsError(try manifest.setConfigurationRules([fit, fit]))
+        XCTAssertThrowsError(try manifest.setConfigurationRules([.init(left: pin, relation: .requires, right: slot)]))
+        try manifest.editConfiguration(bad.id, name: bad.name, overriding: [pin: ParameterFormula("9 mm", unit: .mm)])
+        try manifest.editConfiguration(both.id, name: both.name, overriding: [b: ParameterFormula("1", unit: .mm)])
+        try manifest.renameParameter("slot", to: "guide_width")
+        var reopened = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(manifest))
+        XCTAssertEqual(reopened, manifest)
+        for (variant, message) in [(bad, "guide_width"), (both, "excludes")] {
+            XCTAssertThrowsError(try reopened.applyConfiguration(variant.id)) { error in
+                XCTAssertTrue(error.localizedDescription.contains(message), error.localizedDescription)
+            }
+            XCTAssertEqual(reopened, manifest)
+        }
+        try reopened.applyConfiguration(good.id)
+        try reopened.setConfigurationRules([.init(left: pin, relation: .atMost, right: slot)])
+        try reopened.applyConfiguration(bad.id)
+        try reopened.setConfigurationRules([.init(left: a, relation: .requires, right: b)])
+        XCTAssertThrowsError(try reopened.applyConfiguration(good.id))
+        try reopened.applyConfiguration(both.id)
+    }
+
     @MainActor func testMCPConfigurationPlanPreviewsNewDepthAndUndoesCaptureAndApplyTogether() async throws {
         let history = makeHistory()
         try await setParameters([parameter("stock_depth", "4 mm")], in: history)

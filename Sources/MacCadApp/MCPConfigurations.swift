@@ -7,10 +7,15 @@ extension MacCadMCP {
         let formula = modelingObject(["text": string, "lengthUnit": choice(LengthUnit.allCases.map(\.rawValue))],
                                      requiring: ["text", "lengthUnit"])
         let change = modelingObject(["parameterID": string, "formula": formula], requiring: ["parameterID", "formula"])
+        let rule = modelingObject(["left": string, "right": string,
+            "relation": choice(ConfigurationRule.Relation.allCases.map(\.rawValue))], requiring: ["left", "relation", "right"])
         let selection: Object = ["revision": integer, "configurationID": string]
         return [
             tool("list_configurations", "List saved product configurations with current parameter names, stable IDs and formulas.",
                  readOnly: true),
+            tool("set_configuration_rules", "Preview replacing the compatibility rules for all saved configurations. Use two parameter IDs with lessThan or atMost for like units, or requires or excludes for Number flags (0 off, 1 on). Pass [] to remove all rules. Inspect diagnostics before applying or canceling the plan.",
+                 ["revision": integer, "rules": ["type": "array", "items": rule, "maxItems": PartManifest.maximumConfigurationRules] as Object],
+                 requiring: ["revision", "rules"]),
             tool("compare_configurations", "Rebuild one to eight distinct configurations in order without editing. Inspect each row for a diagnostic or assembled body dimensions and volumes.",
                  ["revision": integer, "configurationIDs": strings], requiring: ["revision", "configurationIDs"], readOnly: true),
             tool("export_configuration_stl_archive", "Rebuild one to eight configurations in order. Write verified STLs for all active bodies and a manifest to an absolute .zip path without applying the variants.",
@@ -47,7 +52,11 @@ extension MacCadMCP {
     }
 
     func configurationList(in manifest: PartManifest) -> Object {
-        ["revision": manifest.revision, "configurations": manifest.configurations.map { configurationSummary($0, in: manifest) }]
+        let rules = manifest.configurationRules.map { rule in
+            ["left": rule.left.description, "relation": rule.relation.rawValue, "right": rule.right.description]
+        }
+        return ["revision": manifest.revision, "rules": rules,
+                "configurations": manifest.configurations.map { configurationSummary($0, in: manifest) }]
     }
 
     func comparisonSummary(_ comparison: ConfigurationComparison, revision: UInt64) -> Object {
@@ -102,19 +111,24 @@ extension MacCadMCP {
 
     func configurationStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory) async throws -> Object {
         var package = history.current.package
-        let id: CADID
+        let id: CADID?
         let candidate: PartHistory.Candidate
         if command == .previewConfiguration {
-            id = try args.required("configurationID")
-            let comparison = try await history.compareConfigurations([id])
+            let selected: CADID = try args.required("configurationID")
+            id = selected
+            let comparison = try await history.compareConfigurations([selected])
             if let issue = comparison.rows.first?.error { throw MCPFailure(issue) }
-            candidate = try history.prepareConfigurationApply(comparison, configurationID: id)
+            candidate = try history.prepareConfigurationApply(comparison, configurationID: selected)
         } else {
             switch command {
+            case .setConfigurationRules:
+                id = nil
+                try package.manifest.setConfigurationRules(args.required("rules"))
             case .captureConfiguration:
                 id = try package.manifest.captureConfiguration(name: args.required("name"), replacing: args.optional("configurationID")).id
             case .editConfiguration:
-                id = try args.required("configurationID")
+                let selected: CADID = try args.required("configurationID")
+                id = selected
                 guard let saved = package.manifest.configurations.first(where: { $0.id == id }) else {
                     throw MCPFailure("Choose a saved configuration from maccad_list_configurations.")
                 }
@@ -125,10 +139,11 @@ extension MacCadMCP {
                         throw MCPFailure("Supply each parameterID only once.")
                     }
                 }
-                try package.manifest.editConfiguration(id, name: args.optional("name") ?? saved.name, overriding: edits)
+                try package.manifest.editConfiguration(selected, name: args.optional("name") ?? saved.name, overriding: edits)
             case .removeConfiguration:
-                id = try args.required("configurationID")
-                try package.manifest.removeConfiguration(id)
+                let selected: CADID = try args.required("configurationID")
+                id = selected
+                try package.manifest.removeConfiguration(selected)
             default: throw MCPFailure("Unknown configuration edit.")
             }
             guard package.manifest != history.current.package.manifest else { throw MCPFailure("Change a configuration setting first.") }
@@ -137,6 +152,15 @@ extension MacCadMCP {
         try Task.checkCancellation()
         try history.acceptModelingPlanStep(candidate)
         let manifest = history.current.package.manifest
+        guard let id else {
+            var result = configurationList(in: manifest)
+            result["incompatible"] = manifest.configurations.compactMap { variant -> Object? in
+                var candidate = manifest
+                do { try candidate.applyConfiguration(variant.id); return nil }
+                catch { return ["id": variant.id.description, "name": variant.name, "diagnostic": error.localizedDescription] }
+            }
+            return result
+        }
         guard let saved = manifest.configurations.first(where: { $0.id == id }) else { return ["id": id.description] }
         return configurationSummary(saved, in: manifest)
     }

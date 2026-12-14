@@ -44,6 +44,28 @@ final class AssemblyMotionTests: XCTestCase {
             let turn = simd_quatd(angle: movement.angle, axis: movement.axis)
             let shown = movement.pivot + turn.act(placement.point(point) - movement.pivot) + movement.translation
             assertDistance(shown, solved.point(point), accuracy: 1e-7)
+
+            for axis in kind.secondaryAxes {
+                let secondary = try InteractiveMotion(id: joint.id, in: reopened, coordinate: axis)
+                let value = axis.isAngular ? 0.35 : -1.25
+                XCTAssertThrowsError(try secondary.configuration(at: secondary.limits.upperBound + 0.1))
+                let proposed = try secondary.configuration(at: value)
+                let moved = try XCTUnwrap(proposed.joints.first)
+                XCTAssertEqual(moved.position, joint.position)
+                for other in kind.secondaryAxes where other != axis {
+                    XCTAssertEqual(try moved.coordinate(other), try joint.coordinate(other))
+                }
+                let exact = try await AssemblyJoint.solve(proposed.joints, in: reopened, using: service)
+                let target = try XCTUnwrap(exact.placements[arm.id])
+                let delta = try XCTUnwrap(secondary.pose(at: value)[arm.id])
+                let live = simd_quatd(angle: delta.angle, axis: delta.axis).act(placement.point(point) - delta.pivot)
+                assertDistance(live + delta.pivot + delta.translation, target.point(point), accuracy: 1e-7)
+                let path = try await AssemblyInterference.checkTravel(joint.id, in: reopened,
+                    baseline: reopened.package.manifest.assemblyConfiguration, configuration: proposed,
+                    adaptive: false, coordinate: axis, using: service)
+                XCTAssertEqual(path.first?.value, secondary.saved)
+                XCTAssertEqual(path.last?.value, value)
+            }
         }
         for invalid in [["spin": spin], ["pitch": .init(position: 2, minimum: 0, maximum: 1)],
                         ["roll": .init(position: 0, minimum: -10, maximum: 1)]] {

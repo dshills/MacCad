@@ -29,7 +29,20 @@ For a new joint, choose **Add Joint**, pick the fixed and moving faces and choos
 - **Cylindrical** moves along the fixed face normal. Slide **Focus barrel** from **−11 mm** to **−7 mm** for a 4 mm lift with no change to spin.
 - **Ball** keeps the moving pivot at the fixed center. **Aim objective** turns around the normal, pitches about the rotated V and rolls about the resulting U. Enter angles in degrees. Pick a pivot with enough room to tilt and check the overlap report before applying.
 
-Each coordinate has its own limits. **Move Joint** and **Check Travel** vary the primary coordinate (U, axial slide or yaw) with the remaining values held fixed. Use Assembly Motion for the other sliders or [set the independent axes through MCP](mcp.md#define-and-edit-assembly-joints).
+Each coordinate has its own limits. In the local build, **Move Joint** and **Check Travel** can drive any one coordinate. The joint panel can set several coordinates together. [Control individual axes through MCP](mcp.md#define-and-edit-assembly-joints).
+
+### Move the Mirzam crank
+
+Open [Mirzam Slotted Crank](../Examples/224%20Mirzam%20Slotted%20Crank.maccad). Recall **Mirzam • Crank throw**, return to **Model** and choose **Model → Move Joint**.
+
+[![Mirzam in Move Joint with the sleeve spin set to 90 degrees at a fixed lift](../Examples/screenshots/224-mirzam-spin.png)](../Examples/screenshots/224-mirzam-spin.png)
+
+1. Select **Crank throw**. Use **U** to move the brass shoe from **14** to **−14 mm**. The grip travels 28 mm along the slot. Choose **Apply** to keep it. Switching axes or joints discards the current preview.
+2. Reopen **Move Joint** and choose **Grip lift**. Set **Slide** to **6 mm** to lift the sleeve 4 mm. Switch to **Spin** and enter **90°**. The sleeve returns to its saved lift of 2 mm and turns on the shaft. The shoe stays put. Use **Cycle** to turn between the spin limits or **Apply** to commit the checked angle.
+3. Select **Main pivot** in a fresh session and enter **90°**. Both the shoe and the counterweight follow the blue arm. The base remains stationary. **Cancel** restores the last committed pose.
+4. To inspect a path, choose **Model → Assembly Motion…**, select **Crank throw** and change **Spin** to **−45°**. Choose **Spin** under **Check axis**, then **Check Travel**. MacCad sweeps that angle from the saved value with all other coordinates held at their proposed values. Check each motion separately. A single sweep cannot certify simultaneous changes.
+
+**Stop at contact** uses the selected axis. On the original example, the sleeve’s spin to 90° passes the adaptive check. The shoe’s spin to −45° returns an unresolved interval despite clear sampled positions. The guarded preview stops at the last verified boundary. For a second exercise, [check whether the extended grip fits the travel case](solid-modeling.md#check-product-options).
 
 ## Move a joint by hand
 
