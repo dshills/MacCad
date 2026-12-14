@@ -76,6 +76,16 @@ Pass the `revision` from `maccad_get_model` to export the same model you inspect
 
 If a feature or assembly relationship fails, both `maccad_export_model` and `maccad_export_print` stop before writing. Check the reported problems first. A failed drive can leave solids at their original positions. To export an unaffected part, supply its ID in `bodies`, the current `revision` and `allowPartial: true` on the write request. The receipt lists the unresolved `problems`. For separate shells, the usual inspection and warning review still apply.
 
+### Compare and restore design snapshots
+
+Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank). See [Design History](getting-started.md#compare-and-restore-designs) for storage and comparison limits. Pass the open window’s `document` handle to every call. Include the current `revision` on every snapshot tool except the list.
+
+1. Call `maccad_capture_snapshot` with `name: "Long throw"`. Keep the returned `snapshotID`. Capture saves the current applied model locally without changing its revision.
+2. Set **Crank throw** to **−14 mm** with [the motion tools](#define-and-edit-assembly-joints) and apply the plan. Use `maccad_list_snapshots` to get the current revision and the saved entries, newest first. After a reopen, use the new window handle.
+3. Call `maccad_compare_snapshot` with `snapshotID` and optionally `includeImages: true`. Inspect `comparison.diagnostics` before using the totals. The report includes `snapshot` and `current` summaries, changed design `sections` and per-body `changes`. Mirzam has eight moved bodies, each with `translationMM` approximately `[-28, 0, 0]`. When both states have visible solids, `imageFrames` identifies the two PNGs in snapshot and current order. Omit images for a numeric report.
+4. Call `maccad_restore_snapshot_copy` with the same snapshot ID. The returned `id` is a new document handle. Use that handle with `maccad_save_document` and a fresh absolute .maccad path. The original window keeps the shorter throw.
+5. To permanently remove a snapshot, call `maccad_delete_snapshot` on the source document with the exact `snapshotID` and `confirm: true`. The restored copy remains independent.
+
 ### Inspect an STL and rework a STEP plate
 
 Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). Supply the current document ID in each call and the current revision on every edit.

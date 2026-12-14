@@ -1,0 +1,128 @@
+import AppKit
+import MacCadPersistence
+import MacCadSketch
+import SwiftUI
+import XCTest
+@testable import MacCadCore
+@testable import MacCad
+
+final class DesignHistoryTests: XCTestCase {
+    @MainActor func testSnapshotsSurviveReopeningAndRestoreIndependentEditableCopies() async throws {
+        let root = try temporaryFolder()
+        let store = DesignHistoryStore(root: root)
+        let (history, stock, _) = try await makeStockHistory(thickness: 3)
+        let before = history.current.package
+        let doc = before.manifest.documentId
+        let saved = try await store.capture(before, name: "  Original plate  ")
+        XCTAssertEqual(saved.name, "Original plate")
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: stock.id))
+        try await makeStock(in: history, size: Point2(10, 20), origin: Point2(80, 0), thickness: 4)
+        let latest = history.current
+        let second = try await store.capture(latest.package, name: "With lug")
+        let reopened = DesignHistoryStore(root: root)
+        let rows = try await reopened.list(doc)
+        XCTAssertEqual(rows, [second, saved])
+        let original = try await reopened.load(saved.id, in: doc)
+        let review = try await DesignComparison.compare(original, with: latest, using: geometry, includeImages: false)
+        XCTAssertEqual(review.report.changes.map(\.kind), ["changed", "added"])
+        XCTAssertEqual(review.report.changes.first?.reasons, ["Finish"])
+        XCTAssertEqual(review.report.current.volumeMM3 - review.report.snapshot.volumeMM3, 800, accuracy: 1e-6)
+        let copy = try await openDocument(copyOf: original)
+        defer { copy.cancelOperations() }
+        XCTAssertNotEqual(copy.part.package.manifest.documentId, doc)
+        XCTAssertNil(copy.url)
+        XCTAssertTrue(copy.dirty)
+        XCTAssertEqual(copy.part.package.manifest.features, before.manifest.features)
+        XCTAssertEqual(history.current.package.manifest, latest.package.manifest)
+        let isolated = try await reopened.list(copy.part.package.manifest.documentId)
+        XCTAssertTrue(isolated.isEmpty)
+        try await reopened.remove(saved.id, in: doc)
+        let remaining = try await store.list(doc)
+        XCTAssertEqual(remaining, [second])
+    }
+
+    @MainActor func testInvalidNamesForeignIDsAndChangedPackagesFailClosed() async throws {
+        let root = try temporaryFolder()
+        let store = DesignHistoryStore(root: root)
+        let (history, _, _) = try await makeStockHistory(thickness: 3)
+        let before = history.current.package
+        let doc = before.manifest.documentId
+        for name in ["   ", "a\nb", String(repeating: "a", count: 81)] {
+            do { _ = try await store.capture(before, name: name); XCTFail("Accepted invalid name") } catch {}
+        }
+        let saved = try await store.capture(before, name: "Test")
+        do { _ = try await store.load(saved.id, in: CADID()); XCTFail("Cross-document access") } catch {}
+        let file = root.appendingPathComponent("\(doc)/\(saved.id)/Design.maccad/manifest.json")
+        var data = try Data(contentsOf: file)
+        data.append(0x20)
+        try data.write(to: file)
+        do { _ = try await store.load(saved.id, in: doc); XCTFail("Replaced manifest") } catch {}
+    }
+
+    @MainActor func testSnapshotCarriesImportedGeometryAndNeverPublishesAPartialCopy() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try await NativePackage.open(root.appendingPathComponent("Examples/223 Chara Selector Plate.maccad"))
+        XCTAssertFalse(source.geometry.isEmpty)
+        let store = DesignHistoryStore(root: try temporaryFolder())
+        let id = source.manifest.documentId
+        let saved = try await store.capture(source, name: "Supplier")
+        let restored = try await store.load(saved.id, in: id)
+        XCTAssertEqual(restored.geometry, source.geometry)
+        let doc = try await openDocument(copyOf: restored)
+        defer { doc.cancelOperations() }
+        XCTAssertNil(doc.part.featureRebuildIssue)
+        XCTAssertEqual(doc.part.assembledBodies.count, 1)
+        let incomplete = PartPackage(manifest: source.manifest)
+        do { _ = try await store.capture(incomplete, name: "Missing import"); XCTFail("Saved incomplete data") } catch {}
+        let entries = try await store.list(id)
+        XCTAssertEqual(entries, [saved])
+    }
+
+    @MainActor func testMirzamSlideChangesPlacementWithoutChangingVolumeOrTheSource() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let path = try temporaryFolder().appendingPathComponent("Copy.maccad")
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/224 Mirzam Slotted Crank.maccad"), to: path)
+        let doc = try await openDocument(at: path)
+        defer { doc.cancelOperations() }
+        let store = DesignHistoryStore(root: try temporaryFolder())
+        let before = doc.part.package
+        let entry = try await store.capture(before, name: "Long throw")
+        let joint = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.kind == .pinSlot })
+        doc.beginMovingJoint()
+        doc.selectMovingJoint(joint.id)
+        doc.scrubJoint(to: -14, finish: true)
+        await doc.waitUntilIdle()
+        XCTAssertTrue(doc.canApplyJointPosition, doc.error ?? "")
+        doc.applyAssemblyMotion()
+        await doc.waitUntilIdle()
+        let after = doc.part.package.manifest
+        let saved = try await store.load(entry.id, in: before.manifest.documentId)
+        let review = try await DesignComparison.compare(saved, with: doc.part, using: doc.geometry, includeImages: true)
+        XCTAssertEqual(review.report.current.volumeMM3, review.report.snapshot.volumeMM3, accuracy: 1e-6)
+        XCTAssertEqual(review.report.changes.count, 8)
+        XCTAssertTrue(review.report.changes.allSatisfy { $0.reasons == ["Moved"] })
+        XCTAssertEqual(try XCTUnwrap(review.report.changes.first?.translationMM).x, -28, accuracy: 1e-6)
+        XCTAssertTrue(review.report.sections.contains("Assembly"))
+        XCTAssertEqual(review.frames.count, 2)
+        XCTAssertEqual(review.frames.first?.camera, review.frames.last?.camera)
+        XCTAssertEqual(doc.part.package.manifest, after)
+        XCTAssertTrue(doc.canUndo)
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_HISTORY_SHOT"] {
+            let sheet = DesignHistorySheet(document: doc, store: store) { _ in }
+            let host = NSHostingView(rootView: sheet.environment(\.colorScheme, .dark))
+            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 920, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = host
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            try await Task.sleep(for: .seconds(3))
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: shot))
+        }
+    }
+}

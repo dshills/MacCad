@@ -99,6 +99,8 @@ def check(client, scratch):
             "maccad_sweep", "maccad_spur_gear", "maccad_gear_rack", "maccad_helical_coil",
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
+            "maccad_capture_snapshot", "maccad_list_snapshots", "maccad_compare_snapshot",
+            "maccad_restore_snapshot_copy", "maccad_delete_snapshot",
             "maccad_list_parameters", "maccad_edit_parameter",
             "maccad_move_bodies",
             "maccad_measure_section",
@@ -320,6 +322,7 @@ def check(client, scratch):
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
     check_independent_motion(client, scratch)
+    check_design_history(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
     check_turning_fit(client, scratch)
@@ -6335,6 +6338,61 @@ def check_screw_drives(client, scratch):
     call("history", revision=frozen["revision"], action="undo")
     assert call("list_screw_drives")["drives"] == [saved]
     call("save_document")
+    call("close_document")
+
+
+def check_design_history(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "224 Mirzam Slotted Crank.maccad"
+    path = shutil.copytree(source, scratch / "History.maccad")
+    original = client.call("open_document", path=str(path))
+    doc = original["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    revision = original["revision"]
+    initial = call("get_model")["manifest"]
+    saved = call("capture_snapshot", revision=revision, name="Long throw")
+    key = dict(snapshotID=saved["snapshotID"])
+    try:
+        assert call("get_model")["manifest"] == initial
+        joint = next(j for j in call("list_motions")["motions"] if j["name"] == "Crank throw")
+        move = call("set_motion", revision=revision, motionID=joint["motionID"], target=-14)
+        ready = wait_for_plan(client, doc, move, "ready")
+        call("apply_plan", planId=ready["planId"])
+        edited = call("get_model")["manifest"]
+        call("restore_snapshot_copy", revision=revision, error=True, **key)
+        call("save_document")
+        call("close_document")
+        doc = client.call("open_document", path=str(path))["id"]
+        listing = call("list_snapshots")
+        assert saved in listing["snapshots"]
+        revision = listing["revision"]
+        response = client.request("tools/call", name="maccad_compare_snapshot",
+                                  arguments=dict(document=doc, revision=revision, includeImages=True, **key))
+        result = response["result"]
+        data = result["structuredContent"]
+        assert data["imageFrames"] == ["snapshot", "current"]
+        left, right = result["content"][1:]
+        assert left["type"] == right["type"] == "image" and left["data"] != right["data"]
+        changes = data["comparison"]["changes"]
+        assert len(changes) == 8 and all(c["reasons"] == ["Moved"] for c in changes), changes
+        assert all(math.dist(c["translationMM"], [-28, 0, 0]) < 1e-6 for c in changes)
+        assert data["comparison"]["diagnostics"] == []
+        restored = call("restore_snapshot_copy", revision=revision, **key)
+        assert restored["dirty"] and restored["path"] is None and restored["documentID"] != original["documentID"]
+        copy = restored["id"]
+        assert client.call("get_model", document=copy)["manifest"]["assemblyJoints"] == initial["assemblyJoints"]
+        client.call("compare_snapshot", document=copy, revision=restored["revision"], error=True, **key)
+        save = scratch / "Restored.maccad"
+        client.call("save_document", document=copy, path=str(save))
+        client.call("close_document", document=copy)
+        assert call("get_model")["manifest"] == edited
+        assert json.loads((save / "manifest.json").read_bytes())["assemblyJoints"] == initial["assemblyJoints"]
+        call("delete_snapshot", revision=revision, confirm=False, error=True, **key)
+    finally:
+        call("delete_snapshot", revision=call("list_snapshots")["revision"], confirm=True, **key)
+    assert saved not in call("list_snapshots")["snapshots"]
     call("close_document")
 
 

@@ -556,6 +556,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
     private let documentRecoveryRoot: URL
+    let designHistory: DesignHistoryStore = {
+        #if DEBUG
+        if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
+            return DesignHistoryStore(root: URL(fileURLWithPath: scratch).appendingPathComponent("DesignHistory-v1"))
+        }
+        #endif
+        return DesignHistoryStore()
+    }()
     private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
         #if DEBUG
         if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
@@ -802,6 +810,25 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
     }
+    @objc private func showDesignHistory() {
+        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
+              owner.sceneDocument.canReviewDesign else { return }
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        sheet.title = "Design History"
+        let view = DesignHistorySheet(document: owner.sceneDocument, store: designHistory) { [weak self, weak parent, weak sheet] package in
+            guard let self, let parent, let sheet else { return }
+            parent.endSheet(sheet)
+            if let package, !self.quitting {
+                self.createWindow(beside: parent).sceneDocument.openCopy(package)
+            }
+        }
+        sheet.contentView = NSHostingView(rootView: view)
+        sheet.contentMinSize = NSSize(width: 680, height: 480)
+        sheet.setContentSize(NSSize(width: min(920, max(680, parent.frame.width - 40)),
+                                    height: min(640, max(480, parent.frame.height - 90))))
+        parent.beginSheet(sheet)
+    }
+
     @objc private func duplicate() {
         if !quitting, let source = current?.sceneDocument, source.canDuplicate { createWindow().sceneDocument.openCopy(source.part.package) }
     }
@@ -1366,6 +1393,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
+        case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
             let edit = doc?.localFaceSelection
             menuItem.title = edit.map { $0.operation == .move ? "Move Face…" : "Heal Hole…" } ?? "Move Face or Heal Hole…"
@@ -1518,6 +1546,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         addItems([("Open…", #selector(openFilePanel), "o"),
                   ("Save", #selector(saveCurrent), "s"), ("Save a Copy…", #selector(saveCopy), ""),
                   ("Save or Export…", #selector(showSaveOrExport), ""),
+                  ("Design History…", #selector(showDesignHistory), ""),
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Insert Reusable Part…", #selector(insertReusablePart), ""),

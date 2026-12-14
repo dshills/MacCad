@@ -1,0 +1,452 @@
+import MacCadCore
+import MacCadPersistence
+import MacCadSketch
+import SwiftUI
+import simd
+
+struct DesignComparison: Sendable {
+    struct Summary: Encodable, Sendable {
+        let revision: UInt64
+        let bodyCount: Int
+        let featureCount: Int
+        let volumeMM3: Double
+    }
+
+    struct Change: Encodable, Identifiable, Sendable {
+        let id: CADID
+        let name: String
+        let kind: String
+        let reasons: [String]
+        let volumeChangeMM3: Double
+        let translationMM: SIMD3<Double>?
+    }
+
+    struct Report: Encodable, Sendable {
+        let snapshot: Summary
+        let current: Summary
+        let changes: [Change]
+        let sections: [String]
+        let diagnostics: [String]
+    }
+
+    let report: Report
+    let frames: [ViewportPNG.Snapshot]
+
+    @MainActor static func compare(_ package: PartPackage, with part: PartEvaluation, using geometry: GeometryService,
+                                   includeImages: Bool) async throws -> Self {
+        guard package.manifest.documentId == part.package.manifest.documentId else {
+            throw SketchError.invalid("Choose a snapshot of this design.")
+        }
+        let previous = try await PartHistory(evaluator: PartEvaluator(geometry: geometry)).prepareOpen(package)
+        try Task.checkCancellation()
+        return try await build(previous, part, includeImages)
+    }
+
+    // Rebuilding creates new mesh handles even for identical features. Compare
+    // the assembled points so joint edits count even when volume is unchanged.
+    private enum Difference { case unchanged, translated(SIMD3<Double>), geometry }
+
+    private static func difference(_ a: EvaluatedBody, _ b: EvaluatedBody) throws -> Difference {
+        let x = a.scene.mesh, y = b.scene.mesh
+        let p = a.scene.properties, q = b.scene.properties
+        guard p.solidCount == q.solidCount, abs(p.volume - q.volume) <= max(1e-9, abs(p.volume) * 1e-10),
+              x.vertices.count == y.vertices.count, x.indices == y.indices else { return .geometry }
+        let offset = q.minimum - p.minimum
+        for i in x.vertices.indices {
+            if i.isMultiple(of: 2048) { try Task.checkCancellation() }
+            let from = x.worldPoint(x.vertices[i].position)
+            let to = y.worldPoint(y.vertices[i].position)
+            if simd_distance_squared(from + offset, to) > 1e-14 { return .geometry }
+        }
+        return simd_length_squared(offset) > 1e-14 ? .translated(offset) : .unchanged
+    }
+
+    private static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool) async throws -> Self {
+        let a = before.package.manifest, b = after.package.manifest
+        let left = before.assembledBodies, right = after.assembledBodies
+        let old = Dictionary(uniqueKeysWithValues: left.map { ($0.id, $0) })
+        let new = Dictionary(uniqueKeysWithValues: right.map { ($0.id, $0) })
+        let original = Dictionary(uniqueKeysWithValues: a.bodies.map { ($0.id, $0) })
+        let current = Dictionary(uniqueKeysWithValues: b.bodies.map { ($0.id, $0) })
+        var changes: [Change] = []
+        for id in right.map(\.id) + left.map(\.id).filter({ new[$0] == nil }) {
+            try Task.checkCancellation()
+            var reasons = [String]()
+            let kind: String
+            var translation: SIMD3<Double>?
+            if let l = old[id], let r = new[id] {
+                switch try difference(l, r) {
+                case .unchanged: break
+                case .translated(let offset): translation = offset; reasons.append("Moved")
+                case .geometry: reasons.append("Shape or orientation")
+                }
+                if original[id]?.appearance != current[id]?.appearance || l.rgba != r.rgba { reasons.append("Finish") }
+                if original[id]?.name != current[id]?.name { reasons.append("Name") }
+                if original[id]?.visible != current[id]?.visible { reasons.append("Visibility") }
+                if original[id]?.densityKgM3 != current[id]?.densityKgM3 { reasons.append("Density") }
+                guard !reasons.isEmpty else { continue }
+                kind = "changed"
+            } else { kind = old[id] == nil ? "added" : "removed" }
+            let delta = (new[id]?.scene.properties.volume ?? 0) - (old[id]?.scene.properties.volume ?? 0)
+            changes.append(.init(id: id, name: current[id]?.name ?? original[id]?.name ?? "Body",
+                                 kind: kind, reasons: reasons, volumeChangeMM3: delta, translationMM: translation))
+        }
+        var sections = [String]()
+        if a.features != b.features { sections.append("Features") }
+        if a.parameters != b.parameters || a.parameterIDsByName != b.parameterIDsByName ||
+            a.parameterIDsByName.keys.contains(where: { a.isParameterLocked($0) != b.isParameterLocked($0) }) { sections.append("Parameters") }
+        if a.assemblyJoints != b.assemblyJoints || a.screwDrives != b.screwDrives || a.components != b.components ||
+            a.motorDrive != b.motorDrive { sections.append("Assembly") }
+        if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
+        if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }
+        if a.configurations != b.configurations || a.configurationRules != b.configurationRules { sections.append("Configurations") }
+        if a.displayLengthUnit != b.displayLengthUnit { sections.append("Units") }
+        if a.sketchVisibility != b.sketchVisibility { sections.append("Sketch visibility") }
+        func summary(_ m: PartManifest, _ bodies: [EvaluatedBody]) -> Summary {
+            .init(revision: m.revision, bodyCount: bodies.count, featureCount: m.features.count,
+                  volumeMM3: bodies.reduce(0) { $0 + $1.scene.properties.volume })
+        }
+        func issues(_ part: PartEvaluation, _ label: String) -> [String] {
+            let assembly = part.assembly
+            let messages = [part.featureRebuildIssue].compactMap { $0 } + Array(assembly.diagnostics.values)
+                + Array(assembly.screwDriveDiagnostics.values) + Array(assembly.fittedDiagnostics.values)
+            return messages.sorted().map { "\(label) — \($0)" }
+        }
+        let report = Report(snapshot: summary(a, left), current: summary(b, right), changes: changes, sections: sections,
+                            diagnostics: issues(before, "Snapshot") + issues(after, "Current"))
+        let first = before.visibleAssembledBodies, last = after.visibleAssembledBodies
+        guard images, !first.isEmpty, !last.isEmpty,
+              let camera = Camera().framedForHD(first + last, offsets: [:], section: nil, fill: 0.86) else {
+            return Self(report: report, frames: [])
+        }
+        func frame(_ bodies: [EvaluatedBody], _ records: [CADID: BodyRecord]) -> ViewportPNG.Snapshot {
+            let meshes = bodies.map { body in
+                ViewportPNG.Body(mesh: body.scene.mesh,
+                    color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
+                    preset: records[body.id]?.appearance ?? .default, id: body.id)
+            }
+            return .init(bodies: meshes, camera: camera, viewportSize: CGSize(width: 1280, height: 720),
+                         preservesViewportFraming: false, studio: StudioSettings.Preset.gallery.settings)
+        }
+        return Self(report: report, frames: [frame(first, original), frame(last, current)])
+    }
+
+    @MainActor func images() async throws -> [CGImage] {
+        var result = [CGImage]()
+        for frame in frames { result.append(try await ViewportPNG.image(frame, resolution: .viewport)) }
+        return result
+    }
+}
+
+extension SceneDocument {
+    var canReviewDesign: Bool { canDuplicate && !editing && !saving }
+}
+
+extension MacCadMCP {
+    func designHistory(_ command: String, _ args: Arguments, in window: DocumentWindow) async throws -> MCPServer.ToolResult {
+        let store = application.designHistory
+        let doc = window.sceneDocument, part = doc.part
+        let id = part.package.manifest.documentId, revision = part.package.manifest.revision
+        func entry(_ value: DesignHistoryStore.Entry) -> Object {
+            ["snapshotID": value.id.description, "name": value.name, "revision": value.revision,
+             "created": value.date.ISO8601Format()]
+        }
+        if command == "maccad_list_snapshots" {
+            let entries = try await store.list(id)
+            return .init(value: ["documentID": id.description, "revision": revision, "snapshots": entries.map(entry)], pngs: [])
+        }
+        func check() throws {
+            try requireRevision(args, in: doc)
+            guard doc.canReviewDesign, doc.part.evaluationID == part.evaluationID,
+                  application.mcpWindows.contains(where: { $0 === window }), window.window?.attachedSheet == nil else {
+                throw MCPFailure("Finish editing and read the current design again.")
+            }
+        }
+        try check()
+        if command == "maccad_capture_snapshot" {
+            let saved = try await store.capture(part.package, name: args.required("name"))
+            return .init(value: entry(saved), pngs: [])
+        }
+        let snapshot: CADID = try args.required("snapshotID")
+        if command == "maccad_delete_snapshot" {
+            guard try args.required("confirm") == true else { throw MCPFailure("Confirm deletion of the snapshot.") }
+            try await store.remove(snapshot, in: id)
+            return .init(value: ["deleted": snapshot.description, "revision": revision], pngs: [])
+        }
+        let package = try await store.load(snapshot, in: id)
+        try check()
+        if command == "maccad_restore_snapshot_copy" {
+            let copy = try application.mcpNewWindow()
+            await copy.sceneDocument.openCopy(package).value
+            if let error = copy.sceneDocument.error {
+                copy.window?.close()
+                throw MCPFailure(error)
+            }
+            return .init(value: summary(copy), pngs: [])
+        }
+        let review = try await DesignComparison.compare(package, with: part, using: doc.geometry,
+                                                         includeImages: args.optional("includeImages") ?? false)
+        let pngs = try await review.images().map { image in
+            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw ViewportPNG.Failure.encode
+            }
+            return data
+        }
+        try check()
+        return .init(value: ["snapshotID": snapshot.description, "revision": revision,
+                             "comparison": try json(review.report), "imageFrames": pngs.isEmpty ? [] : ["snapshot", "current"]],
+                     pngs: pngs)
+    }
+}
+
+struct DesignHistorySheet: View {
+    typealias Entry = DesignHistoryStore.Entry
+    @ObservedObject var document: SceneDocument
+    let store: DesignHistoryStore
+    let close: (PartPackage?) -> Void
+    @State private var entries = [Entry]()
+    @State private var selection: CADID?
+    @State private var title = ""
+    @State private var busy = false
+    @State private var deleting = false
+    @State private var error: String?
+    @State private var report: DesignComparison.Report?
+    @State private var images = [CGImage]()
+    @State private var split = 0.5
+    @State private var wipe = false
+    @State private var loading = false
+
+    private struct ReviewKey: Equatable {
+        let snapshot: CADID?
+        let evaluation: UUID
+        let revision: UInt64
+    }
+
+    private var selected: Entry? { entries.first { $0.id == selection } }
+    private var documentID: CADID { document.part.package.manifest.documentId }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "clock.arrow.circlepath").font(.title).foregroundStyle(.tint)
+                VStack(alignment: .leading) {
+                    Text("Design History").font(.title2.bold())
+                    Text("Snapshots on this Mac include unsaved edits.").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Done") { close(nil) }.keyboardShortcut(.cancelAction).disabled(busy)
+            }.padding(16)
+            Divider()
+            HStack(spacing: 0) {
+                sidebar.frame(width: 235)
+                Divider()
+                VStack(spacing: 12) {
+                    if let selected {
+                        comparison(selected)
+                    } else {
+                        ContentUnavailableView("Capture a design", systemImage: "square.stack.3d.up",
+                            description: Text("Name this version before your next edit. Return to compare it or open an independent copy."))
+                    }
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange).font(.callout).textSelection(.enabled)
+                    }
+                }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Divider()
+            HStack {
+                if let selected {
+                    Button("Delete…", systemImage: "trash") { deleting = true }
+                        .confirmationDialog("Permanently delete “\(selected.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+                            Button("Delete Snapshot", role: .destructive) { remove(selected) }
+                        }
+                }
+                Spacer()
+                Text("Opens a new untitled design.").foregroundStyle(.secondary).font(.callout)
+                Button("Restore as Copy", systemImage: "square.on.square") {
+                    if let selected { restore(selected) }
+                }.buttonStyle(.borderedProminent).disabled(selected == nil || !document.canReviewDesign)
+            }.padding(14).disabled(busy)
+        }
+        .frame(minWidth: 680, minHeight: 480)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: documentID) { await refresh() }
+        .task(id: ReviewKey(snapshot: selection, evaluation: document.part.evaluationID,
+                            revision: document.part.package.manifest.revision)) { await compare() }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Snapshot name", text: $title).textFieldStyle(.roundedBorder).onSubmit(capture)
+                .padding(.horizontal, 12)
+            Button(action: capture) {
+                Label("Save Snapshot", systemImage: "plus").frame(maxWidth: .infinity)
+            }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !document.canReviewDesign)
+                .padding(.horizontal, 12)
+            Divider()
+            List(entries, selection: $selection) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name).font(.headline).lineLimit(1).help(item.name)
+                    Text("Rev \(item.revision)  ·  \(item.date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(.vertical, 5).tag(item.id)
+            }.listStyle(.sidebar)
+        }.padding(.top, 16).background(.quaternary.opacity(0.35)).disabled(busy)
+    }
+
+    @ViewBuilder private func comparison(_ item: Entry) -> some View {
+        HStack {
+            Label(item.name, systemImage: "clock").lineLimit(1)
+            Spacer()
+            if images.count == 2 {
+                Picker("Comparison", selection: $wipe) {
+                    Text("Side by Side").tag(false)
+                    Text("Split").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 154)
+            }
+            Spacer()
+            Text("Current · Rev \(document.part.package.manifest.revision)")
+        }.font(.headline)
+        if let report {
+            if images.count == 2 && !wipe {
+                HStack(spacing: 8) {
+                    ForEach(0..<2) { index in
+                        Image(decorative: images[index], scale: 1).resizable().scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            } else if images.count == 2 {
+                GeometryReader { proxy in
+                    let x = proxy.size.width * split
+                    ZStack(alignment: .leading) {
+                        Image(decorative: images[1], scale: 1).resizable()
+                        Image(decorative: images[0], scale: 1).resizable()
+                            .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                        Rectangle().fill(.white).frame(width: 1).offset(x: x)
+                        Image(systemName: "arrow.left.and.right").font(.caption.bold())
+                            .foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
+                            .shadow(radius: 3).offset(x: x - 13)
+                    }.clipShape(RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged {
+                            split = min(1, max(0, $0.location.x / max(1, proxy.size.width)))
+                        })
+                }.aspectRatio(16.0 / 9, contentMode: .fit).layoutPriority(1)
+                Slider(value: $split, in: 0...1) { Text("Snapshot on the left, current on the right") }
+                    .labelsHidden().controlSize(.small)
+            } else if !loading {
+                Text("A visual comparison needs visible solids in both designs.").foregroundStyle(.secondary)
+            }
+            details(report)
+        }
+        if loading { ProgressView("Comparing designs…").controlSize(.small) }
+        if report == nil { Spacer() }
+    }
+
+    private func details(_ report: DesignComparison.Report) -> some View {
+        let difference = report.current.volumeMM3 - report.snapshot.volumeMM3
+        let delta = abs(difference) < 0.0005 ? 0.0 : difference
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Bodies  \(report.snapshot.bodyCount) → \(report.current.bodyCount)")
+                Spacer()
+                Text("Body changes  \(report.changes.count)").foregroundStyle(.secondary)
+                Spacer()
+                Text("Volume Δ  \(delta.formatted(.number.precision(.fractionLength(0...3)))) mm³")
+                    .help("Total change across all active solids, including hidden bodies")
+            }.font(.callout.weight(.medium)).monospacedDigit()
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(report.diagnostics.enumerated()), id: \.offset) { _, reason in
+                        Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                    if !report.sections.isEmpty {
+                        Text(report.sections.joined(separator: " · ")).foregroundStyle(.secondary)
+                    }
+                    if report.changes.isEmpty { Text("No body changes detected.").foregroundStyle(.secondary) }
+                    ForEach(report.changes) { change in
+                        HStack {
+                            Image(systemName: change.kind == "added" ? "plus.circle" : change.kind == "removed" ? "minus.circle" : "cube")
+                                .foregroundStyle(.tint)
+                            Text(change.name).lineLimit(1)
+                            Spacer()
+                            Text(change.reasons.isEmpty ? change.kind.capitalized : change.reasons.joined(separator: ", "))
+                                .foregroundStyle(.secondary)
+                            if let delta = change.translationMM {
+                                Text("\(simd_length(delta), format: .number.precision(.fractionLength(0...3))) mm")
+                                    .monospacedDigit().foregroundStyle(.tint)
+                            } else if abs(change.volumeChangeMM3) >= 0.0005 {
+                                Text("\(change.volumeChangeMM3, format: .number.precision(.fractionLength(0...3)).sign(strategy: .always())) mm³")
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(minHeight: 52)
+        }
+    }
+
+    private func refresh(select id: CADID? = nil) async {
+        do {
+            let rows = try await store.list(documentID)
+            try Task.checkCancellation()
+            entries = rows
+            selection = id ?? rows.first?.id
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func compare() async {
+        report = nil
+        images = []
+        split = 0.5
+        error = nil
+        guard let selection else { loading = false; return }
+        loading = true
+        defer { if !Task.isCancelled { loading = false } }
+        do {
+            let part = document.part
+            let package = try await store.load(selection, in: documentID)
+            try Task.checkCancellation()
+            let review = try await DesignComparison.compare(package, with: part, using: document.geometry, includeImages: true)
+            try Task.checkCancellation()
+            report = review.report
+            let pair = try await review.images()
+            try Task.checkCancellation()
+            images = pair
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func capture() {
+        guard !busy, document.canReviewDesign, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        busy = true
+        let package = document.part.package, name = title
+        Task {
+            defer { busy = false }
+            do {
+                let saved = try await store.capture(package, name: name)
+                title = ""
+                await refresh(select: saved.id)
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func remove(_ item: Entry) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await store.remove(item.id, in: documentID)
+                await refresh()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func restore(_ item: Entry) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do { close(try await store.load(item.id, in: documentID)) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}

@@ -48,7 +48,7 @@ Take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or
 
 **Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. Look inside [Riverton’s 228-part spindle](Examples/drawings/199-riverton-assembly.pdf) or see [Cyclone exploded](Examples/drawings/cyclone-presentation.pdf).
 
-**In the local build** · [Watch the Aurelia Chronograph](Examples/videos/218-aurelia.mp4), [edit its drive](docs/whats-new.md#mechanical-intelligence--local-preview) or [brand a bearing carrier and share it in 3D](docs/inspection-and-exchange.md#put-a-decal-on-capella).
+**In the local build** · [Compare design snapshots](docs/getting-started.md#compare-and-restore-designs), [watch the Aurelia Chronograph](Examples/videos/218-aurelia.mp4), [edit its drive](docs/whats-new.md#mechanical-intelligence--local-preview) or [brand a bearing carrier and share it in 3D](docs/inspection-and-exchange.md#put-a-decal-on-capella).
 
 ## AI automation with MCP
 

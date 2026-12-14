@@ -176,6 +176,15 @@ struct MacCadMCP {
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
+        tool("list_snapshots", "List named local design snapshots, newest first. Copies with the same document ID share this history.", readOnly: true),
+        tool("capture_snapshot", "Save the current editable package, including unsaved edits, as a named local snapshot. Leaves the model and revision unchanged.",
+             ["name": string, "revision": integer], requiring: ["name", "revision"]),
+        tool("compare_snapshot", "Compare a local snapshot to the current assembly by stable body ID. Reports totals including hidden bodies, changes, design sections and rebuild diagnostics. Optional matching PNGs show visible bodies.",
+             ["snapshotID": string, "revision": integer, "includeImages": boolean], requiring: ["snapshotID", "revision"], readOnly: true),
+        tool("restore_snapshot_copy", "Open the snapshot as an independent unsaved document with a new ID. Returns its document handle. Save it to a new path.",
+             ["snapshotID": string, "revision": integer], requiring: ["snapshotID", "revision"]),
+        tool("delete_snapshot", "Permanently delete one local snapshot by ID. Requires confirm=true. Does not edit the design.",
+             ["snapshotID": string, "revision": integer, "confirm": boolean], requiring: ["snapshotID", "revision", "confirm"]),
         tool("compare_feature", "Compare authored geometry immediately before and after one valid feature. Returns counts, body IDs and volume in cubic mm. Direct calls can request includeImages for matching native PNG thumbnails. Use numeric comparisons in plans.",
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
@@ -515,6 +524,11 @@ struct MacCadMCP {
             let url = try (values["path"] == nil ? doc.url : args.path(extensions: ["maccad"]))
             guard let url else { throw MCPFailure("An untitled document needs an absolute .maccad path.") }
             try await application.mcpSave(doc, to: url, overwrite: args.optional("overwrite") ?? false)
+        case "maccad_list_snapshots", "maccad_capture_snapshot", "maccad_compare_snapshot",
+             "maccad_restore_snapshot_copy", "maccad_delete_snapshot":
+            let review = try await designHistory(name, args, in: window)
+            pngs = review.pngs
+            return review.value
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in
                 let state = doc.part.states[feature.id]
@@ -739,7 +753,7 @@ struct MacCadMCP {
         return summary(window)
     }
 
-    private func summary(_ window: DocumentWindow) -> Object {
+    func summary(_ window: DocumentWindow) -> Object {
         let doc = window.sceneDocument, manifest = doc.part.package.manifest
         return ["id": window.automationID, "documentID": manifest.documentId.description, "revision": manifest.revision,
                 "path": doc.url.map { $0.path as Any } ?? NSNull(), "dirty": doc.dirty, "canUndo": doc.canUndo, "canRedo": doc.canRedo,

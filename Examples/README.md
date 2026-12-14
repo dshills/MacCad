@@ -2827,3 +2827,9 @@ Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** a
 Recall **Mirzam • Crank throw**. In **Model → Move Joint**, choose **Crank throw → U** and enter **−14 mm**. The shoe and grip travel 28 mm toward the pivot. Choose **Reset**, switch to **Grip lift → Spin** and set **90°**. The sleeve turns around the spindle and keeps the 2 mm lift. In **Product Configurations**, compare **Travel case** with **Extended grip**. To recreate the second photo, apply **Extended grip** and set **U** to **−14 mm**, **Slide** to **6 mm** and **Spin** on **Grip lift** to **90°**.
 
 On a fresh copy, choose **Crank throw → Spin**, turn on **Stop at contact** and enter **−45°**. The brass shoe turns against the arm and stays at **U = 14 mm**. [Check the same move with a required gap of 0.01 mm](../docs/assembly-motion.md#move-the-mirzam-crank) to see the two bodies listed in the clearance report.
+
+### Compare two crank positions
+
+In **File → Design History…**, save **Long throw** before changing **Crank throw → U** from **14 mm** to **−14 mm**. Apply the move and reopen Design History. Eight bodies move **28 mm** with no change in total volume. [Restore the original as a copy](../docs/getting-started.md#compare-and-restore-designs) to keep both editable designs.
+
+[![Design History showing the two positions of Mirzam’s red grip and the 28 mm movement of the shoe and its followers](screenshots/224-mirzam-history.png)](screenshots/224-mirzam-history.png)

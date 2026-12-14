@@ -100,6 +100,23 @@ Select a thumbnail to apply its colors immediately to open workspaces. Try **Tit
 
 The **Blueprint** palette changes workspace colors. To inspect a model in the actual Blueprint view, use **Views → Blueprint**. Workspace themes leave saved material finishes, Studio lighting, drawing sheets and exported images unchanged.
 
+## Compare and restore designs
+
+Use **File → Design History…** in the local build to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.
+
+1. Open a disposable copy of Mirzam. Finish any active edit. Choose **File → Design History…**, enter **Long throw** and click **Save Snapshot**, then **Done**.
+2. Choose **Model → Move Joint → Crank throw**. Set **U** to **−14 mm** and choose **Apply**. Save the working copy and reopen it.
+3. Return to **Design History** and select **Long throw**. The left image shows the snapshot. The right shows the current design. Both use the same framing and lighting. Select **Split** and drag the divider across the slot. Eight bodies moved 28 mm toward the pivot. Total volume stayed the same.
+4. Choose **Restore as Copy**. The new untitled design has the original **14 mm** throw and its own document ID. Save it under another name. The open working copy keeps its **−14 mm** setting and its history.
+
+[![MacCad Design History comparing the grip position and listing eight bodies that moved 28 mm](../Examples/screenshots/224-mirzam-history.png)](../Examples/screenshots/224-mirzam-history.png)
+
+**What gets saved?** A snapshot captures the editable model at that moment, including applied edits you have yet to save, imported solids, configurations, joints, saved views and drawing settings. Snapshot names can repeat. The list shows the revision and capture time. Capturing leaves the document’s save state and Undo history alone.
+
+**Where does it live?** MacCad keeps each complete snapshot in its local Application Support folder under `MacCad/DesignHistory-v1`, keyed by document ID. Renaming a file or copying it in Finder preserves that ID and shares the history on this Mac. **Save a Copy** and **Restore as Copy** create independent IDs. Save an untitled source before closing it so you can reopen its history. Moving the model to another Mac leaves the snapshots behind. **Delete…** permanently removes the selected snapshot after confirmation.
+
+**How to read the comparison.** Images use visible solids. The body list and summed volume include hidden solids. MacCad matches body IDs and compares assembled display meshes, volume and body settings. A changed tessellation can appear as a shape change. For a manufacturing decision, [measure the geometry](inspection-and-exchange.md#measure-and-check-interference) and review any rebuild warnings. Use the [snapshot tools over MCP](mcp.md#compare-and-restore-design-snapshots) to retrieve the same report and both images.
+
 ## Start a named part
 
 On a blank model, choose **Start Named Part…** in the inspector. You can also use the workspace **Model** menu or Command Search. Enter a name, choose **Choose Plane**, then pick **Top (XY)**, **Front (XZ)**, **Side (YZ)**, or a supported planar face in the viewport. The plane choice creates the component and opens its **Sketch 1**. Cancel at the plane picker to leave the project as it was. After leaving the sketch, one document **Undo** removes the initial component and empty sketch together when that creation is the most recent edit.
