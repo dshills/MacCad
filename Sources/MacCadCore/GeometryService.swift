@@ -2509,6 +2509,14 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func prismAxialGap(_ first: Solid, _ second: Solid, direction: SIMD3<Double>) async throws -> Double? {
+        try await run {
+            var gap = -Double.infinity
+            try Self.check(mcg_prism_axial_gap(first.pointer, second.pointer, MCGPoint(direction), &gap))
+            return gap.isFinite ? gap : nil
+        }
+    }
+
     func hingeRadii(_ body: Solid, about axis: AssemblyAxis) async throws -> ClosedRange<Double>? {
         try await run {
             var inner = 0.0, outer = -1.0

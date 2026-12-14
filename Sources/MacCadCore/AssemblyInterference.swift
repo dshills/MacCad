@@ -584,6 +584,16 @@ public enum AssemblyInterference {
                             continue
                         }
                     }
+                    // A shoe bearing on a flat arm can spin without opening
+                    // a gap. Only pure rotation preserves both axial spans.
+                    // Allow cap-placement roundoff at contact, never credit
+                    // that roundoff toward a requested positive clearance.
+                    if a.body.motion == .rotate, b.body.motion == .fixed,
+                       let gap = try await geometry.prismAxialGap(a.body.solid, b.body.solid, direction: axis.direction),
+                       gap >= -1e-12,
+                       !BodyClearance.fallsBelow(minimumClearance, distance: max(0, gap), magnitude: abs(gap)) {
+                        continue
+                    }
                     // Parallel round stocks can approach on a diagonal.
                     // A transverse pin can also cross a general extrusion.
                     // Probe the closest pose between broad-phase samples.

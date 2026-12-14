@@ -879,6 +879,8 @@ In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), the 4 mm fillet center 
 
 In [Antlia](../Examples/README.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.
 
+**Flat bearing faces.** During pure rotation, two straight extrusions with end faces perpendicular to the spin axis keep the same axial separation. Adaptive can verify flush contact at a zero minimum gap even when the assembly is tilted. A positive minimum still requires space between the bodies. [Try both checks on Mirzam](assembly-motion.md#move-the-mirzam-crank). Helical motion changes axial separation and needs a separate sweep.
+
 For close approaches MacCad subdivides uncertain intervals within a limited work budget. Contact, complex shapes, unavailable poses or unexpected motion can leave ranges **unresolved**. Open **Sampled Positions** to find them and try a shorter range. An observed overlap proves interference, but its position can be later than the first contact.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.

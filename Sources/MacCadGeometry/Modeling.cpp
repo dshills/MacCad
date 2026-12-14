@@ -14251,6 +14251,27 @@ MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, M
     });
 }
 
+MCGStatus mcg_prism_axial_gap(const MCGShape *first, const MCGShape *second, MCGPoint direction, double *gap) {
+    if (!first || !second || !gap) { return status(MCG_INVALID_INPUT, "Choose two solids and a rotation axis."); }
+    *gap = -std::numeric_limits<double>::infinity();
+    gp_Pnt base;
+    gp_Dir axis;
+    if (!parseOriginNormal({}, direction, base, axis)) { return status(); }
+    return guarded([&] {
+        const auto a = axialPrism(first->solid, axis, 1e-14);
+        if (!a) { return status(); }
+        const auto b = axialPrism(second->solid, axis, 1e-14);
+        if (!b) { return status(); }
+        // Rotation about this axis cannot move material through either cap.
+        // Subtract points before projecting to keep the calculation local.
+        const auto start = BRepAdaptor_Surface(a->trailing).Plane().Location();
+        const auto end = BRepAdaptor_Surface(b->trailing).Plane().Location();
+        const double offset = gp_Vec(start, end).Dot(gp_Vec(axis));
+        *gap = std::max(offset - a->depth, -offset - b->depth);
+        return status();
+    });
+}
+
 // A closed solid bounded entirely by surfaces of revolution about the
 // joint axis is unchanged by rotation. An eccentric hole or radial cut
 // introduces at least one non-invariant wall, regardless of its size.

@@ -583,6 +583,9 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
 MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint travel, double *fraction);
 MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint origin, MCGPoint direction,
                                 double radians, double *fraction);
+// Signed separation of two extrusions along a common axis. Negative means
+// their axial spans intersect. Unsupported shapes leave the output at -infinity.
+MCGStatus mcg_prism_axial_gap(const MCGShape *first, const MCGShape *second, MCGPoint direction, double *gap);
 MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoint direction, int32_t *invariant);
 // Conservative distances to the hinge axis. A negative maximum means unsupported geometry.
 MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direction,

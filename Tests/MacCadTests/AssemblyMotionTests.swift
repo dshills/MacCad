@@ -861,6 +861,37 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(AssemblyInterference.travelCoverage(hit), .observedOverlap)
     }
 
+    func testTiltedBearingFacesAllowSpinButStillEnforceRunningGap() async throws {
+        let service = geometry
+        let profile = try SketchDraft.rectangle(Point2(-4, -3), Point2(4, 3))
+        let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 2)
+        let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
+        let base = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        let shoe = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        let tilt = simd_quatd(angle: 0.7, axis: SIMD3(1, 0, 0))
+        let axis = AssemblyAxis(origin: .zero, direction: tilt.act(SIMD3(0, 0, 1)))
+        let fixed = try await AssemblyRigidPose(rotation: tilt, translation: .zero).placed(base, using: service)
+        // The tilted world boxes overlap even with a physical gap between the caps.
+        func spin(_ separation: Double, minimum: Double) async throws -> AssemblyInterference.Coverage? {
+            let samples = try await AssemblyInterference.checkMotion(from: 0, to: -.pi / 2, moving: [shoe.id],
+                sampling: .angular, gapRule: .init(minimum: minimum, bodyID: nil), using: service) { angle in
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: angle, axis: axis.direction) * tilt,
+                                             translation: (2 + separation) * axis.direction)
+                return ([fixed, try await pose.placed(shoe, using: service)],
+                        .init(axis: axis, placements: [shoe.id: pose], translating: [], axialPosition: 0))
+            }
+            return AssemblyInterference.travelCoverage(samples)
+        }
+        let flush = try await spin(0, minimum: 0)
+        let rubbing = try await spin(0, minimum: 0.01)
+        let running = try await spin(0.05, minimum: 0.05)
+        let cutting = try await spin(-0.01, minimum: 0)
+        XCTAssertEqual(flush, .clear)
+        XCTAssertEqual(rubbing, .belowMinimum)
+        XCTAssertEqual(running, .clear)
+        XCTAssertEqual(cutting, .observedOverlap)
+    }
+
     @MainActor func testAdaptiveHingeSubdividesToFindAStopBetweenItsInitialAngles() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),

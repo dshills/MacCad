@@ -41,6 +41,16 @@ final class InteractiveMotionTests: XCTestCase {
         return try await openDocument(at: url)
     }
 
+    @MainActor func testMirzamShoeSpinClearsTheEntireInterval() async throws {
+        let doc = try await example("224 Mirzam Slotted Crank")
+        defer { doc.cancelOperations() }
+        let joint = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.kind == .pinSlot })
+        let spin = try InteractiveMotion(id: joint.id, in: doc.part, coordinate: .spin)
+        let proposal = try spin.configuration(at: -.pi / 4)
+        let travel = try await doc.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: true, coordinate: .spin)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(travel), .clear)
+    }
+
     @MainActor func testMirzamAxisSwitchDiscardsPreviewAndOnlyCommitsSpin() async throws {
         let doc = try await example("224 Mirzam Slotted Crank")
         defer { doc.cancelOperations() }

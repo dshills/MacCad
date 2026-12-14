@@ -42,7 +42,7 @@ Open [Mirzam Slotted Crank](../Examples/224%20Mirzam%20Slotted%20Crank.maccad). 
 3. Select **Main pivot** in a fresh session and enter **90°**. Both the shoe and the counterweight follow the blue arm. The base remains stationary. **Cancel** restores the last committed pose.
 4. To inspect a path, choose **Model → Assembly Motion…**, select **Crank throw** and change **Spin** to **−45°**. Choose **Spin** under **Check axis**, then **Check Travel**. MacCad sweeps that angle from the saved value with all other coordinates held at their proposed values. Check each motion separately. A single sweep cannot certify simultaneous changes.
 
-**Stop at contact** uses the selected axis. On the original example, the sleeve’s spin to 90° passes the adaptive check. The shoe’s spin to −45° returns an unresolved interval despite clear sampled positions. The guarded preview stops at the last verified boundary. For a second exercise, [check whether the extended grip fits the travel case](solid-modeling.md#check-product-options).
+On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. The brass shoe rests flat against the arm as it spins to −45°. All eight intervals should clear. Try **0.01 mm** with **Gap against → Slotted crank**. The same faces now fall short of the required gap. **Stop at contact** allows this turn because the two flat faces stay flush throughout the motion. For a second exercise, [check whether the extended grip fits the travel case](solid-modeling.md#check-product-options).
 
 ## Move a joint by hand
 

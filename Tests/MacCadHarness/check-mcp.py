@@ -6370,6 +6370,18 @@ def check_independent_motion(client, scratch):
     travel = call("check_travel", motionID=pin, axis="spin", target=-1, revision=revision, adaptive=False)
     assert travel["samples"][0]["position"] == .4 and travel["samples"][-1]["position"] == -1
     assert travel["unit"] == "rad" and travel["samplesComplete"] and motions() == original
+    shoe = dict(motionID=pin, axis="spin", target=-math.pi / 4)
+    sweep = call("check_travel", revision=revision, **shoe)
+    assert sweep["travelStatus"] == "clear" and sweep["intervals"]
+    assert all(span["status"] == "clear" for span in sweep["intervals"])
+    plan = preview("set_motion", stopAtContact=True, **shoe)
+    call("cancel_plan", planId=plan["planId"])
+    arm = original["Crank throw"]["parentBodyID"]
+    gap = call("check_travel", revision=revision, minimumClearanceMM=0.01, clearanceBodyID=arm, **shoe)
+    assert gap["travelStatus"] == "belowMinimum" and gap["firstSampledOverlap"] is None
+    assert any({pair["firstBody"], pair["secondBody"]} == {arm, original["Crank throw"]["childBodyID"]}
+               for pair in gap["samples"][0]["shortfalls"])
+    assert motions() == original
     preview("set_motion", "failed", motionID=pin, axis="v", target=1)
     preview("set_motion", "failed", motionID=sleeve, target=6.1)
     preview("set_motion", "failed", motionID=pin, axis="spin", target=4)
