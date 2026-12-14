@@ -406,6 +406,10 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
     @Published var motorEditorID: UUID?
+    // Playback controls are ephemeral. The editor and automation retain their own behavior.
+    @Published var playbackDrive: MotorDrive.Resolved?
+    @Published var playbackRate = 1.0
+    @Published var playbackLoops = false
     var automatedMotor = false
     @Published var motorPose: [CADID: MotorDrive.Motion] = [:]
     @Published var motorFraction = 0.0
@@ -1428,6 +1432,30 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    var showsComponentSelection: Bool {
+        activeComponentID != nil && selectedFeature == nil && selectedBody == nil && picks.isEmpty &&
+        !editing && measurementMode == nil && !showsStudio && viewportSection == nil && blueprintSplit == nil &&
+        componentIsVisible(activeComponentID)
+    }
+
+    func selectNavigatorComponent(_ id: CADID?) {
+        guard canManageComponents else { return }
+        if activeComponentID != id { activateComponent(id); return }
+        finishMeasurement()
+        picks = []; selectedFeature = nil; selectedBody = nil
+    }
+
+    func zoomToActiveComponent() {
+        guard showsComponentSelection else { return }
+        var bounds = ViewBounds()
+        for body in visibleGeometry where componentOwner(ofBody: body.id) == activeComponentID {
+            bounds.include(body.scene.properties)
+        }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        stopCameraAnimations()
+        camera.fit(minimum: minimum, maximum: maximum)
+    }
+
     func activateComponent(_ id: CADID?) {
         guard canManageComponents, componentRows.contains(where: { $0.id == id }), activeComponentID != id else { return }
         finishMeasurement()
@@ -2397,12 +2425,19 @@ final class SceneDocument: ObservableObject {
         return Pick(kind: .face, version: version, key: mesh.preferredFaceReference(key))
     }
 
+    var editingGear: SpurGearParameters? {
+        guard let command, command.kind == .spurGear, featureInsertion == nil,
+              case .spurGear(let gear)? = part.package.manifest.features.first(where: { $0.id == command.id })?.parameters
+        else { return nil }
+        return gear
+    }
+
     var showsUncommittedGeometry: Bool {
         if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil || productConfigurationPreview != nil
             || faceRepair?.preview != nil || hasConstructionRepairPreview { return true }
         if showsManufacturingCorrection && currentManufacturingCorrection != nil { return true }
         if inlineSolidDimensionDraft != nil && !inlineSolidDimensionIsCurrent { return false }
-        return confirmation != nil || isEditingParameters || inlineSolidDimensionDraft != nil
+        return confirmation != nil || isEditingParameters || inlineSolidDimensionDraft != nil || editingGear != nil
             ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
@@ -2798,7 +2833,7 @@ final class SceneDocument: ObservableObject {
         case .vertexPlane(let draft):
             let selected = draft.bodies
             return vertexPlaneBodies(before: draft.sketchToReplace).filter { visible.contains($0.id) || selected.contains($0.version) }
-        case .command(let command) where showsModelInputs:
+        case .command(let command) where showsModelInputs && editingGear == nil:
             // The edited result can occlude its own profile or axis.
             let available = authoringPart.bodies(before: command.id)
             if command.kind == .repeatFeature {
@@ -4393,9 +4428,17 @@ final class SceneDocument: ObservableObject {
         refresh(retainingVisiblePicks: true)
     }
 
+    func recallPlaybackCamera(_ id: CADID) {
+        guard playbackDrive != nil, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
+        stopCameraAnimations()
+        fittedAssemblyCamera = nil
+        camera = Camera(savedPose: view.pose)
+    }
+
     func recallCameraView(_ id: CADID) {
         guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
         stopCameraAnimations()
+        fittedAssemblyCamera = nil
         if let saved = view.pose.studio, canSwitchStudio {
             if !showsStudio { toggleStudio() }
             studioSettings = StudioSettings(saved: saved)
@@ -4540,8 +4583,27 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    // Only follow changes in canvas size while the user still has the automatic
+    // framing. Orbit, pan, zoom and saved poses always take precedence.
+    private var fittedAssemblyCamera: Camera?
+
+    func resizeModelCanvas(_ size: CGSize) {
+        guard fittedAssemblyCamera == camera, !editing || editingGear != nil,
+              effectiveStudioSettings == nil, blueprintSplit == nil, viewportSection == nil,
+              size.width > 0, size.height > 0 else { return }
+        frameAssembly(visibleGeometry, in: size)
+    }
+
+    private func frameAssembly(_ bodies: [EvaluatedBody], in size: CGSize) {
+        if let framed = camera.framedForExplosion(bodies, offsets: [:], viewport: size) {
+            camera = framed
+            fittedAssemblyCamera = framed
+        }
+    }
+
     func fit() {
         stopCameraTurn()
+        fittedAssemblyCamera = nil
         if showsSketchCanvas { sketchFitRequest = .all(UUID()); return }
         var bounds = ViewBounds()
         if allowsComponentPlacementHandles, let draft = componentPlacementDraft,
@@ -4581,6 +4643,12 @@ final class SceneDocument: ObservableObject {
             return
         }
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
+        if let size = solidViewport?.bounds.size, bodies.count > 1, section == nil,
+           viewportSection == nil, blueprintSplit == nil, effectiveStudioSettings == nil,
+           (openingNativeFile || !editing || editingGear != nil), viewportSketches.isEmpty {
+            frameAssembly(bodies, in: size)
+            return
+        }
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
         for sketch in viewportSketches + viewportExtrusionStartGuide + viewportExtrusionEndGuides + viewportRevolveEndGuides {
@@ -9573,6 +9641,10 @@ final class SceneDocument: ObservableObject {
         }
         if let draft = modelDraft(for: feature) {
             command = draft
+            if draft.kind == .spurGear {
+                reviewView = .proposed
+                automaticPreview = true
+            }
             if let index = draft.replacingEdgeIndex { traceEdgeRepair(draft, index: index) }
             if let diagnosed = part.invalidProfile(for: feature.id) {
                 let failure = diagnosed.failure
@@ -10003,6 +10075,7 @@ final class SceneDocument: ObservableObject {
         }
         if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
         previewMatchesInputs = false; command = value
+        if value.kind == .spurGear { reviewView = .proposed }
         let shouldStopPlacement = (bodyPickRole.map { !value.accepts($0) } ?? false)
             || (stockScopeBeingPicked.map { !$0.isActive(in: value) } ?? false)
             || (isPickingPatternCenter && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
@@ -12072,7 +12145,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func setReviewView(_ view: ReviewView) {
-        guard confirmation != nil || ((isEditingParameters || inlineSolidDimensionDraft != nil) && preview != nil),
+        guard confirmation != nil || ((isEditingParameters || inlineSolidDimensionDraft != nil || editingGear != nil) && preview != nil),
               reviewView != view else { return }
         reviewView = view; viewportGeneration = UUID()
     }

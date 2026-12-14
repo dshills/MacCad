@@ -86,8 +86,8 @@ struct SolidOperationToolButton: NSViewRepresentable {
         button.target = button
         button.action = #selector(SolidOperationDragButton.openCommand)
         button.image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.kind.rawValue)
-        button.imagePosition = tool == .extrude ? .noImage : .imageOnly
-        button.title = tool == .extrude ? tool.kind.rawValue : ""
+        button.imagePosition = tool == .chamfer ? .imageOnly : .imageLeading
+        button.title = tool == .chamfer ? "" : tool.kind.rawValue
         button.toolTip = "\(tool.kind.rawValue) · \(tool.dragHint)"
         button.setAccessibilityLabel(tool.kind.rawValue)
         return button

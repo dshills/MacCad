@@ -562,6 +562,9 @@ struct WorkspaceView: View {
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
+    @State private var contentWidth: CGFloat = 1050
+    @State private var navigatorHidden = false
+    @State private var showProperties = false
     @State private var navigatorQuery = ""
     @State private var navigatorScope = NavigatorScope.project
     @State private var navigatorFocusClear = UUID()
@@ -584,8 +587,10 @@ struct WorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            actions
-            Divider()
+            if document.playbackDrive == nil {
+                actions
+                Divider()
+            }
             if startsTutorial, !tutorialDismissed {
                 GettingStartedTutorial(document: document) { tutorialDismissed = true }
                 Divider()
@@ -595,26 +600,27 @@ struct WorkspaceView: View {
                 Divider()
             }
             GeometryReader { geometry in
-                let isWideEditor = document.isEditingParameters || document.productConfigurationEditorID != nil
-                    || document.manufacturingChecksEditorID != nil
-                // Keep the divider adjustable, but give additional screen space to the model.
-                let ledgerWidth = isWideEditor
-                    ? max(300, min(460, geometry.size.width - 366))
-                    : max(300, min(360, geometry.size.width * 0.32))
-                let idealWidth = isWideEditor ? ledgerWidth : min(320, ledgerWidth)
-                HSplitView {
-                    if !document.focusMode || !document.canFocusViewport {
-                        ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
-                            .disabled(document.inlineSolidDimensionDraft != nil)
-                    }
-                    viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
-                }
+                workspaceColumns(width: geometry.size.width)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { contentWidth = $0 }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button("Toggle Navigator", systemImage: "sidebar.left") { navigatorHidden.toggle() }
+                    .disabled(document.playbackDrive != nil || document.focusMode)
+            }
+            ToolbarItem(placement: .principal) { workspaceModes }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Find Command", systemImage: "magnifyingglass", action: document.showCommandSearch)
+                    .help("Find Command (⌘K)").disabled(!document.canFindCommand)
+                Button("Save or Export", systemImage: "square.and.arrow.up", action: document.showSaveOrExport)
+                    .disabled(!document.canShowSaveOrExport)
             }
         }
         .background(style.window)
         .tint(style.controlTint)
         .onChange(of: document.canFocusViewport) { _, allowed in if !allowed { document.focusMode = false } }
-        .onChange(of: document.navigatorSearchRequest) { _, _ in document.focusMode = false }
+        .onChange(of: document.navigatorSearchRequest) { _, _ in document.focusMode = false; navigatorHidden = false }
         .onChange(of: document.showsSavedCameraViews) { _, open in if open { document.focusMode = false } }
         .onChange(of: document.showsStudio) { _, _ in document.focusMode = false }
         .onChange(of: document.viewportSection == nil) { _, closed in if !closed { document.focusMode = false } }
@@ -759,8 +765,8 @@ struct WorkspaceView: View {
         document.beginComponentPlacement(document.activeComponentID)
     }
 
-    private var ledger: some View {
-        let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
+    private var dedicatedInspector: Bool {
+        document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
@@ -768,7 +774,75 @@ struct WorkspaceView: View {
             || document.isPreparingBodyGroupMove || document.componentPlacementDraft != nil
             || document.manufacturingChecksEditorID != nil
             || document.motorEditorID != nil || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
-        return VStack(spacing: 0) {
+    }
+
+    private var needsInspector: Bool {
+        dedicatedInspector || document.effectiveStudioSettings != nil || dockSection ||
+        document.measurementMode != nil || document.selectedFeature != nil || document.selectedBody != nil ||
+        document.error != nil || document.part.bodies.isEmpty || showProperties ||
+        document.workflowRecording != nil || !document.workflowDraft.isEmpty ||
+        document.exportedName != nil || document.recoveryStatus != nil
+    }
+
+    private func workspaceColumns(width: CGFloat) -> some View {
+        let playing = document.playbackDrive != nil
+        let focused = playing || (document.focusMode && document.canFocusViewport)
+        let wide = document.isEditingParameters || document.productConfigurationEditorID != nil
+            || document.manufacturingChecksEditorID != nil
+        let right = !focused && needsInspector
+        let navigator = !focused && !navigatorHidden && !document.showsSketchCanvas &&
+            document.effectiveStudioSettings == nil && document.motorEditorID == nil &&
+            (!right || width >= (wide ? 1070 : 950) || !dedicatedInspector)
+        let stack = navigator && right && width < 950
+        return HSplitView {
+            if navigator {
+                if stack {
+                    VSplitView {
+                        navigation.frame(minHeight: 126)
+                        ledger.frame(minHeight: 182)
+                    }.frame(minWidth: 300, idealWidth: 320, maxWidth: 360)
+                } else {
+                    navigation.frame(minWidth: 228, idealWidth: 242, maxWidth: 260)
+                }
+            }
+            viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGSize.self, of: { $0.size }, action: document.resizeModelCanvas)
+                .overlay(alignment: .bottom) {
+                    if let motion = document.playbackDrive { DriveTransport(document: document, motion: motion) }
+                }
+            if right && !stack {
+                ledger.frame(minWidth: 300, idealWidth: wide ? 420 : 320, maxWidth: wide ? 460 : 360)
+            }
+        }
+    }
+
+    private var navigation: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Navigator").font(.headline)
+                Spacer()
+                Button("Parameters", systemImage: "function", action: document.beginParameterEditing)
+                    .disabled(!document.canEditParameters).help("Parameters")
+                Button("Properties", systemImage: showProperties ? "info.circle.fill" : "info.circle") {
+                    showProperties.toggle()
+                }.disabled(dedicatedInspector).help("Document properties and units")
+            }
+            .labelStyle(.iconOnly).buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 14)
+            NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
+                                 clearFocusToken: navigatorFocusClear,
+                                 addComponent: openAddComponent, renameComponent: openRenameComponent)
+                .disabled(document.inlineSolidDimensionDraft != nil || dedicatedInspector)
+            Divider()
+            HStack {
+                Text(document.part.bodies.count == 1 ? "1 solid" : "\(document.part.bodies.count) solids")
+                Spacer()
+                Text(document.unit.rawValue)
+            }.font(.callout).foregroundStyle(.secondary).padding(12)
+        }.background(style.ledger)
+    }
+
+    private var ledger: some View {
+        VStack(spacing: 0) {
             if document.effectiveStudioSettings != nil {
                 ScrollView {
                     StudioPanel(document: document, export: { chooseImageExport(.studio) })
@@ -780,13 +854,7 @@ struct WorkspaceView: View {
             } else if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
-                VSplitView {
-                    let hasComponents = document.componentRows.count > 1
-                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
-                                         clearFocusToken: navigatorFocusClear,
-                                         addComponent: openAddComponent, renameComponent: openRenameComponent)
-                        .frame(minHeight: hasComponents ? 150 : 105, idealHeight: hasComponents ? 245 : 180,
-                               maxHeight: hasComponents ? 340 : 250)
+                Group {
                     if dockSection, let plane = document.viewportSection {
                         ScrollView {
                             VStack(spacing: 12) {
@@ -819,13 +887,14 @@ struct WorkspaceView: View {
                     .foregroundStyle(recording == nil ? style.linear : .red)
                     .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            if let status = currentLedgerStatus {
+            if let status = currentLedgerStatus, document.editingGear == nil {
                 Label(status.title, systemImage: status.icon).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(contrast == .increased ? Color.primary : status.color)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(style.window, in: RoundedRectangle(cornerRadius: 6)).padding(10)
             }
         }
+        .disabled(document.inlineSolidDimensionDraft != nil)
         .background(contrast == .increased && style.theme != .highContrast ? AnyShapeStyle(.background) : AnyShapeStyle(style.ledger))
     }
 
@@ -933,6 +1002,41 @@ struct WorkspaceView: View {
         }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    private var workspaceModes: some View {
+        let studio = document.effectiveStudioSettings != nil
+        let inspect = !studio && (document.blueprintSplit != nil || document.viewportSection != nil)
+        return HStack(spacing: 4) {
+            Button {
+                if studio { document.toggleStudio() }
+                if document.isShowingExplodedView { document.showExplodedView(false) }
+                document.showBlueprint(false)
+                document.showSection(false)
+            } label: { modeLabel("Model", "cube", !studio && !inspect) }
+            Menu {
+                Toggle("Blueprint", isOn: Binding(get: { document.blueprintSplit != nil }, set: { document.showBlueprint($0) }))
+                Toggle("Section", isOn: Binding(get: { document.viewportSection != nil }, set: { document.showSection($0) }))
+                    .disabled(document.viewportSection == nil && document.visibleGeometry.isEmpty)
+                Button("Measure", action: document.measure).disabled(document.editing)
+            } label: { modeLabel("Inspect", "scope", inspect) }
+                .disabled(!document.canInspectViewport)
+            Button(action: document.toggleStudio) { modeLabel("Studio", "square.3.layers.3d", studio) }
+                .disabled(!studio && !document.canSwitchStudio)
+            Menu {
+                Button("Shop Drawing…", action: openShopDrawing).disabled(!document.canShowShopDrawing)
+                Button("Exploded Assembly Drawing…", action: openExplodedDrawing).disabled(!document.canShowExplodedDrawing)
+                Button("Parts List…", action: openPartsList).disabled(!document.canShowPartsList)
+            } label: { modeLabel("Drawing", "doc.richtext", false) }
+        }
+        .buttonStyle(.plain).menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .labelStyle(.titleAndIcon).fixedSize().disabled(document.playbackDrive != nil)
+    }
+
+    private func modeLabel(_ title: String, _ symbol: String, _ active: Bool) -> some View {
+        Label(title, systemImage: symbol).padding(.horizontal, 10).padding(.vertical, 6)
+            .background(active ? Color.accentColor.opacity(0.34) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle()).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
     private var actions: some View {
         HStack(spacing: 6) {
             if document.focusMode && document.canFocusViewport {
@@ -940,9 +1044,11 @@ struct WorkspaceView: View {
                 Spacer()
                 solidViewControls
             } else {
-                enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
+                if document.sketch != nil {
+                    enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
                     .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!document.canSwitchWorkspace)
-                Divider().frame(height: 18)
+                    Divider().frame(height: 18)
+                }
                 if document.explodedEditorID != nil || document.isShowingExplodedView {
                     Label(document.isShowingExplodedView ? "Exploded View" : "Assembled View", systemImage: "square.3.layers.3d")
                         .font(.caption).foregroundStyle(.secondary)
@@ -962,20 +1068,26 @@ struct WorkspaceView: View {
                     Text(prompt).font(.caption).foregroundStyle(.secondary)
                     Spacer(); solidViewControls
                 } else {
-                    enumPicker("Datum", selection: $document.sketchDatum).labelsHidden().accessibilityLabel("Sketch datum plane")
-                        .disabled(!document.canStartFeature)
-                    Button { document.beginSketch(plane: document.sketchDatum) } label: { Image(systemName: "square.and.pencil") }
-                        .disabled(!document.canStartFeature).help("New sketch on the selected datum").accessibilityLabel("New Sketch")
-                    Button(action: document.chooseSketchPlane) { Image(systemName: "viewfinder") }
-                        .disabled(!document.canStartFeature).help("Choose a datum, planar face, or construction plane").accessibilityLabel("Pick Sketch Plane")
-                    Button("Sketch on Face") { document.beginSketch(onFace: true) }
-                        .disabled(!document.canStartFeature || !document.canSketchOnFace).help("Select one planar face to sketch on it")
-                    Divider().frame(height: 18)
+                    Menu("Sketch", systemImage: "square.and.pencil") {
+                        Button("Pick Sketch Plane", action: document.chooseSketchPlane)
+                        Button("Sketch on Face") { document.beginSketch(onFace: true) }.disabled(!document.canSketchOnFace)
+                        Divider()
+                        ForEach(DatumPlane.allCases, id: \.self) { plane in
+                            Button("New Sketch on \(plane.rawValue)") {
+                                document.sketchDatum = plane
+                                document.beginSketch(plane: plane)
+                            }
+                        }
+                    } primaryAction: {
+                        if document.canSketchOnFace { document.beginSketch(onFace: true) }
+                        else { document.chooseSketchPlane() }
+                    }
+                    .fixedSize().disabled(!document.canStartFeature)
                     SolidOperationToolButton(tool: .extrude, document: document)
-                    Button("Hole") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                    Button("Hole", systemImage: "circle.circle") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
                     SolidOperationToolButton(tool: .fillet, document: document)
                     SolidOperationToolButton(tool: .chamfer, document: document)
-                    Menu("Model") {
+                    Menu("Modify", systemImage: "square.on.square") {
                         Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                         Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
                         Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
@@ -996,14 +1108,51 @@ struct WorkspaceView: View {
                     }.fixedSize()
                     Button {
                         if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
-                    } label: { Image(systemName: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
+                    } label: { Label("Measure", systemImage: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
+                    .modifier(CompactToolLabel(compact: contentWidth < 970))
                     .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
                     .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
-                    Spacer(); historyControls(sketch: false); solidViewControls
+                    if contentWidth >= 900 { historyControls(sketch: false) }
+                    Spacer(minLength: 0)
+                    if contentWidth < 970 {
+                        if document.canBeginMotor && document.part.package.manifest.motorDrive != nil {
+                            Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
+                                .buttonStyle(.borderedProminent).fixedSize()
+                        }
+                        viewsMenu
+                        Button("Fit", action: document.fit)
+                    } else if document.effectiveStudioSettings == nil && document.viewportSection == nil && document.blueprintSplit == nil {
+                        Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
+                            .fixedSize().disabled(!document.canManageSavedCameraViews)
+                            .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                if !document.editing { MotionControls(document: document) }
+                                solidViewControls
+                            }.fixedSize()
+                            HStack(spacing: 6) {
+                                if !document.editing, document.part.package.manifest.motorDrive != nil {
+                                    Button("Play Drive", systemImage: "play.fill", action: document.playSavedDrive)
+                                        .buttonStyle(.borderedProminent).disabled(!document.canBeginMotor)
+                                }
+                                viewsMenu
+                                Button("Fit", action: document.fit)
+                            }.fixedSize()
+                            viewsMenu
+                        }
+                    } else { solidViewControls }
                 }
             }
         }
-        .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 9)
+        .controlSize(contentWidth >= 1250 ? .regular : .small)
+        .padding(.horizontal, contentWidth >= 970 ? 12 : 8).padding(.vertical, 9)
+    }
+
+    private struct CompactToolLabel: ViewModifier {
+        let compact: Bool
+        func body(content: Content) -> some View {
+            if compact { content.labelStyle(.iconOnly) } else { content }
+        }
     }
 
     private func historyControls(sketch: Bool) -> some View {
@@ -1029,6 +1178,13 @@ struct WorkspaceView: View {
                 Button("Focus Mode", systemImage: "arrow.up.left.and.arrow.down.right") { document.focusMode = true }
                     .disabled(!document.canFocusViewport)
             }
+            Button("Saved Views…", systemImage: "bookmark", action: document.showSavedCameraViews)
+                .disabled(!document.canManageSavedCameraViews)
+            Button("Fit", action: document.fit)
+            ForEach(Camera.Projection.allCases, id: \.self) { projection in
+                Button(projection.rawValue) { document.setProjection(projection, animated: !reduceMotion) }
+            }
+            Button("Motion Setup…", action: document.beginMotor).disabled(!document.canBeginMotor)
             Section("Inspect") {
                 Toggle("Blueprint", isOn: Binding(get: {
                     document.effectiveStudioSettings == nil && !document.isShowingExplodedView && document.blueprintSplit != nil
@@ -1062,6 +1218,12 @@ struct WorkspaceView: View {
         .menuStyle(.borderedButton)
         .fixedSize()
         .help("Inspect the model, set up a presentation, or open a drawing")
+        .popover(isPresented: Binding(get: {
+            contentWidth < 970 && document.showsSavedCameraViews && document.effectiveStudioSettings == nil &&
+            document.viewportSection == nil && document.blueprintSplit == nil
+        }, set: { if !$0 { document.showsSavedCameraViews = false } })) {
+            SavedCameraViews(document: document)
+        }
     }
 
     @ViewBuilder private var inspector: some View {
@@ -2431,6 +2593,15 @@ struct WorkspaceView: View {
                 }.id(body.id).disabled(document.editing)
             }
             if document.canStartFeature {
+                if !document.editing, let gear = document.part.package.manifest.features.first(where: {
+                    if case .spurGear = $0.parameters { return $0.outputs.contains { $0.bodyId == body.id } }
+                    return false
+                }) {
+                    Button("Edit Gear", systemImage: "gearshape") {
+                        document.selectFeature(gear.id)
+                        document.editSelected()
+                    }.buttonStyle(.borderedProminent)
+                }
                 let links = FeatureReferences.links(in: document.authoringPart)
                 if let feature = links[body.version.featureId] {
                     VStack(alignment: .leading, spacing: 2) {
@@ -3254,7 +3425,14 @@ private struct NavigatorSidebarView: View {
     let clearFocusToken: UUID
     let addComponent: () -> Void
     let renameComponent: (CADID?, String) -> Void
-    @State private var showsComponents = true
+    private enum Page { case assembly, bodies, history }
+    @State private var chosenPage: Page?
+    @State private var expandedComponents = Set<CADID?>()
+    private var page: Page {
+        if let chosenPage, chosenPage != .assembly || hasComponents { return chosenPage }
+        if hasComponents { return .assembly }
+        return document.authoringPart.bodies.isEmpty ? .history : .bodies
+    }
     @State private var groupBodiesByAssembly = false
     @State private var collapsedAssemblies: Set<AssemblyNavigator.GroupID> = []
     @FocusState private var searchFocused: Bool
@@ -3270,20 +3448,29 @@ private struct NavigatorSidebarView: View {
                 }
                 .padding(.horizontal, 12).padding(.top, 8)
             }
+            if document.hasNavigatorEntries {
+                Picker("Navigator", selection: Binding(get: { page }, set: { chosenPage = $0 })) {
+                    if hasComponents { Text("Assembly").tag(Page.assembly) }
+                    Text("Bodies").tag(Page.bodies)
+                    Text("History").tag(Page.history)
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                .padding(.horizontal, 10).padding(.top, 10)
+            }
             if hasComponents { componentToolbar }
             ScrollViewReader { reader in
                 list.onChange(of: document.selectedFeature, initial: true) { _, id in
-                    if let id { reader.scrollTo(id, anchor: .center) }
+                    if let id, page == .history { reader.scrollTo(id, anchor: .center) }
                 }
             }
         }
         .onChange(of: document.navigatorSearchRequest) { _, _ in searchFocused = true }
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
-        .onChange(of: hasComponents) { _, available in
-            if !available { showsComponents = true }
+        .onChange(of: document.componentViewReset) { _, _ in
+            chosenPage = nil
+            expandedComponents.removeAll()
         }
-        .onChange(of: document.componentViewReset) { _, _ in showsComponents = true }
     }
 
     private var searchField: some View {
@@ -3320,18 +3507,18 @@ private struct NavigatorSidebarView: View {
         let active = document.componentRows.first { $0.id == document.activeComponentID }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Button { showsComponents.toggle() } label: {
+                Button { chosenPage = page == .assembly ? .bodies : .assembly } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: showsComponents ? "chevron.down" : "chevron.right")
-                        Text("Component").foregroundStyle(.secondary)
+                        Image(systemName: "cube")
+                        Text("Active").foregroundStyle(.secondary)
                         Text(active?.name ?? "Root").fontWeight(.semibold).lineLimit(1)
                     }
                 }
                 .buttonStyle(.borderless)
-                .help(showsComponents ? "Hide component list" : "Show component list")
+                .help(page == .assembly ? "Show bodies" : "Show component list")
                 .accessibilityLabel("Active component")
                 .accessibilityValue(active?.name ?? "Root")
-                .accessibilityHint(showsComponents ? "Hides the component list" : "Shows the component list")
+                .accessibilityHint(page == .assembly ? "Shows bodies" : "Shows components")
                 .accessibilityIdentifier("navigator-active-component")
                 Spacer(minLength: 2)
                 if document.hasComponentVisibilityChange {
@@ -3343,60 +3530,77 @@ private struct NavigatorSidebarView: View {
                 }
                 addComponentButton
             }
-            Picker("Timeline scope", selection: $scope) {
+            if page != .assembly {
+                Picker("Timeline scope", selection: $scope) {
                 Text("Project").tag(NavigatorScope.project)
                 Text("Active Component").tag(NavigatorScope.activeComponent)
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.small)
             .accessibilityIdentifier("component-scope")
+            }
         }
         .font(.caption).padding(.horizontal, 12).padding(.top, 8)
     }
 
-    private var componentList: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(document.componentRows, id: \.id) { row in
+    private func componentList(_ result: NavigatorBodyResults, filter: NavigatorFilter) -> some View {
+        let groups = Dictionary(grouping: result.bodies) { document.componentOwner(ofBody: $0.id) }
+        let rows = document.componentRows.filter {
+            !filter.isActive || filter.matches($0.name) || groups[$0.id] != nil
+        }
+        return LazyVStack(alignment: .leading, spacing: 3) {
+            ForEach(rows, id: \.id) { row in
                 let active = row.id == document.activeComponentID
-                let identifier = row.id.map { String(describing: $0) } ?? "root"
                 let visible = document.componentIsVisible(row.id)
-                let visibilityAction = visible ? "Hide component \(row.name)" : "Show component \(row.name)"
-                HStack(spacing: 6) {
-                    Button { document.activateComponent(row.id) } label: {
-                        Label(row.name, systemImage: active ? "checkmark.circle.fill" : "square.stack.3d.up")
-                            .foregroundStyle(selectionColor(active)).lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                let identifier = row.id.map { String(describing: $0) } ?? "root"
+                let expanded = expandedComponents.contains(row.id)
+                let children = groups[row.id] ?? []
+                HStack(spacing: 7) {
+                    Button {
+                        if expanded { expandedComponents.remove(row.id) } else { expandedComponents.insert(row.id) }
+                    } label: {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption).frame(width: 12)
+                    }.disabled(children.isEmpty).accessibilityLabel((expanded ? "Collapse " : "Expand ") + row.name)
+                    Button {
+                        document.selectNavigatorComponent(row.id)
+                    } label: {
+                        Label(row.name, systemImage: "cube").lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .disabled(!document.canManageComponents).help(row.name)
                     .accessibilityAddTraits(active ? .isSelected : [])
                     .accessibilityIdentifier("component-row-\(identifier)")
-                    Button(visibilityAction, systemImage: visible ? "eye" : "eye.slash") {
-                        document.setComponentVisible(!visible, for: row.id)
-                    }
-                    .labelStyle(.iconOnly).disabled(!document.canManageComponents).help(visibilityAction)
+                    Button { document.setComponentVisible(!visible, for: row.id) } label: {
+                        Image(systemName: visible ? "eye" : "eye.slash")
+                    }.disabled(!document.canManageComponents)
+                    .accessibilityLabel((visible ? "Hide component " : "Show component ") + row.name)
                     .accessibilityIdentifier("component-visibility-\(identifier)")
-                    Button("Isolate component \(row.name)", systemImage: "scope") { document.isolateComponent(row.id) }
-                        .labelStyle(.iconOnly).disabled(!document.canIsolateComponent(row.id))
-                        .help("Isolate component \(row.name)").accessibilityIdentifier("component-isolate-\(identifier)")
-                    Button("Move component \(row.name)", systemImage: "move.3d") { document.beginComponentPlacement(row.id) }
-                        .labelStyle(.iconOnly).disabled(!document.canBeginComponentPlacement(row.id))
-                        .help("Move component \(row.name)").accessibilityIdentifier("component-move-\(identifier)")
-                    Button { renameComponent(row.id, row.name) } label: {
-                        Label("Rename \(row.name)", systemImage: "pencil").labelStyle(.iconOnly)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 7).frame(height: 29)
+                .background(active ? Color.accentColor.opacity(0.38) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contextMenu {
+                    Button("Isolate", systemImage: "scope") { document.isolateComponent(row.id) }
+                        .disabled(!document.canIsolateComponent(row.id))
+                    Button("Move Component…", systemImage: "move.3d") { document.beginComponentPlacement(row.id) }
+                        .disabled(!document.canBeginComponentPlacement(row.id))
+                    Button("Rename…", systemImage: "pencil") { renameComponent(row.id, row.name) }
+                        .disabled(!document.canManageComponents)
+                }
+                if expanded || filter.isActive {
+                    ForEach(children) { child in
+                        bodyRow(child, name: result.names.label(for: child.id), hidden: result.records[child.id]?.visible == false,
+                                upstreamFailures: document.authoringPart.upstreamFailures[child.version] ?? [])
+                            .padding(.leading, 18)
                     }
-                    .disabled(!document.canManageComponents).help("Rename \(row.name)")
-                    .accessibilityIdentifier("component-rename-\(identifier)")
                 }
             }
-        }
-        .buttonStyle(.borderless).font(.callout)
-        .accessibilityIdentifier("navigator-component-list")
+        }.accessibilityIdentifier("navigator-component-list")
     }
 
     private var list: some View {
         let part = document.authoringPart, upstreamFailures = part.upstreamFailures
         let filter = NavigatorFilter(query), history = part.package.manifest.features
         let components = document.componentRows, hasComponents = components.count > 1
-        let componentScoped = hasComponents && scope == .activeComponent
+        let componentScoped = hasComponents && page != .assembly && scope == .activeComponent
         let componentNames = hasComponents ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
         let activeComponent = document.activeComponentID
         let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
@@ -3413,101 +3617,119 @@ private struct NavigatorSidebarView: View {
         let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         let rows = ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
-                if hasComponents && showsComponents {
-                    componentList
-                    Divider()
+                if page == .assembly {
+                    componentList(result, filter: filter)
                 } else if !hasComponents && !document.hasNavigatorEntries {
                     addComponentButton
                 }
-                if filter.isActive && features.isEmpty && bodies.isEmpty {
-                    Text("No matching features or bodies").foregroundStyle(.secondary).font(.caption)
-                }
-                if !filter.isActive || !features.isEmpty {
-                    Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
-                    if scopedHistory.isEmpty {
-                        Text(componentScoped ? "No features in this component" : "Start a sketch on a datum plane.")
-                            .foregroundStyle(.secondary).font(.caption)
+                if filter.isActive {
+                    if page == .history && features.isEmpty {
+                        Text("No matching features").foregroundStyle(.secondary).font(.caption)
+                    } else if page != .history && bodies.isEmpty && (page != .assembly || !components.contains(where: { filter.matches($0.name) })) {
+                        Text("No matching bodies").foregroundStyle(.secondary).font(.caption)
+                    }
+                    if page != .history && !features.isEmpty {
+                        Button("Show matching features (\(features.count))") { chosenPage = .history }
+                            .buttonStyle(.borderless).font(.caption)
                     }
                 }
-                ForEach(features) { feature in
-                    let selected = document.selectedFeature == feature.id
-                    let owner = hasComponents && !componentScoped ? componentNames[document.componentOwner(ofFeature: feature.id)] : nil
-                    let details = [feature.name, owner, part.states[feature.id]?.title ?? "Pending"].compactMap { $0 }.joined(separator: ", ")
-                    HStack(spacing: 5) {
-                        Button { document.selectFeature(feature.id) } label: {
-                            Label(feature.name, systemImage: selected ? "checkmark.circle.fill" : feature.parameters.workspaceIcon)
-                                .foregroundStyle(selectionColor(selected)).lineLimit(1)
+                if page == .history {
+                    if !filter.isActive || !features.isEmpty {
+                        Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
+                        if scopedHistory.isEmpty {
+                            Text(componentScoped ? "No features in this component" : "Start a sketch on a datum plane.")
+                                .foregroundStyle(.secondary).font(.caption)
                         }
-                        .buttonStyle(.borderless).disabled(!document.canStartFeature)
-                        .accessibilityLabel(details).help(details)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
-                        .contextMenu {
-                            if document.canInspectTimelineChange, !feature.outputs.isEmpty {
-                                Button("Compare Before and After…", systemImage: "square.split.2x1") {
-                                    document.timelineBuildStory.pin(feature, in: document)
+                    }
+                    ForEach(features) { feature in
+                        let selected = document.selectedFeature == feature.id
+                        let owner = hasComponents && !componentScoped ? componentNames[document.componentOwner(ofFeature: feature.id)] : nil
+                        let details = [feature.name, owner, part.states[feature.id]?.title ?? "Pending"].compactMap { $0 }.joined(separator: ", ")
+                        HStack(spacing: 5) {
+                            Button { document.selectFeature(feature.id) } label: {
+                                Label(feature.name, systemImage: selected ? "checkmark.circle.fill" : feature.parameters.workspaceIcon)
+                                    .foregroundStyle(selectionColor(selected)).lineLimit(1)
+                            }
+                            .buttonStyle(.borderless).disabled(!document.canStartFeature)
+                            .accessibilityLabel(details).help(details)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
+                            .contextMenu {
+                                if document.canInspectTimelineChange, !feature.outputs.isEmpty {
+                                    Button("Compare Before and After…", systemImage: "square.split.2x1") {
+                                        document.timelineBuildStory.pin(feature, in: document)
+                                    }
+                                }
+                                if document.canRepeatFeature(feature.id) {
+                                    Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
                                 }
                             }
-                            if document.canRepeatFeature(feature.id) {
-                                Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
+                            Spacer(minLength: 0)
+                            if let owner {
+                                Text(owner).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .frame(maxWidth: 104, alignment: .trailing)
+                                    .help(owner).accessibilityHidden(true)
+                            }
+                            if case .sketch = feature.parameters {
+                                let visible = part.sketchVisible(feature.id)
+                                Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }
+                                    .buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((visible ? "Hide " : "Show ") + feature.name)
+                            }
+                        }.id(feature.id)
+                        if let state = part.states[feature.id], state != .valid {
+                            Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary).accessibilityHidden(true)
+                        }
+                    }
+                }
+                if page == .bodies {
+                    if !filter.isActive || !part.bodies.isEmpty {
+                        HStack {
+                            Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
+                            if !part.bodies.isEmpty {
+                                bodyFinishMenu(matching: matchingBodyIDs, records: recordsByID, filtered: filter.isActive || componentScoped)
+                                bodyVisibilityMenu(matching: matchingBodyIDs,
+                                                   filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
                             }
                         }
-                        Spacer(minLength: 0)
-                        if let owner {
-                            Text(owner).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                .frame(maxWidth: 104, alignment: .trailing)
-                                .help(owner).accessibilityHidden(true)
-                        }
-                        if case .sketch = feature.parameters {
-                            let visible = part.sketchVisible(feature.id)
-                            Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }
-                                .buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((visible ? "Hide " : "Show ") + feature.name)
-                        }
-                    }.id(feature.id)
-                    if let state = part.states[feature.id], state != .valid {
-                        Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary).accessibilityHidden(true)
-                    }
-                }
-                if !filter.isActive || !part.bodies.isEmpty {
-                    if !filter.isActive || !features.isEmpty { Divider() }
-                    HStack {
-                        Text("Bodies").font(.headline).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
-                        if !part.bodies.isEmpty {
-                            bodyFinishMenu(matching: matchingBodyIDs, records: recordsByID, filtered: filter.isActive || componentScoped)
-                            bodyVisibilityMenu(matching: matchingBodyIDs,
-                                               filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
+                        if scopedBodies.isEmpty {
+                            Text(componentScoped ? "No bodies in this component" : document.entry?.name ?? "No bodies")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    if scopedBodies.isEmpty {
-                        Text(componentScoped ? "No bodies in this component" : document.entry?.name ?? "No bodies")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if let assembly {
-                    ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
-                        Group {
-                            switch row.id {
-                            case .group(let id):
-                                if let group = assembly.groups[id], let title = row.title {
-                                    let groupScope = group.bodies.intersection(matchingBodyIDs)
-                                    assemblyGroup(id, title: title, visibilityScope: groupScope,
-                                                  visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                    if let assembly {
+                        ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
+                            Group {
+                                switch row.id {
+                                case .group(let id):
+                                    if let group = assembly.groups[id], let title = row.title {
+                                        let groupScope = group.bodies.intersection(matchingBodyIDs)
+                                        assemblyGroup(id, title: title, visibilityScope: groupScope,
+                                                      visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                                    }
+                                case .body(let id):
+                                    if let body = bodiesByID[id] {
+                                        bodyRow(body, name: names.label(for: id), hidden: recordsByID[id]?.visible == false,
+                                                upstreamFailures: upstreamFailures[body.version] ?? [])
+                                    }
                                 }
-                            case .body(let id):
-                                if let body = bodiesByID[id] {
-                                    bodyRow(body, name: names.label(for: id), hidden: recordsByID[id]?.visible == false,
-                                            upstreamFailures: upstreamFailures[body.version] ?? [])
-                                }
-                            }
-                        }.padding(.leading, CGFloat(min(row.depth, 6)) * 10)
+                            }.padding(.leading, CGFloat(min(row.depth, 6)) * 10)
+                        }
+                    }
+                    ForEach(bodies.filter { assembly?.labelsByBody[$0.id] == nil }) { body in
+                        bodyRow(body, name: names.label(for: body.id), hidden: recordsByID[body.id]?.visible == false,
+                                upstreamFailures: upstreamFailures[body.version] ?? [])
                     }
                 }
-                ForEach(bodies.filter { assembly?.labelsByBody[$0.id] == nil }) { body in
-                    bodyRow(body, name: names.label(for: body.id), hidden: recordsByID[body.id]?.visible == false,
-                            upstreamFailures: upstreamFailures[body.version] ?? [])
+                if page != .history, !filter.isActive, !part.package.manifest.savedCameraViews.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    Text("Saved Views").font(.headline)
+                    ForEach(part.package.manifest.savedCameraViews, id: \.id) { view in
+                        Button(view.name, systemImage: "bookmark") { document.recallCameraView(view.id) }
+                            .buttonStyle(.plain).disabled(!document.canManageSavedCameraViews)
+                    }
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -3636,12 +3858,19 @@ private struct NavigatorSidebarView: View {
 
     private func bodyRow(_ body: EvaluatedBody, name: String, hidden: Bool, upstreamFailures: [Feature]) -> some View {
         let checking = document.measurementMode == .clearance, second = checking && document.clearanceBodies.second == body.id
-        let selected = (checking ? document.clearanceBodies.first : document.selectedBody) == body.id || second
+        let selected = (checking ? document.clearanceBodies.first : document.selectedBody) == body.id || second ||
+            document.selectedRecord?.outputs.contains(where: { $0.bodyId == body.id }) == true
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Button { document.selectBody(body.id) } label: {
-                    Label(name, systemImage: selected ? "checkmark.circle.fill" : "cube")
-                        .foregroundStyle(second && contrast != .increased ? style.count : selectionColor(selected))
+                    HStack(spacing: 7) {
+                        if let swatch = BodyFinishPalette.swatch(for: document.bodyAppearance(for: body.id)) {
+                            Image(nsImage: swatch).accessibilityHidden(true)
+                        } else { Image(systemName: "cube") }
+                        Text(name).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .foregroundStyle(second && contrast != .increased ? style.count : Color.primary)
                 }
                 .buttonStyle(.borderless).disabled(!document.canStartFeature)
                 .accessibilityLabel("\(name), \(hidden ? "hidden" : "visible")")
@@ -3652,6 +3881,8 @@ private struct NavigatorSidebarView: View {
                     else { Image(systemName: hidden ? "eye.slash" : "eye") }
                 }.buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((hidden ? "Show " : "Hide ") + name)
             }
+            .padding(.horizontal, 6).frame(minHeight: 28)
+            .background(selected ? Color.accentColor.opacity(0.38) : .clear, in: RoundedRectangle(cornerRadius: 6))
             ForEach(upstreamFailures) { feature in
                 Button { document.selectFeature(feature.id) } label: {
                     Label("Upstream of \(feature.name)", systemImage: "exclamationmark.circle").font(.caption).lineLimit(1)
@@ -3855,6 +4086,39 @@ private struct LoftTurnPreview: View {
 private struct ModelingInspectorView: View {
     @ObservedObject var document: SceneDocument
     let command: ModelCommand, style: WorkspaceStyle, modelFocus: ModelFocus?
+    @State private var openGearSections: Set<GearSection>?
+    private enum GearSection: String {
+        case teeth = "Teeth", hub = "Hub & Bore", web = "Web", dimensions = "Dimensions"
+
+        init(field: ModelInputError.Field) {
+            switch field {
+            case .gearSpokeCount, .gearSpokeWidth, .gearSpokeAngle, .gearSpokeRadius, .gearSpokeInner, .gearSpokeOuter: self = .web
+            case .gearBore, .gearKeyWidth, .gearKeyDepth, .gearKeyAngle, .gearHubDiameter, .gearHubStart, .gearHubEnd: self = .hub
+            default: self = .teeth
+            }
+        }
+    }
+
+    private var gearSections: Set<GearSection> {
+        if let openGearSections { return openGearSections }
+        if let modelFocus, modelFocus.feature == command.id { return [GearSection(field: modelFocus.field)] }
+        return document.editingGear?.spokes == nil ? [.teeth] : [.web]
+    }
+
+    private func gearSection<Content: View>(_ section: GearSection, @ViewBuilder contents: @escaping () -> Content) -> some View {
+        let expanded = Binding(get: { gearSections.contains(section) }, set: { show in
+            openGearSections = show ? gearSections.union([section]) : gearSections.subtracting([section])
+        })
+        return VStack(spacing: 8) {
+            Divider()
+            DisclosureGroup(isExpanded: expanded) {
+                VStack(alignment: .leading, spacing: 10, content: contents).padding(.vertical, 8)
+            } label: {
+                Text(section.rawValue).font(.headline).padding(.vertical, 5)
+            }
+        }
+    }
+
     @State private var showsPatternPositions = false
     @State private var showsSweepRoute = false
     @State private var showsPatternRoute = false
@@ -3866,8 +4130,12 @@ private struct ModelingInspectorView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(command.kind.rawValue).font(.headline).accessibilityAddTraits(.isHeader)
+                        Text(document.editingGear == nil ? command.kind.rawValue : "Edit Gear")
+                            .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+                        if document.editingGear != nil, let name = command.name {
+                            Text(name).foregroundStyle(.secondary)
+                        }
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
                         else if command.kind.usesProfile && !command.kind.patternsBodies {
@@ -3931,7 +4199,7 @@ private struct ModelingInspectorView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
-                        if document.preview != nil { previewGeometry }
+                        if document.preview != nil && document.editingGear == nil { previewGeometry }
                         if !document.previewFeatureRepeats.isEmpty {
                             featureRepeatPreviewFeedback(document.previewFeatureRepeats)
                         } else {
@@ -3941,6 +4209,9 @@ private struct ModelingInspectorView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
+                    if command.kind == .spurGear, let field = issue?.fields.first {
+                        openGearSections = gearSections.union([GearSection(field: field)])
+                    }
                     if command.kind == .loft, let key = issue?.subshapeKey,
                        let section = command.loftProfiles.firstIndex(where: { $0?.description == key }) {
                         scroll.scrollTo("loft-section-\(section)", anchor: .center)
@@ -3974,7 +4245,8 @@ private struct ModelingInspectorView: View {
                     if let modelFocus, modelFocus.feature == command.id { scroll.scrollTo(modelFocus.field) }
                 }
             }
-            if let error = document.error ?? document.inputIssue?.message {
+            if let error = document.error ?? document.inputIssue?.message,
+               !(command.kind == .spurGear && document.inputIssue?.fields.first == .gearSpokeCount && gearSections.contains(.web)) {
                 ErrorBanner(message: error, icon: "exclamationmark.circle.fill",
                             tint: contrast == .increased ? Color.primary : Color.red, prefix: "Error: ", accessibilityID: "command-error")
             }
@@ -3995,11 +4267,27 @@ private struct ModelingInspectorView: View {
                 Button(fitPreviewTitle, systemImage: "viewfinder", action: document.fitSelection)
                     .disabled(!document.canFitSelection)
             }
+            if let original = document.editingGear {
+                Divider()
+                if let old = original.spokes?.count, let new = try? command.resolvedSpurGear(unit: document.unit).spokes?.count, old != new {
+                    LabeledContent("Spokes", value: "\(old) → \(new)").fontWeight(.semibold)
+                }
+                if document.canApplyPreview {
+                    Label(document.reviewView == .current ? "Showing current gear" : "Preview ready", systemImage: "checkmark")
+                        .foregroundStyle(style.linear)
+                } else if document.isPreviewing {
+                    Label("Updating preview…", systemImage: "arrow.clockwise").foregroundStyle(.secondary)
+                } else if document.preview != nil {
+                    Text("Showing previous preview").foregroundStyle(style.count)
+                }
+            }
             HStack {
                 Button("Cancel", action: document.cancelEditing)
                 Spacer()
-                Button("Show Inputs", action: document.showCommandInputs)
-                    .disabled(document.repeatArrangementDrag != nil || document.preview == nil && !document.isPreviewing)
+                if document.editingGear == nil {
+                    Button("Show Inputs", action: document.showCommandInputs)
+                        .disabled(document.repeatArrangementDrag != nil || document.preview == nil && !document.isPreviewing)
+                }
                 if document.preview != nil || document.isPreviewing {
                     Button(document.featureInsertion == nil ? "Apply" : "Review Insertion", action: document.applyPreview)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!document.canApplyPreview)
@@ -6820,11 +7108,22 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private var gearSpokeFields: some View {
         let unit = document.unit
-        Toggle("Spoked Web", isOn: Binding(get: { command.gearSpokes }, set: { enabled in
+        Picker("Style", selection: Binding(get: { command.gearSpokes }, set: { enabled in
             document.changeCommand(livePreview: true) { $0.setGearSpokes(enabled, unit: unit) }
-        })).help("Cut rounded windows between straight radial spokes.")
+        })) {
+            Text("Solid").tag(false)
+            Text("Spoked").tag(true)
+        }.help("Cut rounded windows between straight radial spokes.")
         if command.gearSpokes {
             labeledDimension("Spokes", label: "Spoke count", input: .gearSpokeCount, maxWidth: 130)
+            if let issue = document.inputIssue, issue.fields.contains(.gearSpokeCount) {
+                Text(issue.message).font(.caption).foregroundStyle(style.invalid)
+            } else if let input = document.numericInput(.gearSpokeCount, for: command),
+                      let text = input.text(in: command), Int(text) == nil,
+                      let count = input.value(in: command, unit: unit) {
+                Label("\(text) = \(count.formatted())", systemImage: "link").font(.caption)
+                    .foregroundStyle(style.linear).help("Entering a number replaces this expression for this gear.")
+            }
             labeledDimension("Spoke Width (\(unit.rawValue))", label: "Spoke width", input: .gearSpokeWidth, maxWidth: 130)
             labeledDimension("Inner Diameter (\(unit.rawValue))", label: "Window inner diameter", input: .gearSpokeInner, maxWidth: 130)
             labeledDimension("Outer Diameter (\(unit.rawValue))", label: "Window outer diameter", input: .gearSpokeOuter, maxWidth: 130)
@@ -6867,62 +7166,69 @@ private struct ModelingInspectorView: View {
         let unit = document.unit
         let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: { document.setInternalGear($0) })) {
-                Text("External").tag(false)
-                Text("Internal").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
-            gearSizeFields
-            gearHelixField(try? gear.get())
-            if command.internalGear {
-                labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
-                    .help("Radial distance from the tooth roots to the outside of the ring.")
-                Text("The teeth point inward. A thicker rim increases the outside diameter.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
-                    .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
-                Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
-                    .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
-                Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
-                gearHubFields
-                gearKeywayFields
-                gearSpokeFields
-            }
-            toothThinningField
-            labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
-                .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
-            Text("Thinning removes arc length at the pitch circle. Phase sets the first tooth’s angle from +X on the start face.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            switch gear {
-            case .success(let blank):
-                Group {
-                    LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
-                    LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
-                    LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
-                    LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
-                    LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
-                    if blank.isInternal {
-                        LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
-                            .help("Diameter of the opening at the inward tooth tips.")
-                    } else {
-                        LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
-                            .help("Radial shift at the tooth root and tip.")
-                        LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
-                        if blank.hub != nil {
-                            LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth))
-                        }
-                    }
-                }.font(.caption).monospacedDigit()
-            case .failure(let error):
-                if document.inputIssue == nil {
-                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
+            gearSection(.teeth) {
+                Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: { document.setInternalGear($0) })) {
+                    Text("External").tag(false)
+                    Text("Internal").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
+                gearSizeFields
+                gearHelixField(try? gear.get())
+                if command.internalGear {
+                    labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
+                        .help("Radial distance from the tooth roots to the outside of the ring.")
+                    Text("The teeth point inward. A thicker rim increases the outside diameter.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
+                        .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
+                    Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                toothThinningField
+                labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
+                    .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
+                Text("Thinning removes arc length at the pitch circle. Phase sets the first tooth’s angle from +X on the start face.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !command.internalGear {
+                gearSection(.hub) {
+                    labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
+                        .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
+                    Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+                    gearHubFields
+                    gearKeywayFields
+                }
+                gearSection(.web) { gearSpokeFields }
+            }
+            gearSection(.dimensions) {
+                switch gear {
+                case .success(let blank):
+                    Group {
+                        LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
+                        LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
+                        LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
+                        LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
+                        LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
+                        if blank.isInternal {
+                            LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
+                                .help("Diameter of the opening at the inward tooth tips.")
+                        } else {
+                            LabeledContent("Shift Distance", value: unit.formatEditableLength(blank.profileShiftDistance))
+                                .help("Radial shift at the tooth root and tip.")
+                            LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
+                            if blank.hub != nil {
+                                LabeledContent("Overall Width", value: unit.formatEditableLength(blank.overallWidth))
+                            }
+                        }
+                    }.font(.caption).monospacedDigit()
+                case .failure(let error):
+                    if document.inputIssue == nil {
+                        ErrorBanner(message: error.localizedDescription, tint: style.invalid)
+                    }
+                }
+                Text("Fitted involute teeth with sharp roots. The tooth face width runs from the XY origin along +Z.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

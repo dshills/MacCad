@@ -474,6 +474,15 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     float3 reflectance = mix(float3(0.055), color, metallic);
     float3 shaded = color * (0.42 + mix(0.55, 0.34, metallic) * diffuse)
         + reflectance * (0.55 * highlight + 0.20 * grazing * grazing);
+    // Broad reflected strips make curved, finished surfaces readable while orbiting.
+    // Use the view direction and the existing BRDF inputs, without a Studio pass.
+    const float3 reflected = reflect(-towardEye, normal);
+    const float softness = 0.05 + 0.32 * roughness;
+    const float keyStrip = 1.0 - smoothstep(0.04, 0.04 + softness, abs(reflected.z - 0.56));
+    const float rimStrip = 1.0 - smoothstep(0.015, 0.015 + softness, abs(reflected.z + 0.23));
+    const float softFill = 0.10 + 0.07 * saturate(normal.z);
+    const float sheen = (keyStrip * 0.42 + rimStrip * 0.28) * (1.0 - roughness);
+    shaded += color * softFill + mix(float3(0.42), color, metallic * 0.65) * sheen;
     // Presentation captures add a broad camera-facing fill to the fixed viewport key light.
     if (style.response.w == 0.0) shaded += style.response.z * color * (0.35 + 0.65 * saturate(dot(normal, towardEye)));
     return float4(saturate(shaded), v.color.a);

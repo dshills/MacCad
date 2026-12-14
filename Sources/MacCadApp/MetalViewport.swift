@@ -598,6 +598,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
                                 || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
                                 || document.manufacturingChecksEditorID != nil { IndexSet() }
+                    else if document.showsComponentSelection {
+                        indices { document.componentOwner(ofBody: $0.id) == document.activeComponentID }
+                    } else if document.editingGear != nil || document.motorEditorID != nil { IndexSet() }
                     else { focusedIndices() }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { modelOperands.contains($0.version) } }
@@ -607,9 +610,15 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     highlighted.contains(body.id) ? nil : presets[body.id].map { (index, $0) }
                 })
                 committedFinishes = visiblePresets
+                // The comparison picker already distinguishes the edited gear.
+                // Keep its finish, but retain warning colors for downstream review.
+                let keepGearFinish = document.editingGear != nil && document.confirmation == nil
+                let changed = document.changedBodyIndices(in: parts).subtracting(indices {
+                    highlighted.contains($0.id) || (keepGearFinish && $0.version.featureId == document.command?.id)
+                })
                 renderer.bodyAppearance = .init(selectedBodies: selection, tools: tools, showingRoles: showingRoles,
                                                 checkingInterference: checkingInterference,
-                                                changedBodies: document.changedBodyIndices(in: parts).subtracting(indices { highlighted.contains($0.id) }),
+                                                changedBodies: changed,
                                                 increasedContrast: increasedContrast, light: light, presets: visiblePresets,
                                                 interactionColors: interactionColors)
                 sketches = exploded ? [] : document.viewportSketches; sketchProjection = nil

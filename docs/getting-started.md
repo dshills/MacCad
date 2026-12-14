@@ -39,6 +39,18 @@ Open **MacCad → Settings…** (⌘,). **Workspace** controls how models open. 
 
 ![The Appearance and Workspace settings show three opening modes and ten previews of the same flange in different themes.](screenshots/workspace-themes.png)
 
+### Navigate the adaptive workspace
+
+In the development build, open [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). The navigator on the left switches between **Assembly**, **Bodies** and **History**. Select **Three jaw chuck** to see the chuck highlighted. **Zoom To** keeps the rest of the lathe in view where it fits. **Isolate** hides everything else until you choose **Exit Isolation**. Use the sidebar button in the title bar to make more room for the model.
+
+![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
+
+- **Model** returns to shaded geometry. Use **Sketch** to pick a plane or sketch on a selected planar face. Use **Modify** for more operations.
+- **Inspect** offers Blueprint, Section and Measure. You can combine Blueprint and Section.
+- **Studio** opens the lighting and materials controls. **Drawing** opens shop drawings, exploded drawings or a parts list when the model supports them.
+
+Selecting a body or feature opens its inspector. On wider displays it sits to the right of the model. Narrow windows stack the selection details under the navigator and prioritize the editor during a command. Try [editing a spoked gear](solid-modeling.md#make-a-spoked-gear) to compare changes or [playing the lathe](assembly-motion.md#run-a-motor-drive) to see the full-width viewport.
+
 ### Work with multiple models
 
 Drag the divider to adjust the navigator or Photo Studio sidebar. On wider windows, extra space goes to the model. The Parameters, Product Configurations and Manufacturing Checks editors can use more room for their fields.
@@ -101,9 +113,9 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 
 ![Illustration of a bracket passing from a pencil sketch to an editable CAD model](illustrations/bracket-handoff.png)
 
-1. Choose the XY datum and click **New Sketch** beside the datum picker. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
+1. Open the **Sketch** menu and choose **New Sketch on XY**. In 0.7.0, select XY beside **New Sketch** and click that button. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
 2. Choose **Extrude**, preview 8 mm, and apply. The inspector should show one solid and approximately 18,571.681 mm³.
-3. Select the sketch in the feature navigator and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
+3. Select the sketch in **History** and choose **Edit Feature**. Click the width dimension on the sketch or edit it under **Driving dimensions**. Set it to 65 mm and apply the dimension. Finish the sketch. The viewport updates and the volume becomes approximately 20,171.681 mm³. Undo and redo switch between the committed widths.
 4. Use **File → Save** and reopen the `.maccad` package. The reopened file still has an editable, dimensioned sketch and the original body identity. If an upstream change removes a selected fillet edge, the inspector offers **Keep Edit** or **Cancel Change** and lets you replace the reference explicitly.
 
 ![Fully constrained bracket sketch with a centered circle, dimension annotations, and editable driving dimensions](screenshots/driving-sketch.jpg)

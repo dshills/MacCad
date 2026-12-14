@@ -19,9 +19,12 @@ extension SceneDocument {
     // Keep the saved lighting and framing intact when the preview closes.
     func playSavedDrive() {
         guard canBeginMotor, let drive = part.package.manifest.motorDrive else { return }
-        beginMotor()
-        do { playMotor(try drive.resolve(in: part)) }
-        catch { report(error) }
+        do {
+            let motion = try drive.resolve(in: part)
+            beginMotor()
+            playbackDrive = motion
+            playMotor(motion)
+        } catch { report(error) }
     }
 
     func playSavedExplosion() {
@@ -36,9 +39,20 @@ extension SceneDocument {
         motorPlaying = false
     }
 
+    func editPlayingDrive() {
+        guard playbackDrive != nil else { return }
+        pauseMotor()
+        playbackDrive = nil
+        playbackRate = 1
+        playbackLoops = false
+    }
+
     func closeMotor() {
         guard motorEditorID != nil else { return }
         pauseMotor()
+        playbackDrive = nil
+        playbackRate = 1
+        playbackLoops = false
         motorPose = [:]
         motorFraction = 0
         motorEditorID = nil
@@ -53,13 +67,14 @@ extension SceneDocument {
     func playMotor(_ motion: MotorDrive.Resolved) {
         pauseMotor()
         if motorFraction == 1 { positionMotor(motion, at: 0) }
-        let start = ProcessInfo.processInfo.systemUptime - motorFraction * motion.duration
+        let duration = motion.duration / playbackRate
+        let start = ProcessInfo.processInfo.systemUptime - motorFraction * duration
         motorPlaying = true
         motorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled, let self, self.motorEditorID != nil {
-                let fraction = (ProcessInfo.processInfo.systemUptime - start) / motion.duration
-                self.positionMotor(motion, at: fraction)
-                if fraction >= 1 { self.pauseMotor(); break }
+                let fraction = (ProcessInfo.processInfo.systemUptime - start) / duration
+                self.positionMotor(motion, at: self.playbackLoops ? fraction.truncatingRemainder(dividingBy: 1) : fraction)
+                if fraction >= 1 && !self.playbackLoops { self.pauseMotor(); break }
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { break }
             }
         }
@@ -408,5 +423,93 @@ private struct MotionChoices: View {
             .multilineTextAlignment(.leading).padding(8).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!enabled)
+    }
+}
+
+/// A saved drive is a viewing session. Only Edit Drive opens a writable draft.
+struct DriveTransport: View {
+    @ObservedObject var document: SceneDocument
+    let motion: MotorDrive.Resolved
+
+    var body: some View {
+        VStack(spacing: 11) {
+            HStack(spacing: 16) {
+                Label("Motor Drive", systemImage: "gearshape.2").fontWeight(.semibold)
+                Text("\(number(motion.drive.rpm)) rpm").foregroundStyle(.secondary)
+                if let step = motion.steps.first(where: { $0.stage.kind.linear }) {
+                    let unit = document.unit
+                    let distance = abs(step.ratio * motion.drive.turns) / unit.multiplier
+                    Text("Travel  \(number(distance * document.motorFraction)) / \(number(distance)) \(unit.rawValue)")
+                        .foregroundStyle(.secondary).help(document.bodyDisplayNames.label(for: step.stage.body))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Button("Edit Drive", systemImage: "slider.horizontal.3", action: document.editPlayingDrive)
+                Button("Export", systemImage: "square.and.arrow.up") {
+                    document.closeMotor()
+                    document.chooseMovie()
+                }.help("Export the saved drive at its original speed")
+                Button("Done", action: document.closeMotor).keyboardShortcut(.cancelAction).foregroundStyle(.tint)
+            }
+            Divider()
+            HStack(spacing: 14) {
+                Button("Rewind", systemImage: "backward.end.fill") {
+                    document.pauseMotor()
+                    document.positionMotor(motion, at: 0)
+                }.labelStyle(.iconOnly)
+                Button {
+                    if document.motorPlaying { document.pauseMotor() } else { document.playMotor(motion) }
+                } label: {
+                    Label(document.motorPlaying ? "Pause" : document.motorFraction == 1 ? "Replay" : "Play",
+                          systemImage: document.motorPlaying ? "pause.fill" : "play.fill")
+                        .labelStyle(.iconOnly).foregroundStyle(.white).frame(width: 32, height: 32)
+                        .background(.tint, in: Circle())
+                }
+                Text("\(number(motion.duration * document.motorFraction)) s").frame(minWidth: 46)
+                Slider(value: Binding(get: { document.motorFraction }, set: {
+                    document.pauseMotor()
+                    document.positionMotor(motion, at: $0)
+                }), in: 0...1).accessibilityLabel("Motor position")
+                Text("\(number(motion.duration)) s")
+                Menu {
+                    ForEach([0.25, 0.5, 1, 1.5, 2], id: \.self) { rate in
+                        Button("\(rate.formatted())×") {
+                            document.playbackRate = rate
+                            if document.motorPlaying { document.playMotor(motion) }
+                        }
+                    }
+                } label: { Text("\(document.playbackRate.formatted())×") }
+                .fixedSize().help("Playback speed only. The saved RPM does not change.")
+                Toggle("Loop", systemImage: "repeat", isOn: $document.playbackLoops)
+                    .toggleStyle(.button).labelStyle(.iconOnly).help("Loop playback")
+            }
+        }
+        .monospacedDigit().buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
+        .frame(maxWidth: 1090)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).stroke(.primary.opacity(0.18)) }
+        .padding(18)
+    }
+
+    private func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
+    }
+}
+
+struct PlaybackCameraMenu: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var camera: ViewportCamera
+    var body: some View {
+        let views = document.part.package.manifest.savedCameraViews
+        let name = views.first { Camera(savedPose: $0.pose) == camera.value }?.name
+        Menu {
+            ForEach(views, id: \.id) { view in
+                Button(view.name) { document.recallPlaybackCamera(view.id) }
+            }
+            Divider()
+            Button("Fit", action: document.fit)
+        } label: {
+            Label(name ?? "Saved Views", systemImage: "bookmark")
+        }.fixedSize().controlSize(.large)
     }
 }

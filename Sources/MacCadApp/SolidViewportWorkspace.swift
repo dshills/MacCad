@@ -243,21 +243,20 @@ struct SolidViewportWorkspace: View {
                 if !studio && !focusMode {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .trailing, spacing: 8) {
-                            SolidViewportToolRows(spacing: 8) {
-                                savedViewsButton
-                                if !document.editing && !inspectingSketchGeometry && !bodies.isEmpty && comparison == nil && activeSection == nil {
-                                    MotionControls(document: document)
-                                }
-                                if let split = comparison {
-                                    HStack(spacing: 8) {
-                                        dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
-                                                          viewport: geometry.size)
+                            if comparison != nil || activeSection != nil || inspectingSketchGeometry {
+                                SolidViewportToolRows(spacing: 8) {
+                                    savedViewsButton
+                                    if let split = comparison {
+                                        HStack(spacing: 8) {
+                                            dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
+                                                              viewport: geometry.size)
+                                        }
+                                        blueprintPinControls(current: currentPin)
                                     }
-                                    blueprintPinControls(current: currentPin)
                                 }
+                                .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
                             }
-                            .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
                             if let activeSection, !dockSection {
                                 ScrollView {
                                     SectionInspector(document: document, viewportCamera: viewportCamera,
@@ -277,7 +276,9 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if !inspectingSketchGeometry, !studio, document.showsBodyIsolation || document.canRestoreCanvasParts {
+                if document.playbackDrive != nil {
+                    PlaybackCameraMenu(document: document, camera: viewportCamera).padding(14)
+                } else if !inspectingSketchGeometry, !studio, document.showsBodyIsolation || document.canRestoreCanvasParts {
                     VStack(alignment: .leading, spacing: 8) {
                         if document.showsBodyIsolation {
                             Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
@@ -290,6 +291,17 @@ struct SolidViewportWorkspace: View {
                     }
                     .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .padding(.leading, 12).padding(.top, comparison == nil ? 58 : 86)
+                }
+            }
+            .overlay(alignment: .top) {
+                if !focusMode && !studio && comparison == nil && activeSection == nil {
+                    if document.editingGear != nil, document.preview != nil, document.confirmation == nil {
+                        ReviewGeometryPicker(title: "Compare gear", document: document)
+                            .fixedSize().padding(5).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9)).padding(.top, 12)
+                    } else if document.showsComponentSelection, let id = document.activeComponentID,
+                              !document.showsBodyIsolation && !document.canRestoreCanvasParts {
+                        componentActions(id: id, size: geometry.size, bodies: bodies)
+                    }
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -437,6 +449,54 @@ struct SolidViewportWorkspace: View {
             Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.toggleSketchSolidPreview)
         }
         .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func componentActions(id: CADID, size: CGSize, bodies: [EvaluatedBody]) -> some View {
+        let name = document.componentRows.first(where: { $0.id == id })?.name ?? "Component"
+        let title = document.url?.deletingPathExtension().lastPathComponent ?? "Assembly"
+        let camera = viewportCamera.value
+        let matrix = camera.matrix(aspect: Float(size.width / max(size.height, 1)), relativeTo: camera.center)
+        let points = bodies.filter { document.componentOwner(ofBody: $0.id) == id }.compactMap { body in
+            let bounds = body.scene.properties
+            return camera.screenPoint((bounds.minimum + bounds.maximum) / 2, matrix: matrix, size: size)
+        }
+        let center = points.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        let count = CGFloat(max(1, points.count))
+        let anchor = CGPoint(x: center.x / count, y: center.y / count)
+        let x = max(160, min(size.width - 160, anchor.x + (size.width > 700 ? 135 : 0)))
+        let y = max(size.width < 600 ? 125 : 78, min(size.height - 110, anchor.y - 130))
+        return ZStack(alignment: .topLeading) {
+            HStack {
+                Text(title).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary)
+                Text(name).fontWeight(.medium)
+            }.lineLimit(1).padding(16).padding(.trailing, 96).allowsHitTesting(false)
+            if anchor.y > y + 25 && CGRect(origin: .zero, size: size).contains(anchor) {
+                Path { line in
+                    line.move(to: CGPoint(x: max(x - 112, min(x + 112, anchor.x + 38)), y: y + 16))
+                    line.addLine(to: anchor)
+                }.stroke(style.ink.opacity(0.72), lineWidth: 1).allowsHitTesting(false)
+                Circle().fill(style.linear).frame(width: 6, height: 6).position(anchor).allowsHitTesting(false)
+            }
+            HStack(spacing: 14) {
+                Button("Isolate", systemImage: "scope") { document.isolateComponent(id) }
+                    .disabled(!document.canIsolateComponent(id))
+                Button("Zoom To", systemImage: "viewfinder", action: document.zoomToActiveComponent)
+                    .disabled(points.isEmpty)
+                Button("Measure", systemImage: "ruler", action: document.measure)
+                Menu {
+                    Button("Move Component…") { document.beginComponentPlacement(id) }
+                        .disabled(!document.canBeginComponentPlacement(id))
+                    Button("Hide Component") { document.setComponentVisible(false, for: id) }
+                        .disabled(!document.canManageComponents)
+                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                    .fixedSize().accessibilityLabel("Component actions")
+            }
+            .buttonStyle(.plain).font(.callout).fixedSize().padding(.horizontal, 12).padding(.vertical, 9)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).stroke(.primary.opacity(0.18)) }
+            .position(x: x, y: y)
+        }
     }
 
     private var savedViewsButton: some View {

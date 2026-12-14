@@ -634,7 +634,15 @@ final class NativeComponentTests: XCTestCase {
         assertDistance(document.camera.center, SIMD3<Double>(60, 4, 3))
         let projectCamera = document.camera
 
-        document.activateComponent(coverID)
+        document.selectBody(cover.id)
+        XCTAssertFalse(document.showsComponentSelection)
+        document.selectNavigatorComponent(coverID)
+        XCTAssertNil(document.selectedBody)
+        XCTAssertTrue(document.showsComponentSelection)
+        document.zoomToActiveComponent()
+        assertDistance(document.camera.center, SIMD3<Double>(110, 4, 3))
+        checkViewport(bodies: storedBodies, sketches: storedSketches)
+        document.camera = projectCamera
         document.setComponentVisible(false, for: nil)
         XCTAssertFalse(document.componentIsVisible(nil))
         XCTAssertTrue(document.canIsolateComponent(coverID))

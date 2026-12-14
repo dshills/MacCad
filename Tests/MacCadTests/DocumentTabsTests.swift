@@ -21,13 +21,22 @@ final class DocumentTabsTests: XCTestCase {
         window.alphaValue = 0
         window.ignoresMouseEvents = true
         window.orderBack(nil)
+        var modelWidths = [CGFloat]()
         for width: CGFloat in [1280, 1920] {
             window.setContentSize(NSSize(width: width, height: 700))
             content.layoutSubtreeIfNeeded()
-            try await waitUntil { (viewport(in: content)?.bounds.width ?? 0) >= width - 362 }
+            try await waitUntil { (viewport(in: content)?.bounds.width ?? 0) >= width - 262 }
             let model = try XCTUnwrap(viewport(in: content))
             let leftInset = model.convert(model.bounds, to: content).minX
-            XCTAssertTrue((300...362).contains(leftInset), "Unexpected navigator and divider width: \(leftInset)")
+            XCTAssertTrue((228...262).contains(leftInset), "Unexpected navigator and divider width: \(leftInset)")
+            modelWidths.append(model.bounds.width)
+        }
+        XCTAssertGreaterThanOrEqual(modelWidths[1] - modelWidths[0], 606)
+        document.selectBody(try XCTUnwrap(document.part.bodies.first?.id))
+        try await waitUntil {
+            guard let model = viewport(in: content) else { return false }
+            let frame = model.convert(model.bounds, to: content)
+            return (228...262).contains(frame.minX) && (300...362).contains(content.bounds.maxX - frame.maxX)
         }
     }
 

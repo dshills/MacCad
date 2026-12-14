@@ -61,11 +61,19 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 ## Run a motor drive
 
-Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Click **Play Drive** beside **Saved Views**. Choose **Pause**, drag the slider to inspect a position or use **Rewind** to start again. **Close** restores the assembled pose. In Photo Studio, the same button previews motion in Model and returns to Studio when you close the preview.
+Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Click **Play Drive**. In the development build the model fills the window and playback controls appear at the bottom. Choose **Power feed** from the camera menu at the upper left. Pause and drag the slider to **2.4 s**. The carriage has traveled **9.6 mm** of its **24 mm** stroke.
+
+![Power feed paused at 2.4 seconds with 9.6 mm of carriage travel and the playback controls along the bottom](screenshots/workspace-playback.png)
+
+- Change **1×** to **0.5×** to watch the motion at half speed. Use the loop button to repeat it. Neither control changes the saved RPM or movie timing.
+- **Edit Drive** pauses at the current position and opens the settings. Change RPM there to alter the design. **Export** opens the movie options for the saved study.
+- **Done** restores the assembled pose. In Photo Studio, the same Play Drive button previews motion in Model and returns to Studio when you finish.
+
+In 0.7.0 use the slider and **Close** in the Motor Drive panel.
 
 [![Monarch in Model with Play Drive and Motion beside Saved Views in the upper right](screenshots/monarch-motion-controls.png)](screenshots/monarch-motion-controls.png)
 
-Use **Motion** to choose what moves. If you don’t see it, return to Model, close Section or Blueprint and finish any active edit. You can also press **Command-K** and search for `play`, `animate` or `video`.
+Use **Motion** to choose what moves. Widen the window if this control is hidden. If you don’t see it, return to Model, close Section or Blueprint and finish any active edit. You can also press **Command-K** and search for `play`, `animate` or `video`.
 
 | What you want to do | Choose in Motion |
 | --- | --- |
@@ -74,7 +82,7 @@ Use **Motion** to choose what moves. If you don’t see it, return to Model, clo
 | Pull an assembly apart | **Set Up Exploded View** or **Play Exploded View** |
 | Make an MP4 | **Export Animation…** |
 
-[![Motor Drive with Play, Rewind, position, speed and movie export in the left sidebar](screenshots/monarch-motor-drive.png)](screenshots/monarch-motor-drive.png)
+[![Motor Drive settings and movie export in MacCad 0.7.0](screenshots/monarch-motor-drive.png)](screenshots/monarch-motor-drive.png)
 
 The spindle makes three turns in six seconds. The 20-tooth input drives a 30-tooth idler and a 40-tooth output. At 30 RPM the output turns at 15 RPM. Its feed moves 16 mm per output turn, so the carriage travels 24 mm. Double the RPM and replay. **Save Drive** keeps the new timing as one undoable edit. Save the document to keep the study between sessions.
 

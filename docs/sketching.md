@@ -4,7 +4,7 @@
 
 ## Choose a precision profile
 
-Choose a plane and click **New Sketch**, then open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
+In the development build, click **Sketch** and choose a plane. In 0.7.0, choose a plane and click **New Sketch**. Open **Precision tools** or press **⌘K** and search for the command. Enter a [named dimension](solid-modeling.md#dimensions-and-parameters) in place of a number when several features should change together.
 
 | I need… | Command | What to do with the sketch |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Use **Command-Z** and **Shift-Command-Z** or the Sketch toolbar to undo and redo
 
 Choose **Finish & Model** to finish an unused sketch and open its Extrude task. A single closed profile opens a thickness preview. If the sketch has several regions, click one in the viewport or choose it by area in the **Region** list. For a face sketch, choose **Add Material** or **Remove Material** on the supporting body. Adjust the thickness and choose **Apply** to create the feature. **Cancel** keeps the finished sketch, and **Edit Sketch** returns to the same drawing.
 
-Use **Pick Sketch Plane** beside New Sketch to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
+Use **Sketch → Pick Sketch Plane** (beside New Sketch in 0.7.0) to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
 
 ### Repair a midplane or angled sketch
 

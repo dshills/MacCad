@@ -25,11 +25,11 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 Choose **Model → Add Component…** or **Add Component** in Command Search. Give the component a name, then start a sketch or modeling feature. The named component owns that feature and any bodies it creates. Existing projects start with their geometry in **Root**.
 
-Click a component in the navigator to activate it. Selecting one of its sketches, features, or bodies also activates it when you are browsing. Use **Active Component** to show only its rows or **Project** to see the complete timeline. Use the pencil beside a component to rename it.
+Click a component in the navigator to activate it. Selecting one of its sketches, features, or bodies also activates it when you are browsing. Use **Active Component** to show only its rows or **Project** to see the complete timeline. In the adaptive workspace, Control-click a component in **Assembly** to rename or move it. Expand its disclosure triangle to see individual bodies.
 
 In **Project**, feature and sketch rows show their component names. Enter a component name in the navigator filter to find its features and bodies.
 
-Use the eye beside a component to hide or show its solids and sketch overlays. Use the scope icon to show and fit just that component. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
+Use the eye beside a component to hide or show its solids and sketch overlays. Select **Isolate** by the model to show and fit just that component. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
 
 Profile and stock pickers for ordinary modeling operations show choices from the active component. To cut a plate in another component, activate the plate's component and use a sketch in that component. Boolean tool selection can use solids from across the project. Use the usual Preview and Apply workflow for modeling edits.
 
@@ -324,7 +324,7 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 Open [Alphard Keyed Gear](../Examples/README.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
 
-1. Press **Command-K**, choose **Spur Gear** and select **External**. Set a **Bore Diameter** and turn on **Bore Keyway**.
+1. Press **Command-K**, choose **Spur Gear**, expand **Teeth** and select **External**. Under **Hub & Bore**, set a **Bore Diameter** and turn on **Bore Keyway**.
 2. For Alphard’s **22 mm** bore, enter **6 mm** for **Keyway Width** and **3 mm** for **Radial Depth**. The flat of the slot sits 14 mm from the shaft axis, 3 mm beyond the bore radius.
 3. Set **Keyway Angle** to **55°**, then choose **Preview** and **Apply**. Positive angles turn from local +X toward +Y. The angle is independent of tooth **Phase**.
 
@@ -335,7 +335,7 @@ The slot stays straight on spur, helical and herringbone gears. Width and depth 
 Use an **Integral Hub** to give a gear more contact with the shaft without widening its teeth. [Thuban Hub Drive](../Examples/README.md#212-thuban-hub-drive) pairs a steel pinion with a brass wheel. The pinion extends on both sides. The wheel sits flush on one side.
 
 1. Press **Command-K**, search for **Integral Hub**, choose **Spur Gear** and select **External**. To match the pinion, enter **22 teeth**, a **2.5 mm** module, a **16 mm** face width, a **24°** helix angle, **0.15 mm** tooth thinning and a **14 mm** bore.
-2. Turn on **Integral Hub**. Enter **26 mm** for **Hub Diameter**, **3 mm** for **Start Extension** and **12 mm** for **End Extension**. The pinion now spans 31 mm from Z = −3 to Z = 28. The teeth still run from Z = 0 to Z = 16.
+2. Expand **Hub & Bore** and turn on **Integral Hub**. Enter **26 mm** for **Hub Diameter**, **3 mm** for **Start Extension** and **12 mm** for **End Extension**. The pinion now spans 31 mm from Z = −3 to Z = 28. The teeth still run from Z = 0 to Z = 16.
 3. For the matching [bore keyway](#cut-a-bore-keyway), use **4 mm** width, **2 mm** radial depth and **60°**. Choose **Preview**, then **Apply**. The bore and slot pass through both ends.
 
 Set either extension to zero for a flush face. Each nonzero extension can be 0.1–1,000 mm. Keep the outside of the hub at least 0.1 mm inside the tooth roots and leave at least 0.1 mm around the bore and the outer corners of the keyway. Turn off **Integral Hub** to return to two flush faces.
@@ -344,11 +344,17 @@ Set either extension to zero for a flush face. Each nonzero extension can be 0.1
 
 Open [Denebola Spoked Drive](../Examples/README.md#213-denebola-spoked-drive) and recall **Open web**. The brass wheel has six straight spokes. Its rounded windows pass straight through the wheel even though the teeth follow a helix.
 
-1. Press **Command-K**, search for **Spoked Web**, choose **Spur Gear** and select **External**. For Denebola’s center wheel, set **44 teeth**, a **2 mm** module, **10 mm** face width, **22°** helix angle, **0.12 mm** tooth thinning and a **12 mm** bore.
-2. Turn on **Spoked Web**. Enter **6** for **Spokes** and **5 mm** for **Spoke Width**. Set **Inner Diameter** to **31 mm** and **Outer Diameter** to **72 mm**. These circles mark the inside and outside edges of the openings.
+To edit the existing wheel in the development build, return to **Model**, select **Center wheel** in **Bodies**, then choose **Edit Gear**. Expand **Web**. The **Spokes** field shows the expression `arms`. Replace it with `8` to override the link for this wheel. Switch between **Current** and **Proposed** above the viewport and check that only the brass wheel changes. Choose **Cancel** to keep the link, or **Apply** to keep the override. To change the value while preserving the formula, edit `arms` in **Model → Parameters…** instead.
+
+![Denebola with the proposed eight-spoke center wheel and a summary of the change from six spokes](screenshots/workspace-denebola.png)
+
+To build the wheel from scratch in the adaptive workspace, follow these steps.
+
+1. Press **Command-K**, search for **Spoked Web**, choose **Spur Gear**, expand **Teeth** and select **External**. For Denebola’s center wheel, set **44 teeth**, a **2 mm** module, **10 mm** face width, **22°** helix angle, **0.12 mm** tooth thinning and a **12 mm** bore under **Hub & Bore**.
+2. Open **Web** and set **Style** to **Spoked**. Enter **6** for **Spokes** and **5 mm** for **Spoke Width**. Set **Inner Diameter** to **31 mm** and **Outer Diameter** to **72 mm**. These circles mark the inside and outside edges of the openings.
 3. Set **Corner Radius** to **2.4 mm** and **Spoke Angle** to **18°**. The first spoke turns from local +X toward +Y. The tooth phase and keyway stay in place. Choose **Preview** and **Apply**.
 
-Choose 3–16 spokes. Allow at least 0.1 mm for spoke width, corner radius, stock below the tooth roots and clearance around the bore, keyway or [hub](#extend-a-gear-hub). If corners crowd together, reduce their radius, narrow the spokes or use fewer spokes. Turn off **Spoked Web** to fill the openings.
+Choose 3–16 spokes. Allow at least 0.1 mm for spoke width, corner radius, stock below the tooth roots and clearance around the bore, keyway or [hub](#extend-a-gear-hub). If corners crowd together, reduce their radius, narrow the spokes or use fewer spokes. Choose **Solid** in **Web** to fill the openings.
 
 ### Mesh two helical gears
 
