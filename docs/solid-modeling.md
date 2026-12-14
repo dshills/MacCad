@@ -320,6 +320,16 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 
 The involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
 
+### Cut a bore keyway
+
+Open [Alphard Keyed Gear](../Examples/README.md#211-alphard-keyed-gear) and recall **Keyway** to see how the slot passes straight through the hub while the teeth reverse direction halfway down the face.
+
+1. Press **Command-K**, choose **Spur Gear** and select **External**. Set a **Bore Diameter** and turn on **Bore Keyway**.
+2. For Alphard’s **22 mm** bore, enter **6 mm** for **Keyway Width** and **3 mm** for **Radial Depth**. The flat of the slot sits 14 mm from the shaft axis, 3 mm beyond the bore radius.
+3. Set **Keyway Angle** to **55°**, then choose **Preview** and **Apply**. Positive angles turn from local +X toward +Y. The angle is independent of tooth **Phase**.
+
+The slot stays straight on spur, helical and herringbone gears. Width and depth must each be at least 0.001 mm. Keep the width at least 0.001 mm below the bore diameter and both outer corners at least 0.1 mm inside the tooth roots. To return to a round bore, edit the gear, turn off **Bore Keyway** and apply.
+
 ### Mesh two helical gears
 
 [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.

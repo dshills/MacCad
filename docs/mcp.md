@@ -1064,6 +1064,21 @@ The `formulas` object accepts `teeth` as a unitless whole number, `module`, `fac
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
 
+#### Cut a bore keyway
+
+This plan step creates the gear blank for [Alphard](../Examples/README.md#211-alphard-keyed-gear). Its teeth follow a double helix while the slot runs straight through the full 18 mm face.
+
+```json
+{"command":"maccad_spur_gear","as":"gear",
+ "arguments":{"teeth":36,"module":2,"faceWidth":18,"boreDiameter":22,
+              "helixAngleDegrees":32,"herringbone":true,
+              "keywayWidth":6,"keywayDepth":3,"keywayAngleDegrees":55}}
+```
+
+Supply `keywayWidth` and `keywayDepth` together for an external gear with a bore. Both are lengths in mm. Depth starts at the bore radius. The optional `keywayAngleDegrees` defaults to zero along local +X and turns toward +Y independently of tooth phase. All three accept `formulas`. See [dimension limits](solid-modeling.md#cut-a-bore-keyway).
+
+Check `keywayWidthMM`, `keywayDepthMM` and `keywayAngleDegrees` in the ready plan. On a copy of Alphard, set `key_angle` to `145 deg` with [`maccad_edit_parameter`](#edit-a-single-parameter) and apply. The slot turns a quarter turn. To restore a plain bore, replace the gear with the keyway fields and their formulas omitted.
+
 #### Mesh two helical gears
 
 Open a copy of [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.

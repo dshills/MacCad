@@ -4,6 +4,26 @@ import MacCadSketch
 /// Spur or helical gear with transverse module and pressure angle.
 /// External flanks below the base circle continue radially to a sharp root.
 public struct SpurGearParameters: Codable, Equatable, Sendable {
+    /// A straight, through keyseat. Depth is measured outward from the
+    /// bore radius, angle from local +X, independent of the tooth phase.
+    public struct Keyway: Codable, Equatable, Sendable {
+        public let width: Double
+        public let depth: Double
+        public let angle: Double
+
+        public init(width: Double, depth: Double, angle: Double = 0) {
+            self.width = width
+            self.depth = depth
+            self.angle = angle
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["width", "depth", "angle"])
+            try self.init(width: object.get("width"), depth: object.get("depth"), angle: object.get("angle"))
+        }
+    }
+
+    public let keyway: Keyway?
     public static let teethRange = 12...60
     public static let profileShiftRange = -0.5...0.5
     /// The internal tooth tips must lie above the involute base circle.
@@ -64,7 +84,8 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
                 toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil,
                 pressureAngleRadians: Double = Self.pressureAngle, profileShift: Double = 0,
-                helixAngle: Double = 0, herringbone: Bool = false) throws {
+                helixAngle: Double = 0, herringbone: Bool = false, keyway: Keyway? = nil) throws {
+        self.keyway = keyway
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -116,6 +137,25 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
             throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
                                   fields: profileShift == 0 ? [.gearPressure, .gearThinning] : [.gearProfileShift, .gearPressure, .gearThinning])
         }
+        if let keyway {
+            guard !isInternal, boreDiameter > 0 else {
+                throw ModelInputError("A keyway needs an external gear with a bore.", fields: .gearBore)
+            }
+            guard keyway.width >= minimum, keyway.width <= boreDiameter - minimum else {
+                throw ModelInputError("Use a keyway width of at least 0.001 mm and at least 0.001 mm narrower than the bore.",
+                                      fields: .gearKeyWidth, .gearBore)
+            }
+            guard keyway.depth >= minimum else {
+                throw ModelInputError("Enter a keyway depth of at least 0.001 mm.", fields: .gearKeyDepth)
+            }
+            guard Self.phaseRange.contains(keyway.angle) else {
+                throw ModelInputError("Enter a keyway angle from −360° to 360°.", fields: .gearKeyAngle)
+            }
+            guard hypot(boreDiameter / 2 + keyway.depth, keyway.width / 2) <= maximumBoreDiameter / 2 else {
+                throw ModelInputError("Leave 0.1 mm between the keyway corners and the tooth roots.",
+                                      fields: .gearKeyDepth, .gearKeyWidth, .gearBore)
+            }
+        }
         if isInternal {
             guard boreDiameter == 0 else {
                 throw ModelInputError("Set the bore to zero for an internally toothed ring.", fields: .gearBore)
@@ -133,14 +173,14 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
                                                            "toothThinning", "phase", "rimThickness", "pressureAngleRadians", "profileShift",
-                                                           "helixAngle", "herringbone"])
+                                                           "helixAngle", "herringbone", "keyway"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
                       toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
                       rimThickness: object.getPresent("rimThickness"),
                       pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle,
                       profileShift: object.getPresent("profileShift") ?? 0, helixAngle: object.getPresent("helixAngle") ?? 0,
-                      herringbone: object.getPresent("herringbone") ?? false)
+                      herringbone: object.getPresent("herringbone") ?? false, keyway: object.getPresent("keyway"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -149,6 +189,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         try object.encode(module, forKey: "module")
         try object.encode(faceWidth, forKey: "faceWidth")
         try object.encode(boreDiameter, forKey: "boreDiameter")
+        try object.encodeIfPresent(keyway, forKey: "keyway")
         if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
         if phase != 0 { try object.encode(phase, forKey: "phase") }
         try object.encodeIfPresent(rimThickness, forKey: "rimThickness")

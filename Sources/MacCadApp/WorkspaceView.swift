@@ -2205,6 +2205,11 @@ struct WorkspaceView: View {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+                if let key = p.keyway {
+                    values.append(.init("Keyway Width", .length(key.width), input: .gearKeyWidth))
+                    values.append(.init("Keyway Depth", .length(key.depth), input: .gearKeyDepth))
+                    values.append(.init("Keyway Angle", .angle(key.angle), input: .gearKeyAngle))
+                }
                 values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
                 values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
             }
@@ -6799,6 +6804,20 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var gearKeywayFields: some View {
+        let unit = document.unit
+        Toggle("Bore Keyway", isOn: Binding(get: { command.gearKeyway }, set: { enabled in
+            document.changeCommand(livePreview: true) { $0.gearKeyway = enabled }
+        })).help("Cut a straight slot through the bore for a parallel key.")
+        if command.gearKeyway {
+            labeledDimension("Keyway Width (\(unit.rawValue))", label: "Keyway width", input: .gearKeyWidth, maxWidth: 130)
+            labeledDimension("Radial Depth (\(unit.rawValue))", label: "Keyway depth", input: .gearKeyDepth, maxWidth: 130)
+            labeledDimension("Keyway Angle (°)", label: "Keyway angle", input: .gearKeyAngle, maxWidth: 130)
+            Text("Depth starts at the bore radius. Angle turns from +X toward +Y independently of the teeth.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var spurGearFields: some View {
         let unit = document.unit
         let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
@@ -6822,6 +6841,7 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                     .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
                 Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+                gearKeywayFields
             }
             toothThinningField
             labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)

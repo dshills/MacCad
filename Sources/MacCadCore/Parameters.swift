@@ -689,6 +689,9 @@ extension Feature.Parameters {
                 (.gearPressure, .angle)
             ]
             if !p.isInternal { fields.append((.gearProfileShift, .number)) }
+            if p.keyway != nil {
+                fields += [(.gearKeyWidth, .length), (.gearKeyDepth, .length), (.gearKeyAngle, .angle)]
+            }
             fields.append((.gearHelix, .angle))
             return fields
         case .socketHeadFastener(let p):
@@ -982,6 +985,10 @@ extension Feature.Parameters {
                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
+            let keyway = p.keyway.map {
+                SpurGearParameters.Keyway(width: value(.gearKeyWidth, $0.width), depth: value(.gearKeyDepth, $0.depth),
+                                          angle: value(.gearKeyAngle, $0.angle))
+            }
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),
                                                      faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter),
                                                      toothThinning: value(.gearThinning, p.toothThinning),
@@ -989,7 +996,7 @@ extension Feature.Parameters {
                                                      rimThickness: p.rimThickness.map { value(.gearRim, $0) },
                                                      pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
                                                      profileShift: value(.gearProfileShift, p.profileShift),
-                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone))
+                                                     helixAngle: value(.gearHelix, p.helixAngle), herringbone: p.herringbone, keyway: keyway))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length),
                                                                         seatAlignment: p.seatAlignment.map(resolvedAlignment)))

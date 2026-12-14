@@ -2154,8 +2154,22 @@ public final class GeometryService: Sendable {
     }
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
-        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.spurGearOutputKey(for: id),
-                            path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
+        let gear = try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth,
+                                       keyPrefix: Feature.spurGearOutputKey(for: id),
+                                       path: .rotate(parameters.spanTwist), herringbone: parameters.herringbone)
+        guard let key = parameters.keyway else { return gear }
+        // Cut after the sweep so even helical and herringbone teeth have a
+        // straight slot. Start inside the bore and clear both end faces.
+        let radial = Point2(cos(key.angle), sin(key.angle))
+        let half = Point2(-radial.y, radial.x) * (key.width / 2)
+        let end = radial * (parameters.boreDiameter / 2 + key.depth)
+        let corners = [-half, end - half, end + half, half]
+        let profile = SketchDraft(entities: corners.indices.map { index in
+            SketchEntity(.line(corners[index], corners[(index + 1) % 4]),
+                         id: .derived(from: "org.maccad.spur-gear/\(id)/keyway/\(index)"))
+        })
+        let tools = try await extrude(profile, frame: SketchFrame(.xy), start: -1, distance: parameters.faceWidth + 2)
+        return try await cut(gear, with: tools.map(\.solid))
     }
 
     func gearRack(_ parameters: GearRackParameters, id: CADID) async throws -> Solid {

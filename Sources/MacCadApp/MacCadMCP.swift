@@ -2041,6 +2041,11 @@ struct MacCadMCP {
                 receipt["rimThicknessMM"] = rim
             } else {
                 receipt["boreDiameterMM"] = gear.boreDiameter
+                if let key = gear.keyway {
+                    receipt["keywayWidthMM"] = key.width
+                    receipt["keywayDepthMM"] = key.depth
+                    receipt["keywayAngleDegrees"] = key.angle * 180 / .pi
+                }
                 receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
                 receipt["profileShift"] = gear.profileShift
                 receipt["profileShiftMM"] = gear.profileShiftDistance

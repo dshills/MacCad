@@ -22,6 +22,7 @@ extension MacCadMCP {
 
     private static let gearFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
+        "keywayWidth": .gearKeyWidth, "keywayDepth": .gearKeyDepth, "keywayAngleDegrees": .gearKeyAngle,
         "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase,
         "pressureAngleDegrees": .gearPressure, "profileShift": .gearProfileShift, "helixAngleDegrees": .gearHelix
     ]
@@ -81,6 +82,12 @@ extension MacCadMCP {
         let phase = SpurGearParameters.phaseRange, rim = SpurGearParameters.rimThicknessRange
         let shift = SpurGearParameters.profileShiftRange, helix = SpurGearParameters.helixAngleRange
         arguments["boreDiameter"] = ["type": "number", "minimum": 0] as Object
+        arguments["keywayWidth"] = ["type": "number", "minimum": 0.001,
+            "description": "Straight through keyway in an external gear bore. Supply both width and depth in mm. Width must be smaller than boreDiameter."] as Object
+        arguments["keywayDepth"] = ["type": "number", "minimum": 0.001,
+            "description": "Radially outward from the bore radius in mm. Leave 0.1 mm from the outer corners to the tooth roots."] as Object
+        arguments["keywayAngleDegrees"] = ["type": "number", "minimum": -360, "maximum": 360,
+            "description": "Keyway centerline from +X toward +Y, independent of phaseDegrees. Defaults to zero."] as Object
         arguments["rimThickness"] = ["type": "number", "minimum": rim.lowerBound, "maximum": rim.upperBound] as Object
         arguments["profileShift"] = ["type": "number", "minimum": shift.lowerBound, "maximum": shift.upperBound,
                                       "description": "External gear only. Unitless coefficient, default zero. Multiply by module for the radial shift in mm."] as Object
@@ -121,6 +128,11 @@ extension MacCadMCP {
     }
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        var keyway: SpurGearParameters.Keyway?
+        if ["keywayWidth", "keywayDepth", "keywayAngleDegrees"].contains(where: { args.values[$0] != nil }) {
+            let angle: Double = try args.optional("keywayAngleDegrees") ?? 0
+            keyway = try .init(width: args.required("keywayWidth"), depth: args.required("keywayDepth"), angle: angle * .pi / 180)
+        }
         let phase: Double = try args.optional("phaseDegrees") ?? 0
         let helix: Double = try args.optional("helixAngleDegrees") ?? 0
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
@@ -128,7 +140,7 @@ extension MacCadMCP {
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
                                           rimThickness: args.optional("rimThickness"), pressureAngleRadians: gearPressureAngle(args),
                                           profileShift: args.optional("profileShift") ?? 0, helixAngle: helix * .pi / 180,
-                                          herringbone: args.optional("herringbone") ?? false)
+                                          herringbone: args.optional("herringbone") ?? false, keyway: keyway)
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 

@@ -10,6 +10,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Rotate a gear keyway | [Alphard](#211-alphard-keyed-gear) | [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) |
 | Run a powered lathe | [Open Drive](#209-monarch-open-drive) | [Export a motor animation](../docs/assembly-motion.md#export-a-movie) |
 | Photograph an assembly | [Spica](#210-spica-bearing-showcase) | [Light an exploded view](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly) |
 | Explore a toolroom lathe | [Monarch](#204-monarch-toolroom-lathe) | [Animate an exploded view](../docs/inspection-and-exchange.md#exploded-views) |
@@ -2645,3 +2646,13 @@ Click **Play Drive** beside **Saved Views**. Pause and drag the slider to follow
 [![Spica bearing and housing separated in Photo Studio](screenshots/210-spica-bearing-showcase.png)](screenshots/210-spica-bearing-showcase.png)
 
 Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.
+
+## Keyed drives
+
+### 211 Alphard Keyed Gear
+
+[Editable gear](211%20Alphard%20Keyed%20Gear.maccad) · [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) · [Build the blank with MCP](../docs/mcp.md#cut-a-bore-keyway)
+
+[![Turned brass herringbone gear with a straight keyway in its central bore](screenshots/211-alphard-keyed-gear.png)](screenshots/211-alphard-keyed-gear.png)
+
+Use the [development build](../docs/development.md#build-and-test) for this example. Recall **Keyway**. In **Model → Parameters…**, change `key_angle` from **55 deg** to **145 deg**, then preview and apply. The slot rotates a quarter turn while the teeth and balancing holes stay put. Increase `key_depth` from **3 mm** to **4 mm** to cut another 108 mm³ from the hub. Recall **Tooth detail** to inspect the change of helix direction.

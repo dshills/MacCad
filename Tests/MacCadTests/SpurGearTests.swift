@@ -6,6 +6,83 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testKeywayCutsStraightThroughEveryToothStyleAndSurvivesSTEP() async throws {
+        let service = geometry, id = CADID()
+        let key = SpurGearParameters.Keyway(width: 4, depth: 2, angle: .pi / 2)
+        // The cutter extends to radius 7. Its overlap with the original Ø10
+        // bore is the integral of sqrt(25 - y²) over the 4 mm slot width.
+        let removedArea = 4 * 7.0 - 2 * sqrt(21.0) - 25 * asin(2.0 / 5)
+        for (helix, paired) in [(0.0, false), (-0.28, false), (0.36, true)] {
+            func definition(_ slot: SpurGearParameters.Keyway?) throws -> SpurGearParameters {
+                try .init(teeth: 18, module: 2, faceWidth: 8, boreDiameter: 10, phase: 0.3,
+                          helixAngle: helix, herringbone: paired, keyway: slot)
+            }
+            let plain = try await service.spurGear(definition(nil), id: id)
+            let original = try await service.properties(of: plain)
+            let keyed = try await service.spurGear(definition(key), id: id)
+            let result = try await service.properties(of: keyed)
+            XCTAssertEqual(result.solidCount, 1)
+            XCTAssertEqual(original.volume - result.volume, 8 * removedArea, accuracy: 0.001)
+            for z in [1.0, 7.0] {
+                let cut = try await service.section(of: keyed, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+                let mesh = try XCTUnwrap(cut).mesh
+                for x in [-2.0, 2.0] {
+                    let corner = SIMD3(x, 7, z)
+                    XCTAssertTrue(mesh.vertices.contains { simd_distance($0.position + mesh.origin, corner) < 1e-5 })
+                }
+            }
+            if paired {
+                let exchange = try await roundTripSTEP(keyed, geometry: service)
+                let copy = try await service.properties(of: exchange)
+                assertSolid(copy, volume: result.volume, volumeAccuracy: 0.001)
+            }
+        }
+    }
+
+    func testKeywayRequiresRealBoreAndCornerStock() throws {
+        func gear(_ width: Double, _ depth: Double, _ angle: Double = 0, bore: Double = 10) throws -> SpurGearParameters {
+            try .init(teeth: 20, module: 1, faceWidth: 6, boreDiameter: bore,
+                      keyway: .init(width: width, depth: depth, angle: angle))
+        }
+        XCTAssertThrowsError(try gear(2, 1, bore: 0))
+        XCTAssertThrowsError(try gear(10, 1))
+        XCTAssertThrowsError(try gear(9.9995, 1))
+        XCTAssertThrowsError(try gear(3, 0))
+        XCTAssertThrowsError(try gear(3, 2, 7))
+        XCTAssertThrowsError(try gear(8, 3)) // Flat clears the roots but its corners do not.
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 48, module: 2, faceWidth: 8, rimThickness: 4,
+                                                   keyway: .init(width: 2, depth: 1)))
+        let valid = try gear(4, 2, -0.6)
+        XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: JSONEncoder().encode(valid)), valid)
+    }
+
+    @MainActor func testKeywayEditorKeepsFormulasAndCanRestorePlainBore() async throws {
+        let history = makeHistory()
+        try await setParameters([.init(name: "slot_width", kind: .length, formula: .init("4 mm", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.beginCommand(.spurGear)
+        await doc.applyCommand {
+            $0.gearBore = "12"
+            $0.gearKeyway = true
+            ModelNumericInput(.gearKeyWidth, for: $0, sketchSpace: .datum)?.setText("slot_width", in: &$0)
+            ModelNumericInput(.gearKeyDepth, for: $0, sketchSpace: .datum)?.setText("2", in: &$0)
+            ModelNumericInput(.gearKeyAngle, for: $0, sketchSpace: .datum)?.setText("45", in: &$0)
+        }
+        let gear = try XCTUnwrap(doc.selectedRecord)
+        let body = try doc.firstBody()
+        XCTAssertEqual(gear.expressions.map(\.field), [.gearKeyWidth])
+        doc.editFeature(gear.id)
+        XCTAssertEqual(doc.command?.gearKeyway, true)
+        let edited = try XCTUnwrap(doc.command)
+        XCTAssertEqual(ModelNumericInput(.gearKeyWidth, for: edited, sketchSpace: .datum)?.text(in: edited), "slot_width")
+        await doc.applyCommand { $0.gearKeyway = false }
+        let plain = try doc.firstBody()
+        XCTAssertEqual(body.id, plain.id)
+        XCTAssertGreaterThan(plain.scene.properties.volume, body.scene.properties.volume)
+        XCTAssertEqual(try XCTUnwrap(doc.selectedRecord).expressions.map(\.field), [])
+    }
+
     func testClearanceFindsOpposedHerringboneTipsBetweenTheEndsAndTheCenter() async throws {
         let service = geometry, radial = SIMD3<Double>(0.6, 0.8, 0)
         // Both gears fit in radius 10. Each tip turns 10° then returns.

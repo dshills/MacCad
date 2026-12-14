@@ -47,6 +47,7 @@ private extension ModelInputError.Field {
              .columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
+             .gearKeyWidth, .gearKeyDepth, .gearKeyAngle,
              .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilStripThickness, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
@@ -1439,6 +1440,7 @@ struct ModelCommand: Equatable {
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var internalGear = false
+    var gearKeyway = false
     private(set) var herringbone = false
     private var suggestedHelix: String?
     private struct RingSeed: Equatable {
@@ -1585,6 +1587,10 @@ struct ModelCommand: Equatable {
 
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
+        gearKeyway = parameters?.keyway != nil
+        fields.setLoaded(parameters?.keyway?.width ?? 3, for: .gearKeyWidth, unit: unit)
+        fields.setLoaded(parameters?.keyway?.depth ?? 1.5, for: .gearKeyDepth, unit: unit)
+        fields.setLoaded(parameters?.keyway?.angle ?? 0, for: .gearKeyAngle, ofAngle: true, unit: unit)
         herringbone = parameters?.herringbone ?? false
         suggestedHelix = nil
         ringSeed = nil
@@ -1642,7 +1648,13 @@ struct ModelCommand: Equatable {
     }
 
     func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
-        try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
+        var keyway: SpurGearParameters.Keyway?
+        if includeBore && !internalGear && gearKeyway {
+            keyway = try .init(width: dimensionValue(.gearKeyWidth, unit: unit),
+                               depth: dimensionValue(.gearKeyDepth, unit: unit),
+                               angle: dimensionValue(.gearKeyAngle, unit: unit))
+        }
+        return try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
                                module: dimensionValue(.gearModule, unit: unit),
                                faceWidth: dimensionValue(.amount, unit: unit),
                                boreDiameter: includeBore && !internalGear ? dimensionValue(.gearBore, unit: unit) : 0,
@@ -1652,7 +1664,7 @@ struct ModelCommand: Equatable {
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
-                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone)
+                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone, keyway: keyway)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3232,7 +3244,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .gridAngle, .sweep, .gearPhase, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .gridAngle, .sweep, .gearPhase, .gearKeyAngle, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -3447,6 +3459,10 @@ struct ModelNumericInput {
             guard command.kind == .spurGear, !command.internalGear else { return nil }
             let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
             self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearKeyWidth, .gearKeyDepth, .gearKeyAngle:
+            guard command.kind == .spurGear, !command.internalGear, command.gearKeyway else { return nil }
+            if field == .gearKeyAngle { self.init(field, .angle, SpurGearParameters.phaseRange) }
+            else { self.init(field, .length, 0.001...diameter.upperBound) }
         case .gearRim:
             guard command.kind == .spurGear, command.internalGear else { return nil }
             self.init(field, .length, SpurGearParameters.rimThicknessRange)

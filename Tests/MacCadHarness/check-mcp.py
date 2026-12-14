@@ -4266,6 +4266,14 @@ def check_spur_gear(client, scratch):
         return wait_for_plan(client, doc, call(tool, revision=revision, **args), status)
 
     solid = dict(teeth=24, module=2, faceWidth=8)
+    keyed = dict(solid, boreDiameter=12, keywayWidth=4, keywayDepth=2, keywayAngleDegrees=30)
+    preview("spur_gear", "failed", **dict(keyed, keywayWidth=12))
+    preview("spur_gear", "failed", **dict(solid, boreDiameter=12, keywayWidth=4))
+    slot = preview("spur_gear", **keyed, formulas={"keywayWidth": "2 mm + 3 mm", "keywayAngleDegrees": "-45 deg"})
+    result = slot["results"][0]
+    assert result["keywayWidthMM"] == 5 and result["keywayDepthMM"] == 2
+    assert math.isclose(result["keywayAngleDegrees"], -45)
+    call("cancel_plan", planId=slot["planId"])
     for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"}),
                     dict(toothThinning=0.51), dict(formulas={"phaseDegrees": "-361 deg"})):
         preview("spur_gear", "failed", **dict(solid, **invalid))
