@@ -1270,6 +1270,7 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let floorThickness: Double?
     /// A two-sided wall measures thickness inward and outwardThickness outward.
     public let outwardThickness: Double?
+    public let mounts: Mounts?
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
@@ -1288,7 +1289,11 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let method: Method?
 
     public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil,
-                outwardThickness: Double? = nil) throws {
+                outwardThickness: Double? = nil, mounts: Mounts? = nil) throws {
+        guard method == nil || mounts == nil else {
+            throw ModelInputError("Mounting bosses require an Enclosure shell. Remove the mounts before changing methods.", fields: .support)
+        }
+        self.mounts = mounts
         guard method == nil || floorThickness == nil else {
             throw ModelInputError("General Offset uses one thickness on all faces.", fields: .floorThickness)
         }
@@ -1304,14 +1309,73 @@ public struct ShellParameters: Codable, Equatable, Sendable {
             try requireInRange(floorThickness, Self.thicknessRange, "Enter a floor thickness from 0.001 to 100,000 mm.", fields: .floorThickness)
         }
         self.floorThickness = floorThickness
+        try mounts?.validate(floor: floorThickness ?? thickness)
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method", "outwardThickness"])
+        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method", "outwardThickness", "mounts"])
         try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
-                      method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"))
+                      method: object.getPresent("method"), outwardThickness: object.getPresent("outwardThickness"),
+                      mounts: object.getPresent("mounts"))
     }
 }
+
+extension ShellParameters {
+    /// A centered array on the inner floor. All dimensions are in millimeters.
+    public struct Mounts: Codable, Equatable, Sendable {
+        public var columns, rows: Int
+        public var pitchX, pitchY, diameter, height, ribLength, pilotDiameter, pilotDepth: Double
+
+        public init(columns: Int = 2, rows: Int = 2, pitchX: Double = 40, pitchY: Double = 24,
+                    diameter: Double = 8, height: Double = 8, ribLength: Double = 3,
+                    pilotDiameter: Double = 3, pilotDepth: Double = 6) {
+            self.columns = columns
+            self.rows = rows
+            self.pitchX = pitchX
+            self.pitchY = pitchY
+            self.diameter = diameter
+            self.height = height
+            self.ribLength = ribLength
+            self.pilotDiameter = pilotDiameter
+            self.pilotDepth = pilotDepth
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.wireContainer(requiring: ["columns", "rows", "pitchX", "pitchY", "diameter",
+                                                           "height", "ribLength", "pilotDiameter", "pilotDepth"])
+            try self.init(columns: c.get("columns"), rows: c.get("rows"), pitchX: c.get("pitchX"), pitchY: c.get("pitchY"),
+                          diameter: c.get("diameter"), height: c.get("height"), ribLength: c.get("ribLength"),
+                          pilotDiameter: c.get("pilotDiameter"), pilotDepth: c.get("pilotDepth"))
+        }
+
+        public func ribThickness(wall: Double) -> Double { min(wall * 0.6, diameter / 3) }
+
+        func validate(floor: Double) throws {
+            guard (1...16).contains(columns), (1...16).contains(rows), columns * rows <= 16 else {
+                throw ModelInputError("Use one to sixteen mounting bosses in total.", fields: .columns, .rows)
+            }
+            guard (0.1...100_000).contains(diameter), (0.1...100_000).contains(height),
+                  ribLength == 0 || (0.1...100_000).contains(ribLength) else {
+                throw ModelInputError("Boss diameter and height must be at least 0.1 mm. Use zero rib length to omit ribs.", fields: .amount)
+            }
+            let span = diameter + 2 * ribLength
+            for (count, pitch, axis) in [(columns, pitchX, "X"), (rows, pitchY, "Y")] {
+                guard (0...100_000).contains(pitch), count == 1 || pitch >= span + 0.01 else {
+                    throw ModelInputError("Increase \(axis) pitch to clear the bosses and ribs by at least 0.01 mm.",
+                                          fields: axis == "X" ? .columnSpacing : .rowSpacing)
+                }
+            }
+            guard pilotDiameter != 0 || pilotDepth != 0 else { return }
+            guard (0.01...(diameter - 0.02)).contains(pilotDiameter), pilotDepth >= 0.01 else {
+                throw ModelInputError("Keep the pilot inside the boss with at least 0.01 mm of material on each side. Set diameter and depth to zero for a solid boss.", fields: .diameter)
+            }
+            guard pilotDepth <= height + floor - 0.01 else {
+                throw ModelInputError("Pilot breaks through the floor or leaves less than 0.01 mm. Reduce pilot depth or increase boss height or floor thickness.", fields: .blindDepth)
+            }
+        }
+    }
+}
+
 
 public struct DraftParameters: Codable, Equatable, Sendable {
     public static let angleMagnitude = 1e-6...(Double.pi / 6)

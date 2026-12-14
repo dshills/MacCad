@@ -2166,6 +2166,24 @@ Try [keeping the outside taper on Indus](../Examples/README.md#keep-the-outside-
 
 A direct call starts a preview. Poll `maccad_plan_status` until ready and check the method, openings and thickness in `results[0]`. Use `maccad_apply_plan` to keep the edit or `maccad_cancel_plan` to discard it.
 
+### Automate mounting bosses
+
+To reproduce the [Errai layout](solid-modeling.md#add-mounting-bosses), include this `mounts` object with `maccad_shell` on a 112 × 76 × 22 mm rounded blank. Set `thickness` to 2 and choose the end cap as `opening`. All lengths are in millimeters.
+
+```json
+{"mounts":{"columns":3,"rows":2,"pitchX":40,"pitchY":48,"diameter":10,"height":14,"ribLength":4,"pilotDiameter":3.2,"pilotDepth":12}}
+```
+
+On a copy of [Errai](../Examples/README.md#222-errai-control-housing), find the Shell ID with `maccad_get_model`. Pass the current document and revision with these arguments to `maccad_edit_shell`.
+
+```json
+{"featureID":"<Shell ID>","thickness":3,"pitchX":36}
+```
+
+Poll `maccad_plan_status`. When ready, check `results[0]` for six bosses, `ribThicknessMM` of 1.8 and `pilotFloorRemainingMM` of 5. Apply with `maccad_apply_plan` or discard with `maccad_cancel_plan`.
+
+Omit `mounts` to preserve the layout. On edit, top-level `pitchX` and `pitchY` accept numbers or length expressions for repeated axes. On creation use `formulas.pitchX` or `formulas.pitchY` for bindings. A complete replacement layout clears previous pitch expressions. Use `removeMounts: true` to clear the array. Only Enclosure supports mounting bosses.
+
 ### Shell through several openings
 
 For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar, cylindrical or conical face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.

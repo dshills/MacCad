@@ -1616,11 +1616,16 @@ public struct PartEvaluator: Sendable {
             let stock = parameters.method == nil ? result.shellStock(for: target.version) : nil
             let caps = stock.map { result.shellOpenings(for: target.version, stock: $0) }
             let frame = caps?.start != nil || caps?.end != nil ? stock?.frame : nil
-            let solid = try await resolvingReference(from: target.version.featureId, role: .support) {
+            var solid = try await resolvingReference(from: target.version.featureId, role: .support) {
                 try await geometry.shell(target.scene.solid, opening: input.openings.first, frame: frame,
                                          additionalOpenings: Array(input.openings.dropFirst()),
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
                                          method: parameters.method, outwardThickness: parameters.outwardThickness, id: feature.id)
+            }
+            if let mounts = parameters.mounts, let opening = input.openings.first {
+                solid = try await mounts.build(on: solid, stock: target, opening: opening,
+                                               depth: frame == nil ? nil : stock?.depth, wall: parameters.thickness,
+                                               floor: parameters.effectiveFloorThickness, id: feature.id, geometry: geometry)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
         case .draft(let parameters):
@@ -2703,5 +2708,86 @@ extension Feature {
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport
         }
+    }
+}
+
+private extension ShellParameters.Mounts {
+    func build(on shell: Solid, stock: EvaluatedBody, opening: String, depth: Double?, wall: Double,
+               floor: Double, id: CADID, geometry: GeometryService) async throws -> Solid {
+        let solid = stock.scene.solid
+        let mesh = stock.scene.mesh
+        let key = mesh.preferredFaceReference(opening)
+        let plane = try await geometry.planarFaceCentroid(of: key, on: solid)
+        let blankDepth: Double
+        if let depth {
+            blankDepth = depth
+        } else {
+            let choices = try await geometry.shellFaceOpenings(of: solid)
+            guard let choice = choices.first(where: { mesh.faceReferences[$0.ordinal] == key }) else {
+                throw ModelInputError("Choose a supported enclosure opening to locate the mounting floor.", fields: .support)
+            }
+            blankDepth = choice.depth
+        }
+        let cavity = blankDepth - floor
+        guard height <= cavity else {
+            throw ModelInputError("Boss height exceeds the available depth above the floor. Reduce the height or floor thickness.", fields: .amount)
+        }
+        let axes = try SketchFrame.planar(origin: plane.centroid, normal: plane.normal, preserving: nil)
+        let center = plane.centroid - axes.normal * cavity
+        let x = axes.xDirection, y = axes.yDirection
+        let seed = center - x * (Double(columns - 1) * pitchX / 2) - y * (Double(rows - 1) * pitchY / 2)
+        let frame = SketchFrame(origin: seed, xDirection: x, yDirection: y)
+        let count = columns * rows
+        var pattern: CutPattern?
+        if count > 1 {
+            pattern = .rectangular(try .init(columns: columns, rows: rows,
+                                            columnSpacing: columns > 1 ? pitchX : 0, rowSpacing: rows > 1 ? pitchY : 0))
+        }
+
+        func extrude(_ curves: [Curve], _ label: String, _ basis: SketchFrame, _ distance: Double) async throws -> Solid {
+            let draft = SketchDraft(entities: curves.enumerated().map { i, curve in
+                SketchEntity(curve, id: .derived(from: "mounts/\(id)/\(label)/\(i)"))
+            })
+            let bodies = try await geometry.extrude(draft, frame: basis, distance: distance)
+            guard bodies.count == 1, let body = bodies.first else {
+                throw ModelInputError("Could not form a continuous mounting boss.", fields: .profile)
+            }
+            return body.solid
+        }
+
+        let r = diameter / 2
+        var boss = try await extrude([.circle(center: .zero, radius: r)], "post", frame, height)
+        if ribLength > 0 {
+            let thickness = ribThickness(wall: wall)
+            let a = Point2(0.7 * r, 0), b = Point2(r + ribLength, 0), c = Point2(a.x, height * 0.8)
+            var ribs: [Solid] = []
+            for (i, direction) in [x, y, -x, -y].enumerated() {
+                try Task.checkCancellation()
+                let offset = simd_cross(axes.normal, direction) * (thickness / 2)
+                let basis = SketchFrame(origin: seed + offset, xDirection: direction, yDirection: axes.normal)
+                ribs.append(try await extrude([.line(a, b), .line(b, c), .line(c, a)], "rib/\(i)", basis, thickness))
+            }
+            boss = try await geometry.joinProfile(stocks: [boss], tools: ribs).solid
+        }
+
+        // A connected fuse alone can accept a post straddling a wall. Check
+        // containment in the blank, then account for the entire added volume.
+        let volume = try await geometry.properties(of: boss).volume * Double(count)
+        let tolerance = max(1e-6, volume * 1e-8)
+        let inside = try await geometry.profileCutOverlapVolume(of: solid, with: [boss], pattern: pattern, frame: frame)
+        guard abs(inside - volume) <= tolerance else {
+            throw ModelInputError("Mounting bosses extend outside the blank. Reduce pitch, diameter or rib length.", fields: .profile)
+        }
+        let joined = try await geometry.joinProfile(stocks: [shell], tools: [boss], pattern: pattern, frame: frame)
+        guard abs(joined.addedVolume - volume) <= tolerance else {
+            throw ModelInputError("A mounting boss or rib intersects the enclosure wall. Reduce pitch, diameter or rib length.", fields: .profile)
+        }
+        guard pilotDiameter > 0 else { return joined.solid }
+        let start = frame.offsetAlongNormal(by: height - pilotDepth)
+        let drill = try await extrude([.circle(center: .zero, radius: pilotDiameter / 2)], "pilot", start, pilotDepth)
+        if let pattern {
+            return try await geometry.cut(joined.solid, with: [drill], pattern: pattern, frame: frame)
+        }
+        return try await geometry.cut(joined.solid, with: [drill])
     }
 }

@@ -720,7 +720,13 @@ extension Feature.Parameters {
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
             if p.outwardThickness != nil { return [(.amount, .length), (.outwardThickness, .length)] }
-            return p.floorThickness == nil ? [(.amount, .length)] : [(.amount, .length), (.floorThickness, .length)]
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .length)]
+            if p.floorThickness != nil { fields.append((.floorThickness, .length)) }
+            if let mounts = p.mounts {
+                if mounts.columns > 1 { fields.append((.columnSpacing, .length)) }
+                if mounts.rows > 1 { fields.append((.rowSpacing, .length)) }
+            }
+            return fields
         case .fittedPart: return [(.fitClearance, .length), (.amount, .length)]
         case .transform(let p), .bodyInstance(let p):
             if case .transform = self, p.faceAlignment != nil { return [(.alignmentGap, .length), (.alignmentTwist, .angle)] }
@@ -915,9 +921,14 @@ extension Feature.Parameters {
         case .bodyMirror(let p): return .bodyMirror(try BodyMirrorParameters(offset: value(.amount, p.offset), result: p.result))
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):
+            var mounts = p.mounts
+            if let source = p.mounts {
+                mounts?.pitchX = value(.columnSpacing, source.pitchX)
+                mounts?.pitchY = value(.rowSpacing, source.pitchY)
+            }
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
                                               floorThickness: p.floorThickness.map { value(.floorThickness, $0) }, method: p.method,
-                                              outwardThickness: p.outwardThickness.map { value(.outwardThickness, $0) }))
+                                              outwardThickness: p.outwardThickness.map { value(.outwardThickness, $0) }, mounts: mounts))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),

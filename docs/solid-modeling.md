@@ -969,6 +969,20 @@ Choose a method based on which dimensions need to stay fixed.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
+### Add mounting bosses
+
+Open a copy of [Errai Control Housing](../Examples/README.md#222-errai-control-housing) and recall **Mounting deck**. Six posts support a board above the engraved floor. Each post has four tapered ribs and a blind pilot hole.
+
+1. Edit **Shell**. To start from a blank, choose **Model → Shell → Enclosure**, select the opening and enable **Mounting Bosses**.
+2. Set **Columns** and **Rows** for up to 16 posts. X and Y pitch measure center to center in the opening plane. The grid stays centered under the opening. On Errai change **X pitch** from 40 to 36 mm. The two outer columns move 4 mm toward the center column.
+3. Change **Wall Thickness** from 2 to 3 mm with **Independent Floor Thickness** off. The floor and post tops rise 1 mm. Each rib thickens from 1.2 to 1.8 mm. Choose **Preview** and **Look at Opening**, then **Apply**.
+4. Edit the shell again. Try a **Pilot depth** of 17 mm. With 14 mm posts and the 3 mm floor, the pilot would reach the outside. Preview rejects the change. Cancel to retain the 12 mm pilots.
+5. Select **Lettering** and choose [**Edit Engraving…**](#engrave-a-planar-face). Change **MC-222** to **MC-223**. The new part number fits between the posts on the raised floor.
+
+Boss height starts at the inner floor. Pilot depth starts at the top of each boss. Leave at least 0.01 mm underneath and around the pilot. Set both pilot values to zero for solid posts. Rib length measures the reach beyond the post. Set it to zero for plain cylinders. Rib thickness follows 60% of the wall thickness up to one third of the boss diameter. Disable **Mounting Bosses** before switching methods.
+
+[Automate this edit with MCP](mcp.md#automate-mounting-bosses)
+
 ### Give a polygonal enclosure a separate floor
 
 Choose **Enclosure** on a straight prism with 3 to 16 sides. The outline can have unequal edges. Each corner must turn outward and each inset edge must still be at least 0.001 mm long. Pick either end of the extrusion. On imported STEP stock, choose the planar end face. Use **Wall Thickness** to offset every side inward, then set a separate **Floor Thickness** to control the depth from the opening.

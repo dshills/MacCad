@@ -1430,6 +1430,18 @@ struct ModelCommand: Equatable {
         if outwardShell && roundedShell { return .roundedOutward }
         return outwardShell ? .outward : .offset
     }
+    var mountsEnabled = false
+    private(set) var mountsConfigured = false
+    var mounts = ShellParameters.Mounts()
+
+    mutating func loadMounts(_ value: ShellParameters.Mounts, unit: LengthUnit) {
+        mounts = value
+        mountsEnabled = true
+        mountsConfigured = true
+        fields.setLoaded(value.pitchX, for: .columnSpacing, unit: unit)
+        fields.setLoaded(value.pitchY, for: .rowSpacing, unit: unit)
+    }
+
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, sealedShell = false
     private var inactivePatternOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
@@ -2612,6 +2624,9 @@ struct ModelCommand: Equatable {
             return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult))
                 : .bodySplit(try .init(offset: offset, result: splitResult))
         case .shell:
+            guard !mountsEnabled || !offsetShell else {
+                throw ModelInputError("Turn off mounting bosses before switching shell methods.", fields: .support)
+            }
             if shellMethod?.isSealed == true {
                 return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), method: shellMethod))
             }
@@ -2628,8 +2643,13 @@ struct ModelCommand: Equatable {
             }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
             let outward = shellMethod == .thickenTwoSided ? try dimensionValue(.outwardThickness, unit: unit) : nil
+            var layout = mounts
+            if mountsEnabled {
+                if layout.columns > 1 { layout.pitchX = try dimensionValue(.columnSpacing, unit: unit) }
+                if layout.rows > 1 { layout.pitchY = try dimensionValue(.rowSpacing, unit: unit) }
+            }
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: shellMethod, outwardThickness: outward))
+                                    method: shellMethod, outwardThickness: outward, mounts: mountsEnabled ? layout : nil))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }

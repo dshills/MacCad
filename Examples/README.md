@@ -4,7 +4,7 @@
 
 [Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. Use the matching app and examples from this checkout.
+**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Use the matching app and examples from this checkout.
 
 **New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
 | Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
+| Fit a board above an engraved floor | [Errai Control Housing](#222-errai-control-housing) | [Adjust mounting bosses](../docs/solid-modeling.md#add-mounting-bosses) |
 | Develop a four-sided sheet-metal blank | [Grus Instrument Tray](#221-grus-instrument-tray) | [Change thickness and check the bend lines](../docs/solid-modeling.md#fold-an-instrument-tray) |
 | Stop a moving part before contact | [Saros Contact Stop](#220-saros-contact-stop) | [Swing the handle toward the trip pin](../docs/assembly-motion.md#stop-at-contact) |
 | Change a gear without losing tooth alignment | [Alhena](#216-alhena-gear-cluster) | [Try Smart Joints](../docs/assembly-motion.md#smart-joints) |
@@ -2791,3 +2792,13 @@ Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**
 | [![Cobalt tray with four bent walls and three rings of vents](screenshots/221-grus.png)](screenshots/221-grus.png) | [![Developed blank showing all 57 openings and the corner reliefs](screenshots/221-grus-flat.png)](screenshots/221-grus-flat.png) |
 
 Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat** and change **Thickness** from **1.6 mm** to **2 mm**. In **Blank Layout…**, check that the blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Select the first front hole. Its center stays 9 mm above the lower edge. Export the DXF with bend lines and check for four lines on BEND_UP and 57 circles on CUT.
+
+### 222 Errai Control Housing
+
+[Editable control housing](222%20Errai%20Control%20Housing.maccad) · [Add mounting bosses](../docs/solid-modeling.md#add-mounting-bosses) · [MCP](../docs/mcp.md#automate-mounting-bosses)
+
+| 2 mm wall · 40 mm pitch | 3 mm wall · 36 mm pitch |
+| --- | --- |
+| [![Errai control housing with six ribbed posts and the MC-222 engraving on the floor](screenshots/222-errai.png)](screenshots/222-errai.png) | [![Thicker walls and ribs with the outer columns closer to the center](screenshots/222-errai-adjusted.png)](screenshots/222-errai-adjusted.png) |
+
+On a copy, recall **Mounting deck** and edit **Shell**. Change **Wall Thickness** from **2 to 3 mm** and **X pitch** from **40 to 36 mm**. Preview the fit. The outer columns move 4 mm inward, the linked floor rises 1 mm and the pilot readout shows **5 mm** remaining. Apply and check that **MC-222** is still engraved between the two rows.

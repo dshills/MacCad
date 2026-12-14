@@ -2397,9 +2397,17 @@ struct WorkspaceView: View {
                 }
                 return values
             }
-            return [.init("Opening", .text(opening)),
-                    .init(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
-                + (p.floorThickness.map { [.init("Floor Thickness", .length($0), input: .floorThickness)] } ?? [])
+            var values: [FeatureValue] = [.init("Opening", .text(opening)),
+                .init(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
+            if let floor = p.floorThickness { values.append(.init("Floor Thickness", .length(floor), input: .floorThickness)) }
+            if let m = p.mounts {
+                values.append(.init("Mounting bosses", .count(m.columns * m.rows)))
+                if m.columns > 1 { values.append(.init("X pitch", .length(m.pitchX), input: .columnSpacing)) }
+                if m.rows > 1 { values.append(.init("Y pitch", .length(m.pitchY), input: .rowSpacing)) }
+                values.append(.init("Boss height", .length(m.height)))
+                if m.pilotDepth > 0 { values.append(.init("Pilot depth", .length(m.pilotDepth))) }
+            }
+            return values
         case .draft(let p):
             return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
                     .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
@@ -6686,7 +6694,7 @@ private struct ModelingInspectorView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Method", selection: Binding(get: { command.shellMode }, set: { document.setShellMode($0) })) {
                 ForEach(ModelCommand.ShellMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
+            }.disabled(command.mountsEnabled)
             if command.offsetShell {
                 if command.thickenFace {
                     Picker("Direction", selection: Binding(get: { command.shellDirection }, set: { direction in
@@ -6741,7 +6749,55 @@ private struct ModelingInspectorView: View {
                 if command.hasIndependentShellFloor {
                     labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
                 } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
+                mountingFields
             }
+        }
+    }
+
+    @ViewBuilder private var mountingFields: some View {
+        let unit = document.unit
+        Divider()
+        Toggle("Mounting Bosses", isOn: Binding(get: { command.mountsEnabled }, set: { enabled in
+            document.changeCommand {
+                if enabled && !$0.mountsConfigured { $0.loadMounts(.init(), unit: unit) }
+                $0.mountsEnabled = enabled
+            }
+        }))
+        if command.mountsEnabled {
+            let m = command.mounts
+            Text("Centered on the floor · \(unit.rawValue)").font(.caption).foregroundStyle(.secondary)
+            Stepper("Columns \(m.columns)", value: field(\.mounts.columns), in: 1...(16 / m.rows))
+            if m.columns > 1 { labeledDimension("X pitch", label: "Boss X pitch", input: .columnSpacing) }
+            Stepper("Rows \(m.rows)", value: field(\.mounts.rows), in: 1...(16 / m.columns))
+            if m.rows > 1 { labeledDimension("Y pitch", label: "Boss Y pitch", input: .rowSpacing) }
+            mountDimension("Boss diameter", \.mounts.diameter)
+            mountDimension("Boss height", \.mounts.height)
+            mountDimension("Rib length", \.mounts.ribLength)
+            mountDimension("Pilot diameter", \.mounts.pilotDiameter)
+            mountDimension("Pilot depth", \.mounts.pilotDepth)
+            if m.pilotDepth > 0, let floor = try? command.dimensionValue(command.hasIndependentShellFloor ? .floorThickness : .amount, unit: unit) {
+                let remaining = m.height + floor - m.pilotDepth
+                if remaining < 0.01 {
+                    Label("Pilot too deep for this floor", systemImage: "exclamationmark.triangle").foregroundStyle(style.invalid)
+                } else {
+                    Label("\(unit.formatEditableLength(remaining)) below pilot", systemImage: "arrow.down.to.line")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            Text("Depth starts at the boss top. Use zero rib length to omit ribs or zero both pilot values for solid bosses.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func mountDimension(_ name: String, _ path: WritableKeyPath<ModelCommand, Double>) -> some View {
+        let mm = document.unit.multiplier
+        let value = Binding<Double>(get: { command[keyPath: path] / mm },
+                                    set: { new in document.changeCommand { $0[keyPath: path] = new * mm } })
+        return HStack {
+            Text(name)
+            Spacer()
+            TextField(name, value: value, format: .number.precision(.fractionLength(0...6)))
+                .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 100)
         }
     }
 

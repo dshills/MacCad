@@ -451,3 +451,36 @@ extension SurfaceShellTests {
         assertSolid(try doc.firstBody().scene.properties, volume: 4 * .pi * (1000 - 512) / 3)
     }
 }
+
+extension SurfaceShellTests {
+    @MainActor func testReverseOpeningBossArrayAddsPostsAndCutsBlindPilots() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 12)
+        let key = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
+        let mounts = ShellParameters.Mounts(pitchX: 32, pitchY: 20, ribLength: 0, pilotDepth: 9)
+        let (body, feature) = try await addBody(.shell(try .init(thickness: 2, mounts: mounts)),
+                                               inputs: [.target(stock.version), .face(stock.version, key)], to: history)
+        let properties = try await geometry.properties(of: body.scene.solid)
+        let posts = 4 * Double.pi * (16 * 8 - 2.25 * 9)
+        XCTAssertEqual(properties.volume, 60 * 40 * 12 - 56 * 36 * 10 + posts, accuracy: 0.001)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(feature.id)
+        let draft = try XCTUnwrap(doc.command)
+        XCTAssertTrue(draft.mountsEnabled)
+        XCTAssertEqual(draft.mounts, mounts)
+        await doc.applyCommand {
+            $0.columnSpacing = "30"
+            $0.mounts.ribLength = 2
+        }
+        XCTAssertGreaterThan(try doc.firstBody().scene.properties.volume, properties.volume)
+        doc.editFeature(feature.id)
+        let revised = try XCTUnwrap(doc.command)
+        XCTAssertEqual(revised.mounts.pitchX, 30)
+        XCTAssertEqual(revised.mounts.ribLength, 2)
+        await doc.applyCommand { $0.mountsEnabled = false }
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, 60 * 40 * 12 - 56 * 36 * 10, accuracy: 0.001)
+        XCTAssertThrowsError(try ShellParameters(thickness: 1, mounts: mounts))
+        XCTAssertThrowsError(try ShellParameters(thickness: 2, mounts: .init(pitchX: 13)))
+        XCTAssertThrowsError(try ShellParameters(thickness: 2, method: .thickenSymmetric, mounts: mounts))
+    }
+}

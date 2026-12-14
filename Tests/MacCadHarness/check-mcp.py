@@ -3783,6 +3783,21 @@ def check_edit_shell(client, scratch):
     assert floor["method"] == "enclosure" and floor["floorThickness"] == 5 and floor["openings"] == [start]
     linked = apply(7200 - 26 * 16 * 10, linkFloor=True)
     assert "floorThickness" not in linked
+    mounts = dict(columns=2, rows=1, pitchX=14, pitchY=0, diameter=6, height=7, ribLength=0,
+                  pilotDiameter=2, pilotDepth=8)
+    shell_volume = 7200 - 26 * 16 * 10
+    added = 2 * math.pi * (9 * 7 - 8)
+    mounted = apply(shell_volume + added, mounts=mounts, pitchX="skin * 7")
+    assert mounted["mounts"] == mounts and mounted["bossCount"] == 2 and mounted["pilotFloorRemainingMM"] == 1
+    preview("failed", pitchX=21)  # posts would intersect the sidewalls
+    preview("failed", thickness=1)  # the pilot would go through the linked floor
+    preview("failed", method="thickenSymmetric")
+    ribbed = preview(mounts=dict(mounts, ribLength=1), pitchX=12)
+    assert ribbed["bodies"][0]["volumeMM3"] > shell_volume + added
+    assert math.isclose(ribbed["results"][0]["ribThicknessMM"], 1.2)
+    call("cancel_plan", planId=ribbed["planId"])
+    removed = apply(shell_volume, removeMounts=True)
+    assert "mounts" not in removed and "bossCount" not in removed
     preview("failed", method="thickenSymmetric", openings=[start, end])
     centered = apply(30 * 20 * 3, method="thickenSymmetric", thickness="skin + 1 mm")
     assert centered["method"] == "thickenSymmetric" and centered["thickness"] == 3 and centered["openings"] == [start]

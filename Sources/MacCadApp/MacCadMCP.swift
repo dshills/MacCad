@@ -44,6 +44,13 @@ struct MacCadMCP {
     static let fitDiameter = modelingObject(["diameterMM": number, "lowerMM": number, "upperMM": number], requiring: ["diameterMM"])
     static let thinWallPlacements = choice(ThinWallPlacement.allCases.map(\.rawValue))
     static let thinWallDescription = "Use thinWallThickness in mm on a whole path or circle. thinWallPlacement defaults to centered. Use inside or outside for closed paths, left or right for open paths. For left or right, optional thinWallAnchor is a path curve ID whose authored direction defines the side."
+    private static var shellMounts: Object {
+        let fields = ["columns": integer, "rows": integer, "pitchX": number, "pitchY": number,
+                      "diameter": number, "height": number, "ribLength": number,
+                      "pilotDiameter": number, "pilotDepth": number]
+        return modelingObject(fields, requiring: fields.keys.sorted())
+    }
+
     private static let shellMethods = choice(["enclosure"] + ShellParameters.Method.allCases.map(\.rawValue))
     static let cameraAngles = modelingObject([
         "azimuth": range(-180...180), "elevation": range(-90...90)
@@ -207,15 +214,17 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
-        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
+        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Omit mounts to preserve a centered boss array, replace the full mounts object, or use removeMounts. Change pitchX or pitchY separately with a number or formula. Replacing mounts clears pitch bindings. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
               "outwardThickness": modelDimension, "linkFloor": boolean, "method": shellMethods,
+              "mounts": shellMounts, "removeMounts": boolean, "pitchX": modelDimension, "pitchY": modelDimension,
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
+        tool("shell", "Hollow a solid or thicken one face into a replacement solid. Enclosure accepts mounts for 1–16 centered bosses. Supply columns, rows, pitchX, pitchY, diameter, height, ribLength, pilotDiameter and pilotDepth in mm. Set ribLength to zero for no ribs or both pilot values to zero for solid bosses. Pilot depth starts at the boss top and must leave at least 0.01 mm above the exterior floor. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
-              "outwardThickness": number,
-              "formulas": modelingObject(["thickness": string, "floorThickness": string, "outwardThickness": string], requiring: []),
+              "outwardThickness": number, "mounts": shellMounts,
+              "formulas": modelingObject(["thickness": string, "floorThickness": string, "outwardThickness": string,
+                                          "pitchX": string, "pitchY": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
               "method": shellMethods, "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
@@ -1250,8 +1259,23 @@ struct MacCadMCP {
             feature.expressions.removeAll { $0.field == .outwardThickness }
             outward = nil
         }
+        let remove = try args.optional("removeMounts") ?? false
+        let replacement: ShellParameters.Mounts? = try args.optional("mounts")
+        guard !remove || replacement == nil else { throw MCPFailure("Choose mounts or removeMounts.") }
+        var mounts = remove ? nil : replacement ?? previous.mounts
+        if remove || replacement != nil {
+            feature.expressions.removeAll { $0.field == .columnSpacing || $0.field == .rowSpacing }
+        }
+        if let raw = args.values["pitchX"] {
+            guard let count = mounts?.columns, count > 1 else { throw MCPFailure("X pitch needs at least two boss columns.") }
+            mounts?.pitchX = try length(raw, field: .columnSpacing)
+        }
+        if let raw = args.values["pitchY"] {
+            guard let count = mounts?.rows, count > 1 else { throw MCPFailure("Y pitch needs at least two boss rows.") }
+            mounts?.pitchY = try length(raw, field: .rowSpacing)
+        }
         feature.parameters = .shell(try ShellParameters(thickness: wall, floorThickness: floor, method: direction,
-                                                        outwardThickness: outward))
+                                                        outwardThickness: outward, mounts: mounts))
         if direction?.isSealed == true {
             guard args.values["openings"] == nil else { throw MCPFailure("A sealed shell has no openings.") }
             feature.inputs = [.target(prior.target)]
@@ -1276,7 +1300,8 @@ struct MacCadMCP {
         let direction = ShellParameters.Method(rawValue: method)
         guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a supported shell or face thickening method.") }
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
-                                             method: direction, outwardThickness: args.optional("outwardThickness"))
+                                             method: direction, outwardThickness: args.optional("outwardThickness"),
+                                             mounts: args.optional("mounts"))
         let version: BodyVersion
         var inputs: [FeatureInput]
         if direction?.isSealed == true {
@@ -1312,6 +1337,8 @@ struct MacCadMCP {
             let field: ModelInputError.Field
             switch name {
             case "thickness": field = .amount
+            case "pitchX" where (parameters.mounts?.columns ?? 0) > 1: field = .columnSpacing
+            case "pitchY" where (parameters.mounts?.rows ?? 0) > 1: field = .rowSpacing
             case "floorThickness" where parameters.floorThickness != nil: field = .floorThickness
             case "outwardThickness" where parameters.outwardThickness != nil: field = .outwardThickness
             default: throw MCPFailure("Choose an enabled shell dimension for each formula.")
@@ -1965,6 +1992,14 @@ struct MacCadMCP {
             receipt["thickness"] = shell.thickness
             receipt["floorThickness"] = shell.floorThickness
             receipt["outwardThickness"] = shell.outwardThickness
+            if let mounts = shell.mounts {
+                receipt["mounts"] = try? json(mounts)
+                receipt["bossCount"] = mounts.columns * mounts.rows
+                if mounts.pilotDepth > 0 {
+                    receipt["pilotFloorRemainingMM"] = mounts.height + shell.effectiveFloorThickness - mounts.pilotDepth
+                }
+                if mounts.ribLength > 0 { receipt["ribThicknessMM"] = mounts.ribThickness(wall: shell.thickness) }
+            }
             receipt["openings"] = inputs.openings.map { ["body": inputs.target.bodyId.description,
                                                           "featureID": inputs.target.featureId.description, "reference": $0] }
         }

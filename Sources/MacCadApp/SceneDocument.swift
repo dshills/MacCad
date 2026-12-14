@@ -9939,6 +9939,7 @@ final class SceneDocument: ObservableObject {
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
             draft.offsetShell = p.method != nil
+            if let mounts = p.mounts { draft.loadMounts(mounts, unit: unit) }
             draft.shellDirection = .init(p.method)
             draft.sealedShell = p.method?.isSealed == true
             draft.thickenFace = p.method?.isThickening == true

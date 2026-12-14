@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Enclosures · local preview
+
+[Errai Control Housing](../Examples/README.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.
+
 ## Sheet metal · local preview
 
 [Grus Instrument Tray](../Examples/README.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
