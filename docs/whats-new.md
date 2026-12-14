@@ -1,44 +1,16 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## Large assembly STEP export · local preview
+## MacCad 0.10.0
 
-[Send the entire Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) in one ZIP. [Plan a STEP set](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), verify each file and match every imported part to its MacCad body ID. [Automate the handoff through MCP](mcp.md#export-a-verified-step-set).
+[Download MacCad 0.10.0](https://github.com/dshills/MacCad/releases/download/v0.10.0/MacCad.zip) · [Get the 224 matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip)
 
-## Faster assembly rendering · local preview
+Open **218 Aurelia Chronograph**, recall **Nocturne** and choose **Play Drive**. The red hand completes one turn while the balance rocks twelve times. In **Model → Motor Drive…**, select **Balance rim**, change **Cycles** to **6** and save. Play it again to see which parts keep the same speed.
 
-Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/README.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).
+[![Aurelia’s exposed movement and twin cobalt counters](../Examples/screenshots/218-aurelia.png)](../Examples/videos/218-aurelia.mp4)
 
-## Sheet nesting · local preview
-
-[Fit seven Grus trays](../Examples/README.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).
-
-## Design History · local preview
-
-[Save a named snapshot](getting-started.md#compare-and-restore-designs), shorten Mirzam’s crank throw and compare both assemblies side by side. Drag the split across the grip, inspect the eight bodies that moved and restore the long throw as a separate editable design. [Use the same workflow through MCP](mcp.md#compare-and-restore-design-snapshots).
-
-## Independent joint motion and product rules · local preview
-
-[Move the Mirzam crank](assembly-motion.md#move-the-mirzam-crank) along its slot, turn the sleeve at a fixed lift and swing the arm around its pivot. Check travel on the selected axis. [Compare the two grip heights](solid-modeling.md#check-product-options) and see why the longer one needs a deeper case. Both [axis control](mcp.md#define-and-edit-assembly-joints) and [compatibility rules](mcp.md#set-configuration-rules) are available through MCP.
-
-## Studio and 3D review · local preview
-
-[Capella in north light](../Examples/README.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.
-
-## Supplier geometry · local preview
-
-[Chara Selector Plate](../Examples/README.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
-
-## Enclosures · local preview
-
-[Errai Control Housing](../Examples/README.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.
-
-## Sheet metal · local preview
-
-[Grus Instrument Tray](../Examples/README.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
-
-## Mechanical intelligence · local preview
+### Mechanical intelligence
 
 [Watch the Aurelia Chronograph](../Examples/videos/218-aurelia.mp4) or [open its editable model](../Examples/README.md#218-aurelia-chronograph). One six-second clock drives the mesh ratios, balance, pallet fork and hands. Change a [timed track](assembly-motion.md#synchronize-independent-tracks), [engrave your own mark](solid-modeling.md#engrave-a-planar-face) and [compare two lighting setups](inspection-and-exchange.md#compare-and-export-studio-shots). The [MCP walkthrough](mcp.md#automate-the-aurelia-chronograph) performs the same edits and exports.
 
@@ -46,7 +18,45 @@ Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Au
 - [Saros](../Examples/README.md#220-saros-contact-stop) stops a crank at a slim pin even when its requested endpoint is clear.
 - [Capella](../Examples/README.md#217-capella-bearing-carrier) now includes two independent assembly sections, enlarged details and a [true-shape auxiliary view](shop-drawings.md#show-an-inclined-face-at-true-shape) in its [eight-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
 
-Use a local build for these examples. The released 0.9.0 app and example archive remain paired below.
+### Independent joint motion and product rules
+
+[Move the Mirzam crank](assembly-motion.md#move-the-mirzam-crank) along its slot, turn the sleeve at a fixed lift and swing the arm around its pivot. Check travel on the selected axis. [Compare the two grip heights](solid-modeling.md#check-product-options) and see why the longer one needs a deeper case. Both [axis control](mcp.md#define-and-edit-assembly-joints) and [compatibility rules](mcp.md#set-configuration-rules) are available through MCP.
+
+### Design History
+
+[Save a named snapshot](getting-started.md#compare-and-restore-designs), shorten Mirzam’s crank throw and compare both assemblies side by side. Drag the split across the grip, inspect the eight bodies that moved and restore the long throw as a separate editable design. [Use the same workflow through MCP](mcp.md#compare-and-restore-design-snapshots).
+
+### Sheet metal
+
+[Grus Instrument Tray](../Examples/README.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
+
+### Sheet nesting
+
+[Fit seven Grus trays](../Examples/README.md#221-grus-instrument-tray) on a sheet that holds six with the grain locked. [Nest Blanks](solid-modeling.md#nest-blanks-on-stock) previews margins, spacing and net material use. Export a full-scale DXF with optional bend layers from the editor or [through MCP](mcp.md#nest-and-export-sheet-blanks).
+
+### Enclosures
+
+[Errai Control Housing](../Examples/README.md#222-errai-control-housing) has six ribbed posts around an engraved part number. [Adjust the grid and pilot holes](solid-modeling.md#add-mounting-bosses) in **Shell → Enclosure** or [preview the edit through MCP](mcp.md#automate-mounting-bosses). MacCad checks for wall intersections and shows how much material remains under each pilot.
+
+### Supplier geometry
+
+[Chara Selector Plate](../Examples/README.md#223-chara-selector-plate) starts as an imported STEP solid. [Move its top face and heal the center bore](inspection-and-exchange.md#rework-a-step-solid), then [inspect the companion STL](inspection-and-exchange.md#inspect-an-stl-reference) for a missing triangle. Both workflows are available [through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
+
+### Studio and 3D review
+
+[Capella in north light](../Examples/README.md#217-capella-bearing-carrier) puts a white and gold logo on cobalt clearcoat beside turned steel and matte nylon. [Match HDR brightness and move the decal](inspection-and-exchange.md#put-a-decal-on-capella), then share the assembly as [USDZ or GLB](inspection-and-exchange.md#share-a-3d-review). The [MCP workflow](mcp.md#share-a-branded-assembly) can produce both from one saved shot.
+
+### Faster assembly rendering
+
+Orbit [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) or preview [Aurelia](../Examples/README.md#218-aurelia-chronograph) in Photo Studio. Metal groups eligible parts into fewer draws and finds visible callout positions for Presentation sheets. Acceleration is automatic. [See the before and after timings](development.md#benchmark-metal-rendering).
+
+### Large assembly STEP export
+
+[Send the entire Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) in one ZIP. [Plan a STEP set](inspection-and-exchange.md#share-a-large-assembly-as-a-step-set), verify each file and match every imported part to its MacCad body ID. [Automate the handoff through MCP](mcp.md#export-a-verified-step-set).
+
+### Fixes and compatibility
+
+STL sections count shared edges once and omit diagonals inside flat patches. Studio shot lists stop when a rebuild fails or a visible decal loses its face. Keep a copy of older designs before saving edits that use new features.
 
 ## MacCad 0.9.0
 

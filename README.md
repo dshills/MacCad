@@ -4,16 +4,16 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.9.0](docs/whats-new.md#maccad-090) · [Explore 224 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 224 editable models](Examples/README.md)
 
-<a href="Examples/videos/saros-orbit.mp4">
+<a href="Examples/videos/218-aurelia.mp4">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/214-saros-motion.png">
-    <img src="Examples/videos/saros-orbit.gif" width="880" alt="The Saros Orrery in MacCad. Brass and steel gears drive four planets around the Sun while the Moon circles Earth.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/218-aurelia.png">
+    <img src="Examples/videos/218-aurelia.gif" width="880" alt="Aurelia Chronograph in MacCad. A red sweep hand crosses two cobalt dials while the brass wheel train and balance move beneath it.">
   </picture>
 </a>
 
-**One Earth year in eight seconds.** Open [Saros Orrery](Examples/README.md#214-saros-orrery) and choose **Play Drive → Hand Crank**. Follow the gears from the crank to the Moon, [turn the mechanism yourself](docs/assembly-motion.md#turn-the-crank-on-saros) or [watch in HD](Examples/videos/saros-orbit.mp4). All 787 solids are editable.
+**Six seconds. One revolution. 389 editable solids.** Open the [Aurelia Chronograph](Examples/README.md#218-aurelia-chronograph), recall **Nocturne** and choose **Play Drive**. [Halve the balance speed](docs/assembly-motion.md#synchronize-independent-tracks) without changing the sweep hand, engrave your initials or [watch the mechanism in HD](Examples/videos/218-aurelia.mp4).
 
 ## Change one dimension
 
@@ -38,7 +38,7 @@ MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine i
 
 ## See how it fits together
 
-Take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or [slice through its 249 solids](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways).
+Turn the [Saros Orrery](Examples/README.md#214-saros-orrery) through [one Earth year](Examples/videos/saros-orbit.mp4), take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or [slice through its 249 solids](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways).
 
 | Pull the cylinders away from the pistons | Cut through the engine in Blueprint |
 | --- | --- |
@@ -48,7 +48,7 @@ Take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or
 
 **Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. Look inside [Riverton’s 228-part spindle](Examples/drawings/199-riverton-assembly.pdf) or see [Cyclone exploded](Examples/drawings/cyclone-presentation.pdf).
 
-**In the local build** · [Compare design snapshots](docs/getting-started.md#compare-and-restore-designs), [watch the Aurelia Chronograph](Examples/videos/218-aurelia.mp4), [edit its drive](docs/whats-new.md#mechanical-intelligence--local-preview) or [brand a bearing carrier and share it in 3D](docs/inspection-and-exchange.md#put-a-decal-on-capella).
+**New in 0.10.0** · [Compare design snapshots](docs/getting-started.md#compare-and-restore-designs), [nest seven trays on one sheet](docs/solid-modeling.md#nest-blanks-on-stock), [share a branded assembly in 3D](docs/inspection-and-exchange.md#put-a-decal-on-capella) or [send an entire lathe as verified STEP files](docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set).
 
 ## AI automation with MCP
 
@@ -61,7 +61,7 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 ## Get started
 
 1. On an **Apple Silicon Mac running macOS 15 or later**, unzip the [Apple-notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) and move it to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
-2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 217 models for 0.9.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) and open the **Examples** folder.
+2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 224 models for 0.10.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip) and open the **Examples** folder.
 
 ## Guides
 

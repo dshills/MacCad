@@ -98,7 +98,7 @@ Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224
 
 Use the [Chara exchange files](../Examples/README.md#223-chara-selector-plate). Supply the current document ID in each call and the current revision on every edit.
 
-1. Call `maccad_inspect_stl` with the absolute `path` to `Chara-open.stl`, `mmPerUnit: 1`, `openEdge: 1` and `sectionZMM: 5`. Expect 6,275 triangles and three open edges. The first edge measures 92.542 mm. Optional `translationMM` is an array of three numbers. The measurement is read-only.
+1. Call `maccad_inspect_stl` with the absolute `path` to `Chara-open.stl`, `mmPerUnit: 1`, `openEdge: 1` and `sectionZMM: 5`. Expect 6,275 triangles and three open edges. The first edge measures 92.542 mm. Read the intersection length in `sectionLengthMM` and the segment count in `sectionSegments`. A shared edge on the plane counts once. Coplanar patches contribute their boundaries. Optional `translationMM` is an array of three numbers. The measurement is read-only.
 2. Import `Chara.step` with `maccad_import_step`. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"`, `expectedCount: 1` and the filter below. The proximity filter uses the measured center of the face.
 
 ```json
@@ -2502,7 +2502,7 @@ Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Cal
 
 For a new layout, `axis` is the section normal (`x`, `y` or `z`) and `fraction` runs from 0 to 1 across the visible bodies. Defaults are `y` and 0.5. Omit `detailBodyID` to leave out Detail B. The optional title fields are `title`, `organization`, `number`, `drawnBy` and `checkedBy`. Each of `width`, `height`, `depth`, `positionX`, `positionY`, `detailWidth` and `detailHeight` in `offsets` accepts −6 to +6 paper mm. Send `clear` with the current revision to remove the saved layout.
 
-The current development build accepts up to twelve `additionalSections` after A–A. Each requires an `axis` and a unique `id` from `C E G I K M O Q S U W Y`. The following letter identifies the optional detail. Keep IDs when reordering or moving cuts. The array order controls the sheet order. Use optional `fraction`, `detailBodyID` and local `offsets` for `positionX`, `positionY`, `detailWidth` and `detailHeight`. For example, the second cut in the current Capella package is
+MacCad 0.10.0 accepts up to twelve `additionalSections` after A–A. Each requires an `axis` and a unique `id` from `C E G I K M O Q S U W Y`. The following letter identifies the optional detail. Keep IDs when reordering or moving cuts. The array order controls the sheet order. Use optional `fraction`, `detailBodyID` and local `offsets` for `positionX`, `positionY`, `detailWidth` and `detailHeight`. For example, the second cut in the current Capella package is
 
 ```json
 {"id":"C","axis":"x","fraction":0.5,"detailBodyID":"ad291a8f-e928-4a6c-99c5-b3cdbe921be1","offsets":{"detailWidth":2}}
@@ -2612,7 +2612,7 @@ Recall **Nocturne** and call `maccad_export_animation` with mode `motor`, 24 fps
 
 ### Share a branded assembly
 
-Use a copy of [Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier) in the local build. Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
+Use a copy of [Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier). Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
 
 Move the artwork to the other side with `maccad_studio`.
 
@@ -2742,7 +2742,7 @@ Pass these fields with the document ID to `maccad_studio` to match the camera in
 
 Both angles are in degrees. Azimuth runs from −180 to 180, starting at +X and turning toward +Y. Elevation runs from −90 to 90 above the XY plane. Front is (−90, 0). At either pole, azimuth still controls the rotation of the image.
 
-In MacCad 0.9.0, `maccad_set_view` accepts `"adaptiveDetail": true` (the default) or `false`. Read back `adaptiveDetail` from the result. This is the [Views → Adaptive Detail](inspection-and-exchange.md#navigate-the-viewport) choice for the current window. It leaves the document revision unchanged. A viewport export never uses the temporary camera-motion mesh.
+`maccad_set_view` accepts `"adaptiveDetail": true` (the default) or `false`. Read back `adaptiveDetail` from the result. This is the [Views → Adaptive Detail](inspection-and-exchange.md#navigate-the-viewport) choice for the current window. It leaves the document revision unchanged. A viewport export never uses the temporary camera-motion mesh.
 
 Use the same `cameraAngles` object in `maccad_set_view` with optional `"fit":"all"`. Choose just one of `orientation`, `cameraAngles` or `lookAtSection: true`. Read back `cameraAngles` from the view result or from Studio’s `status` action. Allow for floating-point rounding.
 
@@ -2831,7 +2831,7 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Suggest assembly joints
 
-MacCad 0.9.0 can [find Smart Joints](assembly-motion.md#smart-joints) from two body IDs. Call `maccad_suggest_joints` with `document`, `parentBody` (fixed) and `childBody` (moving). Use a moving body without a placement relationship. This read-only call returns the document revision and ranked `items`.
+MacCad can [find Smart Joints](assembly-motion.md#smart-joints) from two body IDs. Call `maccad_suggest_joints` with `document`, `parentBody` (fixed) and `childBody` (moving). Use a moving body without a placement relationship. This read-only call returns the document revision and ranked `items`.
 
 1. Inspect each candidate’s `arguments.kind`, `freeMotions` and `travelMM`. Gear meshes include `pitchDistanceMM`. A shaft fit includes `shaftRadiusMM`, `boreRadiusMM`, `radialClearanceMM` and `seatCenterMM`. Check the seat coordinates when holes share a diameter.
 2. Copy the chosen `arguments` into `maccad_create_joint` and add `document`, the returned `revision` and a unique `name`. Keep both selectors intact, including any nested `rim` reference, `offsetMM` and `phase` in radians. Use `gearMesh`, `fastener` and `tangent` with their matching proposals. To allow slide on a suggested shaft hinge, set `kind` to `concentric`. For opposed planar faces you can change `fixed` to `coincident`, `parallel` or `distance`.
@@ -2990,7 +2990,7 @@ Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-
 {"document":"DOCUMENT_ID","revision":42,"mode":"motor","path":"/Users/me/Movies/gears.mp4","fps":24}
 ```
 
-For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit` in MacCad 0.9.0](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
+For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit`](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
 
 Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
 
@@ -3022,7 +3022,7 @@ Use 2–128 keys with strictly increasing fractions from 0 to 1. Start at zero o
 
 ### Turn the Saros crank
 
-Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery) with MacCad 0.9.0. From the starting pose, send this to `maccad_motor` with the open document ID.
+Open a disposable copy of [Saros](../Examples/README.md#214-saros-orrery). From the starting pose, send this to `maccad_motor` with the open document ID.
 
 ```json
 {"document":"DOCUMENT_ID","action":"turn","angleDegrees":-120}
@@ -3034,7 +3034,7 @@ For a compound shaft, put the pinions in the stage’s `followers` and use each 
 
 ### Preview a joint interactively
 
-In MacCad 0.9.0, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
+Open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Use `maccad_list_motions` to read the model revision and the ID of **Crank swing**.
 
 1. Call `maccad_joint_playback` with the `document`, `revision`, `motionID` and `action` set to `open`. Keep the returned `sessionID`.
 2. Send the same document and revision with the session ID and `action` set to `show`. A `target` of 1.5707963267948966 radians turns the crank 90°. Sliders use millimeters.

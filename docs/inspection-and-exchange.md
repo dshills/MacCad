@@ -18,7 +18,7 @@ Open a [copy of Solstice R9](../Examples/README.md#20-solstice-r9). Use **Saved 
 
 In Solid, drag with or without Space held, or swipe with two fingers to orbit. Shift-drag or right-drag pans in either workspace. A middle-button drag also pans in Solid. In Sketch, Space-drag and two-finger scrolling also pan. Pinch or use the mouse wheel to zoom around the pointer. Pick a face of the orientation cube for a standard view. Use **Projection** to transition between orthographic and perspective around the current view center. **Command-0** fits the visible workspace. **View → Fit Selection** (**Shift-Command-0**) frames selected curves and points in Sketch, or the selected sketch, body, or subshape in Solid. A single sketch point is centered at the current zoom. In a single-pane Section, Fit Selection frames the portion kept by the cut.
 
-In MacCad 0.9.0, **Views → Adaptive Detail** is on by default in each window. Open [Saros Orrery](../Examples/README.md#214-saros-orrery) in Model, fit the assembly and drag to orbit. MacCad can draw lighter meshes for dense curved parts during a camera move. Stop dragging to restore detail. On a small model, zoom in on a fillet and pause to let MacCad refine the curve. Turn the option off to keep the standard Model mesh at every zoom level.
+**Views → Adaptive Detail** is on by default in each window. Open [Saros Orrery](../Examples/README.md#214-saros-orrery) in Model, fit the assembly and drag to orbit. MacCad can draw lighter meshes for dense curved parts during a camera move. Stop dragging to restore detail. On a small model, zoom in on a fillet and pause to let MacCad refine the curve. Turn the option off to keep the standard Model mesh at every zoom level.
 
 Temporary motion meshes never replace the geometry used for picking, measuring or exporting. Section, Blueprint and Photo Studio keep their own rendering settings. The toggle lasts for the window and leaves the saved document unchanged.
 
@@ -46,7 +46,7 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 
 ## Blueprint and Section
 
-In MacCad 0.9.0, open **Inspect** in the title bar. Turn on **Section**, position the cut, then turn on **Blueprint** to see the cut beside the shaded model. Toggle either option independently, or choose **Model** to close both. The same toggles are available under **Views** in the Solid toolbar.
+Open **Inspect** in the title bar. Turn on **Section**, position the cut, then turn on **Blueprint** to see the cut beside the shaded model. Toggle either option independently, or choose **Model** to close both. The same toggles are available under **Views** in the Solid toolbar.
 
 - Choose **Views → Blueprint** in the Solid toolbar, or pull inward with two fingers from the right edge, to compare shaded geometry with orthographic, depth-tested Blueprint linework. A checkmark shows the comparison is active. Both panes share orientation and focus-plane scale. The shaded pane follows the **Projection** setting. Blueprint traces the visible outline of smooth parts and openings as you orbit. Select a Hole or Fillet to see its dimension beside the opening or blend. Select Draft Faces or a tapered Extrude or Cut to see the angle on a visible wall. The angle also appears during Preview and follows the wall through Move / Rotate and later operations that preserve it. With the viewport focused, **Tab** toggles the feature trail.
 - Blueprint uses stronger silhouettes and finer interior strokes to distinguish the outside profile from details such as countersink rims and slot walls. Stroke widths stay constant as you zoom. At close zoom, curved surfaces and their edge lines refine together once the view settles.
@@ -204,7 +204,7 @@ Choose **Saved Views** to save the lighting, lens, focus and exploded percentage
 
 ### Put a decal on Capella
 
-In the local build, open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.maccad) and choose **Saved Views → Capella • North light**. Look at the broad highlight on the cobalt clearcoat, the rings on the turned steel spindle and the soft reflection on the textured nylon collar. They share one light setup.
+Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.maccad) and choose **Saved Views → Capella • North light**. Look at the broad highlight on the cobalt clearcoat, the rings on the turned steel spindle and the soft reflection on the textured nylon collar. They share one light setup.
 
 [![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.png)](../Examples/README.md#217-capella-bearing-carrier)
 
@@ -334,7 +334,7 @@ Open [Aurelia](../Examples/README.md#218-aurelia-chronograph) and recall **Noctu
 
 [![Two lighting setups on the same chronograph](../Examples/screenshots/218-aurelia-comparison.png)](../Examples/screenshots/218-aurelia-comparison.png)
 
-For your own model, save the views while Photo Studio is open. Use **Fill HD Frame** for repeatable 16∶9 framing. Each shot uses the model’s visible assembled solids, its finishes and the saved camera, lighting, transparency and exploded percentage. Temporary selections, section cuts and playback poses are omitted. Leave configurations empty for the current model or select up to eight. MacCad renders the selected views for each variant in order, up to 32 shots per archive. A failed rebuild or canceled render leaves a previous archive intact. [Automate a shot list with MCP](mcp.md#automate-the-aurelia-chronograph).
+For your own model, save the views while Photo Studio is open. Use **Fill HD Frame** for repeatable 16∶9 framing. Each shot uses the model’s visible assembled solids, its finishes and the saved camera, lighting, transparency and exploded percentage. Temporary selections, section cuts and playback poses are omitted. Leave configurations empty for the current model or select up to eight. MacCad renders the selected views for each variant in order, up to 32 shots per archive. If a rebuild fails or a visible decal can no longer be placed, repair the model or update the saved view before exporting. A failed or canceled render leaves a previous archive intact. [Automate a shot list with MCP](mcp.md#automate-the-aurelia-chronograph).
 
 ### Frame a Studio image
 
@@ -377,7 +377,7 @@ Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **Fil
 
 With a document open, choose **File → Inspect STL Reference…** and select [Chara-open.stl](../Examples/exchange/Chara-open.stl). Set **Scale** to **1** for millimeters or **25.4** for inch coordinates. X, Y and Z are offsets in millimeters applied after scaling. Choose **Inspect**.
 
-At scale 1 the example spans **112 × 74 × 10 mm**. One missing triangle leaves three pink boundary edges. Step through them to read each length and both endpoints. The first edge measures **92.542 mm**. Choose **Show facets** to see every triangle. Orbit the mesh or switch to **Z section** at **5 mm** to trace its cut in gold.
+At scale 1 the example spans **112 × 74 × 10 mm**. One missing triangle leaves three pink boundary edges. Step through them to read each length and both endpoints. The first edge measures **92.542 mm**. Choose **Show facets** to see every triangle. Orbit the mesh or switch to **Z section** at **5 mm** to trace its cut in gold. A cut along a shared edge counts it once. At a flat face, MacCad traces its boundary and omits internal triangle edges.
 
 ![Chara STL inspection with a missing triangle outlined in pink and its 92.542 mm diagonal selected in gold](../Examples/screenshots/223-chara-inspection.png)
 

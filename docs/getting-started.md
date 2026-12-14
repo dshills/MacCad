@@ -16,14 +16,14 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models come separately from the app. For MacCad 0.9.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip), unzip it and open **Examples** for models 01–217, including the [four new assemblies](whats-new.md#maccad-090). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
+The models come separately from the app. For MacCad 0.10.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip), unzip it and open **Examples** for models 01–224, including [seven new models](whats-new.md#maccad-0100). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.9.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.10.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 
@@ -33,7 +33,7 @@ Use **Saved Views** to keep the composition. Choose **File → Export Viewport P
 
 ## Navigate the adaptive workspace
 
-In MacCad 0.9.0, open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
+Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive). Use the navigator on the left to find the chuck, then follow the carriage through a complete stroke.
 
 ![Monarch with the three jaw chuck selected in the navigator and Isolate, Zoom To and Measure beside the chuck](screenshots/workspace-monarch.png)
 
@@ -50,7 +50,7 @@ The title bar keeps the four main destinations together. In 0.7.0, use the **Vie
 | **Studio** | [Position the lights](inspection-and-exchange.md#photo-studio) and save the camera and lighting together. |
 | **Drawing** | Open a [shop drawing](shop-drawings.md#create-a-shop-drawing), an exploded assembly drawing or a parts list. |
 
-**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. MacCad 0.9.0 puts them below the navigator in narrow windows. Active editors take priority.
+**Where did the inspector go?** Select a body or feature. Wide windows show its details on the right. MacCad puts them below the navigator in narrow windows. Active editors take priority.
 
 ### Find a part in a compact window
 
@@ -102,7 +102,7 @@ The **Blueprint** palette changes workspace colors. To inspect a model in the ac
 
 ## Compare and restore designs
 
-Use **File → Design History…** in the local build to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.
+Use **File → Design History…** to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.
 
 1. Open a disposable copy of Mirzam. Finish any active edit. Choose **File → Design History…**, enter **Long throw** and click **Save Snapshot**, then **Done**.
 2. Choose **Model → Move Joint → Crank throw**. Set **U** to **−14 mm** and choose **Apply**. Save the working copy and reopen it.

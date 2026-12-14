@@ -20,7 +20,7 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 [Open the eight-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
 
-The current development build stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
+MacCad 0.10.0 stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
 
 1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
 2. On sheet 1, compare the top, front and right views. They share a scale. The isometric view is for orientation. The three automatic dimensions measure the overall width, height and depth in the model’s display units.

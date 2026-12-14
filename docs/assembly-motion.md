@@ -29,7 +29,7 @@ For a new joint, choose **Add Joint**, pick the fixed and moving faces and choos
 - **Cylindrical** moves along the fixed face normal. Slide **Focus barrel** from **−11 mm** to **−7 mm** for a 4 mm lift with no change to spin.
 - **Ball** keeps the moving pivot at the fixed center. **Aim objective** turns around the normal, pitches about the rotated V and rolls about the resulting U. Enter angles in degrees. Pick a pivot with enough room to tilt and check the overlap report before applying.
 
-Each coordinate has its own limits. In the local build, **Move Joint** and **Check Travel** can drive any one coordinate. The joint panel can set several coordinates together. [Control individual axes through MCP](mcp.md#define-and-edit-assembly-joints).
+Each coordinate has its own limits. **Move Joint** and **Check Travel** can drive any one coordinate. The joint panel can set several coordinates together. [Control individual axes through MCP](mcp.md#define-and-edit-assembly-joints).
 
 ### Move the Mirzam crank
 
@@ -46,7 +46,7 @@ On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. T
 
 ## Move a joint by hand
 
-Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank) in MacCad 0.9.0. Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
+Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
 
 [![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.png)](../Examples/screenshots/215-saros-move-joint.png)
 
@@ -73,7 +73,7 @@ With contact stops off, releasing the mouse checks only the stopped pose. Use [C
 
 ## Smart joints
 
-In MacCad 0.9.0, open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
+Open a copy of [Saros Crank](../Examples/README.md#215-saros-crank). Recall **Crank travel** and open **Model → Assembly Motion…**. Choose **Crank swing** and expand **Suggested joints**. The shaft passes through a bore offset from the center of the arm. Change **Angle** to **90°** and preview to see the grip follow the arm around that bore.
 
 [![The Saros crank inspector shows two 9 mm rims, their seat coordinates and the one remaining rotation](screenshots/saros-smart-joint.png)](screenshots/saros-smart-joint.png)
 
@@ -205,7 +205,7 @@ On Monarch the 20-tooth input drives a 30-tooth idler and a 40-tooth output. Thr
 
 ### Turn the crank on Saros
 
-In MacCad 0.9.0, open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
+Open [Saros Orrery](../Examples/README.md#214-saros-orrery). One crank turns four pinions stacked on a common shaft. Each pinion drives its own wheel and a nested shaft carrying a planet. A separate orbit stage moves the Moon around Earth. The planetary speeds approximate their relative periods. The Moon follows a prescribed motion of 13.37 turns per Earth year.
 
 1. Choose **Play Drive**, then **Hand Crank** beside the camera menu. This pauses playback. Choose **Time machine** or the overhead **Celestial** view. If the shaft is edge-on, turn the camera until you can see the ring.
 2. Press **Rewind** and drag anywhere on the cyan ring clockwise. The dot follows the handle. At **−120°** the timeline reads **2 s** and Earth has moved 90°. Drag backward to retrace the motion. The crank stops at either end of the study.
@@ -219,7 +219,7 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 
 1. Choose **Motion → Set Up Motor Drive** or **Model → Motor Drive…**. Choose the first **Body**, its world **Axis**, **RPM** and **Turns**. Positive rotation follows the right-hand rule. Negative RPM reverses the input. Set **Custom center (mm)** if the automatic center misses the shaft. Enter a point on the axis in world coordinates.
 2. Expand **Move together** and filter by name to include a chuck, its jaws or a timing mark. A moving body can belong to only one stage.
-3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver. In MacCad 0.9.0, a native gear included under **Move together** can also drive a branch. It shares the shaft speed and supplies its own pitch diameter. In Saros the 27-tooth Earth pinion drives the 36-tooth Earth wheel, which turns three quarters of a revolution in the opposite direction per crank turn.
+3. Use **+** to add a stage. Pick the driven **Body**, an earlier rotating stage under **Driven by**, and a **Link**. The minus button removes the last stage. Branches can share a driver. A native gear included under **Move together** can also drive a branch. It shares the shaft speed and supplies its own pitch diameter. In Saros the 27-tooth Earth pinion drives the 36-tooth Earth wheel, which turns three quarters of a revolution in the opposite direction per crank turn.
 4. Check the signed RPM or mm/min below the stage settings. Use **Reverse direction** to flip one branch. A native gear supplies its pitch diameter. For other wheels, enable **Manual pulley diameter** and enter the pitch diameter in millimeters. Update manual values when you resize a pulley.
 
 | Link | Result for one turn of its driver |

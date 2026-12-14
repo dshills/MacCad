@@ -2,11 +2,11 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-[Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 0.10.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Try the [Mirzam crank](#224-mirzam-slotted-crank) to move a single axis or check grip and case compatibility. Use the matching app and examples from this checkout.
+**New in 0.10.0** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Try the [Mirzam crank](#224-mirzam-slotted-crank) to move a single axis or check grip and case compatibility.
 
-**New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
+**More assemblies** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
 **New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
 
@@ -2708,7 +2708,7 @@ In **Model → Parameters…**, change `arms` from **6** to **8**, then preview 
 
 [![Saros in Photo Studio with a gold Sun, cobalt Earth and pearl Moon over an open brass gear train](screenshots/214-saros-orrery.png)](videos/saros-orbit.mp4)
 
-Open a copy with MacCad 0.9.0. Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
+Open a copy. Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
 
 | [Lunar carriage](screenshots/214-saros-lunar.png) | [Clockwork](screenshots/214-saros-clockwork.png) | [Suspended](screenshots/214-saros-suspended.png) |
 | --- | --- | --- |
@@ -2732,7 +2732,7 @@ To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views 
 
 [![The Saros crank swings through 90 degrees and back while the gear stack stays still](videos/saros-move-joint.gif)](screenshots/215-saros-move-joint.png)
 
-For a hands-on test in MacCad 0.9.0, choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
+For a hands-on test, choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
 
 Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swing**, change **Angle** from **0°** to **90°** and preview. The handle and all four grip parts swing about the 9 mm bore. The gear stack stays still. Expand **Suggested joints** to see how MacCad found the pivot away from the center of the pierced arm.
 
@@ -2756,7 +2756,7 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 [![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.png)](drawings/217-capella-assembly.pdf)
 
-Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. In the current development build, select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 7 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
+Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. Select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 7 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
 
 [![Auxiliary drawing of the east screw socket flat](screenshots/217-capella-auxiliary.png)](drawings/217-capella-assembly.pdf)
 
@@ -2766,7 +2766,7 @@ Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lif
 
 [![Capella in north light with a gold and white decal on the cobalt carrier, a matte nylon collar and turned steel spindle](screenshots/217-capella-north-light.png)](screenshots/217-capella-north-light.png)
 
-In the local build, recall **Capella • North light**. Open **Face Decal**, change **Vertical** from **−22 to 22 mm** and set **Rotation** to **180°**. The lettering moves to the far side and faces the opposite edge. Recall the view to restore it. [Try your own logo](../docs/inspection-and-exchange.md#put-a-decal-on-capella) or inspect the [Quick Look USDZ](exchange/Capella.usdz) and [web GLB](exchange/Capella.glb).
+Recall **Capella • North light**. Open **Face Decal**, change **Vertical** from **−22 to 22 mm** and set **Rotation** to **180°**. The lettering moves to the far side and faces the opposite edge. Recall the view to restore it. [Try your own logo](../docs/inspection-and-exchange.md#put-a-decal-on-capella) or inspect the [Quick Look USDZ](exchange/Capella.usdz) and [web GLB](exchange/Capella.glb).
 
 ### 218 Aurelia Chronograph
 
