@@ -1087,7 +1087,7 @@ Use **General Offset** to turn a solid prism into a tube. Choose one end in **Op
 
 ## Fold and unfold sheet metal
 
-Choose **Model → Sheet Metal** to create a constant-width strip. The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.
+Choose **Model → Sheet Metal**. Select **Strip** for a channel or bracket, or [**Edge Flanges** for a tray](#fold-an-instrument-tray). The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.
 
 1. Set a width of 60 mm, thickness of 1.5 mm, inside radius of 2 mm and K-factor of 0.42.
 2. For a channel, enter a 20 mm first run, a 90° bend followed by 50 mm, and a second 90° bend followed by 20 mm. Measure each run between the tangent points where the straight part meets the curved bend. Change the second bend to −90° for a stepped bracket.
@@ -1100,6 +1100,16 @@ You can drive every dimension with a formula. Width, thickness, inside radius an
 Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). All eight vertical runs share `fin_wall`. To find the bends that use a parameter, inspect its dependencies. Removing a bend also removes the run immediately after it. The remaining rows keep their formulas.
 
 The strip supports up to 16 parallel bends with a common thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
+
+### Fold an instrument tray
+
+Open a copy of [Grus](../Examples/README.md#221-grus-instrument-tray) and recall **Vent field**. The vent rings, mounting holes and four perforated walls come from one Sheet Metal feature.
+
+1. Edit the feature or choose **Model → Sheet Metal → Edge Flanges**. Set **Base length** to 128 mm, **Width** to 76 mm, **Thickness** to 1.6 mm, **Inside radius** to 2 mm and **K-factor** to 0.42. Measure the base between bend tangencies.
+2. Open **Edges…**. Each selected edge folds 90° upward. Set front and back heights to 18 and 26 mm and both sides to 21 mm. Give each edge 1.6 mm of **Relief** at each end. Removing an edge also removes its holes.
+3. To recreate the first front hole, click **Hole** on the front row. Enter **Along** 22 mm, **Rise** 9 mm and **Ø** 9 mm. Along starts at the untrimmed base corner. Looking down from above, follow the perimeter counterclockwise from front left, front right, back right and back left respectively. Rise starts at the upper bend tangent. Use **Punches…** for round holes and patterns on the base. The tray supports 64 round openings in total.
+4. Open **Blank Layout…**. Click a cyan line to check the edge and its allowance, or a hole for its flat coordinates. Switch to **Flat** and change thickness to 2 mm. The blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Each folded edge contributes its straight height plus π/2 × (inside radius + K × thickness) to the corresponding span.
+5. Use **Export Flat DXF… → Outline and Bend Lines…** to separate cuts from bends. **Export Bend CSV…** lists each edge by name with centerline endpoints. **Blank Layout…** offers SVG and punch CSV. The CSV uses the edge name in **Run** and the rise in **Across** for wall holes.
 
 ### Fold an open hem
 

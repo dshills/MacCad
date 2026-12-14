@@ -10198,7 +10198,45 @@ def check_variable_pitch_path_pattern(client, scratch):
     call("close_document")
 
 
+def check_edge_flanges(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    edges = ["front", "right", "back", "left"]
+    sides = [dict(edge=edge, height=12, relief=2) for edge in edges]
+    sides[0]["holes"] = [dict(along=10, rise=5, diameter=4)]
+    made = call("sheet_metal", revision=0, width=40, thickness=1, insideRadius=2,
+                kFactor=0.5, runs=[70], bendDegrees=[], flanges=sides)
+    feature = made["feature"]["id"]
+    plan = call("edit_sheet_metal", revision=made["revision"], featureID=feature, flat=True, thickness=2)
+    proof = wait_for_plan(client, document, plan, "ready")
+    call("apply_plan", planId=proof["planId"])
+    table = call("get_sheet_metal", featureID=feature)
+    assert [row["id"] for row in table["flangeLayout"]] == edges
+    assert math.isclose(table["flangeLayout"][0]["flatCenters"][0][1], 7)
+    assert math.isclose(table["flatLength"], 94 + 3 * math.pi)
+    assert math.isclose(table["blankWidth"], 64 + 3 * math.pi)
+    ref = dict(revision=table["revision"], featureID=feature)
+    dxf = scratch / "tray.dxf"
+    call("export_flat_dxf", **ref, path=str(dxf), includeBends=True)
+    text = dxf.read_text()
+    assert text.count("BEND_UP") == 4 and text.count("CUT") == 21
+    report = scratch / "tray.csv"
+    call("export_punch_csv", **ref, path=str(report))
+    assert "front-1" in report.read_text()
+    kept = [table["flanges"][0], table["flanges"][2]]
+    plan = call("edit_sheet_metal", **ref, flanges=kept)
+    call("apply_plan", planId=wait_for_plan(client, document, plan, "ready")["planId"])
+    result = call("get_sheet_metal", featureID=feature)
+    assert result["flatLength"] == 70 and result["flanges"] == kept
+    call("save_document", path=str(scratch / "tray.maccad"))
+    call("close_document")
+
+
 def check_sheet_metal(client, scratch):
+    check_edge_flanges(client, scratch)
     document = client.call("new_document")["id"]
     sheet = dict(width=30, thickness=2, insideRadius=2,
                  kFactor=0.5, runs=[10, 40, 12], bendDegrees=[60, -120])

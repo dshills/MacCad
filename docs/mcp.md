@@ -3061,6 +3061,29 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Automate edge flanges
+
+Create a simplified [Grus tray](solid-modeling.md#fold-an-instrument-tray) with `maccad_sheet_metal`. Add the current document and revision to these arguments. Each selected edge turns up 90°. Use a single tangent run, no strip bends and numeric millimeters for the flange fields.
+
+```json
+{
+  "width": 76, "runs": [128], "bendDegrees": [],
+  "thickness": 1.6, "insideRadius": 2, "kFactor": 0.42,
+  "flanges": [
+    {"edge":"front","height":18,"relief":1.6,"holes":[{"along":22,"rise":9,"diameter":9}]},
+    {"edge":"right","height":21,"relief":1.6},
+    {"edge":"back","height":26,"relief":1.6},
+    {"edge":"left","height":21,"relief":1.6}
+  ]
+}
+```
+
+Read `maccad_get_sheet_metal` with the returned `feature.id` as `featureID`. The base width is `width`. The developed size is `flatLength` × `blankWidth`. Each `flangeLayout` row carries the stable edge ID, bend centerline endpoints, allowance and hole centers measured from the lower left of the blank. The strip arrays describe parallel strip bends only.
+
+Pass `featureID`, the current revision, `thickness: 2` and `flat: true` to `maccad_edit_sheet_metal`. Review the plan and apply it with `maccad_apply_plan`. Expect **178.922 × 128.922 mm** with all four edge IDs preserved. To change one wall, edit the corresponding entry in the returned `flanges` and submit the whole array. Omission preserves the set and `[]` clears it.
+
+Export with `maccad_export_flat_dxf` or `maccad_export_flat_svg` and `includeBends: true` for four BEND_UP lines. Use `maccad_export_bend_csv` and `maccad_export_punch_csv` for the bend and hole positions. Each export needs the latest revision, document, featureID and an absolute output path.
+
 ### Make an open hem
 
 Pass 180 or −180 in `bendDegrees` to reverse a run. The outside setback for a return equals the inside radius plus thickness. Each return row from `maccad_get_sheet_metal` includes `openHemGap` in mm. A negative `deduction` is valid for an open hem when the implied K-factor lies between zero and one.

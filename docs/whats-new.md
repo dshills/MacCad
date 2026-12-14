@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Sheet metal · local preview
+
+[Grus Instrument Tray](../Examples/README.md#221-grus-instrument-tray) folds four walls from one sheet. [Change the stock thickness](solid-modeling.md#fold-an-instrument-tray) and inspect how the 57 openings and four bend lines move on the developed blank. [Automate the same edit and exports with MCP](mcp.md#automate-edge-flanges).
+
 ## Mechanical intelligence · local preview
 
 [Watch the Aurelia Chronograph](../Examples/videos/218-aurelia.mp4) or [open its editable model](../Examples/README.md#218-aurelia-chronograph). One six-second clock drives the mesh ratios, balance, pallet fork and hands. Change a [timed track](assembly-motion.md#synchronize-independent-tracks), [engrave your own mark](solid-modeling.md#engrave-a-planar-face) and [compare two lighting setups](inspection-and-exchange.md#compare-and-export-studio-shots). The [MCP walkthrough](mcp.md#automate-the-aurelia-chronograph) performs the same edits and exports.

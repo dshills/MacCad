@@ -12,11 +12,18 @@ struct SheetBlankLayout: View {
     @State private var selection: Item = .blank
 
     private enum Item: Hashable {
-        case blank, bend(Int), punch(Int)
+        case blank, bend(Int), punch(Int), flange(Int), wallHole(Int, Int)
     }
 
     private var summary: String {
         switch selection {
+        case .flange(let i) where sheet.flangeLayout.indices.contains(i):
+            let f = sheet.flangeLayout[i].flange
+            return "\(f.edge.rawValue.capitalized) ↑90°   ·   Height \(length(f.height))   ·   Relief \(length(f.relief))   ·   BA \(length(sheet.flangeAllowance))"
+        case .wallHole(let i, let j) where sheet.flangeLayout.indices.contains(i):
+            let row = sheet.flangeLayout[i]
+            guard row.holes.indices.contains(j), let hole = row.flange.holes?[j] else { return "" }
+            return "\(row.flange.edge.rawValue.capitalized)   ·   Ø\(length(hole.diameter))   ·   X \(length(row.holes[j].x))   ·   Y \(length(row.holes[j].y))"
         case .bend(let i) where sheet.bendDegrees.indices.contains(i):
             let bend = sheet.bendStations[i]
             if let opening = bend.curlOpeningDegrees {
@@ -47,7 +54,7 @@ struct SheetBlankLayout: View {
             let turn = punch.degrees == 0 ? "" : "  ·  \(Dimensions.formatAngle(punch.rotation))°"
             return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))\(turn)"
         default:
-            return "\(sheet.bendDegrees.count) bends   ·   \(sheet.cutouts.count) punches   ·   Stock \(length(sheet.thickness))"
+            return "\(sheet.bendCount) bends   ·   \(sheet.punchCount) punches   ·   Stock \(length(sheet.thickness))"
         }
     }
 
@@ -58,7 +65,7 @@ struct SheetBlankLayout: View {
             HStack {
                 Text("Blank Layout").font(.headline)
                 Spacer()
-                Text("\(length(sheet.flatLength)) × \(length(sheet.width))").monospacedDigit()
+                Text("\(length(sheet.flatLength)) × \(length(sheet.blankWidth))").monospacedDigit()
             }
             GeometryReader { proxy in
                 let layout = Map(size: proxy.size, sheet: sheet)
@@ -72,6 +79,13 @@ struct SheetBlankLayout: View {
                 Picker("Inspect", selection: $selection) {
                     Text("Blank").tag(Item.blank)
                     ForEach(sheet.bendDegrees.indices, id: \.self) { i in Text("Bend \(i + 1)").tag(Item.bend(i)) }
+                    ForEach(sheet.flangeLayout.indices, id: \.self) { i in
+                        let row = sheet.flangeLayout[i]
+                        Text(row.flange.edge.rawValue.capitalized).tag(Item.flange(i))
+                        ForEach(row.holes.indices, id: \.self) { j in
+                            Text("\(row.flange.edge.rawValue.capitalized) hole \(j + 1)").tag(Item.wallHole(i, j))
+                        }
+                    }
                     ForEach(sheet.cutouts.indices, id: \.self) { i in Text("Punch \(i + 1)").tag(Item.punch(i)) }
                 }.frame(width: 158)
                 Text(summary).monospacedDigit().font(.callout).textSelection(.enabled)
@@ -81,11 +95,11 @@ struct SheetBlankLayout: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Punch CSV…", action: exportPunches)
-                    .disabled(sheet.cutouts.isEmpty)
+                    .disabled(sheet.punchCount == 0)
                     .help("Export the position, size and orientation of every punch in millimeters and degrees.")
                 Menu("Export SVG…") {
                     Button("Cuts Only…") { export(false) }
-                    Button("Cuts and Bend Lines…") { export(true) }.disabled(sheet.bendDegrees.isEmpty)
+                    Button("Cuts and Bend Lines…") { export(true) }.disabled(sheet.bendCount == 0)
                 }.fixedSize()
                 Button("Done") { dismiss() }
             }
@@ -100,9 +114,9 @@ struct SheetBlankLayout: View {
         let rect: CGRect
         let scale: Double
         init(size: CGSize, sheet: SheetMetalParameters) {
-            let ratio = max(0, min((size.width - 60) / sheet.flatLength, (size.height - 64) / sheet.width))
+            let ratio = max(0, min((size.width - 60) / sheet.flatLength, (size.height - 64) / sheet.blankWidth))
             scale = ratio
-            let w = ratio * sheet.flatLength, h = ratio * sheet.width
+            let w = ratio * sheet.flatLength, h = ratio * sheet.blankWidth
             rect = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
         }
         func point(_ p: Point2) -> CGPoint { CGPoint(x: rect.minX + scale * p.x, y: rect.maxY - scale * p.y) }
@@ -121,6 +135,19 @@ struct SheetBlankLayout: View {
                 best = distance
                 result = .punch(i)
             }
+        }
+        for (i, row) in sheet.flangeLayout.enumerated() {
+            for (j, hole) in row.holes.enumerated() {
+                let p = map.point(hole)
+                let distance = hypot(point.x - p.x, point.y - p.y)
+                let radius = (row.flange.holes?[j].diameter ?? 0) * map.scale / 2
+                if distance <= max(6, radius), distance < best {
+                    best = distance
+                    result = .wallHole(i, j)
+                }
+            }
+            let line = CGRect(origin: map.point(row.start), size: .zero).union(CGRect(origin: map.point(row.end), size: .zero))
+            if result == .blank && line.insetBy(dx: -5, dy: -5).contains(point) { result = .flange(i) }
         }
         guard result == .blank, map.rect.insetBy(dx: -8, dy: -24).contains(point) else { return result }
         for (i, center) in sheet.bendCenters.enumerated() {
@@ -152,6 +179,21 @@ struct SheetBlankLayout: View {
         blank.closeSubpath()
         context.fill(blank, with: .color(.blue.opacity(0.19)))
         context.stroke(blank, with: .color(.white.opacity(0.88)), lineWidth: 1.3)
+        for (i, row) in sheet.flangeLayout.enumerated() {
+            var line = Path()
+            line.move(to: map.point(row.start))
+            line.addLine(to: map.point(row.end))
+            let selected = selection == .flange(i)
+            context.stroke(line, with: .color(selected ? .yellow : Self.up),
+                           style: StrokeStyle(lineWidth: selected ? 2.4 : 1.3, dash: [6, 3]))
+            for (j, center) in row.holes.enumerated() {
+                let p = map.point(center)
+                let r = (row.flange.holes?[j].diameter ?? 0) * map.scale / 2
+                let hole = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                context.fill(hole, with: .color(Self.paper))
+                context.stroke(hole, with: .color(selection == .wallHole(i, j) ? .yellow : .white), lineWidth: 1.3)
+            }
+        }
         var lastLabel = -Double.infinity
         for (i, bend) in sheet.bendStations.enumerated() {
             let x = map.point(Point2(bend.center, 0)).x

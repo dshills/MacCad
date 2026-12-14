@@ -1252,3 +1252,79 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(SheetMetalParameters.self, from: Data(invalid.utf8)))
     }
 }
+
+extension SheetMetalTests {
+    @MainActor func testFourEdgeTrayRoundTripAndDevelopedGeometry() async throws {
+        let sides = SheetMetalParameters.Edge.allCases.map { edge in
+            SheetMetalParameters.Flange(edge: edge, height: 16, relief: 2,
+                                        holes: [.init(along: 14, rise: 7, diameter: 4)])
+        }
+        let folded = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                              runs: [100], bendDegrees: [], flat: false,
+                                              punches: [.init(run: 1, along: 10, across: 20, diameter: 6)],
+                                              flanges: sides)
+        let reopened = try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(folded))
+        XCTAssertEqual(reopened, folded)
+        var draft = SheetMetalDraft(reopened, unit: .inch)
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .inch)
+        let leg = 16 + 2 * Double.pi
+        XCTAssertEqual(flat.flatLength, 100 + 2 * leg, accuracy: 1e-8)
+        XCTAssertEqual(flat.blankWidth, 60 + 2 * leg, accuracy: 1e-8)
+        XCTAssertEqual(flat.flatPunchCenters.first, Point2(10 + leg, 20 + leg))
+        XCTAssertEqual(flat.flangeLayout[0].holes[0].y, 9, accuracy: 1e-8)
+        XCTAssertEqual(flat.flangeLayout[2].holes[0].x, leg + 86, accuracy: 1e-8)
+        let volume = 2 * (6000 + 304 * leg - 25 * Double.pi)
+        for sheet in [folded, flat] {
+            let (body, _) = try await addBody(.sheetMetal(sheet), inputs: [], to: makeHistory())
+            let properties = body.scene.properties
+            XCTAssertEqual(properties.volume, volume, accuracy: 1e-5)
+            XCTAssertEqual(properties.maximum.z, sheet.flat ? 2 : 21, accuracy: 1e-6)
+            XCTAssertEqual(properties.maximum.x, sheet.flat ? flat.flatLength : 105, accuracy: 1e-6)
+        }
+        let edited = try draft.parameters(thickness: 3, unit: .inch)
+        XCTAssertEqual(edited.flatLength - flat.flatLength, Double.pi / 2, accuracy: 1e-8)
+        XCTAssertEqual(edited.flanges?.map(\.id), folded.flanges?.map(\.id))
+        XCTAssertEqual(String(decoding: edited.bendCSV(), as: UTF8.self).components(separatedBy: ",Up,90,").count, 5)
+        XCTAssertTrue(String(decoding: edited.punchCSV(), as: UTF8.self).contains("left-1"))
+        XCTAssertEqual(String(decoding: edited.flatSVG(includeBends: true), as: UTF8.self).components(separatedBy: "<line ").count, 5)
+        XCTAssertEqual(String(decoding: try edited.flatDXF(includeBends: true), as: UTF8.self).components(separatedBy: "CIRCLE").count, 6)
+    }
+
+    @MainActor func testTrayEditorChangesOnlyTheSelectedEdge() async throws {
+        let document = try makeDocument(geometry: geometry)
+        defer { document.cancelOperations() }
+        document.beginCommand(.sheetMetal)
+        await document.applyCommand {
+            $0.sheet.tray = true
+            $0.sheet.firstRun = "90"
+            $0.sheet.flanges[0].holes = [.init(along: 15, rise: 7, diameter: 4)]
+        }
+        let folded = try document.firstBody()
+        document.editFeature(folded.version.featureId)
+        await document.applyCommand {
+            $0.sheet.flanges.removeAll { $0.edge == .left }
+            $0.sheet.flat = true
+        }
+        let flat = try document.firstBody()
+        XCTAssertEqual(flat.id, folded.id)
+        XCTAssertEqual(flat.scene.properties.maximum.x, 106 + 2.63 * .pi / 2, accuracy: 1e-6)
+        XCTAssertEqual(flat.scene.properties.maximum.y, 92 + 2.63 * .pi, accuracy: 1e-6)
+    }
+
+    func testEdgeFlangeValidationAndSingleSideBlank() throws {
+        func stock(_ sides: [SheetMetalParameters.Flange]) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 30, thickness: 1, insideRadius: 1, kFactor: 0.4,
+                                     runs: [50], bendDegrees: [], flat: false, flanges: sides)
+        }
+        var side = SheetMetalParameters.Flange(edge: .right, height: 10, relief: 1)
+        XCTAssertEqual(try stock([side]).blankWidth, 30)
+        XCTAssertThrowsError(try stock([side, side]))
+        side.holes = [.init(along: 3, rise: 5, diameter: 4)]
+        XCTAssertThrowsError(try stock([side]))
+        side.holes = [.init(along: 10, rise: 1, diameter: 4)]
+        XCTAssertThrowsError(try stock([side]))
+        side.holes = [.init(along: 10, rise: 5, diameter: 4), .init(along: 13, rise: 5, diameter: 4)]
+        XCTAssertThrowsError(try stock([side]))
+    }
+}

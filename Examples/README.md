@@ -4,7 +4,7 @@
 
 [Download the 0.9.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.9.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Use the matching app and examples from this checkout.
+**Local development build** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. Use the matching app and examples from this checkout.
 
 **New in 0.9.0** · Examples 214–217 cover the [Saros Orrery](#214-saros-orrery) and [Smart Joints](../docs/assembly-motion.md#smart-joints). [Turn a crank by hand](#215-saros-crank) or [open the bearing carrier drawing](#217-capella-bearing-carrier).
 
@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
 | Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
+| Develop a four-sided sheet-metal blank | [Grus Instrument Tray](#221-grus-instrument-tray) | [Change thickness and check the bend lines](../docs/solid-modeling.md#fold-an-instrument-tray) |
 | Stop a moving part before contact | [Saros Contact Stop](#220-saros-contact-stop) | [Swing the handle toward the trip pin](../docs/assembly-motion.md#stop-at-contact) |
 | Change a gear without losing tooth alignment | [Alhena](#216-alhena-gear-cluster) | [Try Smart Joints](../docs/assembly-motion.md#smart-joints) |
 | Fit a shaft and seat two screws | [Capella](#217-capella-bearing-carrier) | [Inspect a running fit](../docs/assembly-motion.md#smart-joints) |
@@ -2776,3 +2777,13 @@ In **Model → Assembly Motion…**, choose **Traverse slot**. Set **U travel** 
 [![Saros crank with a slim garnet trip pin in the path of its brass handle](screenshots/220-saros-contact-stop.png)](screenshots/220-saros-contact-stop.png)
 
 Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**. The handle would fit at the endpoint, but it encounters the red pin along the way. Expect a stop at **46.6°** with about **0.009 mm** remaining between **Knurled handle** and **Trip pin**. Drag back to **20°**, then press **Cycle** to meet the pin again. Choose **Cancel** to return to the starting pose.
+
+### 221 Grus Instrument Tray
+
+[Editable instrument tray](221%20Grus%20Instrument%20Tray.maccad) · [Fold an instrument tray](../docs/solid-modeling.md#fold-an-instrument-tray) · [MCP](../docs/mcp.md#automate-edge-flanges)
+
+| Folded · 1.6 mm stock | Flat · 2 mm stock |
+| --- | --- |
+| [![Cobalt tray with four bent walls and three rings of vents](screenshots/221-grus.png)](screenshots/221-grus.png) | [![Developed blank showing all 57 openings and the corner reliefs](screenshots/221-grus-flat.png)](screenshots/221-grus-flat.png) |
+
+Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat** and change **Thickness** from **1.6 mm** to **2 mm**. In **Blank Layout…**, check that the blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Select the first front hole. Its center stays 9 mm above the lower edge. Export the DXF with bend lines and check for four lines on BEND_UP and 57 circles on CUT.

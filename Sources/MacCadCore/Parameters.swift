@@ -970,7 +970,7 @@ extension Feature.Parameters {
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
                                                         bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
                                                         bendKFactors: factors, bendAllowances: allowances,
-                                                        bendDeductions: deductions, runBasis: p.runBasis))
+                                                        bendDeductions: deductions, runBasis: p.runBasis, flanges: p.flanges))
         case .helicalCoil(let p):
             return .helicalCoil(try HelicalCoilParameters(meanDiameter: value(.coilDiameter, p.meanDiameter),
                                                          wireDiameter: value(.coilWire, p.wireDiameter),

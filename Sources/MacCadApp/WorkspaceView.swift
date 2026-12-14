@@ -2524,8 +2524,8 @@ struct WorkspaceView: View {
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
                     .init("Width", .length(p.width)), .init("Default Radius", .length(p.insideRadius)),
-                    .init("Bends", .text(String(p.bendDegrees.count))), .init("Punches", .text(String(p.cutouts.count))),
-                    .init("Flat Length", .length(p.flatLength))]
+                    .init("Bends", .text(String(p.bendCount))), .init("Punches", .text(String(p.punchCount))),
+                    .init("Flat Length", .length(p.flatLength)), .init("Flat Width", .length(p.blankWidth))]
         case .socketHeadFastener(let p):
             var values: [FeatureValue] = [.init("Fastener Size", .text(p.size.label)),
                     .init("Length Below Head", .length(p.length), input: .amount),

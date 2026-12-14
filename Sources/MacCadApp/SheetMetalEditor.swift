@@ -100,8 +100,12 @@ struct SheetMetalDraft: Equatable {
     var flat: Bool
     var runBasis: SheetMetalParameters.RunBasis
     var bends: [Bend]
+    var tray: Bool
+    var flanges: [SheetMetalParameters.Flange]
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
+        tray = source?.flanges != nil
+        flanges = source?.flanges ?? SheetMetalParameters.Edge.allCases.map { .init(edge: $0, height: 16, relief: 1.5) }
         original = source
         punches = (source?.punchSeeds ?? []).map { Punch($0, unit: unit) }
         func text(_ length: Double) -> String { Dimensions.format(length, unit: unit) }
@@ -216,7 +220,7 @@ struct SheetMetalDraft: Equatable {
         let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
         var runs = [try read(firstRun, .sheetRun(0), .length, original?.runDimensions.first ?? 20)]
         var angles = [Double](), radii = [Double?](), factors = [Double?](), allowances = [Double?](), deductions = [Double?]()
-        for (i, bend) in bends.enumerated() {
+        for (i, bend) in (tray ? [] : bends).enumerated() {
             if bend.radius.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 radii.append(nil)
             } else {
@@ -279,7 +283,8 @@ struct SheetMetalDraft: Equatable {
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
-                                         bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: runBasis), expressions)
+                                         bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: tray ? .tangent : runBasis,
+                                         flanges: tray ? flanges : nil), expressions)
     }
 }
 
@@ -363,15 +368,31 @@ struct SheetMetalEditor: View {
     @State private var showsPunches = false
     @State private var patternID: CADID?
     private var openingCount: Int { draft.punches.reduce(0) { $0 + $1.count - $1.skipped.count } }
+    private var totalOpenings: Int {
+        guard draft.tray else { return openingCount }
+        return draft.flanges.reduce(openingCount) { $0 + ($1.holes?.count ?? 0) }
+    }
+    @State private var showsFlanges = false
     @State private var showsLayout = false
 
     var body: some View {
+        Picker("Stock", selection: $draft.tray) {
+            Text("Strip").tag(false)
+            Text("Edge Flanges").tag(true)
+        }.pickerStyle(.segmented)
+            .disabled(!draft.tray && draft.punches.contains { $0.run != 1 || $0.kind != .round })
+            .help("Edge Flanges accepts round base punches on the first run.")
         Picker("Form", selection: $draft.flat) {
             Text("Folded").tag(false)
             Text("Flat").tag(true)
         }.pickerStyle(.segmented)
         HStack {
-            if !draft.bends.isEmpty {
+            if draft.tray {
+                Button("Edges (\(draft.flanges.count))…", systemImage: "square.dashed") { showsFlanges = true }
+                    .popover(isPresented: $showsFlanges, arrowEdge: .leading) {
+                        FlangeEditor(flanges: $draft.flanges, unit: unit, sheet: sheet)
+                    }
+            } else if !draft.bends.isEmpty {
                 Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
                     .disabled(sheet == nil)
                     .popover(isPresented: $showsTable, arrowEdge: .leading) { if let sheet { bendTable(sheet) } }
@@ -395,6 +416,34 @@ struct SheetMetalEditor: View {
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
+        if draft.tray {
+            LabeledContent("Base length") { entry("Base length", $draft.firstRun) }
+            Text("Measure the base between tangencies. Use Edges for the walls and their holes. Punches cut the base.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let sheet {
+                Button("Export Bend CSV…") {
+                    save("Sheet Metal Bends", extension: "csv") { sheet.bendCSV() }
+                }
+            }
+        } else {
+            stripEditor
+        }
+        if let sheet {
+            let blank = "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.blankWidth))"
+            LabeledContent("Flat blank", value: blank).monospacedDigit()
+            let centers = sheet.bendCenters.map { unit.formatEditableLength($0) }
+            if !centers.isEmpty, centers.count <= 3 {
+                Text("Bend centers from start · " + centers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+            }
+            Menu("Export Flat DXF…") {
+                Button("Outline Only…") { export(sheet, bends: false) }
+                Button("Outline and Bend Lines…") { export(sheet, bends: true) }
+            }.help("Export this sheet blank in millimeters, before downstream operations.")
+        }
+        if let exportError { Text(exportError).foregroundStyle(.red) }
+    }
+
+    @ViewBuilder private var stripEditor: some View {
         Picker("Measure runs", selection: $draft.runBasis) {
             Text("Tangent").tag(SheetMetalParameters.RunBasis.tangent)
             Text("Outside").tag(SheetMetalParameters.RunBasis.outside)
@@ -454,19 +503,6 @@ struct SheetMetalEditor: View {
         Button("Add Bend", systemImage: "plus") {
             draft.bends.append(.init(degrees: 90, length: 20, unit: unit))
         }.disabled(draft.bends.count >= SheetMetalParameters.maxBends)
-        if let sheet {
-            let blank = "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.width))"
-            LabeledContent("Flat blank", value: blank).monospacedDigit()
-            let centers = sheet.bendCenters.map { unit.formatEditableLength($0) }
-            if !centers.isEmpty, centers.count <= 3 {
-                Text("Bend centers from start · " + centers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-            }
-            Menu("Export Flat DXF…") {
-                Button("Outline Only…") { export(sheet, bends: false) }
-                Button("Outline and Bend Lines…") { export(sheet, bends: true) }
-            }.help("Export this sheet blank in millimeters, before downstream operations.")
-        }
-        if let exportError { Text(exportError).foregroundStyle(.red) }
     }
 
     private var punchHelp: String {
@@ -495,7 +531,7 @@ struct SheetMetalEditor: View {
 
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Punches and Edge Notches").font(.headline)
+            Text(draft.tray ? "Base Punches" : "Punches and Edge Notches").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             let help = punchHelp
@@ -520,20 +556,22 @@ struct SheetMetalEditor: View {
                                     let number = (draft.punches.firstIndex { $0.id == punch.id } ?? 0) + 1
                                     Text("\(number)").foregroundStyle(.secondary).frame(width: 22)
                                     Picker("Run", selection: $punch.run) {
-                                        ForEach(1...(draft.bends.count + 1), id: \.self) { Text("\($0)").tag($0) }
+                                        ForEach(1...(draft.tray ? 1 : draft.bends.count + 1), id: \.self) { Text("\($0)").tag($0) }
                                     }.labelsHidden().frame(width: 66)
                                     Picker("Shape", selection: $punch.kind) {
                                         Text("Round").tag(SheetMetalParameters.Punch.Kind.round)
-                                        Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
-                                        Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
-                                        Text("Keyhole").tag(SheetMetalParameters.Punch.Kind.keyhole)
-                                        Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
-                                        Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
-                                        Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
-                                        Text("V-notch").tag(SheetMetalParameters.Punch.Kind.vNotch)
-                                        Text("End notch").tag(SheetMetalParameters.Punch.Kind.endNotch)
-                                        Text("End V-notch").tag(SheetMetalParameters.Punch.Kind.endVNotch)
-                                        Text("Corner clip").tag(SheetMetalParameters.Punch.Kind.cornerClip)
+                                        if !draft.tray {
+                                            Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
+                                            Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
+                                            Text("Keyhole").tag(SheetMetalParameters.Punch.Kind.keyhole)
+                                            Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
+                                            Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
+                                            Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
+                                            Text("V-notch").tag(SheetMetalParameters.Punch.Kind.vNotch)
+                                            Text("End notch").tag(SheetMetalParameters.Punch.Kind.endNotch)
+                                            Text("End V-notch").tag(SheetMetalParameters.Punch.Kind.endVNotch)
+                                            Text("Corner clip").tag(SheetMetalParameters.Punch.Kind.cornerClip)
+                                        }
                                     }.labelsHidden().frame(width: 125)
                                     PunchReferences(punch: $punch)
                                     if punch.kind.isEndNotch {
@@ -606,8 +644,8 @@ struct SheetMetalEditor: View {
             }
             HStack {
                 Button("Add Punch", systemImage: "plus") { addPunch() }
-                    .disabled(sheet == nil || openingCount >= SheetMetalParameters.maxPunches)
-                Text("\(openingCount) of \(SheetMetalParameters.maxPunches) openings").foregroundStyle(.secondary)
+                    .disabled(sheet == nil || totalOpenings >= SheetMetalParameters.maxPunches)
+                Text("\(totalOpenings) of \(SheetMetalParameters.maxPunches) openings").foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { showsPunches = false }
             }
@@ -727,7 +765,7 @@ struct SheetMetalEditor: View {
             HStack {
                 Text("Bend Table").font(.headline)
                 Spacer()
-                Text("\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.width))")
+                Text("\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.blankWidth))")
                     .monospacedDigit()
             }
             Text("Stations from the start of the blank (\(unit.rawValue)). Centers match the DXF bend lines.")
@@ -840,5 +878,94 @@ extension SheetMetalParameters {
             }
         }
         return Punch(id: id, run: run, along: length / 2, across: width / 2, diameter: gap)
+    }
+}
+
+private struct FlangeEditor: View {
+    typealias Flange = SheetMetalParameters.Flange
+    @Binding var flanges: [Flange]
+    let unit: LengthUnit
+    let sheet: SheetMetalParameters?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Edge Flanges").font(.headline)
+                Spacer()
+                Text("90° up · \(unit.rawValue)").foregroundStyle(.secondary)
+            }
+            HStack {
+                ForEach(SheetMetalParameters.Edge.allCases, id: \.self) { edge in
+                    let selected = flanges.contains { $0.edge == edge }
+                    Button {
+                        if selected { flanges.removeAll { $0.edge == edge } }
+                        else { flanges.append(.init(edge: edge, height: 16, relief: 1.5)) }
+                    } label: {
+                        Label(edge.rawValue.capitalized, systemImage: selected ? "checkmark.square.fill" : "square")
+                    }
+                    .disabled(selected && flanges.count == 1)
+                    .help(selected ? "Remove this wall and its holes" : "Fold this edge up")
+                }
+            }
+            Text("Height starts above the bend. Relief trims both ends. Measure Along counterclockwise from the base corner and Rise from the upper tangent.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach($flanges) { $side in
+                        Divider()
+                        HStack {
+                            Text(side.edge.rawValue.capitalized).bold().frame(width: 48, alignment: .leading)
+                            field("Height", $side.height)
+                            field("Relief", $side.relief)
+                            Spacer()
+                            Button("Hole", systemImage: "plus") {
+                                let horizontal = side.edge == .front || side.edge == .back
+                                let span = horizontal ? sheet?.runs.first : sheet?.width
+                                let d = min(4, side.height / 3)
+                                let along = side.holes?.last.map { $0.along + 2 * d } ?? (span ?? 20) / 2
+                                side.holes = (side.holes ?? []) + [.init(along: along, rise: side.height / 2, diameter: d)]
+                            }.disabled(sheet == nil || (sheet?.punchCount ?? 0) >= SheetMetalParameters.maxPunches)
+                        }
+                        ForEach((side.holes ?? []).indices, id: \.self) { index in
+                            HStack {
+                                field("Along", coordinate($side, index, \.along))
+                                field("Rise", coordinate($side, index, \.rise))
+                                field("Ø", coordinate($side, index, \.diameter))
+                                Spacer()
+                                Button("Remove hole", systemImage: "minus.circle") {
+                                    side.holes?.remove(at: index)
+                                }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            }.padding(.leading, 12)
+                        }
+                    }
+                }.padding(.trailing, 8)
+            }.frame(height: 265)
+            HStack {
+                if sheet == nil { Text("Check the dimensions in the inspector.").foregroundStyle(.orange) }
+                Spacer()
+                Button("Done") { dismiss() }
+            }
+        }.padding(16).frame(width: 460)
+    }
+
+    private func coordinate(_ side: Binding<Flange>, _ i: Int, _ key: WritableKeyPath<Flange.Hole, Double>) -> Binding<Double> {
+        Binding {
+            guard let holes = side.wrappedValue.holes, holes.indices.contains(i) else { return 0 }
+            return holes[i][keyPath: key]
+        } set: { value in
+            guard side.wrappedValue.holes?.indices.contains(i) == true else { return }
+            side.wrappedValue.holes?[i][keyPath: key] = value
+        }
+    }
+
+    private func field(_ label: String, _ value: Binding<Double>) -> some View {
+        let display = Binding(get: { value.wrappedValue / unit.multiplier },
+                              set: { value.wrappedValue = $0 * unit.multiplier })
+        return HStack(spacing: 4) {
+            Text(label).font(.caption)
+            TextField(label, value: display, format: .number.precision(.fractionLength(0...6)))
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 66)
+        }
     }
 }
