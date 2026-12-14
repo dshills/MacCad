@@ -17873,7 +17873,7 @@ final class PhaseThreeTests: XCTestCase {
         try history.commit(try await history.prepare(package, editing: layout.id))
         try check(history.current, columns: 2, pitch: -12, radius: 3)
         package = history.current.package
-        package.manifest.setParameters(try parameters(columns: "3", pitch: -10, radius: 3))
+        package.manifest.setParameters(try parameters(columns: "0.3 mm / 0.1 mm", pitch: -10, radius: 3))
         try history.commit(try await history.prepare(package, editing: layout.id))
         try check(history.current, columns: 3, pitch: -10, radius: 3)
         history.undo()

@@ -50,6 +50,20 @@ final class ScrewDriveTests: XCTestCase {
         await document.discardRecovery()
     }
 
+    func testDecimalPitchCentersNutOnlyAtTheWholePitchBoundary() throws {
+        let nut = try MatchingNutParameters(length: 4, radialClearance: 0.04)
+        func travel(_ length: Double) throws -> ScrewDrive.Travel {
+            let screw = try LeadScrewParameters(family: .trapezoidal, nominalDiameter: 6, pitch: 0.8,
+                                                starts: 1, hand: .right, length: length)
+            return try ScrewDrive.Travel(screw: screw, nut: nut)
+        }
+        let centered = try travel(5.6)
+        XCTAssertEqual(centered.neutralPosition, 0.8, accuracy: 1e-12)
+        XCTAssertEqual(centered.minimumAngle, -2 * .pi, accuracy: 1e-12)
+        XCTAssertEqual(centered.maximumAngle, 2 * .pi, accuracy: 1e-12)
+        XCTAssertEqual(try travel(5.6 - 1e-8).neutralPosition, 0)
+    }
+
     func testAsymmetricScrewTravelUsesPitchPhaseAndThreadHand() throws {
         let nut = try MatchingNutParameters(length: 10, radialClearance: 0.1)
         let cases: [(hand: LeadScrewHand, minimum: Double, maximum: Double,
@@ -260,6 +274,9 @@ final class ScrewDriveTests: XCTestCase {
         XCTAssertEqual(reopened.package.manifest.screwDrives, [turned])
         let diagnosis = try XCTUnwrap(reopened.assembly.screwDriveDiagnostics[turned.id])
         XCTAssertTrue(diagnosis.contains("past the modeled shaft"), diagnosis)
+        let document = try await openDocument(copyOf: reopened.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        XCTAssertTrue(document.exportScope().problems.contains { $0.contains(turned.name) && $0.contains(diagnosis) })
         XCTAssertNil(reopened.assembly.placements[shaft.id])
         XCTAssertNil(reopened.assembly.placements[nut.id])
         XCTAssertNil(reopened.assembledBody(fit.version))

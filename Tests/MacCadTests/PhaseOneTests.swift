@@ -53,6 +53,9 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(try Dimensions.angle("360° * (3 mm / 12 mm)", locale: english), .pi / 2, accuracy: 1e-12)
         XCTAssertEqual(try Dimensions.count("(2 + 2) * 3", locale: english), 12)
         XCTAssertEqual(try Dimensions.count("30 mm / 5 mm", locale: english), 6)
+        XCTAssertEqual(try Dimensions.count("0.3 mm / 0.1 mm", locale: english), 3)
+        XCTAssertEqual(try Dimensions.count("0,3 in / 0,1 in", locale: french), 3)
+        XCTAssertThrowsError(try Dimensions.count("3 + 1e-10", locale: english))
         XCTAssertNil(Dimensions.integer("4.0"))
         for invalid in ["1 / 0", "2 mm + 3 deg", "4 mm * 2 mm", "4 mm / 2 mm", "1e309 mm",
                         "1 + (2", "2 cm 3", "2,000 mm", "2 (3)", String(repeating: "(", count: 65) + "1"] {
@@ -170,7 +173,7 @@ final class PhaseOneTests: XCTestCase {
         }
         XCTAssertThrowsError(try ParameterFormula("1.000 mm", unit: .mm, locale: Locale(identifier: "de_DE")))
         var manifest = PartManifest(occt: "8.0.2")
-        manifest.setParameters(try [definition("3")])
+        manifest.setParameters(try [definition("0.3 mm / 0.1 mm")])
         var draft = ModelCommand(kind: .cut, profile: CADID(), target: BodyVersion(CADID(), CADID()), amount: "4")
             .usingParameters(try manifest.parameterValues())
         draft.patternKind = .rectangular
@@ -186,7 +189,7 @@ final class PhaseOneTests: XCTestCase {
               case .rectangular(let narrow)? = collapsed.pattern else { return XCTFail("Expected rectangular cut.") }
         XCTAssertEqual(narrow.columns, 1)
         XCTAssertEqual(narrow.columnSpacing, 0)
-        manifest.setParameters(try [definition("4")])
+        manifest.setParameters(try [definition("0.3 mm / 0.1 mm + 1")])
         try manifest.resolveParameters()
         guard case .extrude(let resolved) = manifest.features[0].parameters,
               case .rectangular(let expanded)? = resolved.pattern else { return XCTFail("Expected rectangular cut.") }

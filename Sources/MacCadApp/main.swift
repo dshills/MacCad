@@ -596,7 +596,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
             MCPServer(tools: MacCadMCP.tools, invoke: tools.call).start(output: output) { [weak self] in
-                guard let self, self.windows.allSatisfy({ !$0.needsCloseCheck && !$0.sceneDocument.hasPendingSaveRecovery }) else { return }
+                guard let self else { return }
+                for window in self.windows where window.sceneDocument.automatedMotor {
+                    window.sceneDocument.closeMotor()
+                }
+                guard self.windows.allSatisfy({ !$0.needsCloseCheck && !$0.sceneDocument.hasPendingSaveRecovery }) else { return }
                 NSApp.terminate(nil)
             }
             return

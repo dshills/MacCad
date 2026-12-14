@@ -320,12 +320,13 @@ struct MacCadMCP {
         tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Use sourceComponent for one complete component, bodies for an active solid group, or body for one solid. Omit selection to copy the full model.",
              ["revision": integer, "path": string, "sourceComponent": string, "body": string, "bodies": strings, "preview": boolean],
              requiring: ["revision", "path"]),
-        tool("export_model", "Export visible or specified active bodies to STEP or STL. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. The STL receipt includes stlQuality, linearDeflectionMM and angularDeflectionRadians. Set overwrite explicitly to replace a file.",
+        tool("export_model", "Export visible or specified active bodies to STEP or STL. Supply revision to require a particular model revision. If features or assembly relationships failed, review the problems before opting into allowPartial with the current revision. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean,
+              "revision": integer, "allowPartial": boolean,
               "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
-        tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
+        tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. Review unresolved model problems before setting allowPartial:true on write. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
              ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings,
-              "mode": choice(PrintingSTLExport.Mode.allCases.map(\.rawValue)), "path": string, "overwrite": boolean,
+              "mode": choice(PrintingSTLExport.Mode.allCases.map(\.rawValue)), "path": string, "overwrite": boolean, "allowPartial": boolean,
               "stlQuality": choice(STLQuality.allCases.map(\.rawValue)), "reviewID": string, "acknowledgeWarnings": boolean],
              requiring: ["revision", "action"]),
         tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
@@ -684,7 +685,7 @@ struct MacCadMCP {
             guard doc.part.package.manifest.features.count > before else {
                 throw MCPFailure(doc.error ?? "STEP import did not create a feature.")
             }
-        case "maccad_export_model": return try await export(args, from: doc)
+        case "maccad_export_model": return try await export(args, from: window)
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
@@ -2164,7 +2165,19 @@ struct MacCadMCP {
         }
     }
 
-    private func export(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
+    private func checkExportProblems(_ problems: [String], _ args: Arguments) throws {
+        guard !problems.isEmpty else { return }
+        guard args.values["revision"] != nil, try args.optional("allowPartial") == true else {
+            let detail = problems.prefix(5).joined(separator: "\n")
+            throw MCPFailure("The model has unresolved problems. Repair it or review the available bodies and retry with the current revision and allowPartial:true.\n\(detail)")
+        }
+    }
+
+    func export(_ args: Arguments, from window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument
+        let revision = doc.part.package.manifest.revision
+        if args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        guard !doc.editing, !doc.saving else { throw MCPFailure("Finish the current operation before exporting.") }
         let format: String = try args.required("format")
         let suffixes = format == "step" ? ["step", "stp"] : ["stl"]
         guard format == "step" || format == "stl" else { throw MCPFailure("Choose step or stl.") }
@@ -2180,15 +2193,19 @@ struct MacCadMCP {
         let ids: [CADID]? = try args.optional("bodies")
         let scope = doc.exportScope()
         let bodies = ids.map { scope.chosen(Set($0)) } ?? scope.visible
-        guard !bodies.isEmpty, ids.map({ Set($0).count == bodies.count }) ?? true else {
-            throw MCPFailure("Choose one or more active bodies to export.")
+        guard !bodies.isEmpty, ids == nil || ids?.count == bodies.count else {
+            throw MCPFailure("Choose one or more distinct active bodies to export.")
         }
+        try checkExportProblems(scope.problems, args)
         let geometry = doc.geometry
-        try await STEPDestination.write(to: url, replacingExisting: overwrite) { staged in
-            if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
-            else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
+        try await withModelExportTicket(in: window) { ticket in
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
+                else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
+            }
         }
-        var receipt: Object = ["path": url.path, "bodies": bodies.count]
+        var receipt: Object = ["path": url.path, "bodies": bodies.count, "revision": revision]
+        if !scope.problems.isEmpty { receipt["problems"] = scope.problems }
         if let quality {
             receipt["stlQuality"] = quality.rawValue
             receipt["linearDeflectionMM"] = quality.linearDeflectionMM
@@ -2211,6 +2228,7 @@ struct MacCadMCP {
         }
         let bodyIDs = selected.map(\.id)
         var result: Object = ["revision": revision, "bodyIDs": bodyIDs.map(\.description)]
+        if !scope.problems.isEmpty { result["problems"] = scope.problems }
         let action: String = try args.required("action")
         if action == "inspect" {
             guard Set(args.values.keys).isSubset(of: ["document", "revision", "bodies", "action"]) else {
@@ -2230,6 +2248,7 @@ struct MacCadMCP {
             return result
         }
         guard action == "write" else { throw MCPFailure("Choose inspect or write.") }
+        try checkExportProblems(scope.problems, args)
         let mode = try args.choice("mode", as: PrintingSTLExport.Mode.self) ?? .perBody
         let quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
         let url = try args.path(extensions: [mode == .perBody && selected.count > 1 ? "zip" : "stl"])
@@ -2461,6 +2480,9 @@ struct MacCadMCP {
                 throw MCPFailure("The visible model changed. Refresh the section.")
             }
         }
+        if (split != nil || section != nil) && !doc.canInspectViewport {
+            throw MCPFailure("Return to the solid workspace before using Blueprint or Section.")
+        }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
         if let angles { doc.orient(to: angles, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }
@@ -2675,13 +2697,15 @@ struct MacCadMCP {
         try requireRevision(args, in: doc)
         let move = try motionChange(args, in: doc.part)
         let adaptive = try args.optional("adaptive") ?? true
-        let evaluation = doc.part.evaluationID
+        let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
         let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
         let clearanceBodyID: CADID? = try args.optional("clearanceBodyID")
         let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive,
                                                           minimumClearance: minimum, clearanceBodyID: clearanceBodyID)
         try Task.checkCancellation()
-        guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
+        guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision else {
+            throw MCPFailure("The model changed. Check travel again.")
+        }
         let helical = move.configuration.joints.first { $0.id == move.id && $0.kind == .helical }
         let results: [Object] = samples.map { sample in
             let overlaps: [Object] = sample.report.overlaps.map {

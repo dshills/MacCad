@@ -519,8 +519,11 @@ struct ShopShaftFit {
     enum Kind: String { case clearance, interference, transition, lineToLine }
 
     struct Limits {
-        let minimum: Double
-        let maximum: Double
+        let diameter: Double
+        let lower: Double
+        let upper: Double
+        var minimum: Double { diameter + lower }
+        var maximum: Double { diameter + upper }
 
         init(diameter: Double, lower: Double = 0, upper: Double = 0) throws {
             let range = ShopDrawingSettings.sectionCoordinateRange
@@ -533,8 +536,9 @@ struct ShopShaftFit {
             guard diameter + lower > 0 else {
                 throw ShopDrawingError.message("The minimum diameter must be positive.")
             }
-            minimum = diameter + lower
-            maximum = diameter + upper
+            self.diameter = diameter
+            self.lower = lower
+            self.upper = upper
         }
     }
 
@@ -568,14 +572,16 @@ struct ShopToleranceStack {
     enum Direction: String { case add, subtract }
 
     struct Term {
-        let nominal: Double
         let limits: ShopShaftFit.Limits
         let direction: Direction
 
-        init(nominal: Double, lower: Double, upper: Double, direction: Direction) throws {
-            self.nominal = nominal
+        init(limits: ShopShaftFit.Limits, direction: Direction) {
+            self.limits = limits
             self.direction = direction
-            limits = try .init(diameter: nominal, lower: lower, upper: upper)
+        }
+
+        init(nominal: Double, lower: Double, upper: Double, direction: Direction) throws {
+            try self.init(limits: .init(diameter: nominal, lower: lower, upper: upper), direction: direction)
         }
     }
 
@@ -583,26 +589,48 @@ struct ShopToleranceStack {
     let minimum: Double
     let maximum: Double
 
+    // Keep the rounding residual when adding differently sized dimensions.
+    // A small shim can fall between two much larger, cancelling terms.
+    private struct Sum {
+        private var sum = 0.0
+        private var residual = 0.0
+        private var resolution = 0.0
+
+        mutating func add(_ value: Double) {
+            let next = sum + value
+            if abs(sum) >= abs(value) {
+                residual += (sum - next) + value
+            } else {
+                residual += (value - next) + sum
+            }
+            sum = next
+            resolution = max(resolution, value.ulp)
+        }
+
+        var result: Double {
+            let total = sum + residual
+            // As in shaft fits, ignore only round-off at contact, including unit conversion.
+            return abs(total) <= 2 * resolution ? 0 : total
+        }
+    }
+
     init(_ terms: [Term]) throws {
         guard (2...32).contains(terms.count) else {
             throw ShopDrawingError.message("Use 2 to 32 dimensions in a stack.")
         }
-        var nominal = 0.0, low = 0.0, high = 0.0
+        var nominal = Sum(), low = Sum(), high = Sum()
         for term in terms {
-            switch term.direction {
-            case .add:
-                nominal += term.nominal
-                low += term.limits.minimum
-                high += term.limits.maximum
-            case .subtract:
-                nominal -= term.nominal
-                low -= term.limits.maximum
-                high -= term.limits.minimum
-            }
+            let limits = term.limits
+            let size = term.direction == .add ? limits.diameter : -limits.diameter
+            nominal.add(size)
+            low.add(size)
+            high.add(size)
+            low.add(term.direction == .add ? limits.lower : -limits.upper)
+            high.add(term.direction == .add ? limits.upper : -limits.lower)
         }
-        self.nominal = nominal
-        minimum = low
-        maximum = high
+        self.nominal = nominal.result
+        minimum = low.result
+        maximum = high.result
     }
 }
 

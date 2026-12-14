@@ -1445,11 +1445,8 @@ private struct ShopShaftFitCalculator: View {
         } else {
             let stack = Result {
                 try ShopToleranceStack(terms.enumerated().map { index, row in
-                    let input = row.input
-                    let limits = try input.limits(in: unit, name: "Dimension \(index + 1)")
-                    let nominal = try Dimensions.length(input.diameter, unit: unit)
-                    return try .init(nominal: nominal, lower: limits.minimum - nominal,
-                                     upper: limits.maximum - nominal, direction: row.direction)
+                    let limits = try row.input.limits(in: unit, name: "Dimension \(index + 1)")
+                    return .init(limits: limits, direction: row.direction)
                 })
             }
             switch stack {

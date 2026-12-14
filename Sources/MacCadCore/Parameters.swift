@@ -782,7 +782,7 @@ extension Feature.Parameters {
         }
         func count(_ field: ModelInputError.Field, _ fallback: Int, message: String = "A pattern count must give a whole number.") throws -> Int {
             guard let result = values[field] else { return fallback }
-            guard let integer = Int(exactly: result) else {
+            guard let integer = Dimensions.wholeCount(result) else {
                 throw ModelInputError(message, fields: field)
             }
             return integer

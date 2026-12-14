@@ -533,7 +533,7 @@ extension MacCadMCP {
             return field.parameterKind == .angle ? number * (.pi / 180) : number
         }
         func count(_ field: SketchPatternDimension) throws -> Int {
-            guard let count = Int(exactly: try value(field)) else { throw MCPFailure("Use whole numbers for sketch pattern counts.") }
+            guard let count = Dimensions.wholeCount(try value(field)) else { throw MCPFailure("Use whole numbers for sketch pattern counts.") }
             return count
         }
         if rectangular {

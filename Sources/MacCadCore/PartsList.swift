@@ -42,14 +42,7 @@ public struct PartsList: Equatable, Sendable {
 
     public static func build(from part: PartEvaluation) -> PartsList {
         let manifest = part.package.manifest
-        var incomplete: [String] = []
-        if manifest.features.contains(where: { $0.enabled && part.states[$0.id] != .valid }) {
-            incomplete.append("One or more enabled features could not be rebuilt.")
-        }
-        let assembly = part.assembly
-        if !assembly.diagnostics.isEmpty || !assembly.fittedDiagnostics.isEmpty || !assembly.screwDriveDiagnostics.isEmpty {
-            incomplete.append("One or more assembly relationships could not be resolved.")
-        }
+        var incomplete = part.rebuildIssues
 
         let records = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) })
         let ordered = manifest.bodies.lazy.filter { part.active[$0.id] != nil }

@@ -48,8 +48,12 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
             lead = screw.lead
             hand = screw.hand
             maximumTravel = screw.length - nut.length
-            // A whole pitch keeps every start in phase at the neutral angle.
-            neutralPosition = floor(maximumTravel / (2 * pitch)) * pitch
+            // Keep every start in phase. Subtracting the nut length can leave
+            // an exact midpoint just below a whole pitch (e.g. 5.6 − 4 mm).
+            let halfTravel = maximumTravel / 2
+            let pitches = halfTravel / pitch
+            let nearest = pitches.rounded() * pitch
+            neutralPosition = abs(halfTravel - nearest) <= screw.length.ulp ? nearest : floor(pitches) * pitch
             let radiansPerMillimeter = (hand == .right ? -1.0 : 1.0) * 2 * .pi / lead
             let first = -neutralPosition * radiansPerMillimeter
             let last = (maximumTravel - neutralPosition) * radiansPerMillimeter

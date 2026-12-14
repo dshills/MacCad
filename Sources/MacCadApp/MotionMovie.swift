@@ -59,8 +59,7 @@ struct MotionMovie {
             camera = lens.framedForTurntable(bodies, offsets: offsets)
         } else if let motor, settings == nil {
             offsets = [:]
-            camera = lens.framedForExplosion(bodies, offsets: motor.pose(at: 1).mapValues(\.translation),
-                                              viewport: CGSize(width: 1920, height: 1080)) ?? lens
+            camera = lens.framedForMotor(bodies, travel: motor.pose(at: 1), aspect: 1920.0 / 1080) ?? lens
         } else {
             offsets = document.studioOffsets(settings)
             camera = lens

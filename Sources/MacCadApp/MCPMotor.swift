@@ -62,7 +62,10 @@ extension MacCadMCP {
             for index in 0..<samples {
                 let f = Double(index) / Double(samples - 1)
                 let report = try await motion.check(at: f, in: part, using: doc.geometry)
-                guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed during the check.") }
+                // Saving a new drive advances the revision without replacing the solids.
+                guard doc.part.evaluationID == part.evaluationID, doc.part.package.manifest.revision == manifest.revision else {
+                    throw MCPFailure("The model changed during the check.")
+                }
                 checks.append(["fraction":f, "complete":report.isComplete, "issueCount":report.issues.count,
                     "overlaps": report.overlaps.map { ["first":$0.firstBodyID.description,"second":$0.secondBodyID.description,
                                                        "volumeMM3":$0.volume] as Object }])

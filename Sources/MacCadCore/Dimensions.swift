@@ -91,10 +91,18 @@ public enum Dimensions {
         if let value = Int(normalized.trimmingCharacters(in: .whitespacesAndNewlines)) { return value }
         var parser = try DimensionExpression(normalized, defaultUnit: nil, locale: locale)
         let result = try parser.evaluate()
-        guard parser.hasArithmetic, result.powers == .scalar, let count = Int(exactly: result.value) else {
+        guard parser.hasArithmetic, result.powers == .scalar, let count = wholeCount(result.value) else {
             throw SketchError.invalid("Enter a whole number or an expression that evaluates to a whole number.")
         }
         return count
+    }
+
+    /// A ratio such as 0.3 mm / 0.1 mm can land one representable value
+    /// below three. Keep fractional counts and out-of-range integers invalid.
+    public static func wholeCount(_ value: Double) -> Int? {
+        let nearest = value.rounded()
+        guard value.isFinite, abs(value - nearest) <= min(4 * value.ulp, 1e-10) else { return nil }
+        return Int(exactly: nearest)
     }
 
     static func canonicalFormula(_ text: String, locale: Locale) -> String {

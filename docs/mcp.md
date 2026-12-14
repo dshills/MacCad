@@ -71,6 +71,10 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
+Pass the `revision` from `maccad_get_model` to export the same model you inspected. The receipt includes the exported revision. List each body ID once. If the document changes or closes during export, MacCad leaves the destination untouched.
+
+If a feature or assembly relationship fails, both `maccad_export_model` and `maccad_export_print` stop before writing. Check the reported problems first. A failed drive can leave solids at their original positions. To export an unaffected part, supply its ID in `bodies`, the current `revision` and `allowPartial: true` on the write request. The receipt lists the unresolved `problems`. For separate shells, the usual inspection and warning review still apply.
+
 ### Choose STL mesh quality
 
 Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.

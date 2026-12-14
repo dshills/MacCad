@@ -336,6 +336,22 @@ public struct PartEvaluation: Sendable {
         package.manifest.bodies.compactMap { active[$0.id].flatMap(assembledBody) }
     }
 
+    /// A failed edit can leave the last valid solid visible. Reports about the
+    /// whole design must distinguish that fallback from a complete rebuild.
+    public var featureRebuildIssue: String? {
+        guard package.manifest.features.contains(where: { $0.enabled && states[$0.id] != .valid }) else { return nil }
+        return "One or more enabled features could not be rebuilt."
+    }
+
+    var rebuildIssues: [String] {
+        var reasons = [String]()
+        if let featureRebuildIssue { reasons.append(featureRebuildIssue) }
+        if !assembly.diagnostics.isEmpty || !assembly.fittedDiagnostics.isEmpty || !assembly.screwDriveDiagnostics.isEmpty {
+            reasons.append("One or more assembly relationships could not be resolved.")
+        }
+        return reasons
+    }
+
     public var visibleAssembledBodies: [EvaluatedBody] {
         package.manifest.bodies.filter(\.visible).compactMap { active[$0.id].flatMap(assembledBody) }
     }

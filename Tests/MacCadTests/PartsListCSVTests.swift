@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import MacCadCore
+@testable import MacCadCore
 import MacCadPersistence
 import MacCadSketch
 import SwiftUI
@@ -8,6 +8,25 @@ import XCTest
 @testable import MacCad
 
 final class PartsListCSVTests: XCTestCase {
+    func testExportsLargeAssemblyWithDistinctPartsAndMasses() throws {
+        let count = GeometryService.maximumAssemblyBodyCount
+        let rows = (1...count).map { index -> PartsList.Row in
+            let id = CADID()
+            return .init(design: BodyVersion(id, CADID()), name: "Bearing cartridge \(index)", hiddenQuantity: 0,
+                         unitVolumeMM3: 1234.56789, solidCount: 1, memberIDs: [id], densityKgM3: 7800,
+                         unitMassKg: 0.009629629542, totalMassKg: 0.009629629542, missingDensityCount: 0,
+                         hasMixedDensities: false)
+        }
+        let list = PartsList(documentID: CADID(), revision: 1, evaluationID: UUID(), rows: rows, totalQuantity: count,
+                             hiddenQuantity: 0, totalVolumeMM3: 1234.56789 * Double(count),
+                             totalMassKg: 0.009629629542 * Double(count), hasDensities: true,
+                             missingDensityCount: 0, incompleteReasons: [])
+        let csv = String(decoding: try PartsListCSV.data(for: list), as: UTF8.self)
+        let lines = csv.components(separatedBy: "\r\n")
+        XCTAssertEqual(lines.count, count + 2)
+        XCTAssertTrue(csv.contains("Bearing cartridge \(count)"))
+    }
+
     @MainActor func testPartsListOpensOneNativePanelWithoutEditingTheDocument() async throws {
         let service = geometry
         let (history, _, _) = try await makeStockHistory(thickness: 3, geometry: service)

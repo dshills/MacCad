@@ -6,6 +6,33 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testFailedRebuildPreventsClearPoseAndTravelReports() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 20), thickness: 5, direction: .reverse, geometry: service)
+        let (_, plate) = try await makeStock(in: history, size: Point2(20, 20), origin: Point2(60, 0), thickness: 2)
+        let runner = try bodyFor(plate.id, in: history)
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(runner, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Slide", kind: .slider, parent: parent, child: child, maximum: 100)
+        try history.commit(await history.prepareAssemblyJoints([try joint.withPosition(5)]))
+        var package = history.current.package
+        let hole = try HoleParameters(frame: SketchFrame(.xy), center: Point2(6, 4), diameter: 2, depth: .throughAll)
+        let missing = "shape/" + String(repeating: "0", count: 64)
+        let feature = Feature(.hole(hole), inputs: [.target(base.version), .face(base.version, missing)])
+        package.manifest.features.append(feature)
+        let document = try await openDocument(copyOf: package, geometry: service)
+        defer { document.cancelOperations() }
+        XCTAssertNotNil(document.part.states[feature.id]?.message)
+        XCTAssertEqual(document.part.assembledBodies.count, 2)
+        document.beginAssemblyMotion()
+        try await waitUntil(iterations: 800) { !document.isWorking }
+        XCTAssertEqual(document.assemblyMotionInterference?.isComplete, false)
+        let proposal = AssemblyConfiguration(joints: [try joint.withPosition(95)], drives: [])
+        let samples = try await document.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: true)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .unresolved)
+        XCTAssertTrue(samples.allSatisfy { !$0.report.isComplete })
+    }
+
     @MainActor func testHelicalJointRoundTripsSignedTravelAndDrivesAFixedFollowerThroughMCP() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)

@@ -260,8 +260,12 @@ public enum AssemblyInterference {
         } else {
             throw SketchError.invalid("Choose a hinge, slider, helical joint, or screw drive to check travel.")
         }
+        // The proposed joints are solved afresh at each station, but the
+        // authored solids are shared by every station of this travel check.
+        let rebuildIssue = before.featureRebuildIssue
         return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling,
                                      gapRule: GapRule(minimum: minimumClearance, bodyID: clearanceBodyID), using: service) { value in
+            if let rebuildIssue { throw SketchError.invalid(rebuildIssue) }
             let sample = try configurationAt(value)
             let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
             let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)

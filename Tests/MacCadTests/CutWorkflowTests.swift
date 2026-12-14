@@ -5033,6 +5033,29 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertThrowsError(try ShopShaftFit.Pair.p6.calculate(0))
     }
 
+    func testWorstCaseStackDistinguishesContactFromSmallClearance() throws {
+        let stack = try ShopToleranceStack([
+            .init(nominal: 0.3, lower: -0.01, upper: 0.01, direction: .add),
+            .init(nominal: 0.1, lower: -0.02, upper: -0.01, direction: .subtract),
+            .init(nominal: 0.2, lower: 0, upper: 0, direction: .subtract)
+        ])
+        XCTAssertEqual(stack.nominal, 0)
+        XCTAssertEqual(stack.minimum, 0)
+        XCTAssertEqual(stack.maximum, 0.03, accuracy: 1e-15)
+        let inchContact = try ShopToleranceStack([
+            .init(nominal: 0.3 * LengthUnit.inch.multiplier, lower: 0, upper: 0, direction: .add),
+            .init(nominal: 0.1 * LengthUnit.inch.multiplier, lower: 0, upper: 0, direction: .subtract),
+            .init(nominal: 0.2 * LengthUnit.inch.multiplier, lower: 0, upper: 0, direction: .subtract)
+        ])
+        XCTAssertEqual(inchContact.nominal, 0)
+        let fine = try ShopToleranceStack([
+            .init(nominal: 100_000, lower: 0, upper: 0, direction: .add),
+            .init(nominal: 1e-10, lower: 0, upper: 0, direction: .add),
+            .init(nominal: 100_000, lower: 0, upper: 0, direction: .subtract)
+        ])
+        XCTAssertEqual(fine.minimum, 1e-10, accuracy: 1e-20)
+    }
+
     func testWorstCaseStackReversesSubtractedAsymmetricLimits() throws {
         let stack = try ShopToleranceStack([
             .init(nominal: 50, lower: -0.05, upper: 0.02, direction: .add),

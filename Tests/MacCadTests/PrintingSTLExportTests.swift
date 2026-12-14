@@ -7,6 +7,31 @@ import XCTest
 @testable import MacCad
 
 final class PrintingSTLExportTests: XCTestCase {
+    @MainActor func testMCPModelExportPreservesDestinationWhenVisibilityChangesDuringWrite() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(10))
+        let history = makeHistory(geometry: gate.geometry)
+        let box = try await addBox(10, at: .zero, name: "Box", to: history, geometry: gate.geometry)
+        let document = try await openDocument(copyOf: history.current.package, geometry: gate.geometry)
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        defer { gate.signal(); controller.close(); document.cancelOperations() }
+        let output = try temporaryFolder().appendingPathComponent("Existing.stl")
+        let original = Data("previous model".utf8)
+        try original.write(to: output)
+        let mcp = MacCadMCP(application: Application())
+        gate.arm()
+        let pending = Task {
+            _ = try await mcp.export(.init(values: ["format": "stl", "path": output.path, "overwrite": true]), from: controller)
+        }
+        _ = try await waitForObservation("MCP model tessellation", timeout: .seconds(5)) { gate.isEntered ? true : nil }
+        document.setBodyVisibility(false, for: [box.bodyId])
+        gate.signal()
+        do {
+            try await pending.value
+            XCTFail("Exported an outdated body selection.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("changed"), error.localizedDescription) }
+        XCTAssertEqual(try Data(contentsOf: output), original)
+    }
+
     @MainActor func testHeadlessPrintingRejectsStaleSnapshotsAndReturnsOnlyInstalledReceipts() async throws {
         let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(10))
         let history = makeHistory(geometry: gate.geometry)

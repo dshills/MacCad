@@ -147,12 +147,7 @@ public enum ManufacturingChecks {
         if !Set(model.active.keys).isSubset(of: bodyIDs) {
             result.incompleteReasons.append("One or more active bodies lack valid native geometry at the current pose.")
         }
-        if manifest.features.contains(where: { $0.enabled && model.states[$0.id] != .valid }) {
-            result.incompleteReasons.append("One or more enabled features could not be rebuilt.")
-        }
-        if !model.assembly.diagnostics.isEmpty || !model.assembly.fittedDiagnostics.isEmpty || !model.assembly.screwDriveDiagnostics.isEmpty {
-            result.incompleteReasons.append("One or more assembly relationships could not be resolved.")
-        }
+        result.incompleteReasons += model.rebuildIssues
         let names = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0.name) })
         for feature in manifest.features where feature.enabled && model.states[feature.id] == .valid {
             try Task.checkCancellation()

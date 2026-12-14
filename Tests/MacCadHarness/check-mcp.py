@@ -329,6 +329,10 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+    # Disconnect with a clean, automated preview open. Client.close() checks
+    # that MacCad exits instead of waiting for a manual draft confirmation.
+    motor_doc = client.call("open_document", path=str(scratch / "Motor.maccad"))["id"]
+    assert client.call("motor", document=motor_doc, action="show", fraction=0.25)["shown"]
 
 
 def check_draft_faces(client, scratch):
@@ -1136,7 +1140,7 @@ def check_sketch_patterns(client, scratch):
     orbit = dict(type="circularPattern", entities=["$plate.entityIDs.vent"],
                  layout=dict(instances="vents", centerX=0, centerY=0, sweep=-360))
     grid = dict(type="rectangularPattern", entities=["$plate.entityIDs.pin"],
-                layout=dict(columns=3, rows=2, columnSpacing="pitch", rowSpacing=10))
+                layout=dict(columns="0.3 mm / 0.1 mm", rows=2, columnSpacing="pitch", rowSpacing=10))
 
     def params(n):
         return [dict(name="vents", kind="number", formula=dict(text=str(n), lengthUnit="mm")),
@@ -5712,6 +5716,10 @@ def check_turning_fit(client, scratch):
     limits = client.call("tolerance_stack", terms=[dict(direction="add", nominalMM=50, lowerMM=-0.05),
                                                    dict(direction="subtract", nominalMM=49.9, upperMM=0.01)])
     assert math.isclose(limits["minimumMM"], 0.04) and math.isclose(limits["maximumMM"], 0.1)
+    contact = client.call("tolerance_stack", terms=[dict(direction="add", nominalMM=0.3),
+                                                   dict(direction="subtract", nominalMM=0.1),
+                                                   dict(direction="subtract", nominalMM=0.2)])
+    assert contact["minimumMM"] == contact["nominalMM"] == contact["maximumMM"] == 0
     # Drawing tolerances use magnitudes. The fit tool takes signed deviations.
     shaft = dict(diameterMM=journal["diameterMM"], lowerMM=-journal["lowerMM"], upperMM=journal["upperMM"])
     fit = client.call("shaft_fit", shaft=shaft, bore=dict(diameterMM=40, upperMM=0.025))
@@ -8382,14 +8390,20 @@ def check_stl_quality(client, scratch):
     def export(name, linear, angular, **options):
         path = scratch / f"cylinder-{name}.stl"
         receipt = client.call("export_model", document=document, format="stl", path=str(path), bodies=[body["id"]], **options)
-        assert path.samefile(receipt["path"]) and receipt["bodies"] == 1
+        assert path.samefile(receipt["path"]) and receipt["bodies"] == 1 and receipt["revision"] == stock["revision"]
         assert receipt["stlQuality"] == options.get("stlQuality", "standard")
         assert receipt["linearDeflectionMM"] == linear and receipt["angularDeflectionRadians"] == angular
         data = path.read_bytes()
         return stl_triangle_count(data), data
 
     standard = export("default", 0.1, 0.25)
-    fine = export("fine", 0.025, 0.125, stlQuality="fine")
+    fine = export("fine", 0.025, 0.125, stlQuality="fine", revision=stock["revision"])
+    protected = scratch / "protected.stl"
+    protected.write_bytes(b"keep")
+    for invalid in [dict(revision=stock["revision"] + 1), dict(bodies=[body["id"], body["id"]])]:
+        client.call("export_model", document=document, format="stl", path=str(protected), overwrite=True,
+                    error=True, **invalid)
+        assert protected.read_bytes() == b"keep"
     assert fine[0] > standard[0], (standard[0], fine[0])
     # A finer mesh on the same solid must not leak into the next standard export.
     assert export("standard", 0.1, 0.25, stlQuality="standard") == standard
@@ -10238,6 +10252,8 @@ def check_motor(client, scratch):
     for stage, ratio in zip(initial["stages"], [1, -2 / 3, 0.5], strict=True):
         assert stage["unit"] == "turn/turn" and math.isclose(stage["ratio"], ratio)
     assert motor("show", fraction=0.125)["fraction"] == 0.125
+    client.call("set_view", document=doc, blueprintSplit=0.5, error=True)
+    client.call("set_view", document=doc, section=dict(axis="z", offset=0), error=True)
     motor("remove", revision=revision, error=True)
     assert motor("play")["playing"]
     assert not motor("pause")["playing"]
@@ -10333,6 +10349,26 @@ def check_assembly_travel(client, scratch):
     assert read_drive(reopened["id"]) == moved
     assert client.call("get_model", document=reopened["id"])["manifest"]["features"] == before["manifest"]["features"]
     client.call("close_document", document=reopened["id"])
+
+    # A failed drive still has solids at their authored positions. Exporting
+    # those positions must be an explicit decision for this model revision.
+    manifest_file = path / "manifest.json"
+    damaged = json.loads(manifest_file.read_text())
+    damaged["screwDrives"][0]["angle"] = original["maximum"] + 0.1
+    manifest_file.write_text(json.dumps(damaged))
+    broken = client.call("open_document", path=str(path))
+    base = damaged["bodies"][0]["id"]
+    for tool, suffix, options in [("export_model", "step", dict(format="step")), ("export_print", "stl", dict(action="write"))]:
+        destination = scratch / f"base.{suffix}"
+        destination.write_bytes(b"keep")
+        request = dict(document=broken["id"], revision=broken["revision"], path=str(destination),
+                       overwrite=True, bodies=[base], **options)
+        error = client.call(tool, error=True, **request)
+        assert "allowPartial" in error and destination.read_bytes() == b"keep", error
+        receipt = client.call(tool, allowPartial=True, **request)
+        assert any(drive["name"] in issue for issue in receipt["problems"])
+        assert destination.read_bytes() != b"keep"
+    client.call("close_document", document=broken["id"])
 
 
 def benchmark(client, scratch):

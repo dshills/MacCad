@@ -222,6 +222,8 @@ struct MotorEditor: View {
         .padding(14).controlSize(.small)
         .onAppear { resolved = Result { try draft.resolve(in: document.part) } }
         .onChange(of: draft) { _, _ in
+            // A manual edit transfers the preview to the user, including on MCP disconnect.
+            document.automatedMotor = false
             resolved = Result { try draft.resolve(in: document.part) }
             scan?.cancel(); scan = nil; message = nil
             document.pauseMotor(); document.motorPose = [:]; document.motorFraction = 0

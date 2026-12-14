@@ -84,6 +84,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         }
         public let drive: MotorDrive
         public let steps: [Step]
+        fileprivate let evaluationID: UUID
         public var duration: Double { drive.turns * 60 / abs(drive.rpm) }
         public func pose(at fraction: Double) -> [CADID: Motion] {
             let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * min(1, max(0, fraction))
@@ -99,9 +100,18 @@ public struct MotorDrive: Codable, Equatable, Sendable {
 
         /// Sample actual transformed OCCT solids. A missing body or exhausted check budget is never a clear result.
         public func check(at fraction: Double, in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyInterference.Report {
+            try Task.checkCancellation()
+            guard evaluationID == part.evaluationID else {
+                return .init(issues: [.poseUnavailable("The model changed. Resolve the motor drive again.")])
+            }
+            let assembled = part.assembledBodies
+            var issues = part.rebuildIssues.map(AssemblyInterference.Issue.poseUnavailable)
+            let unavailable = Set(part.active.keys).subtracting(assembled.map(\.id))
+            issues += unavailable.sorted().map(AssemblyInterference.Issue.unavailableBody)
+            guard issues.isEmpty else { return .init(issues: issues) }
             let poses = pose(at: fraction)
             var bodies = [EvaluatedBody]()
-            for body in part.assembledBodies {
+            for body in assembled {
                 try Task.checkCancellation()
                 guard let pose = poses[body.id], pose.angle != 0 || pose.translation != .zero else {
                     bodies.append(body); continue
@@ -183,6 +193,6 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
             steps.append(.init(stage: stage, pivot: center, ratio: ratio, pitch: pitch))
         }
-        return Resolved(drive: self, steps: steps)
+        return Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
     }
 }

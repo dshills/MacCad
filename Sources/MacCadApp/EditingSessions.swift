@@ -98,7 +98,7 @@ struct NumericFieldStore: Equatable {
         }
         let value = try evaluate(text, field: field, kind: .number, unit: unit)
         if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
-        guard let integer = Int(exactly: value.value) else {
+        guard let integer = Dimensions.wholeCount(value.value) else {
             let message = switch field {
             case .leadStarts: "Thread starts must give a whole number."
             case .gearTeeth: "Tooth count must give a whole number."

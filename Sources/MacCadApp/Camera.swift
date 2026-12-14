@@ -162,8 +162,14 @@ struct Camera: Equatable {
         return framed(bodies, offsets: offsets, section: nil, fill: 0.9, aspect: aspect, includeTravel: true)
     }
 
+    func framedForMotor(_ bodies: [EvaluatedBody], travel: [CADID: MotorDrive.Motion], aspect: Double) -> Camera? {
+        framed(bodies, offsets: travel.mapValues(\.translation), section: nil, fill: 0.9,
+               aspect: aspect, includeTravel: true, rotations: travel)
+    }
+
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
-                        section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool) -> Camera? {
+                        section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
+                        rotations: [CADID: MotorDrive.Motion] = [:]) -> Camera? {
         guard let first = bodies.first, (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
         let origin = first.scene.mesh.origin + (offsets[first.id] ?? .zero)
@@ -183,10 +189,38 @@ struct Camera: Equatable {
             lower = simd_min(lower, xy - shift)
             upper = simd_max(upper, xy + shift)
         }
+        // Fit each swept arc against the same linear bounds as include(), including
+        // the slanted planes of a perspective camera. A full turn ends at its start.
+        var directions = [right, up, eye]
+        if slope != 0 {
+            let dx = eye * (limits.x * slope), dy = eye * (limits.y * slope)
+            directions += [right + dx, right - dx, up + dy, up - dy]
+        }
+        func includeArc(_ point: SIMD3<Double>, _ motion: MotorDrive.Motion) {
+            let axis = motion.axis
+            let center = motion.pivot + axis * simd_dot(point - motion.pivot, axis)
+            let radial = point - center
+            let tangent = simd_cross(axis, radial) * (motion.angle < 0 ? -1.0 : 1.0)
+            let sweep = min(abs(motion.angle), 2 * .pi)
+            func at(_ angle: Double) -> SIMD3<Double> {
+                center + radial * cos(angle) + tangent * sin(angle)
+            }
+            include(at(sweep))
+            for direction in directions {
+                // Projection onto each direction is A cos(t) + B sin(t) plus a constant.
+                let a = simd_dot(radial, direction), b = simd_dot(tangent, direction)
+                guard a != 0 || b != 0 else { continue }
+                var first = atan2(b, a)
+                if first < 0 { first += .pi }
+                if first <= sweep { include(at(first)) }
+                if first + .pi <= sweep { include(at(first + .pi)) }
+            }
+        }
         for body in bodies {
             let mesh = body.scene.mesh
             if includeTravel {
                 let offset = offsets[body.id] ?? .zero
+                let rotation = rotations[body.id]
                 let bounds = body.scene.properties
                 for x in [bounds.minimum.x, bounds.maximum.x] {
                     for y in [bounds.minimum.y, bounds.maximum.y] {
@@ -194,6 +228,7 @@ struct Camera: Equatable {
                             let point = SIMD3(x, y, z)
                             include(point)
                             if offset != .zero { include(point + offset) }
+                            if let rotation, rotation.angle != 0 { includeArc(point, rotation) }
                         }
                     }
                 }

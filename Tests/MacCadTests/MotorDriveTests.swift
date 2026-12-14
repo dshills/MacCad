@@ -1,11 +1,41 @@
 import AppKit
 import AVFoundation
 import MacCadSketch
+import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    @MainActor func testMotorMovieFramesOffsetRotationsThroughoutTravel() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        await document.openTemplate(.parametricBox).value
+        let body = try XCTUnwrap(document.part.assembledBodies.first)
+        let bounds = body.scene.properties
+        let pivot = bounds.maximum + SIMD3(200, 0, 0)
+        for (projection, rpm, turns) in [(Camera.Projection.orthographic, 30.0, 1.0), (.perspective, -30, 0.7)] {
+            document.camera.projection = projection
+            try document.saveMotor(.init(rpm: rpm, turns: turns, stages: [
+                .init(body: body.id, kind: .motor, axis: .z, pivot: pivot)
+            ]))
+            let movie = try MotionMovie(document: document, mode: .motor, seconds: 1, fps: 12)
+            let camera = movie.camera
+            let matrix = camera.matrix(aspect: 16.0 / 9, relativeTo: camera.center)
+            var extent: Float = 0
+            for index in 0...48 {
+                let motion = try XCTUnwrap(movie.drive?.pose(at: Double(index) / 48)[body.id])
+                let rotation = simd_quatd(angle: motion.angle, axis: motion.axis)
+                for point in [bounds.minimum, bounds.maximum] {
+                    let position = pivot + rotation.act(point - pivot)
+                    let clip = matrix * SIMD4(SIMD3<Float>(position - camera.center), 1)
+                    extent = max(extent, max(abs(clip.x), abs(clip.y)) / clip.w)
+                }
+            }
+            XCTAssertLessThanOrEqual(extent, 0.901, "\(projection)")
+        }
+    }
+
     @MainActor func testMotionShortcutsUseSavedStudyAndReturnToStudioWithoutEditing() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }
@@ -29,6 +59,10 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertTrue(document.motorPlaying)
         XCTAssertNotNil(document.motorEditorID)
         XCTAssertNil(document.effectiveStudioSettings)
+        document.showSection(true)
+        document.showBlueprint(true)
+        XCTAssertNil(document.viewportSection)
+        XCTAssertNil(document.blueprintSplit)
         document.closeMotor()
         XCTAssertEqual(document.effectiveStudioSettings, settings)
         XCTAssertEqual(document.part.package.manifest, before)
@@ -148,6 +182,28 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertFalse(reopened.motorPlaying)
         XCTAssertTrue(reopened.motorPose.isEmpty)
         XCTAssertEqual(reopened.part.package.manifest.revision, rev)
+    }
+
+    @MainActor func testMotorCheckCannotCertifyStaleOrPartiallyRebuiltSolids() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(12, 8), thickness: 3)
+        let drive = MotorDrive(rpm: 30, turns: 1, stages: [.init(body: stock.id, kind: .motor, axis: .z)])
+        let original = try drive.resolve(in: history.current)
+        var package = history.current.package
+        let missingFace = "shape/" + String(repeating: "0", count: 64)
+        let hole = try HoleParameters(frame: SketchFrame(.xy), center: Point2(6, 4), diameter: 2, depth: .throughAll)
+        let cut = Feature(.hole(hole), inputs: [.target(stock.version), .face(stock.version, missingFace)])
+        package.manifest.features.append(cut)
+        let partial = try await history.prepareOpen(package)
+        XCTAssertNotNil(partial.states[cut.id]?.message)
+        let incomplete = try await drive.resolve(in: partial).check(at: 0, in: partial, using: geometry)
+        XCTAssertFalse(incomplete.isComplete)
+
+        package.manifest.features[package.manifest.features.count - 1].enabled = false
+        let suppressed = try await history.prepareOpen(package)
+        let stale = try await original.check(at: 0, in: suppressed, using: geometry)
+        XCTAssertFalse(stale.isComplete)
+        let fresh = try await drive.resolve(in: suppressed).check(at: 0, in: suppressed, using: geometry)
+        XCTAssertTrue(fresh.isComplete)
     }
 
     @MainActor func testPulleyDirectionsRackTravelAndIntermediateCollision() async throws {

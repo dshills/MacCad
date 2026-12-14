@@ -575,7 +575,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canInspectViewport: Bool {
-        !isShowingExplodedView && sketchProjectionVisit == nil && !isShowingSketchSolidPreview
+        !isShowingExplodedView && motorEditorID == nil && sketchProjectionVisit == nil && !isShowingSketchSolidPreview
             && inlineSolidDimensionDraft == nil && !fileFinalizing && !showsSketchCanvas
     }
 
@@ -3975,6 +3975,8 @@ final class SceneDocument: ObservableObject {
                                } else { "\($0.name) · \(state.title)" }
                            } + assemblyMotionJoints.compactMap { joint in
                                part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
+                           } + assemblyMotionScrewDrives.compactMap { drive in
+                               part.assembly.screwDriveDiagnostics[drive.id].map { "\(drive.name) · \($0)" }
                            })
     }
 
@@ -7345,8 +7347,8 @@ final class SceneDocument: ObservableObject {
             let (placed, outputs): (SketchDraft, Set<CADID>) = try await document.runDetached {
                 switch kind {
                 case .rectangular:
-                    guard let columns = Int(exactly: resolved[.columns, default: .nan]),
-                          let rows = Int(exactly: resolved[.rows, default: .nan]) else {
+                    guard let columns = Dimensions.wholeCount(resolved[.columns, default: .nan]),
+                          let rows = Dimensions.wholeCount(resolved[.rows, default: .nan]) else {
                         throw SketchError.invalid("Enter whole numbers for columns and rows.")
                     }
                     let link = try SketchRectangularPattern(id: id, sourceIDs: sources, columns: columns, rows: rows,
@@ -7354,7 +7356,7 @@ final class SceneDocument: ObservableObject {
                         angle: resolved[.gridAngle, default: .nan])
                     return (try draft.settingRectangularPattern(link), link.outputIDs)
                 case .circular:
-                    guard let count = Int(exactly: resolved[.instances, default: .nan]) else {
+                    guard let count = Dimensions.wholeCount(resolved[.instances, default: .nan]) else {
                         throw SketchError.invalid("Enter a whole number of instances.")
                     }
                     let link = try SketchCircularPattern(id: id, sourceIDs: sources, count: count,
@@ -12475,7 +12477,8 @@ final class SceneDocument: ObservableObject {
         let report = try await AssemblyInterference.check(bodies: evaluation.assembledBodies,
                                                          moving: Set(evaluation.active.keys), using: geometry)
         let pose = evaluation.assembly
-        let placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values) + Array(pose.screwDriveDiagnostics.values)
+        var placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values) + Array(pose.screwDriveDiagnostics.values)
+        if let issue = evaluation.featureRebuildIssue { placementIssues.append(issue) }
         return .init(overlaps: report.overlaps, issues: report.issues + placementIssues.sorted().map { .poseUnavailable($0) })
     }
 

@@ -2,7 +2,8 @@ import Foundation
 import MacCadCore
 
 public enum PartsListCSV {
-    public static let maximumBytes = 128 * 1024
+    // Allow a distinct row with IDs and mass data for every supported occurrence.
+    public static let maximumBytes = PartsList.maximumOccurrences * 1024
 
     public enum Failure: LocalizedError, Equatable {
         case incomplete, empty, exceedsLimit
@@ -11,7 +12,7 @@ public enum PartsListCSV {
             switch self {
             case .incomplete: "Repair the model before exporting its parts list."
             case .empty: "Create or import a solid before exporting a parts list."
-            case .exceedsLimit: "This parts list exceeds the 128 KiB CSV export limit."
+            case .exceedsLimit: "This parts list exceeds the \(PartsListCSV.maximumBytes / 1024) KiB CSV export limit."
             }
         }
     }
