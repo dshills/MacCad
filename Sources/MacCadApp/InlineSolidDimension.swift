@@ -22,6 +22,8 @@ struct InlineSolidDimension: Identifiable, Equatable {
     let kind: ParameterKind
     let formula: ParameterFormula?
     let scope: Scope
+    // A circle swept from a sketch stores a radius, while the solid editor presents a diameter.
+    var circleID: CADID? = nil
     var id: ModelInputError.Field { field }
 
     private static func gridFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, String, Double)] {
@@ -52,6 +54,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
             return [(.amount, p.method == .thickenSymmetric ? "Total Thickness" : "Wall Thickness", p.thickness)]
         case .hole(let p):
             var fields: [(ModelInputError.Field, String, Double)] = p.preset == nil ? [(.diameter, "Diameter", p.diameter)] : []
+            if p.preset == nil, case .counterbore(let diameter, let depth) = p.entrance {
+                fields += [(.entranceDiameter, "Counterbore Diameter", diameter), (.entranceDepth, "Counterbore Depth", depth)]
+            }
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields + gridFields(p.pattern)
         case .fillet(let radius): return [(.amount, "Radius", radius)]
@@ -199,6 +204,22 @@ struct InlineSolidDimensionDraft {
                 throw ModelInputError("The selected feature is no longer available.")
             }
             let formula = try ParameterFormula(text, unit: dimension.formula?.lengthUnit ?? displayUnit)
+            if let id = dimension.circleID {
+                guard case .sketch(var sketch) = package.manifest.features[index].parameters,
+                      let entity = sketch.entities.firstIndex(where: { $0.id == id }),
+                      case .circle(let center, _) = sketch.entities[entity].curve,
+                      try formula.references().isEmpty else {
+                    throw ModelInputError("Use a literal diameter or edit the sketch to link a parameter.")
+                }
+                let radius = try formula.evaluate(as: .length, parameters: [:], namesByID: [:]) / 2
+                guard radius > 0, radius.isFinite else { throw ModelInputError("Enter a positive diameter.") }
+                sketch.entities[entity].curve = .circle(center: center, radius: radius)
+                if let constraint = sketch.constraints.firstIndex(where: { $0.kind == .radius && $0.refs.first?.entityId == id }) {
+                    sketch.constraints[constraint].value = .scalar(radius)
+                }
+                package.manifest.features[index].parameters = .sketch(sketch)
+                return package
+            }
             var expressions = package.manifest.features[index].expressions.filter { $0.field != dimension.field }
             expressions.append(.init(field: dimension.field, formula: formula))
             package.manifest.features[index].expressions = expressions
@@ -212,24 +233,44 @@ struct InlineSolidDimensionDraft {
         return package
     }
 
+    func rebuiltValue(in result: PartEvaluation) -> Double? {
+        if let id = dimension.circleID {
+            guard let entity = result.sketches[dimension.featureID]?.solution.sketch.entities.first(where: { $0.id == id }),
+                  case .circle(_, let radius) = entity.curve else { return nil }
+            return 2 * radius
+        }
+        guard let updated = result.package.manifest.features.first(where: { $0.id == dimension.featureID }) else { return nil }
+        return InlineSolidDimension.fields(of: updated.parameters).first(where: { $0.0 == dimension.field })?.2
+    }
+
     func validate(_ proposed: PartHistory.Candidate, against current: PartEvaluation) throws {
         if let problem = proposed.downstreamProblems.first(where: \.isFailure) {
             throw ModelInputError("\(problem.name): \(problem.message)")
         }
         let result = proposed.result
         guard result.states[dimension.featureID] == .valid,
-              let updated = result.package.manifest.features.first(where: { $0.id == dimension.featureID }),
-              let value = InlineSolidDimension.fields(of: updated.parameters).first(where: { $0.0 == dimension.field })?.2 else {
+              let value = rebuiltValue(in: result) else {
             throw ModelInputError("The selected dimension did not rebuild.")
         }
         let tolerance = 8 * max(1, abs(dimension.value), abs(value)).ulp
         guard abs(value - dimension.value) > tolerance else { throw ModelInputError("The expression leaves this dimension unchanged.") }
+        // Keep the original proof of the intermediate feature as well as
+        // verifying all changed final solids, including dependent outputs.
+        func valid(_ body: EvaluatedBody?) -> Bool {
+            guard let properties = body?.scene.properties else { return false }
+            return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
+                && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }
+        }
+        if dimension.circleID == nil {
+            guard let feature = result.package.manifest.features.first(where: { $0.id == dimension.featureID }),
+                  !feature.outputs.isEmpty, feature.outputs.allSatisfy({ valid(result.versions[BodyVersion($0.bodyId, feature.id)]) })
+            else { throw ModelInputError("The driving feature no longer produces valid solids.") }
+        }
         guard Set(current.active.keys) == Set(result.active.keys),
-              !updated.outputs.isEmpty, updated.outputs.allSatisfy({ output in
-                  guard let body = result.versions[BodyVersion(output.bodyId, dimension.featureID)] else { return false }
-                  let properties = body.scene.properties
-                  return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
-                      && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }
+              current.active.keys.allSatisfy({ id in
+                  guard let version = result.active[id], let body = result.versions[version] else { return false }
+                  if let old = current.active[id], current.versions[old]?.scene.solid === body.scene.solid { return true }
+                  return valid(body)
               }) else {
             throw ModelInputError("The selected dimension changes which solids are available. Use Edit Feature to review the full operation.")
         }
@@ -307,6 +348,9 @@ struct InlineSolidDimensionEditor: View {
                 ErrorBanner(message: error, tint: style.invalid).font(.caption)
             }
             if document.preview != nil {
+                if document.canApplyInlineSolidDimension, let result = document.preview?.result {
+                    InlineRebuildSummary(document: document, draft: draft, result: result)
+                }
                 ReviewGeometryPicker(title: "Show geometry", document: document)
             }
             if document.isPreviewing {
@@ -366,5 +410,57 @@ struct InlineSolidDimensionEditor: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: min(110, CGFloat(count) * 18))
         }.font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+private struct InlineRebuildSummary: View {
+    @ObservedObject var document: SceneDocument
+    let draft: InlineSolidDimensionDraft
+    let result: PartEvaluation
+    @State private var expanded = false
+
+    private var changes: [String] {
+        let before = document.part
+        var names: [String] = []
+        for f in result.package.manifest.features where f.id != draft.dimension.featureID && result.states[f.id] == .valid {
+            if f.outputs.contains(where: { output in
+                let v = BodyVersion(output.bodyId, f.id)
+                guard let next = result.versions[v] else { return false }
+                return next.scene.solid !== before.versions[v]?.scene.solid
+            }) { names.append(f.name) }
+        }
+        for joint in result.package.manifest.assemblyJoints {
+            let id = joint.child.bodyID
+            let old = before.assembly.placements[id], new = result.assembly.placements[id]
+            if old?.translation != new?.translation || old?.rotation.vector != new?.rotation.vector { names.append(joint.name) }
+        }
+        return names
+    }
+
+    var body: some View {
+        let affected = changes
+        VStack(alignment: .leading, spacing: 7) {
+            if let value = draft.rebuiltValue(in: result), draft.dimension.kind == .length {
+                Label("\(draft.dimension.label(in: document.unit)) → \(Dimensions.format(value, unit: document.unit)) \(document.unit.rawValue)",
+                      systemImage: "checkmark.circle.fill").monospacedDigit()
+            }
+            if !affected.isEmpty {
+                DisclosureGroup("Rebuilt with this edit (\(affected.count))", isExpanded: $expanded) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(affected.indices, id: \.self) { i in
+                                Label(affected[i], systemImage: "arrow.turn.down.right")
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: min(88, CGFloat(affected.count) * 21))
+                }
+            }
+            if document.reviewView == .proposed, document.supportsInlineOverlay, document.blueprintSplit == nil,
+               document.viewportSection == nil {
+                Toggle(isOn: $document.comparesInlineGeometry) {
+                    Label("Overlay original", systemImage: "square.on.square").foregroundStyle(.orange)
+                }.toggleStyle(.switch)
+            }
+        }.font(.caption)
     }
 }

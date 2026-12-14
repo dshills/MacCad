@@ -2538,6 +2538,25 @@ public final class GeometryService: Sendable {
         try await survivingFaceKeys(keys, throughBodyHistory: nextVersions.map { FaceTransition(solid: $0) })
     }
 
+    /// Resolve an unambiguous predecessor, including retained and rigidly moved faces.
+    public func predecessor(of reference: String, on solid: Solid, among keys: [String]) async throws -> String? {
+        try await runCancellable { checkCancelled in
+            var match: String?
+            for key in keys {
+                try checkCancelled()
+                try key.withCString { prior in
+                    var result: UnsafePointer<CChar>?
+                    try Self.check(mcg_follow_face(solid.pointer, prior, &result))
+                    if let result, String(cString: result) == reference {
+                        guard match == nil else { throw SketchError.invalid("The selected face has multiple sources.") }
+                        match = key
+                    }
+                }
+            }
+            return match
+        }
+    }
+
     public struct FaceTransition: Sendable {
         let solid: Solid
         let copies: [JoinedBodyCopy]

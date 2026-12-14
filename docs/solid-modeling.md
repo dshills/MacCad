@@ -79,11 +79,35 @@ Drag the **Fillet** or **Chamfer** icon next to **Hole** onto a visible sharp ed
 
 ## Act on a part in the viewport
 
-Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. Double-click a part created by an Extrude or Revolve to open that base feature, even after a later operation moves or cuts it. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
+Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. In the development build, double-click a supported cylinder or fillet to [change its dimension](#edit-a-face-on-the-model). Double-click a flat face or choose **Edit Base Feature** to open the original Extrude or Revolve, even after a later operation moves or cuts the part. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
 
 **Hide Part** and **Isolate Part** change the view in this window. Use **Restore Hidden Parts** or **Exit Isolation** to bring geometry back. To save visibility with the document, use the visibility controls in the navigator. Drag with the right mouse button to pan.
 
 **Delete Base Feature…** lists how many bodies the feature creates before asking for confirmation. The source sketch remains in the timeline. If dependent features lose references, review the proposed change before keeping it. Undo restores the feature and its bodies.
+
+## Edit a face on the model
+
+In the [development build](development.md#build-and-test), open a copy of the [Counterbored Mounting Plate](../Examples/02%20Counterbored%20Mounting%20Plate.maccad). Work in **Model** with Section and Blueprint off.
+
+1. Click the top of the plate away from the holes. A leader connects the selected face to **Depth · 10 mm**. Drag the same face upward, or click the value and enter **17 mm**.
+2. Release the drag to preview. For a typed value, choose **Preview**. The four counterbores follow the new top surface. Expand **Rebuilt with this edit** to inspect the dependent features.
+3. Toggle **Overlay original** to compare the amber original with the proposed solid. Switch between **Current** and **Proposed** for a separate look at each version.
+4. Choose **Apply** to keep the edit in one undo step. Choose **Cancel** to return to the original plate.
+
+[![Depth label attached to the top face of the plate](screenshots/direct-depth.png)](screenshots/direct-depth.png)
+
+[![A 17 mm preview with the original 10 mm plate overlaid in amber](screenshots/direct-preview.png)](screenshots/direct-preview.png)
+
+To change the seats instead, cancel the depth preview. Double-click the cylindrical wall of one counterbore, change **Counterbore Diameter** from **10 to 14 mm** and preview. [All four seats widen](screenshots/direct-diameter.png) while the through holes retain their linked diameter.
+
+| Select a face | What you can change |
+| --- | --- |
+| Cylindrical wall | Double-click to edit the diameter of a custom hole, counterbore, circular extrusion, gear bore or hub when MacCad can identify its driver. |
+| Fixed-depth extrusion end | Drag the selected face along the extrusion direction. On a two-sided extrusion each end controls its own depth. Symmetric extrusion changes the total depth. |
+| Flat blind-hole floor or counterbore seat | Drag into the part to deepen the cut. |
+| Constant-radius fillet | Select the rounded face and click **Radius**, or double-click the face. The edit applies to all edges in that fillet feature. |
+
+Drag elsewhere to orbit. If you are looking directly down the drag axis, orbit to an oblique view. When a dimension uses a named parameter, click the value and choose the parameter or feature formula explicitly. A parameter change can affect several parts. For locked or linked sketch circles, unsupported faces and imported geometry, use the source sketch or the appropriate feature command.
 
 ## Dimensions and parameters
 

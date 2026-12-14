@@ -24,6 +24,7 @@
 		2CA760A2D9B3CBC60C811D37 /* ExtrusionDepthHandleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3980CA903FEDBECFBC035207 /* ExtrusionDepthHandleTests.swift */; };
 		B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB21001 /* NativeInsertionTests.swift */; };
 		AD58994C39B329B54AE58A28 /* InlineSolidDimension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505918B2DC95F3C9BC04A945 /* InlineSolidDimension.swift */; };
+		1BC2A0160997478EB632CF37 /* DirectModeling.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC98278F75B84C97B4709C68 /* DirectModeling.swift */; };
 		B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */; };
 		B47E677002ED48838DB20802 /* NativePartInsertion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20801 /* NativePartInsertion.swift */; };
 		B47E677002ED48838DB20702 /* NativeInsertionSketches.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */; };
@@ -355,6 +356,7 @@
 		3980CA903FEDBECFBC035207 /* ExtrusionDepthHandleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtrusionDepthHandleTests.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB21001 /* NativeInsertionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionTests.swift; sourceTree = "<group>"; };
 		505918B2DC95F3C9BC04A945 /* InlineSolidDimension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineSolidDimension.swift; sourceTree = "<group>"; };
+		DC98278F75B84C97B4709C68 /* DirectModeling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectModeling.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionEditor.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20801 /* NativePartInsertion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePartInsertion.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20701 /* NativeInsertionSketches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInsertionSketches.swift; sourceTree = "<group>"; };
@@ -902,6 +904,7 @@
 				51A74C1700000000000000B1 /* StudioGroundShadow.swift */,
 				51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */,
 				505918B2DC95F3C9BC04A945 /* InlineSolidDimension.swift */,
+				DC98278F75B84C97B4709C68 /* DirectModeling.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
@@ -1308,6 +1311,7 @@
 				51A74C1700000000000000B2 /* StudioGroundShadow.swift in Sources */,
 				51A74C1700000000000000D2 /* StudioAmbientOcclusion.swift in Sources */,
 				AD58994C39B329B54AE58A28 /* InlineSolidDimension.swift in Sources */,
+				1BC2A0160997478EB632CF37 /* DirectModeling.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,

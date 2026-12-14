@@ -199,6 +199,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private let renderer: ViewportRenderer
     private var meshSources: [MeshSource] = []
     private var displayedBodies: [EvaluatedBody] = []
+    private var firstClickFace: SceneDocument.Pick?
+    private var faceDrag: DirectFaceDrag?
+    private var faceDraftID: UUID?
+    private var facePreviewTask: Task<Void, Never>?
     private var displayedRefinements: [UUID: UUID] = [:]
     private var displayedExplodedView = false
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:]
@@ -636,6 +640,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             displayedGeneration = document.viewportGeneration
             displayedRefinements = refinementIDs
         }
+        renderer.setDirectComparison(document.inlineComparisonMeshes(in: displayedBodies))
         // Slider edits only affect shading. Avoid rebuilding geometry or the sketch paths.
         if let draft = document.finishPreview {
             if rebuild || previewedBody != draft.body { renderer.bodyAppearance.presets = committedFinishes }
@@ -754,7 +759,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned {
+        // Focusing the inline value field during a face drag is expected.
+        if resigned && faceDraftID == nil {
             cancelViewportPlacementDrag()
             clearComponentHandleFocus()
         }
@@ -768,6 +774,14 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     @discardableResult
     private func cancelViewportPlacementDrag() -> Bool {
+        if faceDrag != nil {
+            facePreviewTask?.cancel()
+            faceDrag = nil
+            if let id = faceDraftID, document?.inlineSolidDimensionDraft?.id == id { document?.cancelEditing() }
+            faceDraftID = nil
+            mouseDownPoint = nil; previousDragLocation = nil
+            return true
+        }
         if placementDrag?.movesComponent == true {
             placementDrag = nil
             _ = document?.cancelComponentPlacementHandle()
@@ -906,6 +920,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func hitTest(_ point: NSPoint) -> NSView? { document?.showsSketchCanvas == true ? nil : super.hitTest(point) }
 
     override func mouseDown(with event: NSEvent) {
+        if event.clickCount != 2 { firstClickFace = nil }
         cancelViewportPlacementDrag()
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         let point = convert(event.locationInWindow, from: nil)
@@ -951,6 +966,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 return
             }
         }
+        faceDrag = nil
+        if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           let edit = document.selectedFaceEdit, edit.axis != nil,
+           faceAtCursor(cursor) == edit.pick {
+            faceDrag = DirectFaceDrag(edit: edit, camera: document.camera, start: cursor, size: bounds.size)
+        }
         mouseDownPoint = point
         previousDragLocation = event.locationInWindow
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
@@ -965,7 +987,43 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         document.turnMotor(motion, radians: delta)
     }
 
+    private func faceAtCursor(_ cursor: CGPoint) -> SceneDocument.Pick? {
+        guard let document, displayedGeneration == document.viewportGeneration, section == nil, blueprintSplit == nil,
+              case .solid(let face)? = ViewportPick.findSelection(
+                point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size,
+                camera: document.camera, bodies: displayedBodies, kind: .face, split: nil, section: nil,
+                sectionSurfaces: [], drawableSize: drawableSize, radius: 0
+              ) else { return nil }
+        return face
+    }
+
+    private func updateFaceDrag(_ event: NSEvent, finishing: Bool) {
+        guard let drag = faceDrag, let document else { return }
+        let point = viewportPoint(convert(event.locationInWindow, from: nil))
+        guard let depth = drag.depth(at: point) else { return }
+        if faceDraftID == nil {
+            guard abs(depth - drag.edit.dimension.value) * drag.pixelsPerUnit >= 3,
+                  document.beginInlineSolidDimension(drag.edit.dimension) else { return }
+            faceDraftID = document.inlineSolidDimensionDraft?.id
+            didDrag = true
+        }
+        guard let id = faceDraftID, document.inlineSolidDimensionDraft?.id == id else { return }
+        let mm = max(0.001, (depth * 100).rounded() / 100)
+        document.setInlineDimensionText(document.unit.formatEditableLength(mm))
+        facePreviewTask?.cancel()
+        if finishing {
+            if !document.canApplyInlineSolidDimension { document.previewInlineSolidDimension() }
+        } else {
+            facePreviewTask = Task { @MainActor [weak document] in
+                try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled, let document, document.inlineSolidDimensionDraft?.id == id else { return }
+                document.previewInlineSolidDimension()
+            }
+        }
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        if faceDrag != nil { updateFaceDrag(event, finishing: false); return }
         if crankDragPoint != nil { updateCrank(event); return }
         if placementDrag != nil {
             updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil)))
@@ -980,6 +1038,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if faceDrag != nil {
+            if faceDraftID != nil { updateFaceDrag(event, finishing: true) }
+            faceDrag = nil; faceDraftID = nil
+        }
         if crankDragPoint != nil {
             updateCrank(event)
             crankDragPoint = nil
@@ -1067,10 +1129,26 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
         if !document.measuresSketchPoints, event.clickCount == 2,
-           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           let target = canvasPartTarget(at: point), document.runCanvasPartAction(.editBaseFeature, on: target) { return }
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty {
+            // Opening the inspector after the first click can resize the viewport.
+            if let firstClickFace, document.picks == [firstClickFace],
+               let selected = document.selectedCanvasPartTarget {
+                if selected.face != nil {
+                    if document.runCanvasPartAction(.editBaseFeature, on: selected) { return }
+                } else if document.resolveFaceEdit(open: true) != nil { return }
+            }
+            if let target = canvasPartTarget(at: point) {
+                if target.face == nil, let pick = faceAtCursor(cursor) {
+                    document.select(pick, additive: false, generation: generation)
+                    if document.resolveFaceEdit(open: true) != nil { return }
+                }
+                if document.runCanvasPartAction(.editBaseFeature, on: target) { return }
+            }
+        }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
+        firstClickFace = event.clickCount == 1 && document.picks.count == 1 && document.picks.first?.kind == .face
+            ? document.picks.first : nil
     }
 
     @discardableResult

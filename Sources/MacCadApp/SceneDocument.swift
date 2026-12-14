@@ -545,7 +545,7 @@ final class SceneDocument: ObservableObject {
         didSet {
             let changed = oldValue != picks
             let movedThickness = measurementMode == .wallThickness && oldValue.first?.location != picks.first?.location
-            if changed { canvasPartSelectionRevision = UUID() }
+            if changed { canvasPartSelectionRevision = UUID(); faceResolution?.cancel() }
             if changed || movedThickness { queueMeasurement() }
         }
     }
@@ -2519,8 +2519,52 @@ final class SceneDocument: ObservableObject {
                      feature: selectedFeature, body: selectedBody, picks: canvasPartSelectionRevision)
     }
 
+    @Published private var resolvedFaceEdit: DirectFaceEdit?
+    private var faceResolution: Task<Void, Never>?
+    @Published var comparesInlineGeometry = true
+
+    var selectedFaceEdit: DirectFaceEdit? {
+        guard canUseCanvasPartActions, viewportSection == nil, blueprintSplit == nil, !isShowingExplodedView,
+              let resolvedFaceEdit, resolvedFaceEdit.dimension.scope == inlineDimensionScope,
+              picks == [resolvedFaceEdit.pick], selectedCanvasPartTarget != nil else { return nil }
+        return resolvedFaceEdit
+    }
+
+    @discardableResult
+    func resolveFaceEdit(open: Bool = false) -> Task<Void, Never>? {
+        faceResolution?.cancel()
+        guard canUseCanvasPartActions, viewportSection == nil, blueprintSplit == nil, !isShowingExplodedView,
+              picks.count == 1, let pick = picks.first, pick.kind == .face,
+              let target = selectedCanvasPartTarget else { return nil }
+        let scope = inlineDimensionScope
+        let base = part, service = geometry
+        faceResolution = Task { [weak self] in
+            let edit = try? await DirectFaceEdit.resolve(pick, scope: scope, in: base, using: service)
+            guard !Task.isCancelled, let self, self.inlineDimensionScope == scope,
+                  self.canUseCanvasPartActions, self.picks == [pick] else { return }
+            self.resolvedFaceEdit = edit
+            if open {
+                if let edit, self.beginInlineSolidDimension(edit.dimension) { return }
+                _ = self.runCanvasPartAction(.editBaseFeature, on: target)
+            }
+        }
+        return faceResolution
+    }
+
+    var supportsInlineOverlay: Bool { componentViewport == nil }
+
+    func inlineComparisonMeshes(in bodies: [EvaluatedBody]) -> [DisplayMesh] {
+        guard inlineSolidDimensionDraft != nil, comparesInlineGeometry, canApplyInlineSolidDimension,
+              reviewView == .proposed, blueprintSplit == nil, viewportSection == nil, !showsStudio,
+              componentViewport == nil else { return [] }
+        return changedBodyIndices(in: bodies).compactMap { index in
+            part.active[bodies[index].id].flatMap(part.assembledBody)?.scene.mesh
+        }
+    }
+
     var inlineSolidDimensions: [InlineSolidDimension] {
         guard canUseCanvasPartActions else { return [] }
+        if let edit = selectedFaceEdit { return [edit.dimension] }
         let targets = focusedBodies
         guard !targets.isEmpty else { return [] }
         let fallbacks = manifestCache.canvasFallbackVersions ?? Set(part.upstreamFailures.keys)
@@ -2554,6 +2598,7 @@ final class SceneDocument: ObservableObject {
         guard inlineSolidDimensions.contains(dimension) else { return false }
         do {
             let draft = try InlineSolidDimensionDraft(dimension: dimension, manifest: part.package.manifest)
+            comparesInlineGeometry = true
             error = nil; reviewView = .proposed; editingMode = .inlineSolidDimension(draft); viewportGeneration = UUID()
             return true
         } catch { report(error); return false }
@@ -13652,6 +13697,7 @@ final class SceneDocument: ObservableObject {
             if pick == nil { selectedFeature = nil }
         }
         selectedBody = picks.last?.version.bodyId
+        resolveFaceEdit()
     }
 
     private func selectModelPlaneFacePick(_ pick: Pick?, additive: Bool) {

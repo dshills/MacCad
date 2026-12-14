@@ -166,6 +166,9 @@ struct SolidViewportWorkspace: View {
                               dropLibraryPart: solidPreview ? nil : dropLibraryPart,
                               selectComponentHandle: { componentHandleSelection = $0 })
                 SolidOperationDropOverlay(indicator: document.solidOperationDropIndicator)
+                if let edit = document.selectedFaceEdit, !drivingDimensions.isEmpty {
+                    DirectDimensionLabel(document: document, edit: edit, camera: viewportCamera.value, size: geometry.size, style: style)
+                }
                 if showRims, let selected, case .hole(let callout)? = blueprintResults[selected.request]?.anchors {
                     holeSelectionOverlay(callout)
                 }
@@ -325,7 +328,7 @@ struct SolidViewportWorkspace: View {
                 if let dimensionDraft {
                     InlineSolidDimensionEditor(document: document, draft: dimensionDraft, style: style)
                         .id(dimensionDraft.id).padding(.leading, 12).padding(.top, max(controlsTopInset, toolStripHeight + 20))
-                } else if !drivingDimensions.isEmpty {
+                } else if !drivingDimensions.isEmpty && document.selectedFaceEdit == nil {
                     InlineSolidDimensionReadout(document: document, dimensions: drivingDimensions, style: style)
                         .padding(.leading, 12).padding(.top, max(controlsTopInset, toolStripHeight + 20))
                 }

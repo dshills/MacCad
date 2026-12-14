@@ -36,7 +36,7 @@ final class ViewportRenderer {
     }
 
     private enum OriginBatch: Int, CaseIterable {
-        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair
+        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair, directComparison
     }
 
     private struct GridOrigins {
@@ -331,6 +331,17 @@ final class ViewportRenderer {
     private var datums: [Overlay] = []
     private var interiorPlane: [Overlay] = []
     private var referenceRepair: Overlay?
+    private var comparisonIDs: [UUID] = []
+    private var comparisonMeshes: [CachedMesh] = []
+
+    // Keep the original surfaces out of selection, picking, bounds and export.
+    func setDirectComparison(_ meshes: [DisplayMesh]) {
+        let ids = meshes.map(\.id)
+        guard ids != comparisonIDs else { return }
+        comparisonIDs = ids
+        comparisonMeshes = meshes.compactMap { try? cachedMesh(for: $0) }
+        origins[OriginBatch.directComparison.rawValue] = comparisonMeshes.flatMap(\.origins)
+    }
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Failure.unavailable }
@@ -1765,6 +1776,7 @@ final class ViewportRenderer {
                 }
                 let base = finish?.color ?? body.color ?? neutral
                 let tint: SIMD4<Float> = if usesVertexColor { faceColor }
+                    else if isChanged && !comparisonMeshes.isEmpty { SIMD4(0.24, 0.74, 0.89, -1) }
                     else if isChanged { reviewColor }
                     else if faceColor.w > 0 { faceColor }
                     else if checkingInterference { SIMD4(neutral, -1) }
@@ -1829,6 +1841,31 @@ final class ViewportRenderer {
             sectionPlane(section ?? .zero)
         }
         if studio != nil { return }
+        if !comparisonMeshes.isEmpty, section == nil {
+            encoder.setRenderPipelineState(pipelines.datum)
+            // Show the original through the proposal. Comparing depth here
+            // causes speckling and triangle seams wherever the faces coincide.
+            encoder.setDepthStencilState(diagnosticDepth)
+            encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+            setRotation()
+            let amber = style.light ? SIMD3<Float>(0.74, 0.30, 0.03) : SIMD3<Float>(1, 0.68, 0.24)
+            var offset = originStarts[OriginBatch.directComparison.rawValue]
+            for ghost in comparisonMeshes {
+                setOriginStart(offset)
+                encoder.setVertexBuffer(ghost.vertices, offset: 0, index: 0)
+                color(SIMD4(amber, 0.085))
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: ghost.indexCount,
+                    indexType: .uint32, indexBuffer: ghost.indices, indexBufferOffset: 0)
+                if let edges = ghost.edges {
+                    encoder.setVertexBuffer(edges.buffer, offset: 0, index: 0)
+                    color(SIMD4(amber, 0.66))
+                    encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: edges.count)
+                }
+                offset += UInt32(ghost.origins.count)
+            }
+            encoder.setRenderPipelineState(pipelines.surface)
+            color(.zero)
+        }
         if !datums.isEmpty || !interiorPlane.isEmpty {
             encoder.setRenderPipelineState(pipelines.datum); sectionPlane(.zero); color(.zero)
             for overlay in datums { drawOverlay(overlay, batch: .planes, depth: edgeDepth) }

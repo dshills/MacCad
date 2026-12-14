@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MacCadSketch
 import simd
@@ -777,5 +778,154 @@ final class InlineSolidDimensionTests: XCTestCase {
     private func volume(_ body: CADID, in evaluation: PartEvaluation) throws -> Double {
         let active = try XCTUnwrap(evaluation.active[body])
         return try XCTUnwrap(evaluation.assembledBody(active)).scene.properties.volume
+    }
+}
+
+extension InlineSolidDimensionTests {
+    @MainActor private func faceEdit(_ ordinal: UInt32, of body: EvaluatedBody, in document: SceneDocument) async throws -> DirectFaceEdit {
+        let key = try XCTUnwrap(body.scene.mesh.faceReferences[ordinal])
+        let pick = SceneDocument.Pick(kind: .face, version: body.version, key: key, meshOrdinal: ordinal)
+        document.select(pick, additive: false, generation: document.viewportGeneration)
+        await document.resolveFaceEdit()?.value
+        return try XCTUnwrap(document.selectedFaceEdit)
+    }
+
+    @MainActor func testDirectFaceFollowsEqualBoresAndRetainedCapThroughLaterCuts() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let (plate, stock) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
+        let first = try await drill(plate, at: SIMD3(10, 10, 10), depth: .blind(3), in: history, geometry: service)
+        let second = try await drill(try bodyFor(first.id, in: history), at: SIMD3(20, 10, 10), depth: .throughAll, in: history, geometry: service)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let body = try XCTUnwrap(document.part.assembledBody(BodyVersion(plate.id, second.id)))
+        let mesh = body.scene.mesh
+        XCTAssertEqual(mesh.cylindricalFaceKeys.count, 2)
+        for ordinal in mesh.cylindricalFaceKeys {
+            let edit = try await faceEdit(ordinal, of: body, in: document)
+            XCTAssertEqual(edit.dimension.featureID, edit.anchor.x < 15 ? first.id : second.id)
+            XCTAssertEqual(edit.dimension.field, .diameter)
+        }
+        let top = try await body.topFace(at: 10, geometry: service)
+        let depth = try await faceEdit(try XCTUnwrap(mesh.faceOrdinal(for: top.key)), of: body, in: document)
+        XCTAssertEqual(depth.dimension.featureID, stock.id)
+        XCTAssertEqual(try XCTUnwrap(depth.axis).z, 1, accuracy: 1e-7)
+        XCTAssertTrue(document.beginInlineSolidDimension(depth.dimension))
+        document.setInlineDimensionText("13 mm")
+        await document.previewInlineSolidDimension()?.value
+        XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "")
+        XCTAssertEqual(document.inlineComparisonMeshes(in: document.visibleGeometry).count, 1)
+        XCTAssertEqual(try volume(plate.id, in: document.displayPart), 7800 - 64 * .pi, accuracy: 1e-6)
+        document.comparesInlineGeometry = false
+        XCTAssertTrue(document.inlineComparisonMeshes(in: document.visibleGeometry).isEmpty)
+        document.cancelEditing()
+        XCTAssertEqual(try volume(plate.id, in: document.part), 6000 - 52 * .pi, accuracy: 1e-6)
+    }
+
+    @MainActor func testDirectRadiusAndSketchDiameterDriveThePickedSolids() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let profile = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6))])
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: profile)), inputs: [.datum(.xy)], to: history)
+        let stock = try await add(Feature.extrude(sketch.id, distance: 10), to: history)
+        let (block, finish) = try await edgeFinish(chamfer: false, at: 45, in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let fillet = try XCTUnwrap(document.part.assembledBody(BodyVersion(block.id, finish.id)))
+        let round = try await faceEdit(try XCTUnwrap(fillet.scene.mesh.filletFaceKeys.first), of: fillet, in: document)
+        XCTAssertEqual(round.dimension.featureID, finish.id)
+        XCTAssertEqual(round.dimension.title, "Radius")
+        XCTAssertTrue(document.beginInlineSolidDimension(round.dimension))
+        document.setInlineDimensionText("3 mm")
+        await document.previewInlineSolidDimension()?.value
+        XCTAssertEqual(try volume(block.id, in: document.displayPart), 6000 - 90 * (1 - .pi / 4), accuracy: 1e-6)
+        document.cancelEditing()
+        let cylinder = try XCTUnwrap(document.part.assembledBody(try bodyFor(stock.id, in: history).version))
+        let wall = try await faceEdit(try XCTUnwrap(cylinder.scene.mesh.cylindricalFaceKeys.first), of: cylinder, in: document)
+        XCTAssertFalse(document.beginInlineSolidDimension(round.dimension))
+        XCTAssertEqual(wall.dimension.value, 12, accuracy: 1e-7)
+        document.select(wall.pick, additive: false, generation: document.viewportGeneration)
+        await document.resolveFaceEdit(open: true)?.value
+        XCTAssertEqual(document.inlineSolidDimensionDraft?.dimension.title, "Diameter")
+        document.setInlineDimensionText("16 mm")
+        await document.previewInlineSolidDimension()?.value
+        XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "")
+        document.applyInlineSolidDimension()
+        XCTAssertEqual(try volume(cylinder.id, in: document.part), 640 * .pi, accuracy: 1e-6)
+    }
+}
+
+extension InlineSolidDimensionTests {
+    @MainActor func testDragPlateCapPreviewsCounterboresWithoutCommitting() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = try temporaryFolder().appendingPathComponent("Plate.maccad")
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/02 Counterbored Mounting Plate.maccad"), to: url)
+        let document = try await openDocument(at: url)
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
+        let window = try XCTUnwrap(controller.window)
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 1470, height: 850))
+        window.orderBack(nil)
+        defer { window.orderOut(nil); controller.close(); document.cancelOperations() }
+        let host = try XCTUnwrap(window.contentView)
+        try await waitUntil { document.solidViewport != nil && !document.isWorking }
+        try await Task.sleep(for: .milliseconds(400))
+        let viewport = try XCTUnwrap(document.solidViewport)
+        viewport.update(increasedContrast: false, light: false)
+        document.camera.zoom(-0.18, anchoredAt: .init(x: viewport.bounds.midX, y: viewport.bounds.midY), in: viewport.bounds.size)
+        document.camera.pan(horizontal: 58, vertical: 50, viewport: viewport.bounds.size)
+        let camera = document.camera
+        func send(_ type: NSEvent.EventType, at xyz: SIMD3<Double>, clicks: Int = 1) throws {
+            let size = viewport.bounds.size
+            let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+            let p = try XCTUnwrap(camera.screenPoint(xyz, matrix: matrix, size: size))
+            let q = viewport.convert(CGPoint(x: p.x, y: viewport.isFlipped ? p.y : size.height - p.y), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+            if type == .leftMouseDown { viewport.mouseDown(with: event) }
+            else if type == .leftMouseDragged { viewport.mouseDragged(with: event) }
+            else { viewport.mouseUp(with: event) }
+        }
+        let start = SIMD3<Double>(50, 26, 10)
+        let end = SIMD3<Double>(50, 26, 17)
+        try send(.leftMouseDown, at: start)
+        try send(.leftMouseUp, at: start)
+        try await waitUntil { document.selectedFaceEdit != nil }
+        let edit = try XCTUnwrap(document.selectedFaceEdit)
+        XCTAssertEqual(edit.dimension.title, "Depth")
+        host.layoutSubtreeIfNeeded()
+        viewport.update(increasedContrast: false, light: false)
+        try send(.leftMouseDown, at: start)
+        try send(.leftMouseDragged, at: end)
+        try await Task.sleep(for: .milliseconds(160))
+        try send(.leftMouseUp, at: end)
+        try await waitUntil { !document.isWorking }
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "Missing face drag preview")
+        XCTAssertEqual(try firstBody(in: document.part).scene.properties.maximum.z, 10, accuracy: 1e-5)
+        XCTAssertEqual(try firstBody(in: document.displayPart).scene.properties.maximum.z, 17, accuracy: 0.02)
+        document.cancelEditing()
+        // Hit the far wall of the first counterbore, below the rim.
+        try await Task.sleep(for: .milliseconds(250))
+        viewport.update(increasedContrast: false, light: false)
+        let wall = SIMD3<Double>(12 - 5 / sqrt(2.0), 12 + 5 / sqrt(2.0), 8.5)
+        try send(.leftMouseDown, at: wall)
+        try send(.leftMouseUp, at: wall)
+        try await waitUntil { document.selectedFaceEdit?.dimension.field == .entranceDiameter }
+        XCTAssertEqual(document.selectedFaceEdit?.dimension.field, .entranceDiameter)
+        try send(.leftMouseDown, at: wall, clicks: 2)
+        try send(.leftMouseUp, at: wall, clicks: 2)
+        try await waitUntil { document.inlineSolidDimensionDraft != nil }
+        XCTAssertEqual(document.inlineSolidDimensionDraft?.dimension.field, .entranceDiameter)
+        document.setInlineDimensionText("14 mm")
+        await document.previewInlineSolidDimension()?.value
+        XCTAssertTrue(document.canApplyInlineSolidDimension, document.error ?? "Missing diameter preview")
+        let original = try firstBody(in: document.part).scene.properties.volume
+        let preview = try firstBody(in: document.displayPart).scene.properties.volume
+        // All four entry seats widen, while the linked through bores stay intact.
+        XCTAssertEqual(original - preview, 4 * 3 * (49 - 25) * Double.pi, accuracy: 1e-5)
+        document.cancelEditing()
     }
 }

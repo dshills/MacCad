@@ -19,6 +19,8 @@ MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine i
 
 ## Change one dimension
 
+In the development build, [drag a face or double-click a bore](docs/solid-modeling.md#edit-a-face-on-the-model) and compare the rebuilt part with a translucent copy of the original.
+
 | [Denebola in Photo Studio](Examples/README.md#213-denebola-spoked-drive) | [Eight-spoke preview in the adaptive workspace](docs/solid-modeling.md#compare-six-and-eight-spokes) |
 | --- | --- |
 | [![Six-spoke brass wheel between turned steel and cobalt gears](Examples/screenshots/213-denebola-spoked-drive.png)](Examples/screenshots/213-denebola-spoked-drive.png) | [![MacCad showing the proposed eight-spoke wheel and the live gear inspector](docs/screenshots/workspace-denebola.png)](docs/screenshots/workspace-denebola.png) |
