@@ -6,16 +6,14 @@ MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine i
 
 **[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.9.0](docs/whats-new.md#maccad-090) · [Explore 217 editable models](Examples/README.md)
 
-**New in 0.9.0** · [Turn the crank on Saros](Examples/README.md#214-saros-orrery) to drive four planets and the Moon. [Watch one Earth year in eight seconds](Examples/videos/saros-orbit.mp4). Change a gear’s tooth count and watch [Smart Joints](docs/assembly-motion.md#smart-joints) move it back into mesh.
-
-<a href="Examples/videos/monarch-power-feed.mp4">
+<a href="Examples/videos/saros-orbit.mp4">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/209-monarch-open-drive.png">
-    <img src="Examples/videos/monarch-power-feed.gif" width="960" alt="Monarch running in MacCad, followed by a close-up of its three meshing change gears">
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/214-saros-motion.png">
+    <img src="Examples/videos/saros-orbit.gif" width="880" alt="The Saros Orrery in MacCad. Brass and steel gears drive four planets around the Sun while the Moon circles Earth.">
   </picture>
 </a>
 
-**One motor. 597 editable solids.** Open [Monarch Open Drive](Examples/README.md#209-monarch-open-drive) and click **Play Drive**. Watch the gears turn, the chuck spin and the carriage advance 24 mm. Double the RPM, [check for collisions](docs/assembly-motion.md#check-for-collisions) or [watch in HD](Examples/videos/monarch-power-feed.mp4).
+**One Earth year in eight seconds.** Open [Saros Orrery](Examples/README.md#214-saros-orrery) and choose **Play Drive → Hand Crank**. Follow the gears from the crank to the Moon, [turn the mechanism yourself](docs/assembly-motion.md#turn-the-crank-on-saros) or [watch in HD](Examples/videos/saros-orbit.mp4). All 787 solids are editable.
 
 ## Change one dimension
 
