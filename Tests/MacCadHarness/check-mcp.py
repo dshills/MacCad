@@ -5837,6 +5837,13 @@ def check_exploded_view(client, scratch):
     drawing("save", revision=rev, layout={"offsets": {"width": 12}}, error=True)
     cross = {"id": "C", "axis": "x"}
     proposed = {"number": "GA-101", "axis": "y", "offsets": {"width": -2}, "additionalSections": [cross]}
+    faces = client.call("get_topology", document=doc, body=cover, kind="face")["items"]
+    cap = next(f["reference"] for f in faces if f.get("extrusionCap") == "end")
+    proposed["auxiliary"] = dict(bodyID=cover, face=cap)
+    stale = dict(proposed, auxiliary=dict(bodyID=cover, face="shape/missing"))
+    issue = drawing("preview", revision=rev, layout=stale)
+    assert issue["auxiliary"]["sheet"] == 4 and issue["auxiliary"]["issue"] in issue["issues"]
+    drawing("save", revision=rev, layout=stale, error=True)
     drawing("save", revision=rev, layout=dict(proposed, additionalSections=[cross, cross]), error=True)
     broken = dict(proposed, additionalSections=[dict(cross, detailBodyID=str(uuid4()))])
     review = drawing("preview", revision=rev, layout=broken)
@@ -5848,11 +5855,14 @@ def check_exploded_view(client, scratch):
     drawing("export", revision=rev, path=str(pdf), error=True)
     assert not pdf.exists()
     package = drawing("export", revision=layout["revision"], path=str(pdf))
-    assert package["sheets"] == 4 and cover in package["cutBodyIDs"] and pdf.read_bytes().startswith(b"%PDF")
+    assert package["auxiliary"]["sheet"] == 4 and package["auxiliary"]["face"] == cap
+    assert package["auxiliary"]["sizeMM"] == [30, 20] and package["auxiliary"]["normal"] == [0, 0, 1]
+    assert package["sheets"] == 5 and cover in package["cutBodyIDs"] and pdf.read_bytes().startswith(b"%PDF")
     assert package["sections"] == layout["sections"] and not package["issues"]
     assert [(s["id"], s["sheet"]) for s in package["sections"]] == [("A", 2), ("C", 3)]
     assert cover in package["sections"][1]["cutBodyIDs"]
     current = drawing("status")["layout"]
+    assert current["auxiliary"] == proposed["auxiliary"]
     assert current["number"] == "GA-101" and current["additionalSections"][0]["id"] == "C"
     rev = drawing("clear", revision=layout["revision"])["revision"]
     group = dict(name="Cover", bodyIDs=[cover], direction=[0, 0, 5], distanceMM=12)

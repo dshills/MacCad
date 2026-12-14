@@ -12,7 +12,7 @@
 
 - [Lacerta](../Examples/README.md#219-lacerta-optical-stage) demonstrates cylindrical, planar, pin-slot and ball joints.
 - [Saros](../Examples/README.md#220-saros-contact-stop) stops a crank at a slim pin even when its requested endpoint is clear.
-- [Capella](../Examples/README.md#217-capella-bearing-carrier) now includes two independent assembly sections and enlarged details in its [seven-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
+- [Capella](../Examples/README.md#217-capella-bearing-carrier) now includes two independent assembly sections, enlarged details and a [true-shape auxiliary view](shop-drawings.md#show-an-inclined-face-at-true-shape) in its [eight-sheet PDF](../Examples/drawings/217-capella-assembly.pdf).
 
 Use a local build for these examples. The released 0.9.0 app and example archive remain paired below.
 

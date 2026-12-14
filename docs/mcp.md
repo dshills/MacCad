@@ -2445,7 +2445,7 @@ If a listing reports damage, export the readable copies first. To remove one dam
 
 Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Call `maccad_assembly_drawing` with its `document` and `action` set to `status`. The result includes the current `revision`, whether a layout is `saved` and the complete `layout`.
 
-1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"C","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID` and `additionalSections`.
+1. Copy the returned layout, set `offsets.height` to `4` and append an entry such as `{"code":"D","date":"2026-12-14","author":"QA","change":"Move height dimension for inspection"}` to `revisions`. Keep the saved `detailBodyID`, `additionalSections` and `auxiliary`.
 2. Send `action` set to `save` with the complete replacement `layout` and current `revision`. Check `sheets`, `cutPositionMM` and `cutBodyIDs` in the result. Use `maccad_save_document` to persist the changed model.
 3. Send `action` set to `export` with the new `revision` and an absolute `.pdf` path in `path`. Existing files require `overwrite` set to `true`. The PDF uses the saved [assembly layout](shop-drawings.md#draw-an-assembly) or the defaults when the model has none.
 
@@ -2458,6 +2458,12 @@ The current development build accepts up to twelve `additionalSections` after A�
 ```
 
 Send the entire proposed layout with `action` set to `preview` and the current revision. Check `issues` before saving. The model and returned saved `layout` stay unchanged. Preview, save and export return `sections` with each `id`, one-based `sheet`, `cutPositionMM`, `cutBodyIDs` and, when requested, `detailID`, `detailSheet` and `detailBodyID`. Capella’s Detail D should be on sheet 5. A missing or oversized detail prevents saving and exporting the layout. Remove a section by omitting its entry from a replacement layout.
+
+#### Add a true-shape auxiliary view
+
+For [Capella’s socket flat](shop-drawings.md#show-an-inclined-face-at-true-shape), read `layout.auxiliary` from `maccad_assembly_drawing` with `action` set to `status`. Pass the complete layout to `preview` at the same revision. The top-level `auxiliary` result should report sheet 6 and `sizeMM` close to `[2.886751, 3]`. The vector `normal` and face centroid `centerMM` use assembled coordinates.
+
+To change the view, call `maccad_get_topology` with the body ID, `space` set to `authored` and `kind` set to `face`. Choose a plane and set `layout.auxiliary.bodyID` to the component ID and `layout.auxiliary.face` to the face’s persistent `reference`. Preview and check `issues`, then save the replacement layout and export with its new revision. A hidden component or stale face leaves a repair message in `auxiliary.issue` and blocks export. Omit `auxiliary` from the replacement layout to remove this view.
 
 ### Edit an exploded layout and export a PDF
 

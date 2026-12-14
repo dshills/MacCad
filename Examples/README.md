@@ -2740,7 +2740,7 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
-[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Seven-sheet assembly PDF](drawings/217-capella-assembly.pdf)
+[Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Eight-sheet assembly PDF](drawings/217-capella-assembly.pdf)
 
 | [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
 | --- | --- |
@@ -2748,7 +2748,11 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 [![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.png)](drawings/217-capella-assembly.pdf)
 
-Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. In the current development build, select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 6 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
+Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. In the current development build, select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 7 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
+
+[![Auxiliary drawing of the east screw socket flat](screenshots/217-capella-auxiliary.png)](drawings/217-capella-assembly.pdf)
+
+Choose [**Auxiliary · 6**](../docs/shop-drawings.md#show-an-inclined-face-at-true-shape) to measure the angled socket wall face-on. It spans **2.887 × 3 mm**. On a copy, hide **East screw** and reopen the drawing. Detail B and the auxiliary view need repair. Show the screw again to restore the eight-sheet export.
 
 Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).
 

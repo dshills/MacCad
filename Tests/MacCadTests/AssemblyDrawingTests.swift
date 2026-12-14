@@ -45,9 +45,19 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertEqual(drawing.size.x, 84, accuracy: 0.001)
         let pdf = try drawing.render(restored, title: "Test")
         let sheets = try XCTUnwrap(PDFDocument(data: pdf.data))
-        XCTAssertEqual(sheets.pageCount, 7)
+        XCTAssertEqual(sheets.pageCount, 8)
+        let face = try XCTUnwrap(drawing.auxiliary)
+        XCTAssertEqual(face.name, "East screw")
+        XCTAssertGreaterThan(abs(face.normal.x), 0.1)
+        XCTAssertGreaterThan(abs(face.normal.y), 0.1)
+        XCTAssertEqual(face.normal.z, 0, accuracy: 1e-8)
+        XCTAssertEqual(face.span.x, 5 / sqrt(3.0), accuracy: 1e-5)
+        XCTAssertEqual(face.span.y, 3, accuracy: 1e-5)
+        XCTAssertEqual(face.bounds.midX, 0, accuracy: 1e-8)
+        XCTAssertEqual(face.bounds.midY, 0, accuracy: 1e-8)
+        XCTAssertTrue(try XCTUnwrap(sheets.page(at: 5)?.string).contains("TRUE SHAPE"))
         for (index, label) in ["General arrangement", "SEE SHEET 3", "East screw", "SEE SHEET 5", "Bearing sleeve",
-                               "Component register", try XCTUnwrap(layout.revisions.last).change].enumerated() {
+                               "Auxiliary view", "Component register", try XCTUnwrap(layout.revisions.last).change].enumerated() {
             let text = try XCTUnwrap(sheets.page(at: index)?.string)
             XCTAssertTrue(text.contains(label), text)
             XCTAssertTrue(text.contains(restored.number))
@@ -69,9 +79,21 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertNotEqual(moved.views[.front], drawing.views[.front])
         XCTAssertNotEqual(moved.revision, drawing.revision)
         let updated = try XCTUnwrap(PDFDocument(data: moved.render(restored, title: "Updated").data))
-        let register = try XCTUnwrap(updated.page(at: 5)?.string)
+        let register = try XCTUnwrap(updated.page(at: 6)?.string)
         XCTAssertTrue(register.contains("12.3"), register)
-        XCTAssertFalse(try XCTUnwrap(sheets.page(at: 5)?.string).contains("12.3"))
+        XCTAssertFalse(try XCTUnwrap(sheets.page(at: 6)?.string).contains("12.3"))
+        XCTAssertNotEqual(drawing.auxiliary?.context, moved.auxiliary?.context)
+        var lost = restored
+        lost.auxiliary = .init(bodyID: sleeve, face: "shape/missing")
+        XCTAssertThrowsError(try moved.render(lost, title: "Stale projection"))
+        let stale = try await AssemblyDrawing.prepare(for: reopened.part, geometry: reopened.geometry, settings: lost, reusing: moved)
+        XCTAssertThrowsError(try stale.render(lost, title: "Missing face"))
+        let damaged = try stale.render(lost, title: "Repair", preview: true)
+        XCTAssertEqual(damaged.issues.count, 1)
+        XCTAssertTrue(damaged.issues[0].contains("Auxiliary"))
+        let preview = try XCTUnwrap(PDFDocument(data: damaged.data))
+        XCTAssertTrue(try XCTUnwrap(preview.page(at: 5)?.string).contains("PREVIEW ONLY"))
+        XCTAssertTrue(try XCTUnwrap(preview.page(at: 6)?.string).contains("Component register"))
         var log = restored
         log.revisions = (1...21).map { index in
             var entry = layout.revisions[0]
@@ -79,8 +101,8 @@ final class AssemblyDrawingTests: XCTestCase {
             return entry
         }
         let paged = try XCTUnwrap(PDFDocument(data: moved.render(log, title: "Continued").data))
-        XCTAssertEqual(paged.pageCount, 8)
-        XCTAssertTrue(try XCTUnwrap(paged.page(at: 7)?.string).contains("R21"))
+        XCTAssertEqual(paged.pageCount, 9)
+        XCTAssertTrue(try XCTUnwrap(paged.page(at: 8)?.string).contains("R21"))
         var miss = restored
         miss.axis = .x
         miss.additionalSections = nil
@@ -89,7 +111,7 @@ final class AssemblyDrawingTests: XCTestCase {
         XCTAssertThrowsError(try transverse.render(miss, title: "Missing screw"))
         miss.detailBodyID = nil
         miss.revisions = []
-        XCTAssertEqual(PDFDocument(data: try transverse.render(miss, title: "Cross section").data)?.pageCount, 3)
+        XCTAssertEqual(PDFDocument(data: try transverse.render(miss, title: "Cross section").data)?.pageCount, 4)
 
         reopened.setBodyVisibility(false, for: [sleeve])
         let hidden = try await AssemblyDrawing.prepare(for: reopened.part, geometry: reopened.geometry, settings: restored, reusing: moved)
@@ -103,7 +125,17 @@ final class AssemblyDrawingTests: XCTestCase {
         var repaired = restored
         repaired.additionalSections?[0].detailBodyID = nil
         let refreshed = try hidden.render(repaired, title: "Repaired")
-        XCTAssertEqual(PDFDocument(data: refreshed.data)?.pageCount, 6)
+        XCTAssertEqual(PDFDocument(data: refreshed.data)?.pageCount, 7)
+    }
+
+    func testAuxiliaryArcDimensionsIncludeInteriorExtremaAcrossZero() {
+        let bounds = AssemblyDrawing.Auxiliary.extent([
+            .arc(center: .zero, radius: 20, startAngle: .pi / 3, sweep: -.pi / 2)
+        ])
+        XCTAssertEqual(bounds.maxX, 20, accuracy: 1e-9)
+        XCTAssertEqual(bounds.minX, 10, accuracy: 1e-9)
+        XCTAssertEqual(bounds.maxY, 10 * sqrt(3), accuracy: 1e-9)
+        XCTAssertEqual(bounds.minY, -10, accuracy: 1e-9)
     }
 
     func testRejectsUnsafeOffsetsAndDuplicateRevisions() throws {
@@ -160,7 +192,7 @@ final class AssemblyDrawingTests: XCTestCase {
             return nil
         }
         let viewer = try XCTUnwrap(findPDF(host))
-        let page = try XCTUnwrap(viewer.document?.page(at: 1))
+        let page = try XCTUnwrap(viewer.document?.page(at: 5))
         viewer.go(to: page)
         try await Task.sleep(for: .milliseconds(250))
         let slot = try XCTUnwrap(viewer.superview)

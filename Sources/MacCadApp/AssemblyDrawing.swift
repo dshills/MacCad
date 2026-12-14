@@ -39,6 +39,131 @@ struct AssemblyDrawing: Sendable {
         var cutBodyIDs: [CADID] { items.compactMap { $0.cut == nil ? nil : $0.id } }
     }
 
+    /// Store authored keys so a new assembled placement cannot detach the view.
+    /// Only accept placed keys when the mesh proves a unique correspondence.
+    static func authoredPlane(_ input: Settings.Auxiliary, in part: PartEvaluation) -> Settings.Auxiliary? {
+        guard let version = part.active[input.bodyID], let mesh = part.versions[version]?.scene.mesh else { return nil }
+        let key = mesh.preferredFaceReference(input.face)
+        if mesh.hasPersistentPlanarFace(for: key) { return .init(bodyID: input.bodyID, face: key) }
+        guard let placed = part.assembledBody(version)?.scene.mesh, placed.hasPersistentPlanarFace(for: input.face) else { return nil }
+        let matches = mesh.persistentPlanarFaceOrdinals.compactMap { mesh.faceReferences[$0] }
+            .filter { placed.preferredFaceReference($0) == input.face }
+        guard matches.count == 1, let match = matches.first else { return nil }
+        return .init(bodyID: input.bodyID, face: match)
+    }
+
+    struct Auxiliary: Sendable {
+        let name: String
+        let normal: SIMD3<Double>
+        let centroid: SIMD3<Double>
+        let outline: [Curve]
+        let bounds: CGRect
+        let context: [[SIMD2<Double>]]
+        let locator: [[SIMD2<Double>]]
+        static let roll = Double.pi / 7
+        static let tilt = Double.pi / 3
+
+        var span: SIMD2<Double> { .init(bounds.width, bounds.height) }
+
+        // Keep edges independent. A trimmed face can include openings and its
+        // edge list is not guaranteed to be in wire order.
+        static func path(_ edges: [Curve]) -> CGPath {
+            let path = CGMutablePath()
+            func point(_ p: Point2) -> CGPoint { CGPoint(x: p.x, y: p.y) }
+            for edge in edges {
+                switch edge {
+                case .point: continue
+                case .line(let a, let b):
+                    path.move(to: point(a))
+                    path.addLine(to: point(b))
+                case .circle(let p, let radius):
+                    path.addEllipse(in: CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius, height: 2 * radius))
+                case .arc(let p, let r, let start, let sweep):
+                    path.move(to: point(p + Point2(cos(start), sin(start)) * r))
+                    path.addRelativeArc(center: point(p), radius: r, startAngle: start, delta: sweep)
+                case .spline(let a, let first, let second, let b):
+                    path.move(to: point(a))
+                    path.addCurve(to: point(b), control1: point(first), control2: point(second))
+                }
+            }
+            return path
+        }
+
+        // CGPath converts arcs to cubics. Measure their extrema analytically so
+        // the approximation used for drawing cannot change a printed dimension.
+        static func extent(_ curves: [Curve]) -> CGRect {
+            var result = CGRect.null
+            for curve in curves {
+                guard case .arc(let center, let radius, let start, let sweep) = curve else {
+                    result = result.union(path([curve]).boundingBoxOfPath)
+                    continue
+                }
+                let quarters = (0..<4).map { Double($0) * .pi / 2 }.filter {
+                    Curve.positiveAngle(sweep > 0 ? $0 - start : start - $0) <= abs(sweep)
+                }
+                for angle in [start, start + sweep] + quarters {
+                    let p = center + radius * Point2(cos(angle), sin(angle))
+                    result = result.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
+                }
+            }
+            return result
+        }
+
+        static func prepare(_ input: Settings.Auxiliary, part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+            guard let body = part.visibleBodies.first(where: { $0.id == input.bodyID }) else {
+                throw ShopDrawingError.message("Show the referenced component or choose another face.")
+            }
+            let solid = body.scene.solid, mesh = body.scene.mesh
+            let key = mesh.preferredFaceReference(input.face)
+            guard mesh.hasPersistentPlanarFace(for: key) else {
+                throw ShopDrawingError.message("The saved planar face is unavailable. Select a new face.")
+            }
+            // Resolve the key in the author's local topology. A joint can move
+            // the assembly without changing that topology or its face IDs.
+            let plane = try await geometry.planarFaceCentroid(of: key, on: solid)
+            let axes = try SketchFrame.planar(origin: plane.centroid, normal: plane.normal, preserving: nil)
+            // Keep the same origin as both 3D projections. A standard sketch
+            // frame would anchor the boundary at the projected world origin.
+            let frame = SketchFrame(origin: plane.centroid, xDirection: axes.xDirection, yDirection: axes.yDirection)
+            let placement = part.placementFromComponentLocal(for: body.version)
+            let normal = placement.rotation.act(frame.normal)
+            let right = placement.rotation.act(frame.xDirection)
+            let centroid = placement.point(plane.centroid)
+            var curves: [Curve] = []
+            for ordinal in try await geometry.projectionBoundaryEdges(ofFace: key, on: solid) {
+                try Task.checkCancellation()
+                guard let reference = mesh.edgeReferences[ordinal] else {
+                    throw ShopDrawingError.message("Choose a face with identifiable boundary edges.")
+                }
+                let edge = try await geometry.projectionGeometry(ofEdge: reference, on: solid, meshOrdinal: ordinal)
+                curves.append(try SketchProjection.curve(edge, in: frame, coordinateSpace: .planarFace))
+            }
+            let bounds = extent(curves)
+            guard !bounds.isEmpty, bounds.width.isFinite, bounds.height.isFinite else {
+                throw ShopDrawingError.message("Choose a face with a measurable boundary.")
+            }
+            let context = try await geometry.assemblyDrawingProjection(
+                of: part.visibleAssembledBodies.map { ($0.scene.solid, .zero) },
+                origin: centroid, right: right, towardViewer: normal)
+            guard !context.lines.isEmpty else { throw ShopDrawingError.message("Could not project the assembly.") }
+            guard let placed = part.assembledBody(body.version) else {
+                throw ShopDrawingError.message("Restore the assembled component.")
+            }
+            let up = simd_cross(normal, right)
+            let rolled = cos(roll) * right + sin(roll) * up
+            let tilted = cos(tilt) * normal + sin(tilt) * simd_cross(normal, rolled)
+            let locator = try await geometry.assemblyDrawingProjection(of: [(placed.scene.solid, .zero)],
+                origin: centroid, right: rolled, towardViewer: tilted)
+            guard !locator.lines.isEmpty else { throw ShopDrawingError.message("Could not project the component.") }
+            let name = BodyDisplayNames(part.package.manifest.bodies).label(for: body.id)
+            return Self(name: name, normal: normal, centroid: centroid, outline: curves, bounds: bounds, context: context.lines, locator: locator.lines)
+        }
+    }
+
+    let auxiliaryInput: Settings.Auxiliary?
+    let auxiliary: Auxiliary?
+    let auxiliaryIssue: String?
+
     let revision: UInt64
     let unit: LengthUnit
     let cuts: [Cut]
@@ -98,12 +223,32 @@ struct AssemblyDrawing: Sendable {
             guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
             views[view] = result.lines
         }
+        var auxiliary: Auxiliary?
+        var issue: String?
+        if let input = settings.auxiliary {
+            if let reusable, reusable.auxiliaryInput == input, let prior = reusable.auxiliary {
+                auxiliary = prior
+            } else {
+                do {
+                    auxiliary = try await Auxiliary.prepare(input, part: part, geometry: geometry)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    try Task.checkCancellation()
+                    issue = "Auxiliary view needs attention. \(error.localizedDescription)"
+                }
+            }
+        }
         return Self(evaluationID: part.evaluationID, origin: origin, size: size,
+                    auxiliaryInput: settings.auxiliary, auxiliary: auxiliary, auxiliaryIssue: issue,
                     revision: manifest.revision, unit: manifest.displayLengthUnit, cuts: cuts, views: views)
     }
 
     func render(_ layout: Settings, title: String, preview: Bool = false) throws -> ShopDrawingPDF {
         try layout.validate()
+        guard layout.auxiliary == auxiliaryInput else {
+            throw ShopDrawingError.message("Regenerate the drawing after changing the auxiliary face.")
+        }
         guard layout.sections.map(Plane.init) == cuts.map(\.plane) else {
             throw ShopDrawingError.message("Regenerate the sections after moving a plane.")
         }
@@ -200,7 +345,7 @@ private extension AssemblyDrawing {
             let rows = 20
             let partsPages = (model.items.count + rows - 1) / rows
             let logPages = (layout.revisions.count + rows - 1) / rows
-            let total = 1 + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages
+            let total = 1 + sections.count + sections.compactMap(\.detailBodyID).count + partsPages + logPages + (layout.auxiliary == nil ? 0 : 1)
             var index = 0
             func sheet(_ name: String, _ subtitle: String, _ scale: String, draw: () throws -> Void) throws {
                 try Task.checkCancellation()
@@ -251,6 +396,15 @@ private extension AssemblyDrawing {
                 try sheet("\(detailName)   /   \(detail.name)", "FROM SECTION \(section.label)    /    \(note)", ratio(zoom)) {
                     try drawCut(cut, section, zoom, detail: detail)
                 }
+            }
+            if let view = model.auxiliary {
+                let scale = fit(view.span, 438, 365)
+                try sheet("Auxiliary view   /   \(view.name)", "NORMAL TO FACE    /    \(model.unit.rawValue.uppercased())", "AS SHOWN") {
+                    try drawAuxiliary(view, scale: scale)
+                }
+            } else if let reason = model.auxiliaryIssue {
+                issues.append(reason)
+                try unavailable("Auxiliary view", reason)
             }
             for start in stride(from: 0, to: model.items.count, by: rows) {
                 try sheet("Component register", "ASSEMBLED ENVELOPES    /    \(model.unit.rawValue.uppercased())", "—") {
@@ -336,6 +490,67 @@ private extension AssemblyDrawing {
             }
             line(-half - (outside ? 14 : 0), d, half + (outside ? 14 : 0), d, blue)
             text(number(length), 0, d + 4, 12, 104, bold: true, color: blue, centered: true)
+        }
+
+        func drawAuxiliary(_ view: Auxiliary, scale: Double) throws {
+            let path = Auxiliary.path(view.outline)
+            func trace(x: Double, y: Double, factor: Double, color: CGColor, weight: Double, oblique: Bool = false) {
+                c.saveGState()
+                c.translateBy(x: x, y: y)
+                c.scaleBy(x: factor, y: factor)
+                if oblique {
+                    c.scaleBy(x: 1, y: cos(Auxiliary.tilt))
+                    c.rotate(by: -Auxiliary.roll)
+                }
+                c.setLineWidth(weight / factor)
+                c.setStrokeColor(color)
+                c.addPath(path)
+                c.strokePath()
+                c.restoreGState()
+            }
+            func position(_ lines: [[SIMD2<Double>]], label: String, top: Double, oblique: Bool) throws {
+                var low = SIMD2<Double>(repeating: .infinity), high = -low
+                for path in lines {
+                    for p in path {
+                        low = simd_min(low, p)
+                        high = simd_max(high, p)
+                    }
+                }
+                let fitted = fit(high - low, 440, 182)
+                let s = oblique ? fitted : min(Self.mm, fitted)
+                let center = SIMD2(294.0, top - 124) - (low + high) * (s / 2)
+                text("\(label)    /    \(ratio(s))", 52, top, 11, 436, bold: true, color: blue)
+                c.setStrokeColor(ink)
+                c.setLineWidth(0.85)
+                for (i, path) in lines.enumerated() {
+                    if i % 512 == 0 { try Task.checkCancellation(); c.strokePath() }
+                    c.addLines(between: path.map { CGPoint(x: center.x + s * $0.x, y: center.y + s * $0.y) })
+                }
+                c.strokePath()
+                trace(x: center.x, y: center.y, factor: s, color: blue, weight: 2.1, oblique: oblique)
+            }
+            c.setLineCap(.round)
+            c.setLineJoin(.round)
+            line(554, 153, 554, 723, light)
+            line(52, 492, 527, 492, light)
+            try position(view.context, label: "ASSEMBLED POSITION", top: 723, oblique: false)
+            try position(view.locator, label: "COMPONENT ORIENTATION", top: 466, oblique: true)
+            text("TRUE SHAPE    /    \(ratio(scale))", 582, 723, 11, 490, bold: true, color: blue)
+            let x = 836.0, y = 463.0
+            trace(x: x - view.bounds.midX * scale, y: y - view.bounds.midY * scale, factor: scale, color: ink, weight: 1.4)
+            dimension(.width, length: view.span.x, scale: scale, x: x, y: y - view.span.y * scale / 2)
+            dimension(.height, length: view.span.y, scale: scale, x: x + view.span.x * scale / 2, y: y, vertical: true)
+            box(CGRect(x: 48, y: 133, width: 482, height: 88), pale)
+            text("FACE CENTER    /    \(model.unit.rawValue.uppercased())", 63, 197, 10, 450, bold: true, color: blue)
+            let p = view.centroid
+            text("X   \(number(p.x))        Y   \(number(p.y))        Z   \(number(p.z))", 63, 173, 13, 448, bold: true)
+            text("Blue outline marks the selected face, including obscured edges.", 63, 149, 11, 448)
+            text("VIEW NORMAL    /    X   Y   Z", 582, 178, 10, 470, bold: true, color: blue)
+            let n = view.normal
+            let components = [n.x, n.y, n.z].map { value in
+                String(format: "%+.5f", locale: Locale(identifier: "en_US_POSIX"), abs(value) < 0.000005 ? 0 : value)
+            }
+            text(components.joined(separator: "       "), 582, 152, 13, 450, bold: true)
         }
 
         func overview(_ scale: Double) throws {

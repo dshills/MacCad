@@ -1136,6 +1136,14 @@ public final class PartHistory {
 
     public func saveAssemblyDrawing(_ layout: AssemblyDrawingSettings?) throws -> Bool {
         try layout?.validate()
+        if let view = layout?.auxiliary {
+            guard let body = current.visibleBodies.first(where: { $0.id == view.bodyID }),
+                  body.scene.mesh.faceReferences.contains(where: {
+                      body.scene.mesh.planarFaceKeys.contains($0.key) && $0.value == body.scene.mesh.preferredFaceReference(view.face)
+                  }) else {
+                throw SketchError.invalid("Choose a visible planar face for the auxiliary view.")
+            }
+        }
         for section in layout?.sections ?? [] {
             if let id = section.detailBodyID, !current.visibleAssembledBodies.contains(where: { $0.id == id }) {
                 throw SketchError.invalid("Show the component for Detail \(section.detailID) or choose another body.")

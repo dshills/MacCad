@@ -18,9 +18,9 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 ## Draw an assembly
 
-[Open the seven-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
+[Open the eight-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
 
-The current development build stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
+The current development build stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
 
 1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
 2. On sheet 1, compare the top, front and right views. They share a scale. The isometric view is for orientation. The three automatic dimensions measure the overall width, height and depth in the model’s display units.
@@ -38,6 +38,18 @@ The register gives each visible component’s X, Y and Z extents, bounding box c
 For a larger example, [inspect Riverton’s front bearing](../Examples/README.md#199-riverton-lathe-spindle). The spindle has 228 visible components. Its [16-sheet drawing set](../Examples/drawings/199-riverton-assembly.pdf) includes a 12-page component register.
 
 Read the printed dimensions at any print size. The drawing shows assembly envelopes and positions. Projected linework is sampled. On very dense assemblies MacCad can reduce the projection mesh resolution to fit the drawing budget. This leaves solid measurements and the section cut unchanged. Supply [part drawings](#create-a-shop-drawing) for machining dimensions, hole specifications and tolerances. Check visibility, units, fits and the revision before releasing the package.
+
+### Show an inclined face at true shape
+
+Open [Capella](../Examples/README.md#217-capella-bearing-carrier) and choose **Drawing → Assembly Drawing… → Auxiliary · 6**. The blue outline marks one flat inside the east screw’s hex socket, including edges hidden by the head. The angled view below shows where it sits on the screw. On the right, the view looks straight at the flat. Its width is **2.887 mm** and its depth is **3 mm**. The left projection uses 1:1 when it fits. Read the scale above each view before measuring on paper.
+
+[![Capella’s inclined socket flat and assembled position on sheet 6](../Examples/screenshots/217-capella-auxiliary.png)](../Examples/drawings/217-capella-assembly.pdf)
+
+1. To make your own view, select a planar face on the model, open **Assembly Drawing…** and click **Use selected face**. Alternatively, choose a **Component** and **Planar face** in **Auxiliary view**. Check the blue outline in the preview.
+2. Click **Save Layout**, then save the document. The stored reference follows the face through assembly motion. The face center and normal use the current assembly coordinates. The dimensioned outline comes from the face boundary and includes interior loops. The assembly projection provides context.
+3. On a copy of Capella, hide **East screw**. Detail B and the auxiliary page flag the missing component. The other pages keep their sheet numbers. Show the screw again to restore both views, or clear the affected selectors with **None**. If an edit removes the face or its boundary cannot be projected, choose a new face before exporting.
+
+To see a view track a moving component, use a fresh copy. Choose **Index ring** and the lower face with center **Z = 10 mm**. Save the layout, apply **Index lift** at **2 mm**, then save and reopen. Sheet 6 now shows **Z = 12 mm**. The outer diameter stays **80 mm**.
 
 ## Update a bolt circle on a saved sheet
 

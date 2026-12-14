@@ -20,13 +20,14 @@ extension MacCadMCP {
             "id": choice(ids), "axis": choice(["x", "y", "z"]), "fraction": number, "detailBodyID": string,
             "offsets": modelingObject(Dictionary(uniqueKeysWithValues: localOffsets.map { ($0.rawValue, number) }), requiring: [])
         ], requiring: ["id", "axis"])
-        let layout = modelingObject(["axis": choice(["x", "y", "z"]), "fraction": number, "detailBodyID": string,
+        let auxiliary = modelingObject(["bodyID": string, "face": string], requiring: ["bodyID", "face"])
+        let layout = modelingObject(["auxiliary": auxiliary, "axis": choice(["x", "y", "z"]), "fraction": number, "detailBodyID": string,
                                      "additionalSections": ["type": "array", "items": section, "maxItems": ids.count],
                                      "title": string, "organization": string, "number": string, "drawnBy": string,
                                      "checkedBy": string, "offsets": offsets, "revisions": ["type": "array", "items": issue]],
                                     requiring: [])
         return [
-            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. Export uses the saved or default layout and needs an absolute PDF path.",
+            tool("assembly_drawing", "Get status, preview or save a complete replacement layout, clear it or export an assembled A3 PDF. Supply revision except for status. Preview returns issues without changing the model. Main cut A has optional detail B. Each additionalSections entry has a unique section letter (C, E, … Y) and an optional detail using the next letter. Axis is plane normal, fraction spans visible bounds, detailBodyID must be cut, offsets are paper mm from -6 to 6. For an auxiliary true-shape sheet set auxiliary.bodyID and auxiliary.face to a visible body and a persistent planar reference from get_topology with space authored. Omit auxiliary to remove the sheet. Export uses the saved or default layout and needs an absolute PDF path.",
                  ["action": choice(["status", "preview", "save", "clear", "export"]), "revision": integer, "layout": layout,
                   "path": string, "overwrite": boolean], requiring: ["action"]),
             tool("exploded_view", "Show a saved explosion with optional fraction from 0 (assembled) to 1 (full). Play from the current fraction or replay from the start at 1. Pause freezes the preview. Drawings always use full offsets. Preview a complete replacement groups array with revision. Keep saved group IDs, omit IDs for new groups, or use [] to clear. Apply or cancel with the returned previewID.",
@@ -159,6 +160,9 @@ extension MacCadMCP {
                 selected.axis = try input.choice("axis", as: ShopDrawingSettings.SectionAxis.self) ?? .y
                 selected.fraction = try input.optional("fraction") ?? 0.5
                 selected.detailBodyID = try input.optional("detailBodyID")
+                if let view: AssemblyDrawingSettings.Auxiliary = try input.optional("auxiliary") {
+                    selected.auxiliary = AssemblyDrawing.authoredPlane(view, in: part) ?? view
+                }
                 selected.additionalSections = try input.optional("additionalSections")
                 selected.title = try input.optional("title") ?? ""
                 selected.organization = try input.optional("organization") ?? ""
@@ -194,6 +198,16 @@ extension MacCadMCP {
                         sheet += 1
                     }
                     return entry
+                }
+                if let input = settings.auxiliary {
+                    var entry: Object = ["sheet": sheet, "bodyID": input.bodyID.description, "face": input.face]
+                    if let view = drawing.auxiliary {
+                        entry["normal"] = [view.normal.x, view.normal.y, view.normal.z]
+                        entry["centerMM"] = [view.centroid.x, view.centroid.y, view.centroid.z]
+                        entry["sizeMM"] = [view.span.x, view.span.y]
+                    }
+                    if let issue = drawing.auxiliaryIssue { entry["issue"] = issue }
+                    result["auxiliary"] = entry
                 }
                 if action == "export" {
                     let url = try args.path(extensions: ["pdf"])

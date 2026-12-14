@@ -341,6 +341,17 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public var detailBodyID: CADID?
     /// Signed offsets from the default dimension lane, in paper mm.
     public var offsets: [String: Double] = [:]
+    public struct Auxiliary: Codable, Equatable, Sendable {
+        public let bodyID: CADID
+        public let face: String
+
+        public init(bodyID: CADID, face: String) {
+            self.bodyID = bodyID
+            self.face = face
+        }
+    }
+    public var auxiliary: Auxiliary?
+
     // Keep A–A at the original wire keys so single-cut packages need no migration.
     public var additionalSections: [Section]?
     public var sections: [Section] {
@@ -350,6 +361,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public init() {}
 
     public func validate() throws {
+        if let auxiliary, auxiliary.face.isEmpty || auxiliary.face.utf8.count > 4096 {
+            throw SketchError.invalid("Choose a planar face for the auxiliary view.")
+        }
         var letters = Set<String>()
         for section in sections {
             guard Section.ids.contains(section.id), letters.insert(section.id).inserted else {

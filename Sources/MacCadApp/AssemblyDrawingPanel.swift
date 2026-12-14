@@ -25,6 +25,7 @@ struct AssemblyDrawingPanel: View {
         let revision: UInt64
         let visible: [CADID]
         let planes: [AssemblyDrawing.Plane]
+        let auxiliary: Layout.Auxiliary?
     }
 
     private struct Request: Equatable {
@@ -41,7 +42,8 @@ struct AssemblyDrawingPanel: View {
     private var saved: Layout? { document.part.package.manifest.assemblyDrawing }
     private func request(for part: PartEvaluation) -> Request {
         let source = Source(evaluation: part.evaluationID, revision: part.package.manifest.revision,
-                            visible: part.visibleBodies.map(\.id), planes: layout.sections.map(AssemblyDrawing.Plane.init))
+                            visible: part.visibleBodies.map(\.id), planes: layout.sections.map(AssemblyDrawing.Plane.init),
+                            auxiliary: layout.auxiliary)
         let title = document.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
         return Request(source: source, layout: layout, title: title)
     }
@@ -65,6 +67,8 @@ struct AssemblyDrawingPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         sectionControls
+                        Divider()
+                        auxiliaryControls
                         Divider()
                         dimensionControls
                         Divider()
@@ -201,6 +205,66 @@ struct AssemblyDrawingPanel: View {
                 }
             }.controlSize(.small)
             Text("Enlarge a smaller component cut by \(current.label). The highlighted envelope follows that part.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var auxiliarySheet: Int {
+        2 + layout.sections.count + layout.sections.compactMap(\.detailBodyID).count
+    }
+
+    private var pickedPlane: Layout.Auxiliary? {
+        guard document.picks.count == 1, let pick = document.picks.first, pick.kind == .face,
+              let body = document.part.visibleBodies.first(where: { $0.version == pick.version }) else { return nil }
+        return AssemblyDrawing.authoredPlane(.init(bodyID: body.id, face: pick.key), in: document.part)
+    }
+
+    private func setAuxiliary(_ value: Layout.Auxiliary?) {
+        layout.auxiliary = value
+        targetSheet = value == nil ? 1 : auxiliarySheet
+    }
+
+    private var auxiliaryControls: some View {
+        let bodies = document.part.visibleBodies.filter { $0.scene.mesh.hasPersistentPlanarFace }
+        let selected = layout.auxiliary
+        let body = bodies.first { $0.id == selected?.bodyID }
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("Auxiliary view", systemImage: "viewfinder").font(.headline)
+            if let pickedPlane {
+                Button("Use selected face") { setAuxiliary(pickedPlane) }
+            }
+            Picker("Component", selection: Binding(get: { layout.auxiliary?.bodyID }, set: { id in
+                guard let id, let mesh = bodies.first(where: { $0.id == id })?.scene.mesh,
+                      let first = mesh.persistentPlanarFaceOrdinals.min(), let key = mesh.faceReferences[first] else {
+                    setAuxiliary(nil)
+                    return
+                }
+                setAuxiliary(.init(bodyID: id, face: key))
+            })) {
+                Text("None").tag(CADID?.none)
+                if let selected, body == nil { Text("Unavailable component").tag(Optional(selected.bodyID)) }
+                ForEach(bodies, id: \.id) { item in
+                    Text(document.bodyDisplayNames.label(for: item.id)).tag(Optional(item.id))
+                }
+            }
+            if let body, let selected {
+                let mesh = body.scene.mesh
+                Picker("Planar face", selection: Binding(get: { selected.face }, set: { key in
+                    setAuxiliary(.init(bodyID: body.id, face: key))
+                })) {
+                    if !mesh.hasPersistentPlanarFace(for: selected.face) {
+                        Text("Unavailable face").tag(selected.face)
+                    }
+                    ForEach(mesh.persistentPlanarFaceOrdinals.sorted(), id: \.self) { ordinal in
+                        if let key = mesh.faceReferences[ordinal] {
+                            Text("Face \(ordinal)").tag(key)
+                        }
+                    }
+                }
+                Button("Auxiliary · \(auxiliarySheet)") { targetSheet = auxiliarySheet }
+                    .controlSize(.small)
+            }
+            Text("Look squarely at a planar face to see its true shape. Pick a face in the model first or choose one here.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
