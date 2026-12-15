@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Find the order to remove a captive part | [Janus Captive Slide](#230-janus-captive-slide) | [Plan removal](../docs/mcp.md#plan-a-removal-sequence) |
 | Drive five planets inside a fixed ring | [Hyperion Planetary Drive](#229-hyperion-planetary-drive) | [Drive a planet carrier](../docs/assembly-motion.md#drive-a-planet-carrier) |
 | Turn a speed ratio into editable gears | [Alrescha Reduction Drive](#228-alrescha-reduction-drive) | [Design a gear train](../docs/mcp.md#design-a-gear-train-from-a-ratio) |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
@@ -3024,3 +3025,13 @@ Open a copy in the development build, recall **Orbit** and choose **Play Drive**
 Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.
 
 Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each checks five positions on one pitch of the first planet, first against the sun and then against the ring. Both smallest sampled gaps are about **0.094 mm**.
+
+### 230 Janus Captive Slide
+
+[Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
+
+[![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)
+
+Recall **Cross key** on a copy in the development build. The brass slide can leave to the right only after the steel keeper lifts through the bridge. The red key prevents it from lifting. Ask MCP to remove **Captive slide**, allowing **Keeper pin** and **Cross key** to come out first.
+
+Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key.

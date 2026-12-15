@@ -1,0 +1,201 @@
+import Foundation
+import MacCadSketch
+import simd
+
+/// Straight pulls in assembled world coordinates. A removed part is set
+/// aside, so subsequent steps depend only on the set of remaining bodies.
+public enum RemovalPlanner {
+    public enum Direction: String, CaseIterable, Codable, Sendable {
+        case right = "+x", left = "-x", back = "+y", front = "-y", up = "+z", down = "-z"
+
+        var axis: Int {
+            switch self {
+            case .left, .right: 0
+            case .front, .back: 1
+            case .up, .down: 2
+            }
+        }
+
+        var sign: Double {
+            switch self {
+            case .right, .back, .up: 1
+            default: -1
+            }
+        }
+    }
+
+    public struct Pull: Sendable {
+        public let bodies: [CADID]
+        public let direction: Direction
+        public let translation: SIMD3<Double>
+        public var distance: Double { abs(translation[direction.axis]) }
+        public fileprivate(set) var blocked = Set<CADID>()
+        public fileprivate(set) var unknown = Set<CADID>()
+    }
+
+    public struct Plan: Sendable {
+        public enum Status: String, Sendable { case clear, blocked, unresolved }
+        public let status: Status
+        public let steps: [Pull]
+        /// All paths before removing anything. Obstacles are relative to the
+        /// starting assembly, not the set remaining at a later step.
+        public let paths: [[Pull]]
+        public let probes: Int
+        public let exhausted: Bool
+    }
+
+    public static let probeLimit = 1024
+
+    public static func plan(in part: PartEvaluation, target: [CADID], removable: [CADID] = [],
+                            directions: [Direction] = Direction.allCases, offset: Double = 2,
+                            using geometry: GeometryService) async throws -> Plan {
+        let bodies = part.assembledBodies
+        guard part.rebuildIssues.isEmpty, Set(bodies.map(\.id)) == Set(part.active.keys) else {
+            throw GeometryFailure(.invalidInput, "Finish rebuilding the assembly before checking removal.")
+        }
+        return try await plan(bodies: bodies, target: target, removable: removable,
+                              directions: directions, offset: offset, using: geometry)
+    }
+
+    static func plan(bodies: [EvaluatedBody], target: [CADID], removable: [CADID],
+                     directions: [Direction], offset: Double, using geometry: GeometryService) async throws -> Plan {
+        let ids = Set(target + removable)
+        guard (1...16).contains(target.count), removable.count <= 8, ids.count == target.count + removable.count,
+              ids.isSubset(of: Set(bodies.map(\.id))), !directions.isEmpty, Set(directions).count == directions.count,
+              (0.001...1_000).contains(offset) else {
+            throw GeometryFailure(.invalidInput, "Choose 1–16 active target bodies, up to 8 other removable parts, distinct pull directions and an exit offset of 0.001–1000 mm.")
+        }
+        let sorted = bodies.sorted { $0.id < $1.id }
+        let bounds = try Bounds(sorted)
+        var paths = [[Pull]](), budget = Budget()
+        for group in [target] + removable.map({ [$0] }) {
+            let moving = sorted.filter { group.contains($0.id) }
+            let fixed = sorted.filter { !group.contains($0.id) }
+            let span = try Bounds(moving)
+            var options = [Pull]()
+            for direction in group == target ? directions : Direction.allCases {
+                try Task.checkCancellation()
+                let axis = direction.axis
+                var delta = SIMD3<Double>.zero
+                delta[axis] = direction.sign > 0 ? bounds.upper[axis] - span.lower[axis] + offset
+                                                : bounds.lower[axis] - span.upper[axis] - offset
+                var path = Pull(bodies: group, direction: direction, translation: delta)
+                for body in moving {
+                    let box = body.scene.properties
+                    let lower = box.minimum + simd_min(.zero, delta)
+                    let upper = box.maximum + simd_max(.zero, delta)
+                    var envelope: Solid?
+                    var attempted = false
+                    for obstacle in fixed where !path.blocked.contains(obstacle.id) {
+                        let other = obstacle.scene.properties
+                        guard (0..<3).allSatisfy({ lower[$0] < other.maximum[$0] && upper[$0] > other.minimum[$0] }) else { continue }
+                        guard budget.take() else { path.unknown.insert(obstacle.id); continue }
+                        try Task.checkCancellation()
+                        if !attempted {
+                            attempted = true
+                            envelope = try? await geometry.sliderEnvelope(of: body.scene.solid, travel: delta)
+                        }
+                        let result = try await overlap(body, envelope, obstacle, delta, using: geometry)
+                        switch result {
+                        case .some(true):
+                            path.blocked.insert(obstacle.id)
+                            path.unknown.remove(obstacle.id)
+                        case nil: path.unknown.insert(obstacle.id)
+                        case .some(false): break
+                        }
+                    }
+                }
+                options.append(path)
+            }
+            paths.append(options)
+        }
+
+        let verified = search(paths, removable, allowUnknown: false)
+        var status = Plan.Status.clear
+        if verified == nil {
+            status = search(paths, removable, allowUnknown: true) == nil ? .blocked : .unresolved
+        }
+        return Plan(status: status, steps: verified ?? [], paths: paths, probes: budget.probes, exhausted: budget.exhausted)
+    }
+
+    private struct Budget {
+        var probes = 0, exhausted = false
+        mutating func take() -> Bool {
+            guard probes < probeLimit else { exhausted = true; return false }
+            probes += 1
+            return true
+        }
+    }
+
+    private struct Bounds {
+        var lower = SIMD3<Double>(repeating: .infinity)
+        var upper = SIMD3<Double>(repeating: -.infinity)
+        init(_ bodies: [EvaluatedBody]) throws {
+            for body in bodies {
+                let box = body.scene.properties
+                guard box.solidCount == 1, box.volume.isFinite, box.volume > 0,
+                      (0..<3).allSatisfy({ box.minimum[$0].isFinite && box.maximum[$0].isFinite && box.minimum[$0] < box.maximum[$0] }) else {
+                    throw GeometryFailure(.invalidInput, "A body in the assembly has invalid bounds.")
+                }
+                lower = simd_min(lower, box.minimum)
+                upper = simd_max(upper, box.maximum)
+            }
+        }
+    }
+
+    /// Sweeping B backwards relative to A covers exactly the same pairs
+    /// of points as sweeping A forwards against B. Either operand may
+    /// provide the simpler prism. A sampled pose can prove a hit only.
+    private static func overlap(_ a: EvaluatedBody, _ sweep: Solid?, _ b: EvaluatedBody,
+                                _ delta: SIMD3<Double>, using geometry: GeometryService) async throws -> Bool? {
+        let first = a.scene.solid, second = b.scene.solid
+        if let sweep, let volume = try? await geometry.overlapVolume(between: sweep, and: second) {
+            return volume > 0
+        }
+        try Task.checkCancellation()
+        if let reverse = try? await geometry.sliderEnvelope(of: second, travel: -delta),
+           let volume = try? await geometry.overlapVolume(between: first, and: reverse) {
+            return volume > 0
+        }
+        let p = a.scene.properties, q = b.scene.properties
+        let centers = (q.minimum + q.maximum - p.minimum - p.maximum) * 0.5
+        let fraction = simd_clamp(simd_dot(centers, delta) / simd_length_squared(delta), 0, 1)
+        try Task.checkCancellation()
+        if let moved = try? await geometry.translatedScene(of: a.scene, by: delta * fraction),
+           let volume = try? await geometry.overlapVolume(between: moved.solid, and: second), volume > 0 { return true }
+        try Task.checkCancellation()
+        return nil
+    }
+
+    /// Each transition adds one bit, so masks are in topological order.
+    /// Keep just the shortest path to each of at most 256 subsets.
+    static func search(_ paths: [[Pull]], _ removable: [CADID], allowUnknown: Bool) -> [Pull]? {
+        struct Route {
+            var pulls: [Pull] = []
+            var length = 0.0
+            func beats(_ other: Route?) -> Bool {
+                guard let other else { return true }
+                return pulls.count == other.pulls.count ? length < other.length : pulls.count < other.pulls.count
+            }
+        }
+        var best: Route?
+        var routes = [0: Route()]
+        for mask in 0..<(1 << removable.count) {
+            guard let route = routes[mask], route.pulls.count < (best?.pulls.count ?? Int.max) else { continue }
+            let gone = Set(removable.indices.filter { mask & (1 << $0) != 0 }.map { removable[$0] })
+            for (index, options) in paths.enumerated() {
+                let bit = index == 0 ? 0 : 1 << (index - 1)
+                guard mask & bit == 0 else { continue }
+                let clear = options.filter { $0.blocked.isSubset(of: gone) && (allowUnknown || $0.unknown.isSubset(of: gone)) }
+                guard let step = clear.min(by: { $0.distance < $1.distance }) else { continue }
+                let next = Route(pulls: route.pulls + [step], length: route.length + step.distance)
+                if index == 0 {
+                    if next.beats(best) { best = next }
+                } else if next.beats(routes[mask | bit]) {
+                    routes[mask | bit] = next
+                }
+            }
+        }
+        return best?.pulls
+    }
+}

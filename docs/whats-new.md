@@ -4,6 +4,8 @@
 
 ## MCP design studies · local preview
 
+[Can you take Janus apart?](../Examples/README.md#230-janus-captive-slide) A key, a keeper pin and a brass slide must come out in order. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
+
 [Watch Hyperion’s five planets](../Examples/videos/229-hyperion.mp4) turn inside a fixed ring. Select a gear and [open the motor editor](assembly-motion.md#drive-a-planet-carrier) to see its speed. The new carrier and planet links calculate the orbit and spin from the gear sizes. [Build the transmission through MCP](mcp.md#design-a-planetary-reducer) from a target ratio and housing diameter.
 
 [![Five orbiting planets in Hyperion](../Examples/screenshots/229-hyperion.png)](../Examples/README.md#229-hyperion-planetary-drive)

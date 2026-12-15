@@ -143,6 +143,31 @@ Call `maccad_check_assembly` with the document and revision. It checks every act
 - **Evidence** — Read `scopePairCount` for the number of pairs in scope and `solidProbes` for the ones that needed a solid intersection test after bounding checks. `overlaps` lists the largest volumes first. The default `limit` of 12, adjustable from 1 to 100, limits returned details. Counts cover the full scan unless `complete` is false. Kernel errors or exceeding 4,096 solid probes prevent a pass. Narrow the scope and investigate any issues.
 - **Before applying** — Use [this requirement](../Examples/requirements/no-interference.json) on `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. An empty `assembly` checks all active parts. Add `bodyIDs` or `motorFraction` inside it for a narrower check. Allow up to eight assembly checks across all rows and tolerance corners. Use `includeFailureImage: true` on verification to see the largest overlap in the first failed check.
 
+## Plan a removal sequence
+
+> Can I remove the brass slide without taking off the bridge? You may set the pin and the red key aside. Check a 15 mm key too. Leave the document unchanged.
+
+Open [Janus](../Examples/README.md#230-janus-captive-slide) with the development build. Resolve the first three names with `maccad_design_brief`. Call `maccad_plan_removal` with the document, revision and these fields from the supplied model.
+
+```json
+{
+  "bodyIDs": ["28b76a5d-cb9d-47ec-8e60-16db4d9ad7c5"],
+  "removableBodyIDs": ["b3aec38b-9d89-43f8-8e18-87bd32df0a0b", "5a348dd3-3d75-4a1f-9c68-c57583ca11bc"]
+}
+```
+
+| Order | Part | World direction | Travel |
+| --- | --- | --- | --- |
+| 1 | Cross key | −Y | 49 mm |
+| 2 | Keeper pin | +Z | 28.7 mm |
+| 3 | Captive slide | +X | 82 mm |
+
+Repeat with `variation: [{"name":"key_width","value":15}]`. Both widths pass [the assembled interference check](#find-interference-across-an-assembly). The wider key hits both **Throat** bodies when it moves toward −Y. Find them in `initialPaths` under the key’s `blockedBy` list, then match the IDs to `obstacles`. Each direction lists the first 12 blockers and 12 unverified obstacles by ID with total counts, before any parts move.
+
+- **Scope** — Choose 1–16 target bodies to pull together and up to eight other bodies to set aside individually. All active solids count, including hidden obstacles. Each step moves beyond the original assembly bounds by `offsetMM` (default 2). Assume free space outside. Optional `directions` such as `["+x","-x"]` restrict only the final pull. The other parts can leave along any of the six world directions. A ready `planId` or a study row works too.
+- **Result** — Only `clear` supplies verified steps. MacCad minimizes the number of pulls and then the total travel among verified routes. `blocked` rules out those straight pulls with the allowed parts. `unresolved` means a possible route still needs verification. Unsupported sweeps, kernel errors and the 1,024 pair probe limit can leave paths unverified.
+- **Limits** — MacCad checks a moving solid against stationary obstacles over the entire translation. It allows contact. A sampled collision can prove a blockage. Samples alone never establish a clear path. Check the starting assembly separately for existing interference, including between members of a rigid group. Joints, threaded engagement, tools, lifting forces, rotations and bent paths are outside this check.
+
 ## Check a running gear mesh
 
 > Check both pairs in Alrescha at nine positions over a tooth pitch. Show me the smallest sampled gap and the input angle where you found it. Leave the model unchanged.

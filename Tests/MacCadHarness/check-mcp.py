@@ -3225,6 +3225,14 @@ def check_group_clearances(client, scratch):
     hidden = preview("preview_plan", steps=[dict(command="maccad_set_body", arguments=dict(body=d, visible=False))])
     found = edit("check_assembly", planId=hidden["planId"], bodyIDs=[b])
     assert found["overlapCount"] == 1 and sum(found["overlaps"][0]["hidden"]) == 1
+    trial = edit("plan_removal", planId=hidden["planId"], bodyIDs=[c], directions=["+x"])
+    assert trial["status"] == "blocked" and not trial["steps"]
+    assert set(trial["initialPaths"][0]["directions"][0]["blockedBy"]) == {a, b, d}
+    assert [item["bodyID"] for item in trial["obstacles"] if item["hidden"]] == [d]
+    clear = edit("plan_removal", planId=hidden["planId"], bodyIDs=[c], directions=["-x"], offsetMM=1)
+    assert clear["passed"] and clear["steps"][0]["translationMM"] == [-11, 0, 0]
+    edit("plan_removal", bodyIDs=[c], removableBodyIDs=[c], error=True)
+    edit("plan_removal", bodyIDs=[str(uuid4())], error=True)
     call("cancel_plan", planId=hidden["planId"])
     edit("check_assembly", bodyIDs=[str(uuid4())], error=True)
     edit("check_assembly", motorFraction=.5, error=True)

@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 229 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 230 editable models](Examples/README.md)
 
 <a href="Examples/videos/218-aurelia.mp4">
   <picture>

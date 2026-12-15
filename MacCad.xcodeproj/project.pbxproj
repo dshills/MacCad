@@ -15,6 +15,7 @@
 		1E1D5C33BE5BD3DA5FC34424 /* SurfaceShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */; };
 		FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */; };
 		A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */; };
+		A6DD072C5ECA4A81AE02F671 /* RemovalPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705DEB31717641CD8673CE31 /* RemovalPlannerTests.swift */; };
 		6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */; };
 		5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */; };
 		AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */; };
@@ -31,6 +32,7 @@
 		934FB3F39D9B4B2C975D2FE6 /* MCPDesignBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */; };
 		ABA97B7AABC84AB0A3A3C289 /* DriveClearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB13A93C9F64515838EC58C /* DriveClearance.swift */; };
 		4A9E53F9429748CCBBCC862B /* MCPAssemblyCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */; };
+		473700FAE5E64C2B9B7392D7 /* MCPRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB90865273B406385CD64CC /* MCPRemoval.swift */; };
 		D3DC1B8596D94A85AAB943FC /* MCPToolset.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */; };
 		AB4526A8DC6247CD9B0D05A5 /* DesignProbes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */; };
 		5F33693150924274AD54AA17 /* PairedGoal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48355098A1654DFAB058A684 /* PairedGoal.swift */; };
@@ -63,6 +65,7 @@
 		06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */; };
 		29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */; };
 		8AEA58EC706A1A65A21D62A3 /* MotorDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900DCB091F232CAEDF5BACDE /* MotorDrive.swift */; };
+		F1614F86BA2D4AF6BAC84669 /* RemovalPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18A099767F64351A6030BD8 /* RemovalPlanner.swift */; };
 		F457E5010000000000000002 /* HardwareCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000001 /* HardwareCatalog.swift */; };
 		A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000001 /* ManufacturingChecks.swift */; };
 		A5C108A50000000000000004 /* ManufacturingCorrectionPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */; };
@@ -390,6 +393,7 @@
 		4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceShellTests.swift; sourceTree = "<group>"; };
 		C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyBufferTests.swift; sourceTree = "<group>"; };
 		7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorDriveTests.swift; sourceTree = "<group>"; };
+		705DEB31717641CD8673CE31 /* RemovalPlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalPlannerTests.swift; sourceTree = "<group>"; };
 		8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceThemeTests.swift; sourceTree = "<group>"; };
 		D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSettingsTests.swift; sourceTree = "<group>"; };
 		EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportThemeTests.swift; sourceTree = "<group>"; };
@@ -406,6 +410,7 @@
 		54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignBrief.swift; sourceTree = "<group>"; };
 		6DB13A93C9F64515838EC58C /* DriveClearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveClearance.swift; sourceTree = "<group>"; };
 		748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssemblyCheck.swift; sourceTree = "<group>"; };
+		6AB90865273B406385CD64CC /* MCPRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRemoval.swift; sourceTree = "<group>"; };
 		A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPToolset.swift; sourceTree = "<group>"; };
 		1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignProbes.swift; sourceTree = "<group>"; };
 		48355098A1654DFAB058A684 /* PairedGoal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairedGoal.swift; sourceTree = "<group>"; };
@@ -438,6 +443,7 @@
 		06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyConstraints.swift; sourceTree = "<group>"; };
 		A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotion.swift; sourceTree = "<group>"; };
 		900DCB091F232CAEDF5BACDE /* MotorDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorDrive.swift; sourceTree = "<group>"; };
+		E18A099767F64351A6030BD8 /* RemovalPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalPlanner.swift; sourceTree = "<group>"; };
 		F457E5010000000000000001 /* HardwareCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalog.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000001 /* ManufacturingChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecks.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000003 /* ManufacturingCorrectionPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingCorrectionPreview.swift; sourceTree = "<group>"; };
@@ -797,6 +803,7 @@
 				4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */,
 				C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */,
 				7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */,
+				705DEB31717641CD8673CE31 /* RemovalPlannerTests.swift */,
 				8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */,
 				D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */,
 				EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */,
@@ -918,6 +925,7 @@
 				06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */,
 				A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */,
 				900DCB091F232CAEDF5BACDE /* MotorDrive.swift */,
+				E18A099767F64351A6030BD8 /* RemovalPlanner.swift */,
 				F457E5010000000000000001 /* HardwareCatalog.swift */,
 				A5C108A50000000000000001 /* ManufacturingChecks.swift */,
 				5D505C170000000000000011 /* PartsList.swift */,
@@ -1011,6 +1019,7 @@
 				54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */,
 				6DB13A93C9F64515838EC58C /* DriveClearance.swift */,
 				748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */,
+				6AB90865273B406385CD64CC /* MCPRemoval.swift */,
 				A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */,
 				1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */,
 				48355098A1654DFAB058A684 /* PairedGoal.swift */,
@@ -1451,6 +1460,7 @@
 				934FB3F39D9B4B2C975D2FE6 /* MCPDesignBrief.swift in Sources */,
 				ABA97B7AABC84AB0A3A3C289 /* DriveClearance.swift in Sources */,
 				4A9E53F9429748CCBBCC862B /* MCPAssemblyCheck.swift in Sources */,
+				473700FAE5E64C2B9B7392D7 /* MCPRemoval.swift in Sources */,
 				D3DC1B8596D94A85AAB943FC /* MCPToolset.swift in Sources */,
 				AB4526A8DC6247CD9B0D05A5 /* DesignProbes.swift in Sources */,
 				5F33693150924274AD54AA17 /* PairedGoal.swift in Sources */,
@@ -1582,6 +1592,7 @@
 				06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */,
 				29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */,
 				8AEA58EC706A1A65A21D62A3 /* MotorDrive.swift in Sources */,
+				F1614F86BA2D4AF6BAC84669 /* RemovalPlanner.swift in Sources */,
 				F457E5010000000000000002 /* HardwareCatalog.swift in Sources */,
 				A5C108A50000000000000002 /* ManufacturingChecks.swift in Sources */,
 				5D505C170000000000000012 /* PartsList.swift in Sources */,
@@ -1648,6 +1659,7 @@
 				1E1D5C33BE5BD3DA5FC34424 /* SurfaceShellTests.swift in Sources */,
 				FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */,
 				A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */,
+				A6DD072C5ECA4A81AE02F671 /* RemovalPlannerTests.swift in Sources */,
 				6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */,
 				5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */,
 				AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */,
