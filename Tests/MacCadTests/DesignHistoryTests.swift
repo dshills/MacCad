@@ -197,6 +197,13 @@ final class DesignHistoryTests: XCTestCase {
         let receipt = study.receipt(in:doc.part)
         let editResult = try XCTUnwrap((receipt["edits"] as? [MacCadMCP.Object])?.first)
         XCTAssertEqual(editResult["to"] as? Double,14.3)
+        let options = RepairSuggestions.options(receipt)
+        XCTAssertEqual(options.map(\.value), [14.3, 14.2, 14.1])
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_REPAIR_OPTIONS"] {
+            let (_, data) = try await study.render(indices: options.map(\.id), includeBaseline: true,
+                                                   preset: .gallery, in: doc)
+            try data.write(to: URL(fileURLWithPath: shot))
+        }
         try study.preview(XCTUnwrap((receipt["rankedIndices"] as? [Int])?.first),in:doc)
         try await waitUntil(iterations:600) { doc.modelingPlan?.phase == .ready }
         XCTAssertEqual(doc.part.package.manifest,baseline)

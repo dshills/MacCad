@@ -19,6 +19,7 @@ struct DesignChecksSheet: View {
     @State private var busy = true
     @State private var error: String?
     @State private var image: NSImage?
+    @State private var comparison: NSImage?
     @State private var imageIssue: String?
     @State private var evaluation: UUID?
 
@@ -54,7 +55,20 @@ struct DesignChecksSheet: View {
                 HStack(spacing: 0) {
                     sidebar.frame(width: 235)
                     Divider()
-                    detail(rows[selected]).id(selected).padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let comparison {
+                        VStack {
+                            HStack {
+                                Text("Repair options").font(.title2.bold())
+                                Spacer()
+                                Button("Back to checks") { self.comparison = nil }
+                            }
+                            Image(nsImage: comparison).resizable().scaledToFit()
+                            Text("Choose a verified dimension on the left to preview its effect on the model.")
+                                .foregroundStyle(.secondary)
+                        }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        detail(rows[selected]).id(selected).padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
         }
@@ -74,6 +88,7 @@ struct DesignChecksSheet: View {
                     ForEach(rows.indices, id: \.self) { i in
                         let row = rows[i]
                         Button {
+                            comparison = nil
                             page = 1
                             selected = i
                             sample = Self.initialSample(row)
@@ -93,7 +108,7 @@ struct DesignChecksSheet: View {
                 }
             }
             if saved && failed > 0 && current {
-                RepairSuggestions(document:document,close:close).id(refresh)
+                RepairSuggestions(document: document, close: close, comparison: $comparison).id(refresh)
             }
             if !saved {
                 Text("Test every active body for interference, including hidden parts. Touching is allowed.")
@@ -287,6 +302,7 @@ struct DesignChecksSheet: View {
     }
 
     private func run() async {
+        comparison = nil
         busy = true
         error = nil
         evaluation = nil
@@ -462,16 +478,33 @@ struct LiveDesignChecks: View {
 struct RepairSuggestions: View {
     @ObservedObject var document: SceneDocument
     let close: () -> Void
+    @Binding var comparison: NSImage?
     @State private var driver = ""
     @State private var step = 0.1
     @State private var pending: DesignStudy?
-    @State private var result: (study: DesignStudy, row: Int, value: Double)?
+    struct Option: Identifiable {
+        let id: Int
+        let value: Double
+    }
+
+    @State private var result: (study: DesignStudy, options: [Option])?
+    @State private var rendering = false
     @State private var issue: String?
 
     static func search(_ document: SceneDocument, driver: String, step: Double) throws -> DesignStudy {
         let input: MacCadMCP.Object = ["name":driver, "step":step, "increase":3, "decrease":3]
-        let args: MacCadMCP.Object = ["requirements":"saved","drivers":[input],"maxTrials":7]
+        let args: MacCadMCP.Object = ["requirements":"saved","drivers":[input],"maxTrials":7, "maxSolutions":3]
         return try DesignStudy(.init(values:args),part:document.part,repairing:true)
+    }
+
+    static func options(_ receipt: MacCadMCP.Object) -> [Option] {
+        let solutions = receipt["solutions"] as? [MacCadMCP.Object] ?? []
+        return solutions.compactMap { item in
+            guard let row = item["index"] as? Int,
+                  let edits = item["edits"] as? [MacCadMCP.Object], edits.count == 1,
+                  let value = edits.first?["to"] as? Double else { return nil }
+            return Option(id: row, value: value)
+        }
     }
 
     static func drivers(in manifest: PartManifest) -> [DocumentParameter] {
@@ -499,19 +532,36 @@ struct RepairSuggestions: View {
                 if let pending {
                     Button("Stop search") { pending.cancel() }
                 } else if let result {
-                    Button("Preview \(result.value.formatted(.number.precision(.fractionLength(0...6))))") {
+                    ForEach(result.options) { option in
+                        Button("Preview \(option.value.formatted(.number.precision(.fractionLength(0...6))))") {
+                            do {
+                                try result.study.preview(option.id, in: document)
+                                close()
+                            } catch { issue = error.localizedDescription }
+                        }
+                    }
+                    Button(rendering ? "Rendering…" : "Compare with current") {
+                        rendering = true
+                        issue = nil
+                    }.disabled(rendering)
+                    .task(id: rendering) {
+                        guard rendering else { return }
+                        defer { rendering = false }
                         do {
-                            try result.study.preview(result.row,in:document)
-                            close()
-                        } catch { issue = error.localizedDescription }
+                            let (_, data) = try await result.study.render(indices: result.options.map(\.id),
+                                includeBaseline: true, preset: .gallery, in: document)
+                            try Task.checkCancellation()
+                            guard self.result?.study === result.study else { return }
+                            comparison = NSImage(data: data)
+                        } catch is CancellationError {} catch { issue = error.localizedDescription }
                     }
                 } else {
                     Button("Try up to ±3 steps") { run(current.name) }.disabled(step <= 0)
                 }
                 if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
             }
-            .onChange(of:driver) { result = nil; issue = nil }
-            .onChange(of:step) { result = nil; issue = nil }
+            .onChange(of:driver) { result = nil; issue = nil; comparison = nil }
+            .onChange(of:step) { result = nil; issue = nil; comparison = nil }
             .onDisappear { pending?.cancel() }
         }
     }
@@ -528,10 +578,9 @@ struct RepairSuggestions: View {
                 pending = nil
                 let summary = study.receipt(in:document.part)
                 guard summary["state"] as? String != "canceled" else { return }
-                if let row = (summary["rankedIndices"] as? [Int])?.first,
-                   let edit = (summary["edits"] as? [MacCadMCP.Object])?.first,
-                   let value = edit["to"] as? Double {
-                    result = (study,row,value)
+                let choices = Self.options(summary)
+                if !choices.isEmpty {
+                    result = (study, choices)
                 } else {
                     issue = summary["error"] as? String ?? "No passing change found in the tested range."
                 }

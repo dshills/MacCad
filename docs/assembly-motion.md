@@ -41,7 +41,9 @@ Before changing a part, see which fits and motions the model needs to preserve. 
 1. Select **Withdraw slide**. The red key leaves first. Then the pin lifts and the slide moves right. Click **13.85 mm** or **14.15 mm** to review either limit. These previews leave the saved dimensions alone.
 2. Click **Done**. In **Model → Parameters…**, set **key_width** to **14.4 mm** and apply the change.
 3. Open **Design Checks** again. The first failing limit is **14.55 mm**. The illustrated section shows the key approaching a guide lip. [Trace the obstruction](mcp.md#find-where-a-pull-stops) to inspect it through MCP. Click **Nominal** to confirm that the 14.4 mm key itself can still slide free.
-4. Under **Find a repair**, choose **key_width**, leave the step at **0.1 mm** and click **Try up to ±3 steps**. MacCad checks nearby values against the saved requirements, starting with the smallest changes. Choose **Preview 14.3** to inspect the first passing edit. Apply it to keep the new width or cancel to keep 14.4 mm. To try several dimensions together, [search through MCP](mcp.md#find-the-smallest-permitted-repair).
+4. Under **Find a repair**, choose **key_width**, leave the step at **0.1 mm** and click **Try up to ±3 steps**. MacCad checks nearby values against the saved requirements, starting with the smallest changes. Click **Compare with current** to see up to three passing results side by side. Choose **Preview 14.3** to inspect the smallest passing change. Apply it to keep the new width or cancel to keep 14.4 mm. To try several dimensions together, [search through MCP](mcp.md#find-the-smallest-permitted-repair).
+
+[![Janus with the current key and three passing alternatives](screenshots/janus-options.png)](screenshots/janus-options.png)
 
 [![Janus showing the obstruction at 14.55 mm and the repair controls](screenshots/janus-repair.png)](screenshots/janus-repair.png)
 

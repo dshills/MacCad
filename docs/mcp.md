@@ -837,9 +837,11 @@ Send the current document and revision to `maccad_repair_design` with these fiel
 
 Use one to three unlocked, independent parameters. Set each positive step in millimeters, degrees or unitless numbers. Each direction allows 0–16 increments and defaults to one. MacCad tries the fewest total increments first. Ties favor fewer edited parameters, then larger changes to earlier drivers, then decreases. Set each step to the increment that matters in your shop.
 
-The first passing edit gives `verifiedEdit`. If the current model passes, expect `alreadyPasses` with no proposed edit. `trialLimit` leaves combinations untested. `exhausted` means no tested combination passed. Check `failedIndices` for rebuild errors and each row for check errors before drawing conclusions. This search covers the permitted increments only. A failed evaluation cannot certify a fit.
+For up to three passing edits, add `"maxSolutions": 3` to the request above. Janus returns 14.3, 14.2 and 14.1 mm. Each entry in `solutions` contains its own `index` and `edits`. Send the returned indices to `maccad_render_study` to see them alongside the original. Select any passing index for preview.
 
-`maxTrials` includes the baseline and defaults to 16 (range 2–32). The study budgets can lower it. Janus uses three removal checks per row, so the eight-check limit allows two rows. The same tool accepts an explicit [requirements list](#reuse-design-requirements) instead of `"saved"`.
+Reaching the requested number of solutions (default one) gives `verifiedEdit`. If the current model passes, expect `alreadyPasses` with no proposed edit. `trialLimit` leaves combinations untested. `exhausted` means the search ran out of combinations. Both limits can leave a shorter list of valid solutions. Check `failedIndices` for rebuild errors and each row for check errors before drawing conclusions. This search covers the permitted increments only. A failed evaluation cannot certify a fit.
+
+`maxTrials` includes the baseline and defaults to 16 (range 2–32). The study budgets can lower it. Janus uses three removal checks per row. The budget of eight assembly or removal checks per requested solution allows two rows by default and eight with three solutions. The same tool accepts an explicit [requirements list](#reuse-design-requirements) instead of `"saved"`.
 
 ### Repair a fit while protecting one component
 

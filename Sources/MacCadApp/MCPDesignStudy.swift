@@ -171,8 +171,8 @@ extension ParameterValue {
         guard (requirements?.probeCount ?? 0) * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 line probes across study rows and corners.")
         }
-        guard (requirements?.assemblyCount ?? 0) * grid.count <= 8 else {
-            throw MCPFailure("Use at most eight assembly or removal checks across study rows and tolerance corners.")
+        guard (requirements?.assemblyCount ?? 0) * grid.count <= 8 * (repair?.solutionLimit ?? 1) else {
+            throw MCPFailure("Use at most eight assembly or removal checks per requested solution across rows and corners.")
         }
         guard (requirements?.driveSamples ?? 0) * grid.count <= 64 else {
             throw MCPFailure("Use at most 64 drive positions across study rows and tolerance corners.")
@@ -337,7 +337,7 @@ extension ParameterValue {
                             guard measurement != nil else { termination = "baselineFailed"; break }
                             baseline = rows[0]["metrics"] as? Object
                             if rows[0]["status"] as? String == "feasible" { termination = "alreadyPasses"; break }
-                        } else if !ranking.isEmpty {
+                        } else if ranking.count >= repair.solutionLimit {
                             termination = "verifiedEdit"
                             break
                         }
@@ -522,12 +522,18 @@ extension ParameterValue {
             result["mode"] = "repair"
             result["configurationID"] = configuration?.id.description
             result["configurationName"] = configuration?.name
+            result["maxSolutions"] = repair.solutionLimit
             result["searchSpace"] = repair.space
             result["maxTrials"] = trialLimit
             result["termination"] = termination
             result["total"] = task == nil ? rows.count : nil
             result["failedIndices"] = rows.indices.filter { rows[$0]["status"] as? String == "failed" }
-            if state == "completed", let index = ranking.first?.index { result["edits"] = repair.edits(at: index) }
+            if state == "completed" {
+                result["solutions"] = ranking.map { score -> Object in
+                    ["index": score.index, "edits": repair.edits(at: score.index)]
+                }
+                if let index = ranking.first?.index { result["edits"] = repair.edits(at: index) }
+            }
         }
         result["error"] = failure
         result["target"] = target
@@ -747,7 +753,7 @@ extension ParameterValue {
         if let other = paired?.secondary {
             goals.append(goal(other.metric, .target, other.target) + " Target tolerance ±\(StudySheet.number(other.tolerance)).")
         }
-        if repair != nil { goals = ["Find the first passing design in order of total permitted steps. Check the baseline and each edit."] }
+        if repair != nil { goals = ["Find passing designs in order of total permitted steps. Check the baseline and each edit."] }
         else if requirements != nil { goals.append("Required checks apply to the alternatives. The baseline is for comparison only.") }
         if allowedBodyIDs != nil { goals.append("Keep changes within the permitted bodies.") }
         if materialLimits != nil { goals.append("Check material limits against the original design.") }
@@ -1179,8 +1185,9 @@ extension MacCadMCP {
         let change = modelingObject(["name": string, "step": number, "decrease": count, "increase": count], requiring: ["name", "step"])
         let goal = modelingObject(["metric": metric, "target": number, "tolerance": number], requiring: ["metric", "target", "tolerance"])
         return [
-            tool("repair_design", "Find the first verified edit for saved or supplied requirements. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. Supply configurationID to search one saved size and preview only its captured overrides. Active values stay unchanged. No document changes. Use preview_study before applying.",
+            tool("repair_design", "Find up to maxSolutions verified edits (1–3, default 1) for saved or supplied requirements. Inspect solutions even when search limits stop the study early. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. Supply configurationID to search one saved size and preview only its captured overrides. Active values stay unchanged. No document changes. Use preview_study before applying.",
                  ["revision": integer, "requirements": requirementSource, "configurationID": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
+                  "maxSolutions": ["type": "integer", "minimum": 1, "maximum": 3] as Object,
                   "drivers": ["type": "array", "items": change, "minItems": 1, "maxItems": 3] as Object,
                   "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object],
                  requiring: ["revision", "drivers", "requirements"]),
