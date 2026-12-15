@@ -233,9 +233,23 @@ final class ViewportRenderer {
             case .knurledSteel, .knurledBrass: 9
             case .glass: 12
             case .acrylic: 13
+            case .custom(let finish):
+                switch finish.texture {
+                case .brushed: 2
+                case .textured: 3
+                case .turned: 4
+                case .metallicFlake: 5
+                case .oxidized: 14
+                case .anodized: 15
+                case .polished: 16
+                case nil: 0
+                }
             default: 0
             }
-            response = SIMD4(surface.metallic, surface.roughness, 0, detail)
+            let scale: Float
+            if case .custom(let finish) = preset { scale = Float(finish.grainScale ?? 1) }
+            else { scale = 0 }
+            response = SIMD4(surface.metallic, surface.roughness, scale, detail)
         }
 
         init(_ finish: StudioSettings.Finish, base: SIMD3<Float>) {

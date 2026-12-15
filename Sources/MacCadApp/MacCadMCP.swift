@@ -74,7 +74,8 @@ struct MacCadMCP {
                                             "alongFrom": punchAlongFrom, "acrossFrom": punchAcrossFrom],
                                            requiring: ["run", "along", "across", "diameter"])
     static let customFinish = modelingObject([
-        "hex": string, "metallic": range(0...1), "roughness": range(0.01...1)
+        "hex": string, "metallic": range(0...1), "roughness": range(0.01...1),
+        "texture": choice(BodyFinish.Texture.allCases.map(\.rawValue)), "grainScale": range(0.25...8)
     ], requiring: ["hex", "metallic", "roughness"])
     static let coordinates: Object = ["type": "array", "items": number]
 
@@ -318,7 +319,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), optionally texture and grainScale (0.25–8), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
               "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,

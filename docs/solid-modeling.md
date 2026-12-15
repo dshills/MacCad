@@ -246,13 +246,19 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 
 **Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require MacCad 0.6.0 or later. [Compare finishes through MCP](mcp.md#compare-body-finishes).
 
-Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. A custom finish copies the color, metallic value and roughness. Choose the named preset to retain its machining marks or clear layer. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
+Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. A custom finish copies the color, metallic value and roughness. Choose a surface to add machining marks or a coating. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
 Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
 
+### Custom surface textures
+
+In **Custom Finish**, change **Surface** from **Smooth** to **Brushed**, **Turned**, **Textured**, **Metallic flake**, **Polished**, **Anodized** or **Oxidized**. Grain size ranges from 0.25× to 8×. The pattern is anchored in part space. A polished finish tightens reflections, anodizing adds a satin film and oxide patches break up the reflection. The texture changes shading only. Stock, geometry and mass stay the same.
+
+For [Antikythera](../Examples/README.md#241-antikythera-precision-gearbox) set **Metallic** to 88% and **Roughness** to 35%. Try **#BF7947** with **Oxidized** at 3.5× on the barrel and **Turned** at 4× on the service flange. Finish the inspection bezel in **#0B6768** with **Anodized** at 3×. Open Photo Studio and choose Gallery.
+
 ### Match a finish across bodies
 
-Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. A checkmark shows the shared finish. **Mixed finishes** means the bodies have different appearances. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
+Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. A checkmark shows the shared finish. **Mixed finishes** means the bodies have different appearances. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic, roughness, texture and grain size.
 
 The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/README.md#match-the-pictor-samples).
 

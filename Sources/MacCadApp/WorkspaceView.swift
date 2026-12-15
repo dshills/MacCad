@@ -3125,10 +3125,13 @@ private struct BodyFinishInspector: View {
     @State private var hex = ""
     @State private var metallic = 0.0
     @State private var roughness = 0.3
+    @State private var texture: BodyFinish.Texture?
+    @State private var grainScale = 1.0
 
     private var current: BodyAppearancePreset { document.bodyAppearance(for: bodyID) }
     private var finish: BodyFinish? {
-        try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness)
+        try? BodyFinish(hex: hex.trimmingCharacters(in: .whitespacesAndNewlines), metallic: metallic, roughness: roughness,
+                        texture: texture, grainScale: texture == nil ? nil : grainScale)
     }
 
     private func setColor(_ r: Double, _ g: Double, _ b: Double) {
@@ -3141,7 +3144,19 @@ private struct BodyFinishInspector: View {
             hex = saved.hex
             metallic = saved.metallic
             roughness = saved.roughness
+            texture = saved.texture
+            grainScale = saved.grainScale ?? 1
         } else {
+            grainScale = 1
+            texture = switch current {
+            case .brushedAluminum, .brushedTitanium: .brushed
+            case .turnedSteel, .turnedBrass, .turnedAluminum: .turned
+            case .cobaltMetallic, .garnetMetallic, .pearlWhite: .metallicFlake
+            case .texturedNylon: .textured
+            case .anodizedBlack, .anodizedBlue, .anodizedRed: .anodized
+            case .polishedGold, .polishedSteel: .polished
+            default: nil
+            }
             let (color, metal, rough) = current.surface ?? (SIMD3<Float>(repeating: 0.7), 0.22, 0.32)
             setColor(Double(color.x), Double(color.y), Double(color.z))
             metallic = Double(metal)
@@ -3195,6 +3210,20 @@ private struct BodyFinishInspector: View {
                         TextField("#RRGGBB", text: $hex).monospaced().accessibilityLabel("Hex color")
                     }
                     if finish == nil { Text("Use six digits, such as #E85D28.").foregroundStyle(.red).font(.caption) }
+                    Picker("Surface", selection: $texture) {
+                        Text("Smooth").tag(nil as BodyFinish.Texture?)
+                        ForEach(BodyFinish.Texture.allCases, id: \.self) { pattern in
+                            Text(pattern == .metallicFlake ? "Metallic flake" : pattern.rawValue.capitalized).tag(Optional(pattern))
+                        }
+                    }
+                    if texture != nil {
+                        HStack {
+                            Text("Grain size")
+                            Spacer()
+                            Text("\(grainScale, specifier: "%.2f")×").monospacedDigit()
+                        }
+                        Slider(value: $grainScale, in: 0.25...8, step: 0.25).accessibilityLabel("Grain size")
+                    }
                     slider("Metallic", $metallic, minimum: 0)
                     slider("Roughness", $roughness, minimum: 0.01)
                     HStack {

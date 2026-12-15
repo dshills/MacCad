@@ -4030,6 +4030,8 @@ For a custom finish, omit `appearance` and send `customFinish` with an opaque sR
 
 Read the applied finish in `manifest.bodies[].appearance`. A custom finish returns the three fields together and a preset returns its name. Default appears as `"default"` in the plan step and omits the field in the manifest.
 
+Add `texture` to `customFinish` for `brushed`, `turned`, `textured`, `metallicFlake`, `polished`, `anodized` or `oxidized`. With a texture, optional `grainScale` ranges from 0.25 to 8 and defaults to 1. Omit both fields for smooth shading. For the [Antikythera barrel](../Examples/screenshots/241-patina.png), use `{"hex":"#BF7947","metallic":0.88,"roughness":0.35,"texture":"oxidized","grainScale":3.5}`. Check the saved values in `manifest.bodies[].appearance` after reopening.
+
 To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
 
 ```json

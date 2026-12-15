@@ -24619,6 +24619,12 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(try decoder.decode(BodyRecord.self, from: data), finished)
         }
         let finish = try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1)
+        for pattern in BodyFinish.Texture.allCases {
+            let custom = try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1, texture: pattern, grainScale: 2)
+            XCTAssertEqual(try decoder.decode(BodyFinish.self, from: encoder.encode(custom)), custom)
+        }
+        XCTAssertThrowsError(try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1, grainScale: 2))
+        XCTAssertThrowsError(try BodyFinish(hex: "#ff0080", metallic: 0, roughness: 1, texture: .turned, grainScale: 0))
         XCTAssertEqual(finish.hex, "#FF0080")
         XCTAssertEqual(finish.rgb, SIMD3<Float>(1, 0, 128.0 / 255))
         XCTAssertThrowsError(try BodyFinish(hex: "#FF0080", metallic: .nan, roughness: 1))

@@ -634,7 +634,9 @@ final class StudioRenderTests: XCTestCase {
         var pixels: [BodyAppearancePreset: SIMD4<UInt8>] = [:]
         let crimson = BodyAppearancePreset.custom(try BodyFinish(hex: "#E01D28", metallic: 0.1, roughness: 0.86))
         let gloss = BodyAppearancePreset.custom(try BodyFinish(hex: "#E01D28", metallic: 0.94, roughness: 0.03))
-        for material in BodyAppearancePreset.allCases + [crimson, gloss] where material != .default {
+        let oxide = BodyAppearancePreset.custom(try BodyFinish(hex: "#E01D28", metallic: 0.94, roughness: 0.03,
+                                                               texture: .oxidized, grainScale: 3))
+        for material in BodyAppearancePreset.allCases + [crimson, gloss, oxide] where material != .default {
             let body = ViewportPNG.Body(mesh: scene.mesh, preset: material)
             let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size,
                                                  studio: StudioSettings.Preset.showcase.settings)
@@ -650,6 +652,7 @@ final class StudioRenderTests: XCTestCase {
         let red = try XCTUnwrap(pixels[crimson])
         XCTAssertGreaterThan(red.x, red.z)
         XCTAssertNotEqual(pixels[crimson], pixels[gloss])
+        XCTAssertNotEqual(pixels[oxide], pixels[gloss])
         XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
         XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
         let gold = try XCTUnwrap(pixels[.polishedGold]), bronze = try XCTUnwrap(pixels[.satinBronze])

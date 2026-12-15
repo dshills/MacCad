@@ -414,15 +414,18 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         return float4(zebraColor(normal, towardEye, lighting.zebra), v.color.a);
     }
     float2 surface = style.response.xy;
+    // Use local millimetres so the finish follows its part during motion.
+    const float frequency = style.response.z > 0 ? 1.0 / style.response.z : 1.0;
+    const float3 grainPoint = v.color.rgb * frequency;
     if (style.response.w == 1.0) {
         // Parallel polishing marks in model space. Filter away unresolved bands at a distance.
-        const float across = v.grainCoordinate;
+        const float across = v.grainCoordinate * frequency;
         const float footprint = fwidth(across);
         const float grain = sin(19.0 * across) * (1.0 - smoothstep(0.06, 0.17, footprint))
                           + 0.6 * sin(47.0 * across + 1.3) * (1.0 - smoothstep(0.025, 0.067, footprint));
         color *= 1.0 + 0.055 * grain;
     } else if (style.response.w == 2.0) {
-        const float across = v.grainCoordinate, footprint = fwidth(across);
+        const float across = v.grainCoordinate * frequency, footprint = fwidth(across);
         const float grain = 0.70 * brushedGrain(across * 6.0, footprint * 6.0)
                           + 0.65 * brushedGrain(across * 15.0 + 37.0, footprint * 15.0)
                           + 0.75 * brushedGrain(across * 43.0 + 101.0, footprint * 43.0);
@@ -434,13 +437,13 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         // Rotate the coarser lattice away from the principal axes and layer a
         // finer stipple over it to avoid regular rows on a flat molded face.
         const float3x3 rotation = float3x3(float3(1, 2, 2), float3(2, 1, -2), float3(-2, 2, -1));
-        const float grain = 0.70 * volumeGrain(rotation * v.color.rgb * (7.5 / 3.0))
-                          + 0.78 * volumeGrain(v.color.rgb * 22.0);
+        const float grain = 0.70 * volumeGrain(rotation * grainPoint * (7.5 / 3.0))
+                          + 0.78 * volumeGrain(grainPoint * 22.0);
         color *= 1.0 + 0.11 * grain;
         surface.y -= 0.075 * grain;
     } else if (style.response.w == 4.0 || style.response.w == 6.0 || style.response.w == 7.0) {
         // Face cuts are concentric, side cuts wrap at constant height.
-        const float3 position = latheFrame(v.color.rgb, style.response.w);
+        const float3 position = latheFrame(grainPoint, style.response.w);
         const float across = abs(latheFrame(normal, style.response.w).z) > 0.5 ? length(position.xy) : position.z;
         const float footprint = fwidth(across);
         const float grain = 0.62 * brushedGrain(across * 2.4, footprint * 2.4)
@@ -451,11 +454,29 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     } else if (style.response.w == 5.0) {
         // Irregular flakes beneath the smooth coat. Fade them at distance
         // without broadening the distinct outer reflection.
-        const float flake = 0.42 * volumeGrain(v.color.rgb * 4.0)
-                          + 0.88 * volumeGrain(v.color.rgb * 11.0);
+        const float flake = 0.42 * volumeGrain(grainPoint * 4.0)
+                          + 0.88 * volumeGrain(grainPoint * 11.0);
         color *= 1.0 + 0.16 * flake;
         surface.y -= 0.10 * flake;
     }
+    if (style.response.w == 14.0) {
+        // A weathered oxide layer interrupts the conductive substrate.
+        const float fine = volumeGrain(grainPoint * 3.7);
+        const float mottling = volumeGrain(grainPoint * 0.38) + 0.56 * volumeGrain(grainPoint * 1.1) + 0.32 * fine;
+        const float film = smoothstep(-0.35, 0.35, mottling);
+        color *= mix(float3(1.04, 1.0, 0.91), float3(0.43, 0.61, 0.62), film);
+        surface.x *= 1.0 - 0.84 * film;
+        surface.y = mix(surface.y, 0.84, film);
+        normal = relief(v.color.rgb, normal, 0.026 * fine * film);
+    } else if (style.response.w == 15.0) {
+        const float grain = volumeGrain(grainPoint * 6.1);
+        color *= 0.91 + 0.09 * grain;
+        surface = mix(surface, float2(0.56, 0.36 + 0.12 * grain), 0.42);
+    } else if (style.response.w == 16.0) {
+        const float across = v.grainCoordinate * frequency * 12.0;
+        surface.y *= 0.30 + 0.045 * brushedGrain(across, fwidth(across));
+    }
+    if (style.response.w != 0 && style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
     if (style.response.w == 8.0) {
         const float3 p = v.color.rgb;
         const float sand = volumeGrain(p * 3.7) + 0.65 * volumeGrain(p * 11.0 + 17.0);

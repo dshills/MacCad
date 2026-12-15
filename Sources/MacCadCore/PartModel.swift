@@ -3639,9 +3639,20 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     private let color: OpaqueSRGB
     public var hex: String { color.hex }
     public let metallic, roughness: Double
-    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness }
+    public enum Texture: String, Codable, CaseIterable, Sendable {
+        case brushed, turned, textured, oxidized, anodized, polished, metallicFlake
+    }
+    public let texture: Texture?
+    public let grainScale: Double?
+    private enum CodingKeys: String, CodingKey { case color = "hex", metallic, roughness, texture, grainScale }
 
-    public init(hex: String, metallic: Double, roughness: Double) throws {
+    public init(hex: String, metallic: Double, roughness: Double,
+                texture: Texture? = nil, grainScale: Double? = nil) throws {
+        if let grainScale, texture == nil || !(0.25...8).contains(grainScale) {
+            throw SketchError.invalid("Choose a surface texture and a grain scale from 0.25 to 8.")
+        }
+        self.texture = texture
+        self.grainScale = grainScale
         let color = try OpaqueSRGB(hex: hex)
         guard (0...1).contains(metallic), (0.01...1).contains(roughness) else {
             throw SketchError.invalid("Use metallic from 0 to 1 and roughness from 0.01 to 1.")
@@ -3652,8 +3663,9 @@ public struct BodyFinish: Hashable, Codable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness"])
-        try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"))
+        let values = try decoder.wireContainer(requiring: ["hex", "metallic", "roughness", "texture", "grainScale"])
+        try self.init(hex: values.get("hex"), metallic: values.get("metallic"), roughness: values.get("roughness"),
+                      texture: values.getPresent("texture"), grainScale: values.getPresent("grainScale"))
     }
 
     public var rgb: SIMD3<Float> {

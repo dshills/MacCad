@@ -42,7 +42,10 @@ struct WorkflowRecording {
         let oldBodies = Dictionary(uniqueKeysWithValues: before.bodies.map { ($0.id, $0) })
         func setFinish(_ preset: BodyAppearancePreset, in args: inout Object) {
             if case .custom(let finish) = preset {
-                args["customFinish"] = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness] as Object
+                var custom: Object = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness]
+                custom["texture"] = finish.texture?.rawValue
+                custom["grainScale"] = finish.grainScale
+                args["customFinish"] = custom
             } else { args["appearance"] = preset.rawValue }
         }
         // Record a finish sweep as one command per color and set of targets.

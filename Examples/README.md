@@ -3217,6 +3217,10 @@ On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. 
 
 [![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.png)](videos/241-antikythera.mp4)
 
+[Try the patina finish](../docs/solid-modeling.md#custom-surface-textures). On a copy, select **Windowed barrel · oil galleries**, set **Custom Finish → Surface** to **Oxidized** and raise grain size to **3.5×**. Watch the oxide patches widen while the machined edge stays sharp.
+
+[![Native Gallery render of Antikythera with an oxidized copper barrel and a teal anodized bezel](screenshots/241-patina.png)](screenshots/241-patina.png)
+
 **Two stages, four ratios.** The [compound search](../docs/mcp.md#generate-a-two-stage-helical-reducer) selected 18/15/48 and 22/14/50 teeth for a 12:1 drive. Follow the input quill through the window to the first sun. The first carrier drives the second sun through the intermediate sleeve. The 75 editable bodies include oil passages, two sets of rollers, a clutch collar and removable covers.
 
 On a copy, choose **Motion → Edit Motor Drive**. Select **Output Carrier**, then change **Link** from **Planet carrier** to **Carrier · Direct drive**. At 90 rpm input, the output changes from **7.5** to **24.55 rpm**. Lock the input carrier too for **90 rpm**. Restore both to **Planet carrier** before playing the original eight-second cycle. [See the four settings](../docs/assembly-motion.md#shift-a-planetary-drive).
