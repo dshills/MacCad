@@ -58,7 +58,8 @@ extension MacCadMCP {
 
     /// The fixed pins must remain empty and the lands must remain full. Both
     /// checks reference assembled coordinates and work even after topology edits.
-    static func checkFixture(_ args: Arguments, source: InspectionSource, geometry: GeometryService) async throws -> (Object, [String]) {
+    static func checkFixture(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
+                             inspect: ((PinDetail) -> Void)? = nil) async throws -> (Object, [String]) {
         let id: CADID = try args.required("body")
         guard let body = source.part.assembledBodies.first(where: { $0.id == id }) else {
             throw MCPFailure("The fixture needs its original body. Check the body ID and current configuration.")
@@ -96,8 +97,10 @@ extension MacCadMCP {
             }
             let cylinder = try await tool([pin], from: 0)
             let land = try await tool([inside + 2 * width, inside], from: relief)
-            let gap = try await geometry.clearance(between: cylinder, and: body.scene.solid, includeOverlapMesh: false)
-            let missing = try await geometry.materialDifference(land, minus: body.scene.solid, includeMesh: false)
+            let gap = try await geometry.clearance(between: cylinder, and: body.scene.solid, includeOverlapMesh: inspect != nil)
+            let missing = try await geometry.materialDifference(land, minus: body.scene.solid, includeMesh: inspect != nil)
+            inspect?(PinDetail(cylinder: cylinder, land: land, pin: pin, inside: inside, width: width,
+                               axis: axis, transverse: u, gap: gap, missing: missing))
             minimum = min(minimum, gap.distance)
             guard gap.overlapVolume > 0 || missing.properties != nil else { continue }
             var row = record
@@ -117,5 +120,81 @@ extension MacCadMCP {
         let report: Object = ["body": id.description, "pinCount": pins.count, "minimumGapMM": minimum,
                               "failedCount": failures.count, "failures": failures]
         return (["fixture": report, "problems": problems], problems)
+    }
+
+    static var inspectFixtureTool: Tool {
+        tool("inspect_fixture", "Inspect one 1-based pin in a fixture returned by capture_fixture. Give the fixture object from its requirement. Shows the nominal pin and surrounding land alongside any obstructing or missing solid volumes. Accepts fixtureInspection fields from verify_design and optional configuration, tolerance variation, study or ready plan. No edits.",
+             ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
+              "configurationID": string, "variation": variationSchema, "fixture": fixtureSchema, "pin": integer],
+             requiring: ["revision", "fixture", "pin"], readOnly: true)
+    }
+
+    func inspectFixture(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+        let source = try await variedInspection(args, in: doc)
+        let fixture = Arguments(values: try args.object("fixture"))
+        let index: Int = try args.required("pin")
+        let pins = try fixture.array("pins")
+        guard index > 0, index <= pins.count else { throw MCPFailure("Choose a pin in this fixture starting at 1.") }
+        var request = fixture.values
+        request["pins"] = [pins[index - 1]]
+        var detail: PinDetail?
+        let (_, problems) = try await Self.checkFixture(.init(values: request), source: source, geometry: doc.geometry) {
+            detail = $0
+        }
+        guard let detail else { throw MCPFailure("This pin could not be measured.") }
+        var result = source.details
+        result["body"] = request["body"]
+        result["pin"] = index
+        result["passed"] = problems.isEmpty
+        result["gapMM"] = detail.gap.distance
+        result["overlapMM3"] = detail.gap.overlapVolume
+        result["missingLandMM3"] = detail.missing.volume
+        result["position"] = pins[index - 1]
+        do {
+            let png = try await detail.sheet(index: index, geometry: doc.geometry)
+            try source.validate()
+            result["imageKind"] = "fixture"
+            return (result, [png])
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            try source.validate()
+            result["imageUnavailable"] = error.localizedDescription
+            return (result, [])
+        }
+    }
+
+    struct PinDetail {
+        let cylinder, land: Solid
+        let pin, inside, width: Double
+        let axis, transverse: SIMD3<Double>
+        let gap: BodyClearance
+        let missing: MaterialDifference
+
+        @MainActor func sheet(index: Int, geometry: GeometryService) async throws -> Data {
+            let side = simd_normalize(transverse + simd_cross(axis, transverse))
+            let eye = simd_normalize(side - axis * 0.68)
+            var camera = Camera()
+            camera.angles = SIMD2(Float(atan2(eye.y, eye.x)), Float(asin(eye.z)))
+            let pinMesh = try await geometry.scene(for: cylinder).mesh
+            let landMesh = try await geometry.scene(for: land).mesh
+            let n = StudySheet.number
+            var panels: [StudySheet.Panel] = [
+                .init(bodies: [.init(mesh: pinMesh, preset: .brass)], label: "Pin \(index)    /    Keep clear",
+                      dimensions: "Ø \(n(pin)) mm", measurement: "\(n(gap.distance)) mm gap", flagged: false),
+                .init(bodies: [.init(mesh: landMesh, preset: .anodizedBlue)], label: "Required land",
+                      dimensions: "Ø \(n(inside)) to Ø \(n(inside + 2 * width)) mm", measurement: "Keep solid", flagged: false)
+            ]
+            if gap.overlapVolume > 0 {
+                guard let mesh = gap.overlapMesh else { throw MCPFailure("The pin obstruction could not be meshed.") }
+                panels.append(.init(bodies: [.init(mesh: mesh, preset: .anodizedRed)], label: "Obstruction",
+                                    dimensions: "Material inside pin", measurement: "\(n(gap.overlapVolume)) mm³", flagged: true))
+            }
+            if missing.properties != nil {
+                guard let mesh = missing.mesh else { throw MCPFailure("The missing land could not be meshed.") }
+                panels.append(.init(bodies: [.init(mesh: mesh, preset: .copper)], label: "Missing stock",
+                                    dimensions: "Material missing from land", measurement: "\(n(missing.volume)) mm³", flagged: true))
+            }
+            return try await StudySheet.render(panels, view: camera, preset: .gallery)
+        }
     }
 }

@@ -183,12 +183,26 @@ final class DesignHistoryTests: XCTestCase {
             let test = try XCTUnwrap(result.rows[0]["fixture"] as? Object)
             let failed = try XCTUnwrap(test["failures"] as? [Object])
             XCTAssertEqual(failed.count, 12)
+            XCTAssertTrue(DesignChecksSheet.summary(result.rows[0], page: 12).hasPrefix("Pin 12 "))
+            XCTAssertNil(DesignChecksSheet.fixtureFailure(result.rows[0], page: 13))
             for row in failed {
                 XCTAssertEqual(try XCTUnwrap(row["overlapMM3"] as? Double) > 0, value < 5)
                 XCTAssertEqual(try XCTUnwrap(row["missingLandMM3"] as? Double) > 0, value > 6)
             }
         }
         XCTAssertEqual(doc.part.package.manifest, manifest)
+        guard let shot = ProcessInfo.processInfo.environment["MACCAD_PIN_SHOT"] else { return }
+        var proposal = manifest
+        proposal.setParameters(try doc.documentParameters.map { parameter in
+            guard parameter.name == "pitch_diameter_1" else { return parameter }
+            return .init(name: parameter.name, kind: parameter.kind, formula: try ParameterFormula("79 mm", unit: .mm))
+        })
+        doc.beginParameterEditing()
+        await doc.previewParametersAndWait(proposal)
+        XCTAssertTrue(doc.canApplyParameterPreview(proposal), doc.error ?? "")
+        doc.applyParameterPreview(proposal)
+        let view = DesignChecksSheet(document: doc, client: tools) {}
+        try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {

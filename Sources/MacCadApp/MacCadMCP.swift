@@ -202,7 +202,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -789,6 +789,10 @@ struct MacCadMCP {
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
         case "maccad_material_difference":
             let (report, images) = try await materialDifference(args, in: doc)
+            pngs = images
+            return report
+        case "maccad_inspect_fixture":
+            let (report, images) = try await inspectFixture(args, in: doc)
             pngs = images
             return report
         case "maccad_inspect_clearance":

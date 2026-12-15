@@ -197,7 +197,7 @@ def main():
     parser.add_argument("checks", type=Path, nargs="?", help="JSON requirements file, defaults to checks saved in the model")
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
-    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, line probe or motion map for the first illustrated failure")
+    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, pin fixture, line probe or motion map for the first illustrated failure")
     parser.add_argument("--all-configurations", action="store_true",
                         help="Also run each check on every saved Product Configuration")
     parser.add_argument("--json", action="store_true", help="Print the complete MCP report")

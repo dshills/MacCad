@@ -98,7 +98,8 @@ struct DesignChecksSheet: View {
                 Button("Keep Check in Model") { keepCheck() }.disabled(!document.canStartFeature)
             }
             Divider()
-            Text("Revision \(document.part.package.manifest.revision) · \(document.part.active.count) bodies")
+            let count = document.part.active.count
+            Text("Revision \(document.part.package.manifest.revision) · \(count) \(count == 1 ? "body" : "bodies")")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(15).background(.quaternary.opacity(0.4))
     }
@@ -120,6 +121,9 @@ struct DesignChecksSheet: View {
                     if let route = reading["removal"] as? Object, let steps = route["steps"] as? [Object], steps.count > 3 {
                         let pages = (steps.count + 2) / 3
                         Stepper("Page \(page) of \(pages)", value: $page, in: 1...pages).fixedSize()
+                    }
+                    if let fixture = reading["fixture"] as? Object, let n = fixture["failedCount"] as? Int, n > 1 {
+                        Stepper("Failure \(page) of \(n)", value: $page, in: 1...n).fixedSize()
                     }
                     let ok = Self.passed(reading)
                     mark(ok)
@@ -161,7 +165,7 @@ struct DesignChecksSheet: View {
                     Text(inputs(row, reading)).font(.callout.weight(.medium)).monospacedDigit()
                         .lineLimit(2).textSelection(.enabled)
                 }
-                let text = Self.summary(reading, rule: rules[selected])
+                let text = Self.summary(reading, rule: rules[selected], page: page)
                 ScrollView {
                     Text(text).font(.body).monospacedDigit().textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,8 +212,24 @@ struct DesignChecksSheet: View {
         }.joined(separator: "    ·    ")
     }
 
-    static func summary(_ reading: Object, rule: Object = [:]) -> String {
+    static func fixtureFailure(_ reading: Object, page: Int) -> Object? {
+        guard let fixture = reading["fixture"] as? Object, let failures = fixture["failures"] as? [Object],
+              page > 0, page <= failures.count else { return nil }
+        return failures[page - 1]
+    }
+
+    static func summary(_ reading: Object, rule: Object = [:], page: Int = 1) -> String {
         if let error = reading["error"] as? String { return error }
+        if let pin = fixtureFailure(reading, page: page), let number = pin["pin"] as? Int,
+           let overlap = pin["overlapMM3"] as? Double, let missing = pin["missingLandMM3"] as? Double {
+            var items = ["Pin \(number)"]
+            if let start = pin["startMM"] as? [Double] {
+                items.append("Entry XYZ  " + start.map { $0.formatted(.number.precision(.fractionLength(0...3))) }.joined(separator: "   ") + " mm")
+            }
+            if overlap > 0 { items.append("\(StudySheet.number(overlap)) mm³ obstructed") }
+            if missing > 0 { items.append("\(StudySheet.number(missing)) mm³ missing from land") }
+            return items.joined(separator: "   ·   ")
+        }
         if let problems = reading["problems"] as? [String], !problems.isEmpty { return problems.joined(separator: " ") }
         if let removal = reading["removal"] as? Object, let pulls = removal["steps"] as? [Object] {
             return pulls.compactMap { step -> String? in
@@ -237,7 +257,7 @@ struct DesignChecksSheet: View {
             return "Space remaining   \(StudySheet.number(slack)) mm"
         }
         if let fixture = reading["fixture"] as? Object, let n = fixture["pinCount"] as? Int, let gap = fixture["minimumGapMM"] as? Double {
-            return "\(n) pins fit. Lands intact. Minimum gap \(StudySheet.number(gap)) mm."
+            return "\(n == 1 ? "1 pin fits. Land intact." : "\(n) pins fit. Lands intact.") Minimum gap \(StudySheet.number(gap)) mm."
         }
         if let stack = reading["stack"] as? Object {
             if let gauge = stack["passage"] as? Object, let margin = gauge["radialMarginMM"] as? Double {
@@ -316,10 +336,14 @@ struct DesignChecksSheet: View {
     }
 
     private func illustration(_ reading: Object, request: Object, source: MacCadMCP.InspectionSource) async throws -> NSImage {
-        if let key = ["inspection", "stackInspection", "envelopeInspection", "pullInspection"].first(where: { reading[$0] != nil }),
-           let fields = reading[key] as? Object {
+        if let key = ["inspection", "fixtureInspection", "stackInspection", "envelopeInspection", "pullInspection"].first(where: { reading[$0] != nil }),
+           var fields = reading[key] as? Object {
+            if key == "fixtureInspection", let failure = Self.fixtureFailure(reading, page: page) {
+                fields["pin"] = failure["pin"]
+            }
             let args = MacCadMCP.Arguments(values: request.merging(fields) { a, _ in a })
             let (_, images) = switch key {
+            case "fixtureInspection": try await client.inspectFixture(args, in: document)
             case "inspection": try await client.inspectClearance(args, in: document)
             case "pullInspection": try await client.inspectPull(args, in: document)
             case "stackInspection": try await client.probeStack(args, in: document)

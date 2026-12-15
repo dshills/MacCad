@@ -161,7 +161,7 @@ import MacCadSketch
                     inspection["variation"] = variation
                     corners[i]["inspection"] = inspection
                 }
-                for key in ["envelopeInspection", "stackInspection", "pullInspection"] {
+                for key in ["fixtureInspection", "envelopeInspection", "stackInspection", "pullInspection"] {
                     if var replay = corners[i][key] as? Object {
                         replay["variation"] = variation
                         corners[i][key] = replay
@@ -242,7 +242,12 @@ import MacCadSketch
                 return (["drive": scan], passed ? [] : [problem])
             }
             if key == "fixture" {
-                return try await MacCadMCP.checkFixture(args, source: posed, geometry: geometry)
+                var (reading, problems) = try await MacCadMCP.checkFixture(args, source: posed, geometry: geometry)
+                if detail != .study, let summary = reading["fixture"] as? Object,
+                   let pins = summary["failures"] as? [Object], let index = pins.first?["pin"] as? Int {
+                    reading["fixtureInspection"] = ["fixture": args.values, "pin": index] as Object
+                }
+                return (reading, problems)
             }
             if key == "stack" {
                 return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
@@ -463,7 +468,7 @@ extension MacCadMCP {
         }
         for (configuration, row) in rows {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
-                guard let key = ["inspection", "envelopeInspection", "stackInspection", "pullInspection"].first(where: { check[$0] != nil }),
+                guard let key = ["inspection", "fixtureInspection", "envelopeInspection", "stackInspection", "pullInspection"].first(where: { check[$0] != nil }),
                       let inspection = check[key] as? Object else { continue }
                 var selected: Object = [key: inspection]
                 selected["configurationID"] = configuration
@@ -479,6 +484,7 @@ extension MacCadMCP {
                     inputs["configurationID"] = configuration
                     let request = Arguments(values: inputs)
                     let (detail, frames) = switch key {
+                    case "fixtureInspection": try await inspectFixture(request, in: doc)
                     case "pullInspection": try await inspectPull(request, in: doc)
                     case "stackInspection": try await probeStack(request, in: doc)
                     case "envelopeInspection": try await motionEnvelope(request, in: doc)
@@ -496,12 +502,12 @@ extension MacCadMCP {
                 }
             }
         }
-        report["imageUnavailable"] = "No failed gap, overlap, line probe, removal or motion envelope was available to illustrate."
+        report["imageUnavailable"] = "No failed gap, overlap, fixture, line probe, removal or motion envelope was available to illustrate."
         return (report, [])
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, a fixture from capture_fixture to keep pins clear and lands solid, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, a fixture from capture_fixture to keep pins clear and lands solid, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, pin fixture, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementSource, "configurations": configurationSelection, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

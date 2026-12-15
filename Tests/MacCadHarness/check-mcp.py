@@ -6093,7 +6093,12 @@ def check_recover_plate(client, scratch):
     assert math.isclose(checked["actual"]["webMM"], fit["best"]["webMM"], abs_tol=1e-6)
     assert not checked["feasible"] and "bestStepsForRecoveredCopy" not in checked
     # The clocking is clear but moving the ring would break its mating pattern.
-    blocked = client.call("verify_design", document=doc, revision=rev, planId=ready["planId"], requirements=pins)
+    proof = client.request("tools/call", name="maccad_verify_design",
+                           arguments=dict(document=doc, revision=rev, planId=ready["planId"], requirements=pins,
+                                          includeFailureImage=True))["result"]
+    blocked = proof["structuredContent"]
+    assert blocked["failureImage"]["fixtureInspection"]["pin"] == 1
+    assert any(block["type"] == "image" and block["mimeType"] == "image/png" for block in proof["content"])
     assert blocked["failed"] == ["Dial"] and blocked["results"][0]["fixture"]["failedCount"] == 12
     assert "Dial" in client.call("apply_plan", document=doc, planId=ready["planId"], requirements=pins, error=True)
     assert client.call("get_model", document=doc)["manifest"]["revision"] == rev

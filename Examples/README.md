@@ -3088,3 +3088,7 @@ Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_dia
 Repeat the fit with a pitch diameter tolerance of **±0.5 mm**. A rotation tolerance of **±0.5°** still leaves **2.200 mm**. At **±1°** the pattern misses the 2 mm requirement at every nominal angle.
 
 [Check the two saved fixtures](../docs/mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) with **Model → Design Checks…**. Both pass on the original. The larger circle above clears the other cuts but misses the original pins. On a fresh copy, change `hole_4_diameter` to **4.8 mm** to block the pins or **6.5 mm** to remove the surrounding land. **5.8 mm** passes both checks. [Inspect the fixture coordinates](requirements/233-chertan.json).
+
+Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks…** and select **Dial on twelve pins**. Look at the pieces of material on opposite sides of pin 1. Use the [Failure control](../docs/screenshots/chertan-checks.png) to inspect another pin and read its entry coordinates.
+
+[![Pin 1 shown with a red obstruction and copper missing stock](screenshots/233-chertan-pins.png)](screenshots/233-chertan-pins.png)
