@@ -61,6 +61,8 @@ Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) 
 
 [![Mintaka in its ribbed travel case](../Examples/screenshots/240-mintaka.png)](../Examples/240%20Mintaka%20Travel%20Case.maccad)
 
+To inspect the finished case, use [Motion → Edit Motor Drive → Space](assembly-motion.md#check-how-much-space-the-drive-needs). You can change the gap and save the new check there.
+
 To build the basic shell, start with the [uncased mechanism](../Examples/README.md#144-mintaka-opposed-racks) in the development build. Include the open document and revision in these MCP calls.
 
 1. Call `maccad_drive_envelope` with `clearanceMM: 2` and `includeMembers: true`. The moving parts alone need a **167.363 × 73 × 27 mm** space including clearance. Use `bodyIDs` to inspect selected moving bodies, or omit it to include every motor stage and its followers.

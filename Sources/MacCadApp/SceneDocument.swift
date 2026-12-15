@@ -12483,6 +12483,17 @@ final class SceneDocument: ObservableObject {
         if try history.saveDesignChecks(checks) { refresh(retainingVisiblePicks: true) }
     }
 
+    func saveMotorCheck(_ reading: MotorSpaceReading, name: String) throws {
+        guard !saving, !fileFinalizing, !isWorking, !isExporting else {
+            throw SketchError.invalid("Finish the current operation before saving the check.")
+        }
+        let checks = try reading.saved(in: self, name: name)
+        if try history.saveDesignChecks(checks) {
+            closeMotor()
+            refresh(retainingVisiblePicks: true)
+        }
+    }
+
     func saveMotor(_ drive: MotorDrive?) throws {
         guard !saving, !fileFinalizing, !isWorking, !isExporting, motorEditorID != nil || canStartFeature else {
             throw SketchError.invalid("Finish the current operation before saving the motor.")

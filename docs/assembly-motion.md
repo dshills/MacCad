@@ -211,6 +211,18 @@ The graph shows measured gaps across the selected travel. The line connects the 
 
 **Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. To enforce limits on a proposed change, [save an adaptive drive requirement through MCP](mcp.md#check-clearance-between-motor-positions).
 
+### Check how much space the drive needs
+
+In the development build, open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.
+
+![Mintaka's rack travel and the six spare margins in the Space tab](screenshots/mintaka-motor-space.png)
+
+1. With **Motion enclosure** selected, enter **2.5** in **Gap (mm)** and click **Measure**. The two ends and top each fall short by 0.5 mm. A red edge indicates a measured shortfall. An amber edge means the available measurements could not prove fit.
+2. Try **1.5 mm**. The smallest spare margin becomes **0.5 mm**. Rename the check to **Rack travel** and choose **Update Check**. Reopen **Model → Design Checks…** to see the new requirement. Undo once to restore the original.
+3. For a mechanism without a case, choose **Space needed only** and click **Measure**. Read width, depth and height in X, Y and Z order. This covers all motor stages and followers. The [case sizing guide](mechanical-design.md#size-a-case-around-a-motor-drive) explains how to include stationary supports as well.
+
+Choose a stationary rectangular enclosure to enable **Save Check**. You can measure an experimental drive before saving it. Save the drive and reopen Space to keep its check. Custom selections, interval settings and tolerance checks stay separate. A passing case check does not test collisions between the moving parts.
+
 ### Follow the power feed
 
 These playback controls require MacCad 0.8.0 or later. For the 0.7.0 controls, see [Find the motion commands](#find-the-motion-commands).

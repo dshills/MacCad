@@ -31,6 +31,7 @@
 		6A21F0A196C742B2B09B24EF /* STEPSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D660F28C9B4E4D8AB83841 /* STEPSet.swift */; };
 		934FB3F39D9B4B2C975D2FE6 /* MCPDesignBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */; };
 		ABA97B7AABC84AB0A3A3C289 /* DriveClearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB13A93C9F64515838EC58C /* DriveClearance.swift */; };
+		51CD5767EE494283B1A5D10A /* MotorSpacePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29BCE26394AD40A493F54FFD /* MotorSpacePanel.swift */; };
 		4A9E53F9429748CCBBCC862B /* MCPAssemblyCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */; };
 		473700FAE5E64C2B9B7392D7 /* MCPRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AB90865273B406385CD64CC /* MCPRemoval.swift */; };
 		810A67F2751947ABBDA79110 /* MCPInspectPull.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BF269AD55FA445B9C1891B2 /* MCPInspectPull.swift */; };
@@ -437,6 +438,7 @@
 		47D660F28C9B4E4D8AB83841 /* STEPSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPSet.swift; sourceTree = "<group>"; };
 		54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignBrief.swift; sourceTree = "<group>"; };
 		6DB13A93C9F64515838EC58C /* DriveClearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveClearance.swift; sourceTree = "<group>"; };
+		29BCE26394AD40A493F54FFD /* MotorSpacePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorSpacePanel.swift; sourceTree = "<group>"; };
 		748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssemblyCheck.swift; sourceTree = "<group>"; };
 		6AB90865273B406385CD64CC /* MCPRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRemoval.swift; sourceTree = "<group>"; };
 		1BF269AD55FA445B9C1891B2 /* MCPInspectPull.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPInspectPull.swift; sourceTree = "<group>"; };
@@ -1086,6 +1088,7 @@
 				47D660F28C9B4E4D8AB83841 /* STEPSet.swift */,
 				54650CDCD9D848DB98C6A00B /* MCPDesignBrief.swift */,
 				6DB13A93C9F64515838EC58C /* DriveClearance.swift */,
+				29BCE26394AD40A493F54FFD /* MotorSpacePanel.swift */,
 				748246D5E3C440A4A9A9B5D4 /* MCPAssemblyCheck.swift */,
 				6AB90865273B406385CD64CC /* MCPRemoval.swift */,
 				1BF269AD55FA445B9C1891B2 /* MCPInspectPull.swift */,
@@ -1552,6 +1555,7 @@
 				6A21F0A196C742B2B09B24EF /* STEPSet.swift in Sources */,
 				934FB3F39D9B4B2C975D2FE6 /* MCPDesignBrief.swift in Sources */,
 				ABA97B7AABC84AB0A3A3C289 /* DriveClearance.swift in Sources */,
+				51CD5767EE494283B1A5D10A /* MotorSpacePanel.swift in Sources */,
 				4A9E53F9429748CCBBCC862B /* MCPAssemblyCheck.swift in Sources */,
 				473700FAE5E64C2B9B7392D7 /* MCPRemoval.swift in Sources */,
 				810A67F2751947ABBDA79110 /* MCPInspectPull.swift in Sources */,

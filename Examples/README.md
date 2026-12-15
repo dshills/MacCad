@@ -3177,4 +3177,6 @@ Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under *
 
 Open a copy in the development build, recall **Opposed racks** and choose **Play Drive**. The two racks move 18.85 mm in opposite directions. Finish playback. Set `stroke` to **0.5 mm** in **Model → Parameters…**, apply and run **Model → Design Checks…**. The racks have 0.5 mm to spare beyond the required 1 mm gap. Set `stroke` to **2 mm** and run the check again. The end positions fall short by 1 mm even though the starting position fits.
 
+To test the case without changing geometry, choose [Motion → Edit Motor Drive → Space](../docs/assembly-motion.md#check-how-much-space-the-drive-needs). Change **Gap** to **2.5 mm** and click **Measure**. The two X margins and the top turn negative. Close to discard the experiment.
+
 On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. Run **Model → Design Checks…** to see [both ends miss by 0.1814 mm](screenshots/240-mintaka-width.png). Change the width to **165.4 mm** and the check passes. Undo both edits to restore the original fit of the separate trim.

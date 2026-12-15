@@ -256,6 +256,65 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 860, height: 570), path: shot)
     }
 
+    @MainActor func testMintakaMotorSpaceTracksDraftAndUpdatesOnlyItsOwnCheck() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "240 Mintaka Travel Case.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.closeMotor(); doc.cancelOperations() }
+        let manifest = doc.part.package.manifest
+        let rule = try XCTUnwrap(MotorSpaceReading.rules(manifest).first)
+        var draft = try XCTUnwrap(manifest.motorDrive)
+        doc.beginMotor()
+        let drive = try draft.resolve(in: doc.part)
+        let room = try await MotorSpaceReading.measure(in: doc, motion: drive, caseID: nil, gap: 2)
+        XCTAssertNil(room.map.fit)
+        XCTAssertEqual(room.map.bounds.size.x, 167.362818, accuracy: 1e-5)
+        XCTAssertThrowsError(try doc.saveMotorCheck(room, name: "Missing case"))
+        draft.turns *= 2
+        let changed = try await MotorSpaceReading.measure(in: doc, motion: draft.resolve(in: doc.part),
+                                                          caseID: rule.enclosure, gap: rule.gap)
+        XCTAssertEqual(changed.map.fit?.status, "outside")
+        XCTAssertThrowsError(try doc.saveMotorCheck(changed, name: "Draft"))
+        if let path = ProcessInfo.processInfo.environment["MACCAD_SPACE_SHOT"] {
+            let panel = MotorEditor(document: doc, tab: .space)
+                .frame(width: 304, height: 760)
+                .background(Color(nsColor: .windowBackgroundColor))
+            try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)
+        }
+        let tight = try await MotorSpaceReading.measure(in: doc, motion: drive, caseID: rule.enclosure, gap: 2.5)
+        let fit = try XCTUnwrap(tight.map.fit)
+        XCTAssertEqual(fit.status, "outside")
+        XCTAssertEqual(fit.slack, -0.5, accuracy: 1e-6)
+        XCTAssertThrowsError(try doc.saveMotorCheck(tight, name: "   "))
+        try doc.saveMotorCheck(tight, name: "Service gap")
+        XCTAssertNil(doc.motorEditorID)
+        let saved = try MotorSpaceReading.rules(doc.part.package.manifest)
+        XCTAssertEqual(saved.map(\.name), ["Service gap"])
+        XCTAssertEqual(saved.first?.gap, 2.5)
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
+        doc.beginMotor()
+        XCTAssertThrowsError(try doc.saveMotorCheck(tight, name: "Stale"))
+        doc.closeMotor()
+        // A custom precision check on the same shell must survive adding a new rule.
+        var custom = try MacCadMCP.storedChecks(manifest)
+        var box = try XCTUnwrap(custom[0]["driveEnvelope"] as? MacCadMCP.Object)
+        box["intervals"] = 12
+        custom[0]["driveEnvelope"] = box
+        let checks = try SavedDesignChecks(json: JSONSerialization.data(withJSONObject: custom), in: manifest)
+        try doc.saveDesignChecks(checks)
+        doc.beginMotor()
+        let scan = try await MotorSpaceReading.measure(in: doc, motion: XCTUnwrap(manifest.motorDrive).resolve(in: doc.part),
+                                                       caseID: rule.enclosure, gap: 1)
+        XCTAssertThrowsError(try doc.saveMotorCheck(scan, name: rule.name))
+        try doc.saveMotorCheck(scan, name: "Full stroke")
+        let both = try MacCadMCP.storedChecks(doc.part.package.manifest)
+        XCTAssertEqual(both.count, 2)
+        XCTAssertEqual((both.first?["driveEnvelope"] as? MacCadMCP.Object)?["intervals"] as? Int, 12)
+    }
+
     @MainActor func testPyxisSavedMotorRuleAndBetweenSampleFailureReplay() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "91 Pyxis Corner Gauge.maccad"
@@ -295,7 +354,7 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(doc.motorFraction, 0.75)
         XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision)
         if let path = ProcessInfo.processInfo.environment["MACCAD_GAP_SHOT"] {
-            let panel = MotorEditor(document: doc, checkingGap: true)
+            let panel = MotorEditor(document: doc, tab: .clearance)
                 .frame(width: 304, height: 760)
                 .background(Color(nsColor: .windowBackgroundColor))
             try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)

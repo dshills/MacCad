@@ -116,12 +116,13 @@ struct MotorEditor: View {
     @State private var filter = ""
     @State private var scan: Task<Void, Never>?
     @State private var samples = 9
-    @State private var checkingGap = false
+    enum Tab { case stages, clearance, space }
+    @State private var tab: Tab
     @State private var resolved: Result<MotorDrive.Resolved, Error>
 
-    init(document: SceneDocument, checkingGap: Bool = false) {
+    init(document: SceneDocument, tab: Tab = .stages) {
         self.document = document
-        _checkingGap = State(initialValue: checkingGap)
+        _tab = State(initialValue: tab)
         let first = document.selectedBody ?? document.part.assembledBodies.first?.id ?? CADID()
         let drive = document.part.package.manifest.motorDrive ??
             MotorDrive(rpm: 15, turns: 1, stages: [.init(body: first, kind: .motor, axis: .z)])
@@ -196,13 +197,18 @@ struct MotorEditor: View {
             }
             .disabled(motion == nil || scan != nil)
             .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            Picker("Motor controls", selection: $checkingGap) {
-                Text("Stages").tag(false)
-                Text("Clearance").tag(true)
+            Picker("Motor controls", selection: $tab) {
+                Text("Stages").tag(Tab.stages)
+                Text("Clearance").tag(Tab.clearance).disabled(document.part.active.count < 2)
+                Text("Space").tag(Tab.space)
             }
             .labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
-            .disabled(scan != nil || motion == nil || document.part.active.count < 2)
-            if checkingGap, let motion {
+            .disabled(scan != nil || motion == nil)
+            if tab == .space, let motion {
+                ScrollView {
+                    MotorSpacePanel(document: document, motion: motion, scan: $scan)
+                }
+            } else if tab == .clearance, let motion {
                 ScrollView {
                     MotorGapPanel(document: document, motion: motion, scan: $scan)
                 }

@@ -77,7 +77,12 @@ extension MacCadMCP {
         async throws -> (Object, MotionMap) {
         let part = source.part
         guard let drive = part.package.manifest.motorDrive else { throw MCPFailure("Save a motor first.") }
-        let motion = try drive.resolve(in: part)
+        return try await measureDriveEnvelope(args, source: source, geometry: geometry, motion: drive.resolve(in: part))
+    }
+
+    static func measureDriveEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
+                                     motion: MotorDrive.Resolved) async throws -> (Object, MotionMap) {
+        let part = source.part, drive = motion.drive
         let margin: Double = try args.optional("clearanceMM") ?? 0
         let ids: [CADID] = try args.optional("bodyIDs") ?? drive.stages.flatMap(\.members)
         guard (0...100_000).contains(margin), !ids.isEmpty, ids.count == Set(ids).count else {
