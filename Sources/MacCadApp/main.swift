@@ -886,7 +886,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         parent.beginSheet(sheet)
     }
 
-    @objc private func showDesignChecks() {
+    @objc func showDesignChecks() {
         guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
               owner.sceneDocument.canReviewChecks else { return }
         let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)

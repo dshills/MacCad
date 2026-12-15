@@ -136,6 +136,12 @@ final class DesignHistoryTests: XCTestCase {
         defer { doc.cancelOperations() }
         let tools = MacCadMCP(application: Application())
         XCTAssertTrue(doc.canReviewChecks)
+        let live = try await LiveDesignChecks.evaluate(doc, expected: doc.part.evaluationID)
+        XCTAssertTrue(live.passed)
+        do {
+            _ = try await LiveDesignChecks.evaluate(doc, expected: UUID())
+            XCTFail("A stale evaluation cannot publish a verdict")
+        } catch is CancellationError {}
         let manifest = doc.part.package.manifest
         let source = try await tools.variedInspection(.init(values: [
             "revision": manifest.revision, "variation": [["name": "key_width", "value": 14.4] as MacCadMCP.Object]

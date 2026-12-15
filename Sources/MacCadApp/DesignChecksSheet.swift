@@ -383,3 +383,72 @@ extension SceneDocument {
         canReviewDesign && (part.package.manifest.designRequirements != nil || part.active.count >= 2)
     }
 }
+
+/// Only saved requirements run automatically. A transient preview must never
+/// inherit the green light from an earlier evaluation, even after Undo.
+@MainActor
+struct LiveDesignChecks: View {
+    @ObservedObject var document: SceneDocument
+    @AppStorage("MacCad.liveDesignChecks") private var enabled = true
+    @State private var result: Result?
+
+    struct Result {
+        let evaluation: UUID
+        let title: String
+        let explanation: String
+        let passed: Bool
+    }
+
+    static func evaluate(_ document: SceneDocument, expected: UUID) async throws -> Result {
+        let source = MacCadMCP.InspectionSource(part: document.part, details: [:]) {
+            try Task.checkCancellation()
+            guard document.canReviewChecks, document.part.evaluationID == expected else {
+                throw CancellationError()
+            }
+        }
+        try source.validate()
+        let requirements = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]),
+                                                      in: source.part.package.manifest)
+        let report = try await requirements.evaluate(source, geometry: document.geometry,
+                                                     requirePass: false, detail: .summary)
+        try source.validate()
+        let passed = report.failed.isEmpty
+        return Result(evaluation: expected,
+                      title: passed ? "Checks passed · \(report.rows.count)" : "Review checks · \(report.failed.count)",
+                      explanation: passed ? "Saved design checks passed. Show details." : report.failed.joined(separator: "\n"),
+                      passed: passed)
+    }
+
+    var body: some View {
+        let target = enabled && document.canReviewChecks ? document.part.evaluationID : nil
+        let current = result?.evaluation == target ? result : nil
+        HStack(spacing: 6) {
+            Button {
+                (NSApp.delegate as? Application)?.showDesignChecks()
+            } label: {
+                Label(current?.title ?? (target == nil ? "Checks paused" : "Checking design…"),
+                      systemImage: current.map { $0.passed ? "checkmark.circle" : "exclamationmark.triangle.fill" } ?? "checklist")
+                    .lineLimit(1).foregroundStyle(current?.passed == false ? Color.orange : Color.accentColor)
+            }
+            .buttonStyle(.plain).disabled(!document.canReviewChecks)
+            .help(current?.explanation ?? "Review the saved design checks")
+            Spacer(minLength: 0)
+            Toggle("Automatic design checks", isOn: $enabled)
+                .toggleStyle(.switch).controlSize(.mini).labelsHidden().help("Run saved checks after edits in all windows")
+        }
+        .font(.caption.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
+        .task(id: target, priority: .utility) {
+            result = nil
+            guard let target else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(800))
+                result = try await Self.evaluate(document, expected: target)
+            } catch is CancellationError { return }
+            catch {
+                guard !Task.isCancelled, document.part.evaluationID == target else { return }
+                result = Result(evaluation: target, title: "Checks unavailable",
+                                explanation: error.localizedDescription, passed: false)
+            }
+        }
+    }
+}

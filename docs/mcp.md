@@ -766,7 +766,7 @@ Keep the JSON with the project. The model does not store these checks or enforce
 3. To store your own checks, call `maccad_set_requirements` with the current revision, `action: "replace"` and a complete `requirements` list. Check `passed` and `failed`. A valid requirement may describe an unmet target. Replacement and clearing each support Undo. Use `action: "clear"` without a list to remove the set.
 4. Use `maccad_save_document` to write the edited document. Reopen it and read back the checks. A named tolerance follows a renamed parameter. Deleting the parameter breaks the reference even if another parameter takes its name. Replace or clear stale checks explicitly.
 
-MacCad 0.11.0 stores up to 16 named checks within 64 KiB. Earlier apps can reject a document containing this new field. Use a copy for older releases. Passing an explicit list uses that list for one call and leaves stored checks intact. Hand edits and ordinary saves never run these checks automatically.
+MacCad 0.11.0 stores up to 16 named checks within 64 KiB. Earlier apps can reject a document containing this new field. Use a copy for older releases. Passing an explicit list uses that list for one call and leaves stored checks intact. The interactive workspace monitors saved checks after edits unless paused. The headless server runs them on request. Use the saved checks explicitly on apply to enforce them.
 
 To run the checks from Terminal, omit the second file argument. [More verifier options](#run-saved-checks-from-terminal)
 
