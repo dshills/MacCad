@@ -418,6 +418,21 @@ struct Camera: Equatable {
 }
 
 extension Camera {
+    // Match the hand-authored endpoints. Travel the short way across yaw
+    // zero, ease in log-space for zoom, and glide between projections.
+    static func move(from start: Self, to end: Self, progress: Float) -> Self {
+        if progress <= 0 { return start }
+        if progress >= 1 { return end }
+        let t = eased(progress)
+        var result = start
+        result.angles = turn(from: start.angles, to: end.angles, progress: progress)
+        result.center += (end.center - start.center) * Double(t)
+        result.radius = exp(log(start.radius) + (log(end.radius) - log(start.radius)) * t)
+        result.scale = exp(log(start.scale) + (log(end.scale) - log(start.scale)) * t)
+        result.interpolateProjection(to: end.projection, from: start.perspectiveAmount, progress: progress)
+        return result
+    }
+
     init(savedPose: SavedCameraView.Pose) {
         self.init()
         angles = SIMD2(savedPose.yaw, savedPose.pitch)

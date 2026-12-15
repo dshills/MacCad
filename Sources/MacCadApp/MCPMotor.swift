@@ -20,9 +20,9 @@ extension MacCadMCP {
                  ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check","sweep"]),
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer,
                   "bodyID": string, "minimumMM": number, "probeBudget": integer], requiring: ["action"]),
-            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Cinematic orbits with a moving light and focus pull. Optional ghostBodyIDs makes visible bodies glass for the movie only, except in removal. cinematicCutaway combines camera, focus, lighting and section motion. Cutaway sweeps a section through the assembled model and runs the saved motor if present. Turntable, cinematic, undriven cutaway and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
+            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Cinematic orbits with a moving light and focus pull. storyboard travels 2–20 saved Studio viewIDs in order (default all Studio views), using the first rig and animating lens, light, focus and exploded percentage. stagedExplosion separates visible groups in layout order then reverses. Optional ghostBodyIDs makes visible bodies glass for the movie only, except in removal. cinematicCutaway combines camera, focus, lighting and section motion. Cutaway sweeps a section through the assembled model and runs the saved motor if present. Turntable, cinematic, undriven cutaway and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
                  ["path": string, "mode": choice(MotionMovie.Mode.allCases.map(\.rawValue)), "revision": integer,
-                  "ghostBodyIDs": strings, "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
+                  "viewIDs": strings, "ghostBodyIDs": strings, "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
                   "sequence": choice(RemovalMovie.Sequence.allCases.map(\.rawValue)), "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision","mode","path"])
         ]
     }()
@@ -169,7 +169,8 @@ extension MacCadMCP {
             throw MCPFailure("Choose mode removal to use a removal request or sequence.")
         }
         let movie = try MotionMovie(document: doc, mode: mode, seconds: args.optional("seconds"),
-                                    fps: args.optional("fps") ?? 24, removal: removal, ghostBodyIDs: args.optional("ghostBodyIDs") ?? [])
+                                    fps: args.optional("fps") ?? 24, removal: removal, ghostBodyIDs: args.optional("ghostBodyIDs") ?? [],
+                                    viewIDs: args.optional("viewIDs"))
         let overwrite: Bool = try args.optional("overwrite") ?? false
         try await withModelExportTicket(in: window) { ticket in
             try await doc.writeMovie(movie, to: url, overwrite: overwrite, ticket: ticket)
