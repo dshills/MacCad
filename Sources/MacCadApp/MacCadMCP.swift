@@ -735,7 +735,10 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             let part = doc.part
             let checks = try DesignChecks(args, in: part)
-            let report = try await checks.report(in: part, geometry: doc.geometry, requirePass: args.optional("requirePass") ?? false)
+            let report = try await checks.report(in: part, geometry: doc.geometry, requirePass: args.optional("requirePass") ?? false) { m in
+                guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The document changed.") }
+                return try await doc.prepareParameterCandidate(m).result
+            }
             guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("Read the current model and check again.") }
             return report
         case "maccad_check_clearances":
@@ -1713,7 +1716,7 @@ struct MacCadMCP {
                          progress: (Int) -> Void) async throws -> [Object] {
         var results: [Object] = []
         var aliases: [String: Int] = [:]
-        var modeledEdits = 0
+        var modeledEdits = 0, toleranceCorners = 0
         // A compact JSON array costs two brackets and one comma per additional
         // element. Count each completed step once, even for long query plans.
         var resultBytes = 2
@@ -1797,7 +1800,13 @@ struct MacCadMCP {
                     }
                 case .checkDesign:
                     let checks = try DesignChecks(args, in: part)
-                    result = try await checks.report(in: part, geometry: geometry, requirePass: args.optional("requirePass") ?? true)
+                    toleranceCorners += checks.cornerCount
+                    guard toleranceCorners <= 32 else { throw MCPFailure("Check at most 32 tolerance corners per plan.") }
+                    result = try await checks.report(in: part, geometry: geometry, requirePass: args.optional("requirePass") ?? true) { m in
+                        var package = part.package
+                        package.manifest = m
+                        return try await history.prepareParameterEdit(package).result
+                    }
                 case .checkClearances: result = try await checkClearances(args, in: part, geometry: geometry)
                 case .measureSection: result = try await measureSection(args, in: part, geometry: geometry)
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)

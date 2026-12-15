@@ -18,6 +18,8 @@
 
 [Inspect a study row or a pending plan](mcp.md#review-a-proposal-and-limit-its-scope) before editing. Compare changed bodies and limit an MCP apply to the intended parts.
 
+[Check tolerances inside a plan](mcp.md#check-tolerance-corners-inside-a-plan) to catch a proposed fit that passes at nominal size and fails at a manufacturing limit.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.

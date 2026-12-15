@@ -228,6 +228,42 @@ The preview checks the proposed nominal dimensions. The same ±0.020 mm deviatio
 
 The body list applies to the call that supplies it. Repeat it on apply to enforce the limit. The comparison includes hidden bodies and detects additions, removals, changes in display geometry or placement, finish, name, visibility and density. Use IDs from either the live or proposed model. An empty list allows no detected body changes. The list does not restrict changes to document settings, parameters, drawings or feature history. Review those in `sections` and use [design checks](#require-a-design-check-before-applying-edits) for numeric requirements.
 
+## Check tolerance corners inside a plan
+
+To check a proposed nominal change before applying it, add `deviations` to the final `maccad_check_design` step. MacCad rebuilds each corner from the proposed dimensions. The preview retains only the nominal edit.
+
+Use the [Achernar spindle](../Examples/README.md#225-achernar-spindle). Pass the current revision, document and these steps to `maccad_preview_plan` after substituting the two body IDs.
+
+```json
+[
+  {
+    "command": "maccad_edit_parameter",
+    "arguments": {
+      "action": "set", "name": "bore",
+      "formula": {"text": "40.08 mm", "lengthUnit": "mm"}
+    }
+  },
+  {
+    "command": "maccad_check_design",
+    "arguments": {
+      "bodyIDs": ["<journal>", "<liner>"],
+      "clearancePair": ["<journal>", "<liner>"],
+      "constraints": [{"metric": "gapMM", "minimum": 0.015, "maximum": 0.045}],
+      "deviations": [
+        {"name": "journal", "lower": -0.02, "upper": 0.02},
+        {"name": "bore", "lower": -0.02, "upper": 0.02}
+      ]
+    }
+  }
+]
+```
+
+The nominal **0.040 mm** gap meets both limits, yet the plan fails. At corner 1, the journal shrinks to **39.98 mm** and the bore grows to **40.10 mm**. The radial gap reaches **0.060 mm**.
+
+Change the nominal bore to **40.07 mm** and both deviations to **±0.010 mm**. The plan should become ready with a nominal **0.035 mm** gap. Read `results[1].corners` to see the four cases, including one at exactly **0.045 mm**. Review the nominal change and cancel the preview to leave the example untouched.
+
+Use `requirePass: false` for an advisory report of all cases, including failed rebuilds. A direct `maccad_check_design` call can run the same check against the current design. In either report, `passed` includes the nominal and every corner. The plan budget is 32 corners across all checks. As with [tolerance studies](#test-manufacturing-limits-on-the-assembled-model), intermediate values may also need testing.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

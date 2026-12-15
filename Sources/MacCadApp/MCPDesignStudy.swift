@@ -53,7 +53,17 @@ import simd
             tolerance = nil
             trialLimit = 32
         }
-        let maxAxes = isCornerStudy ? 5 : 3
+        grid = try Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
+        objective = try args.required("objective")
+        checks = try DesignChecks(args, in: part, objective: objective)
+        direction = goal ? .target : try args.optional("direction") ?? .minimize
+        target = try args.optional("target")
+        guard (direction == .target) == (target != nil), target?.isFinite != false else {
+            throw MCPFailure("Supply a finite target only with direction target.")
+        }
+    }
+
+    fileprivate static func combinations(_ axes: [Axis], in m: PartManifest, maxAxes: Int) throws -> [[Double]] {
         guard (1...maxAxes).contains(axes.count), Set(axes.map(\.name)).count == axes.count else {
             throw MCPFailure("Choose 1–\(maxAxes) distinct named parameters.")
         }
@@ -71,14 +81,7 @@ import simd
             }
             values = values.flatMap { row in axis.values.map { row + [$0] } }
         }
-        grid = values
-        objective = try args.required("objective")
-        checks = try DesignChecks(args, in: part, objective: objective)
-        direction = goal ? .target : try args.optional("direction") ?? .minimize
-        target = try args.optional("target")
-        guard (direction == .target) == (target != nil), target?.isFinite != false else {
-            throw MCPFailure("Supply a finite target only with direction target.")
-        }
+        return values
     }
 
     /// Each bit chooses the low or high input on one axis. The last axis
@@ -89,7 +92,7 @@ import simd
         let upper: Double
     }
 
-    private static func cornerAxes(_ args: MacCadMCP.Arguments, in m: PartManifest) throws -> [Axis] {
+    fileprivate static func cornerAxes(_ args: MacCadMCP.Arguments, in m: PartManifest) throws -> [Axis] {
         let limits: [Deviation] = try args.required("deviations")
         let current = try m.parameterValues()
         return try limits.map { band in
@@ -140,8 +143,12 @@ import simd
     }
 
     private func parameters(_ base: PartManifest, at index: Int) throws -> PartManifest {
+        try Self.adjusted(base, axes: axes, values: grid[index])
+    }
+
+    fileprivate static func adjusted(_ base: PartManifest, axes: [Axis], values: [Double]) throws -> PartManifest {
         var proposed = base
-        let input = Dictionary(uniqueKeysWithValues: zip(axes.map(\.name), grid[index]))
+        let input = Dictionary(uniqueKeysWithValues: zip(axes.map(\.name), values))
         let prior = try base.parameterValues()
         let definitions = try (base.parameters ?? []).map { p -> DocumentParameter in
             guard let value = input[p.name] else { return p }
@@ -429,8 +436,18 @@ import simd
     private let pair: [CADID]?
     private let constraints: [Constraint]
     private let requested: Set<Metric>
+    private let drivers: [DesignStudy.Axis]
+    private let corners: [[Double]]
+    var cornerCount: Int { corners.count }
 
     init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil) throws {
+        if objective == nil, args.values["deviations"] != nil {
+            drivers = try DesignStudy.cornerAxes(args, in: part.package.manifest)
+            corners = try DesignStudy.combinations(drivers, in: part.package.manifest, maxAxes: 5)
+        } else {
+            drivers = []
+            corners = []
+        }
         bodyIDs = try args.optional("bodyIDs")
         pair = try args.optional("clearancePair")
         constraints = try args.optional("constraints") ?? []
@@ -523,22 +540,60 @@ import simd
         for rule in constraints {
             guard let value = r.values[rule.metric] else { continue }
             // A nominal 76.5 mm extent may arrive as 76.50000000000001.
-            // Use the kernel's point-aware comparison for minimum gaps.
+            // Gap errors depend on both world points, even for tiny clearances.
             let roundoff = 16 * value.ulp
             if let low = rule.minimum, rule.metric == .gapMM
                 ? clearance?.fallsBelow(low) == true : low - value > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) below \(low)") }
-            if let high = rule.maximum, value - high > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) above \(high)") }
+            if let high = rule.maximum, rule.metric == .gapMM
+                ? clearance?.exceeds(high) == true : value - high > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) above \(high)") }
         }
         return r
     }
 
-    func report(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool) async throws -> Object {
-        let result = try await measure(part, geometry: geometry)
-        if requirePass, !result.problems.isEmpty {
-            throw MCPFailure(result.problems.joined(separator: " "))
+    /// Verify the proposed nominal and every requested corner against the
+    /// same private history. A trial is never accepted as a plan step.
+    func report(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool,
+                rebuild: (PartManifest) async throws -> PartEvaluation) async throws -> Object {
+        let nominal = try await measure(part, geometry: geometry)
+        if requirePass, !nominal.problems.isEmpty {
+            throw MCPFailure(nominal.problems.joined(separator: " "))
         }
-        return ["revision": part.package.manifest.revision, "passed": result.problems.isEmpty,
-                "metrics": result.object]
+        var result: Object = ["revision": part.package.manifest.revision, "passed": nominal.problems.isEmpty,
+                              "metrics": nominal.object]
+        guard !corners.isEmpty else { return result }
+        let base = part.package.manifest
+        var rows = [Object]()
+        var passed = nominal.problems.isEmpty
+        for (index, values) in corners.enumerated() {
+            try Task.checkCancellation()
+            var row: Object = ["index": index, "values": values]
+            let issues: [String]
+            do {
+                let m = try DesignStudy.adjusted(base, axes: drivers, values: values)
+                let candidate = m == base ? part : try await rebuild(m)
+                let reading = try await measure(candidate, geometry: geometry)
+                issues = reading.problems
+                row["metrics"] = reading.object
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                issues = [String(error.localizedDescription.prefix(512))]
+                row["error"] = issues[0]
+            }
+            try Task.checkCancellation()
+            row["passed"] = issues.isEmpty
+            if !issues.isEmpty {
+                passed = false
+                if requirePass {
+                    let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }
+                    throw MCPFailure("Tolerance corner \(index) (\(inputs.joined(separator: ", "))) failed. \(issues.joined(separator: " "))")
+                }
+            }
+            rows.append(row)
+        }
+        result["axes"] = drivers.map(\.name)
+        result["corners"] = rows
+        result["passed"] = passed
+        return result
     }
 }
 
@@ -550,8 +605,9 @@ extension MacCadMCP {
         let deviation = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         return [
-            tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
+            tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
                  ["revision": integer, "bodyIDs": strings, "requirePass": boolean,
+                  "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "minItems": 1, "maxItems": 6] as Object],
                  requiring: ["revision", "constraints"], readOnly: true),

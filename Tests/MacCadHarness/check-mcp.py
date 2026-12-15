@@ -6453,6 +6453,34 @@ def check_tolerance_study(client, scratch):
             assert {item["id"] for item in changes["changes"]} == set(ids)
             call("review_changes", **corner, planId=str(uuid4()), error=True)
     assert call("get_model")["manifest"] == manifest
+    endpoints = dict(revision=original["revision"], bodyIDs=ids, clearancePair=ids,
+                     deviations=[dict(name=n, lower=-.015, upper=.015) for n in ("journal", "bore")])
+    boundary = call("check_design", **endpoints, constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)])
+    assert boundary["passed"] and len(boundary["corners"]) == 4
+    tight = call("check_design", **endpoints, constraints=[dict(metric="gapMM", maximum=.044999)])
+    assert not tight["passed"] and not tight["corners"][1]["passed"]
+
+    def guarded_bore(diameter, tolerance, expected):
+        limits = dict(bodyIDs=ids, clearancePair=ids, constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)],
+                      deviations=[dict(name=n, lower=-tolerance, upper=tolerance) for n in ("journal", "bore")])
+        steps = [dict(command="maccad_edit_parameter", arguments=dict(action="set", name="bore",
+                      formula=dict(text=f"{diameter} mm", lengthUnit="mm"))),
+                 dict(command="maccad_check_design", arguments=limits)]
+        preview = call("preview_plan", steps=steps, revision=original["revision"])
+        return wait_for_plan(client, original["id"], preview, expected)
+
+    failed = guarded_bore(40.08, .02, "failed")
+    assert "corner 1" in failed["message"] and "gapMM" in failed["message"]
+    assert call("get_model")["manifest"] == manifest
+    safe = guarded_bore(40.07, .01, "ready")
+    metrics = safe["results"][-1]
+    assert metrics["passed"] and math.isclose(metrics["metrics"]["gapMM"], .035)
+    assert all(row["passed"] for row in metrics["corners"])
+    assert math.isclose(metrics["corners"][1]["metrics"]["gapMM"], .045)
+    proposed = call("inspect_clearance", revision=original["revision"], planId=safe["planId"], bodyIDs=ids)
+    assert math.isclose(proposed["distanceMM"], .035)
+    call("cancel_plan", planId=safe["planId"])
+    assert call("get_model")["manifest"] == manifest
     proposal = call("edit_parameter", revision=original["revision"], action="set", name="bore",
                     formula=dict(text="40.08 mm", lengthUnit="mm"))
     ready = wait_for_plan(client, original["id"], proposal, "ready")
