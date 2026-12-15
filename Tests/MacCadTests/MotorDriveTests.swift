@@ -347,6 +347,50 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertTrue(fresh.isComplete)
     }
 
+    @MainActor func testPlanetaryCountsPhaseSpacingAndDriveValidation() throws {
+        func search(_ count: Int, diameter: Double = 200) throws -> [PlanetarySearch.Layout] {
+            try PlanetarySearch(.init(values: [
+                "planetCount": count, "reduction": 4.0, "moduleMM": 2.0,
+                "faceWidthMM": 8.0, "rimThicknessMM": 8.0, "maxOutsideDiameterMM": diameter
+            ])).solve()
+        }
+        for n in 2...5 {
+            let results = try search(n)
+            XCTAssertEqual(results.first?.reduction, 4)
+            for candidate in results {
+                XCTAssertEqual(candidate.ring, candidate.sun + 2 * candidate.planet)
+                XCTAssertEqual((candidate.ring + candidate.sun) % n, 0)
+                XCTAssertGreaterThan(2 * candidate.orbit * sin(.pi / Double(n)), Double(candidate.planet + 2) * 2)
+                for i in 0..<n {
+                    let a = Double(i) * 360 / Double(n)
+                    let phase = candidate.phase(at: a)
+                    let sun = a * Double(candidate.sun)
+                    let inner = (a + 180 - phase) * Double(candidate.planet)
+                    let ring = a * Double(candidate.ring) - (candidate.planet.isMultiple(of: 2) ? 0 : 180)
+                    let outer = (a - phase) * Double(candidate.planet)
+                    XCTAssertEqual((sun + inner - 180).remainder(dividingBy: 360), 0, accuracy: 1e-8)
+                    XCTAssertEqual((ring - outer - 180).remainder(dividingBy: 360), 0, accuracy: 1e-8)
+                }
+            }
+        }
+        XCTAssertTrue(try search(5, diameter: 136).isEmpty)
+        XCTAssertEqual(try search(5, diameter: 141).first?.spin, -2)
+        let sun = CADID(), arm = CADID(), ring = CADID()
+        var drive = MotorDrive(rpm: -60, turns: 4, stages: [
+            .init(body: sun, kind: .motor, axis: .z),
+            .init(body: arm, kind: .carrier, axis: .z, driver: sun, fixedRing: ring),
+            .init(body: CADID(), kind: .planet, axis: .z, driver: arm)
+        ])
+        try drive.validate()
+        drive.stages[1].fixedRing = nil
+        XCTAssertThrowsError(try drive.validate())
+        drive.stages[1].fixedRing = sun
+        XCTAssertThrowsError(try drive.validate())
+        drive.stages[1].fixedRing = ring
+        drive.stages[2].reverse = true
+        XCTAssertThrowsError(try drive.validate())
+    }
+
     @MainActor func testInterferencePlacementMatchesAFullMoveWithoutChangingTheAuthoredSolid() async throws {
         let (_, plate, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(2, 8), thickness: 3)
         let service = geometry

@@ -332,6 +332,7 @@ def check(client, scratch):
     check_independent_motion(client, scratch)
     check_tolerance_study(client, scratch)
     check_gear_train(client, scratch)
+    check_planetary(client, scratch)
     check_design_history(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
@@ -6474,6 +6475,39 @@ def check_gear_train(client, scratch):
     assert not client.call("get_model", document=doc["id"])["manifest"]["bodies"]
     assert "drive" not in client.call("motor", document=doc["id"], action="status")
     client.call("save_document", document=doc["id"], path=str(scratch / "Reducer.maccad"))
+    client.call("close_document", document=doc["id"])
+
+
+def check_planetary(client, scratch):
+    design = dict(reduction=4, moduleMM=2, faceWidthMM=8, boreDiameterMM=10,
+                  planetCount=5, rimThicknessMM=8, motorRPM=40)
+    result = client.call("design_planetary", **design)
+    assert result["status"] == "matched" and result["matchingCount"] == 1
+    best = result["candidates"][0]
+    assert [best[key] for key in ("sunTeeth", "planetTeeth", "ringTeeth")] == [20, 20, 60]
+    assert best["planetSpinPerCarrierTurn"] == -2 and best["outsideDiameterMM"] == 141
+    assert client.call("design_planetary", **design, maxOutsideDiameterMM=136)["status"] == "noLayout"
+    assert client.call("design_planetary", **dict(design, reduction=5))["status"] == "ratioMiss"
+    assert result["steps"][-2]["arguments"]["drive"]["stages"][1]["fixedRing"] == "$ring.bodyID"
+
+    source = Path(__file__).resolve().parents[2] / "Examples" / "229 Hyperion Planetary Drive.maccad"
+    doc = client.call("open_document", path=str(shutil.copytree(source, scratch / source.name)), compact=True)
+
+    def motor(action, **options):
+        return client.call("motor", document=doc["id"], action=action, **options)
+
+    status = motor("status")
+    assert status["durationSeconds"] == 6 and [s["ratio"] for s in status["stages"]] == [1, .25] + [-.5] * 5
+    drive = status["drive"]
+    carrier, planet = drive["stages"][1:3]
+    position = motor("show", fraction=.25)["stages"][2]
+    assert math.dist(position["currentPivot"], [0, 40, 4]) < 1e-6 and math.isclose(position["spinRadians"], -math.pi)
+    motor("close")
+    scan = client.call("check_drive", document=doc["id"], revision=doc["revision"], samples=3, oneTooth=True,
+                       bodyIDs=[carrier["fixedRing"], planet["body"]], minimumClearanceMM=.09)
+    assert math.isclose(scan["endFraction"], 1 / 60) and scan["samplesPassed"]
+    carrier["fixedRing"] = planet["body"]
+    motor("resolve", drive=drive, error=True)
     client.call("close_document", document=doc["id"])
 
 

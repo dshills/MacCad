@@ -48,9 +48,17 @@ extension MacCadMCP {
                 for output in feature.outputs where ids.contains(output.bodyId) { teeth[output.bodyId] = gear.teeth }
             }
             pitches = resolved.steps.compactMap { step -> Double? in
-                guard step.stage.kind == .gear, let driver = step.stage.driver, teeth[driver] != nil,
-                      let count = teeth[step.stage.body] else { return nil }
-                return Double(count) * abs(step.ratio) * drive.turns
+                guard let driver = step.stage.driver, let count = teeth[step.stage.body] else { return nil }
+                if step.stage.kind == .gear, teeth[driver] != nil {
+                    return Double(count) * abs(step.ratio) * drive.turns
+                }
+                // At either contact, count planet teeth in the rotating carrier frame.
+                if step.stage.kind == .planet,
+                   let arm = resolved.steps.first(where: { $0.stage.body == driver }),
+                   [arm.stage.driver, arm.stage.fixedRing].compactMap({ $0 }).contains(where: ids.contains) {
+                    return Double(count) * abs(step.ratio - arm.ratio) * drive.turns
+                }
+                return nil
             }.first
         }
 

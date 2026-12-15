@@ -9,14 +9,14 @@ extension MacCadMCP {
         let track = modelingObject(["keys": ["type": "array", "items": key, "minItems": 2, "maxItems": 128] as Object,
                                     "cycles": integer, "curve": choice(["linear", "smooth"])],
                                    requiring: ["keys", "cycles", "curve"])
-        let stage = modelingObject(["body": string, "driver": string, "followers": strings, "reverse": boolean,
+        let stage = modelingObject(["body": string, "driver": string, "fixedRing": string, "followers": strings, "reverse": boolean,
             "kind": choice(MotorDrive.Kind.allCases.map(\.rawValue)), "axis": choice(["x", "y", "z"]),
             "pivot": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
             "diameterMM": number, "feedMM": number, "spinTurns": number, "track": track], requiring: ["body", "kind", "axis"])
         let drive = modelingObject(["rpm": number, "turns": number,
             "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
         return [
-            tool("motor", "Start with a motor, then gear, belt, crossedBelt, rack, feed, orbit, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. Pivot is world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
+            tool("motor", "Start with a motor, then gear, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
                  ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check"]),
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer], requiring: ["action"]),
             tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds.",
@@ -104,7 +104,7 @@ extension MacCadMCP {
                     var info: Object = ["body":step.stage.body.description, "ratio":step.ratio, "pivot":vector(step.pivot),
                                         "unit":step.stage.kind.linear ? "mm/turn" : "turn/turn"]
                     info["pitchDiameterMM"] = step.pitch
-                    if step.stage.kind == .orbit, let position = pose[step.stage.body] {
+                    if step.stage.kind == .orbit || step.stage.kind == .planet, let position = pose[step.stage.body] {
                         info["currentPivot"] = vector(step.pivot + position.translation)
                         info["spinRadians"] = position.angle
                     }

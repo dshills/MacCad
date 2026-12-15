@@ -230,11 +230,32 @@ In this view, another 24° of clockwise travel has moved the timeline from **2 s
 | [Open belt or Crossed belt](../Examples/README.md#174-algedi-belt-drive) | The same diameter ratio. An open belt preserves direction and a crossed belt reverses it. |
 | [Rack and pinion](../Examples/README.md#144-mintaka-opposed-racks) | Travel equals π times the pinion pitch diameter along a perpendicular axis. Reverse one rack on an opposed pair. |
 | [Linear feed](../Examples/README.md#204-monarch-toolroom-lathe) | The distance entered in **mm / turn** along the chosen travel axis. |
+| [Planet carrier](#drive-a-planet-carrier) | Sun tooth count divided by the sum of sun and ring tooth counts, with the ring stationary. |
+| [Planet gear](#drive-a-planet-carrier) | One orbit and a spin of 1 minus the ring tooth count divided by the planet tooth count, in turns. |
 | [Orbit](#turn-the-crank-on-saros) | The selected center travels around the **Carrier** once. **Spin turns** sets the body's own rotation against the fixed model. |
 
 For **Orbit**, select an earlier fixed-axis stage or one of its native gears as the **Carrier**. Set a parallel axis and use **Custom center (mm)** to locate the moving pivot in the starting pose. Set **Spin turns** to **0** to hold the body’s orientation as it travels or **1** to turn with the carrier. **Reverse direction** reverses the spin alone. Add the parts riding on this pivot under **Move together**. An orbit ends its branch.
 
 Use parallel axes for wheels and matching modules for meshing teeth. MacCad applies motion to the starting arrangement. Place the parts, phase the teeth and model the belt path before playing. The study preserves the modeled geometry and does not calculate forces, slip or belt deformation.
+
+### Drive a planet carrier
+
+[![Hyperion’s five planets and fixed ring](../Examples/screenshots/229-hyperion.png)](../Examples/videos/229-hyperion.mp4)
+
+In the development build, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Select **Satellite 1 · 20T** and choose **Motion → Edit Motor Drive**. The editor opens on that gear. Select its carrier under **Stage** to see which parts set its speed. Selecting a follower opens the stage it rides with.
+
+| Carrier | Planet |
+| --- | --- |
+| ![Carrier driven by the sun with a fixed ring at 10 RPM](screenshots/hyperion-carrier.png) | ![First planet showing spin of minus 20 RPM](screenshots/hyperion-planet.png) |
+
+To set up your own assembly, use [the MCP generator](mcp.md#design-a-planetary-reducer) or start with positioned, straight, unshifted spur gears with matching module and pressure angle.
+
+1. Drive the external **sun** around its shaft. Center the stationary internal **ring** on the same shaft. Give the sun and ring parallel axes.
+2. Add the carrier plate with **+**. Choose **Planet carrier**, select the **Sun gear** and **Fixed ring**, and choose the shaft axis. Include the planet pins under **Move together**. Keep the ring out of moving stages.
+3. Add each planet separately. Choose **Planet gear** and the plate under **Carrier**. Put timing marks for that gear under **Move together**. Each planet needs half the difference between the ring and sun tooth counts. Set its center at the sum of the sun and planet pitch radii, with both tooth faces engaged.
+4. Check the speeds and press **Play**. Save the drive when ready. On Hyperion, **40 rpm** at the sun gives **10 rpm** at the carrier. Each planet spins at **−20 rpm** relative to the case. Reverse the sun to reverse the assembly.
+
+The links derive motion from the gear sizes and positions. They leave the starting tooth phase as modeled. Inspect the initial fit and check for collisions before relying on the motion.
 
 ### Synchronize independent tracks
 

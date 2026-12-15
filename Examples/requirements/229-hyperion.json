@@ -1,0 +1,30 @@
+{
+  "requirements": [
+    {
+      "name": "Sun to planet",
+      "drive": {
+        "bodyIDs": [
+          "993600fa-4f3b-4ce4-a35c-d990711a42a9",
+          "4b7e32ce-2e6d-4776-ac60-c05cd6386dbf"
+        ],
+        "oneTooth": true,
+        "samples": 5,
+        "minimumClearanceMM": 0.09,
+        "maximumClearanceMM": 0.1
+      }
+    },
+    {
+      "name": "Planet to ring",
+      "drive": {
+        "bodyIDs": [
+          "4b7e32ce-2e6d-4776-ac60-c05cd6386dbf",
+          "cda05b25-ca6d-487d-b8aa-ee3657e39b40"
+        ],
+        "oneTooth": true,
+        "samples": 5,
+        "minimumClearanceMM": 0.09,
+        "maximumClearanceMM": 0.1
+      }
+    }
+  ]
+}

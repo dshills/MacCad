@@ -13824,13 +13824,69 @@ bool disjointProfiles(const TopoDS_Shape &a, const TopoDS_Shape &b, const gp_Vec
         && mapShapes(common.Shape(), TopAbs_FACE).IsEmpty();
 }
 
+struct AxialPrism {
+    TopoDS_Face trailing;
+    double depth;
+};
+
+// Parallel walls and exactly two opposed caps exclude steps, tapers
+// and cross holes. A through opening contributes its own cap wire.
+std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &axis, double angular) {
+    const auto faces = mapShapes(shape, TopAbs_FACE);
+    if (faces.Extent() > 64 || mapShapes(shape, TopAbs_EDGE).Extent() > 256) { return std::nullopt; }
+    TopoDS_Face trailing, leading;
+    gp_Pnt start, end;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto &face = TopoDS::Face(faces(i));
+        if (!isOriented(face)) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Cylinder) {
+            if (!surface.Cylinder().Axis().Direction().IsParallel(axis, angular)) { return std::nullopt; }
+            continue;
+        }
+        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
+        const auto plane = surface.Plane();
+        auto normal = plane.Axis().Direction();
+        if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+        if (std::abs(normal.Dot(axis)) <= angular) { continue; }
+        if (!normal.IsParallel(axis, angular)) { return std::nullopt; }
+        if (normal.Dot(axis) > 0) {
+            if (!leading.IsNull()) { return std::nullopt; }
+            leading = face;
+            end = plane.Location();
+        } else {
+            if (!trailing.IsNull()) { return std::nullopt; }
+            trailing = face;
+            start = plane.Location();
+        }
+    }
+    if (leading.IsNull() || trailing.IsNull()) { return std::nullopt; }
+    const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
+    if (!(depth > Precision::Confusion())) { return std::nullopt; }
+    return AxialPrism{trailing, depth};
+}
+
+// Keep the depth signed along the underlying plane normal, which
+// can oppose the outward normal of the trailing face.
+std::optional<MCGShape::PrismEnvelope> parallelPrism(const MCGShape &shape, const TopoDS_Shape &reference) {
+    if (shape.prismEnvelope) { return shape.prismEnvelope; }
+    const auto axis = BRepAdaptor_Surface(TopoDS::Face(reference)).Plane().Axis().Direction();
+    const auto prism = axialPrism(shape.solid, axis, 1e-14);
+    if (!prism) { return std::nullopt; }
+    const auto normal = BRepAdaptor_Surface(prism->trailing).Plane().Axis().Direction();
+    return MCGShape::PrismEnvelope{prism->trailing, prism->depth * normal.Dot(axis)};
+}
+
 // Parallel extrusions have independent planar and axial gaps. The original
 // profiles still give a lower bound after cuts, exact only if both witness
 // points survive on the final solids.
 std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGShape &second, const gp_Vec &center) {
-    if (!first.prismEnvelope || !second.prismEnvelope) { return std::nullopt; }
+    if (!first.prismEnvelope && !second.prismEnvelope) { return std::nullopt; }
     try {
-        const auto &a = *first.prismEnvelope, &b = *second.prismEnvelope;
+        const auto &cap = (first.prismEnvelope ? first : second).prismEnvelope->startCap;
+        const auto leftStock = parallelPrism(first, cap), rightStock = parallelPrism(second, cap);
+        if (!leftStock || !rightStock) { return std::nullopt; }
+        const auto &a = *leftStock, &b = *rightStock;
         const auto planeA = BRepAdaptor_Surface(TopoDS::Face(a.startCap)).Plane();
         const auto planeB = BRepAdaptor_Surface(TopoDS::Face(b.startCap)).Plane();
         const auto axis = planeA.Axis().Direction(), other = planeB.Axis().Direction();
@@ -13867,6 +13923,8 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
                 }
             }
         }
+        // For a simple carrier plate, only shortcut an attained axial gap.
+        if (!first.prismEnvelope || !second.prismEnvelope) { return std::nullopt; }
         TopoDS_Shape left, right;
         if (!disjointProfiles(a.startCap, b.startCap, normal * middle - center,
                               normal * (middle - start) - center, left, right)) { return std::nullopt; }
@@ -13982,48 +14040,6 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
 }
 
 namespace {
-struct AxialPrism {
-    TopoDS_Face trailing;
-    double depth;
-};
-
-// Parallel walls and exactly two opposed caps exclude steps, tapers
-// and cross holes. A through opening contributes its own cap wire.
-std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &axis, double angular) {
-    const auto faces = mapShapes(shape, TopAbs_FACE);
-    if (faces.Extent() > 64 || mapShapes(shape, TopAbs_EDGE).Extent() > 256) { return std::nullopt; }
-    TopoDS_Face trailing, leading;
-    gp_Pnt start, end;
-    for (int i = 1; i <= faces.Extent(); ++i) {
-        const auto &face = TopoDS::Face(faces(i));
-        if (!isOriented(face)) { return std::nullopt; }
-        const BRepAdaptor_Surface surface(face);
-        if (surface.GetType() == GeomAbs_Cylinder) {
-            if (!surface.Cylinder().Axis().Direction().IsParallel(axis, angular)) { return std::nullopt; }
-            continue;
-        }
-        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
-        const auto plane = surface.Plane();
-        auto normal = plane.Axis().Direction();
-        if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
-        if (std::abs(normal.Dot(axis)) <= angular) { continue; }
-        if (!normal.IsParallel(axis, angular)) { return std::nullopt; }
-        if (normal.Dot(axis) > 0) {
-            if (!leading.IsNull()) { return std::nullopt; }
-            leading = face;
-            end = plane.Location();
-        } else {
-            if (!trailing.IsNull()) { return std::nullopt; }
-            trailing = face;
-            start = plane.Location();
-        }
-    }
-    if (leading.IsNull() || trailing.IsNull()) { return std::nullopt; }
-    const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
-    if (!(depth > Precision::Confusion())) { return std::nullopt; }
-    return AxialPrism{trailing, depth};
-}
-
 // Two straight extrusions cannot share volume if their projections have
 // no common area. Removed stock can only shrink the original footprint.
 // A shared projection is inconclusive and still requires a solid boolean.
@@ -14035,14 +14051,9 @@ bool disjointPrismFootprints(const MCGShape &first, const MCGShape &second, cons
         const auto &cap = a.prismEnvelope->startCap;
         const auto plane = BRepAdaptor_Surface(TopoDS::Face(cap)).Plane();
         const auto axis = plane.Axis().Direction();
-        TopoDS_Shape other;
-        if (b.prismEnvelope) {
-            other = b.prismEnvelope->startCap;
-        } else {
-            const auto prism = axialPrism(b.solid, axis, 1e-14);
-            if (!prism) { return false; }
-            other = prism->trailing;
-        }
+        const auto prism = parallelPrism(b, cap);
+        if (!prism) { return false; }
+        const auto &other = prism->startCap;
         const auto opposite = BRepAdaptor_Surface(TopoDS::Face(other)).Plane();
         if (!axis.IsParallel(opposite.Axis().Direction(), 1e-14)) { return false; }
         const gp_Vec normal(axis);

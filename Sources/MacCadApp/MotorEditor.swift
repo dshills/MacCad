@@ -99,6 +99,8 @@ extension MotorDrive.Kind {
         case .rack: "Rack and pinion"
         case .feed: "Linear feed"
         case .orbit: "Orbit"
+        case .carrier: "Planet carrier"
+        case .planet: "Planet gear"
         case .rotateTrack: "Rotation track"
         case .slideTrack: "Slide track"
         }
@@ -120,6 +122,10 @@ struct MotorEditor: View {
         let first = document.selectedBody ?? document.part.assembledBodies.first?.id ?? CADID()
         let drive = document.part.package.manifest.motorDrive ??
             MotorDrive(rpm: 15, turns: 1, stages: [.init(body: first, kind: .motor, axis: .z)])
+        if let selected = document.selectedBody,
+           let stage = drive.stages.firstIndex(where: { $0.members.contains(selected) || $0.fixedRing == selected }) {
+            _selected = State(initialValue: stage)
+        }
         _draft = State(initialValue: drive)
         _resolved = State(initialValue: .failure(SketchError.invalid("Preparing motor…")))
     }
@@ -135,8 +141,15 @@ struct MotorEditor: View {
             [$0.body] + ($0.followers ?? []).filter { gears.contains($0) }
         }
     }
+    private var rings: [CADID] {
+        let stationary = Set(ids).subtracting(draft.stages.flatMap(\.members))
+        return document.part.package.manifest.features.flatMap { feature -> [CADID] in
+            guard case .spurGear(let gear) = feature.parameters, gear.isInternal else { return [] }
+            return feature.outputs.map(\.bodyId).filter(stationary.contains)
+        }
+    }
     private var free: [CADID] {
-        let reserved = Set(draft.stages.flatMap(\.members))
+        let reserved = Set(draft.stages.flatMap(\.members)).union(draft.stages.compactMap(\.fixedRing))
         return ids.filter { !reserved.contains($0) }
     }
 
@@ -202,10 +215,23 @@ struct MotorEditor: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(selected == 0
-                         ? "Choose the body that turns first and its axis. Use + to connect another moving part."
-                         : "Link a driven wheel or choose a rotation or slide track to time motion independently.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if selected == 0 {
+                        Text("Choose the body that turns first and its axis. Use + to connect another moving part.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if let stage = motion?.steps.dropFirst(selected).first,
+                              stage.stage.kind == .carrier || stage.stage.kind == .planet {
+                        HStack {
+                            Image(systemName: "gearshape.2.fill").foregroundStyle(.tint)
+                            Text(stage.stage.kind == .carrier ? "Carrier speed" : "Planet spin")
+                            Spacer()
+                            Text((stage.ratio * draft.rpm).formatted(.number.precision(.fractionLength(0...3))) + " rpm")
+                                .fontWeight(.medium).monospacedDigit()
+                        }
+                        .padding(8).background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Text("Link a driven wheel or choose a rotation or slide track to time motion independently.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
                     if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
                     if let motion {
@@ -293,7 +319,8 @@ struct MotorEditor: View {
         }
         if selected > 0 {
             if !current.kind.keyed {
-                Picker(current.kind == .orbit ? "Carrier" : "Driven by", selection: link.driver) {
+                let source = current.kind == .carrier ? "Sun gear" : "Driven by"
+                Picker(current.kind == .orbit || current.kind == .planet ? "Carrier" : source, selection: link.driver) {
                     let choices = drivers
                     if let driver = current.driver, !choices.contains(driver) {
                         Text("Choose another driver").tag(Optional(driver))
@@ -312,6 +339,14 @@ struct MotorEditor: View {
                 ]) : nil
                 stage.feedMM = kind == .feed ? 1 : nil
                 stage.spinTurns = kind == .orbit ? 1 : nil
+                stage.fixedRing = kind == .carrier ? rings.first : nil
+                if kind == .planet {
+                    stage.driver = draft.stages.prefix(selected).last(where: { $0.kind == .carrier })?.body ?? stage.driver
+                }
+                if kind == .carrier || kind == .planet {
+                    stage.pivot = nil
+                    stage.reverse = nil
+                }
                 if !kind.canDrive { stage.diameterMM = nil }
                 if kind.linear { stage.pivot = nil }
                 link.wrappedValue = stage
@@ -322,7 +357,19 @@ struct MotorEditor: View {
         Picker(current.kind.linear ? "Travel" : "Axis", selection: link.axis) {
             ForEach(MotorDrive.Axis.allCases, id: \.self) { axis in Text(axis.rawValue.uppercased()).tag(axis) }
         }.pickerStyle(.segmented)
-        Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
+        if current.kind == .carrier {
+            Picker("Fixed ring", selection: link.fixedRing) {
+                Text("Choose a ring").tag(Optional<CADID>.none)
+                ForEach(rings, id: \.self) { id in Text(name(id)).tag(Optional(id)) }
+            }
+            Text("Drive the carrier from the sun. Keep the internal ring stationary and add each planet as a Planet gear.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if current.kind == .planet {
+            Text("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
+        }
         if let track = Binding(link.track) {
             MotionTrackEditor(track: track, linear: current.kind.linear)
         }
@@ -342,7 +389,7 @@ struct MotorEditor: View {
             }
             Text("Native gears use their pitch diameters. Set the pitch for other wheels.").font(.caption).foregroundStyle(.secondary)
         }
-        if !current.kind.linear {
+        if !current.kind.linear && current.kind != .carrier && current.kind != .planet {
             Toggle("Custom center (mm)", isOn: Binding(get: { current.pivot != nil }, set: { value in
                 link.pivot.wrappedValue = value ? .zero : nil
             }))

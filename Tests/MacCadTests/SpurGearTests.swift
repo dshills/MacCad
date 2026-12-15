@@ -709,6 +709,13 @@ final class SpurGearTests: XCTestCase {
         let service = geometry
         let gear = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 2, boreDiameter: 4)
         let source = try await service.spurGear(gear, id: CADID())
+        let plate = try await service.box(width: 30, depth: 30, height: 2)
+        let carrier = try await service.transform(plate, by: .init(translation: SIMD3(-15, -15, -2.5)))
+        for (a, b) in [(source, carrier), (carrier, source)] {
+            let gap = try await service.clearance(between: a, and: b)
+            XCTAssertEqual(gap.distance, 0.5, accuracy: 1e-6)
+            XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), gap.distance, accuracy: 1e-7)
+        }
         for (x, z, distance) in [(3.0, 5.0, 3.0), (21.0, -5.0, sqrt(10.0))] {
             let other = try await service.transform(source, by: .init(translation: SIMD3(x, 0, z)))
             let gap = try await service.clearance(between: source, and: other)

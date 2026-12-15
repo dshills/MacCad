@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Drive five planets inside a fixed ring | [Hyperion Planetary Drive](#229-hyperion-planetary-drive) | [Drive a planet carrier](../docs/assembly-motion.md#drive-a-planet-carrier) |
 | Turn a speed ratio into editable gears | [Alrescha Reduction Drive](#228-alrescha-reduction-drive) | [Design a gear train](../docs/mcp.md#design-a-gear-train-from-a-ratio) |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
 | Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
@@ -3007,3 +3008,15 @@ On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only th
 [Check the moving gear teeth](../docs/mcp.md#check-a-running-gear-mesh) with the [two gear checks](requirements/228-alrescha.json). The output pair has about **0.07047 mm** of clearance. For a [tolerance study](../docs/mcp.md#choose-a-tooth-thickness-that-survives-variation), try `pinion_trim` at **0.080 mm** with the [trim requirement](requirements/228-alrescha-trim.json). The nominal size passes, but the high corner exceeds the allowed gap. **0.070 mm** passes all sampled positions at both limits.
 
 [![Alrescha output gears and the measured gap between two teeth at 39.375 degrees of input rotation](screenshots/228-alrescha-clearance.png)](screenshots/228-alrescha-clearance.png)
+
+### 229 Hyperion Planetary Drive
+
+[Editable assembly](229%20Hyperion%20Planetary%20Drive.maccad) · [Six-second movie](videos/229-hyperion.mp4) · [Motor controls](../docs/assembly-motion.md#drive-a-planet-carrier) · [Build through MCP](../docs/mcp.md#design-a-planetary-reducer)
+
+[![Five brass planets orbiting Hyperion’s silver sun inside a blue chapter ring](screenshots/229-hyperion.png)](videos/229-hyperion.mp4)
+
+Open a copy in the development build, recall **Orbit** and choose **Play Drive**. Watch a white dot on a brass gear. Each planet spins twice backwards as the carrier makes one forward turn. The outer ring stays still.
+
+Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.
+
+Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each checks five positions on one pitch of the first planet, first against the sun and then against the ring. Both smallest sampled gaps are about **0.094 mm**.

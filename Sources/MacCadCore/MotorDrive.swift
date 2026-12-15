@@ -5,10 +5,10 @@ import simd
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
 public struct MotorDrive: Codable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case motor, gear, belt, crossedBelt, rack, feed, orbit, rotateTrack, slideTrack
+        case motor, gear, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack, slideTrack
         public var keyed: Bool { self == .rotateTrack || self == .slideTrack }
         public var linear: Bool { self == .rack || self == .feed || self == .slideTrack }
-        public var canDrive: Bool { !linear && self != .orbit && !keyed }
+        public var canDrive: Bool { !linear && self != .orbit && self != .planet && !keyed }
     }
 
     /// Independent, synchronized travel relative to the authored pose, in degrees or mm.
@@ -65,6 +65,8 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var kind: Kind
         public var axis: Axis
         public var driver: CADID?
+        /// Stationary internal gear for a sun-driven planet carrier.
+        public var fixedRing: CADID?
         public var followers: [CADID]?
         public var pivot: SIMD3<Double>?
         /// Optional pitch diameter for non-gear wheels. Native gear diameters come from the feature.
@@ -74,10 +76,10 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var spinTurns: Double?
         public var track: Track?
         public var reverse: Bool?
-        public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, followers: [CADID]? = nil,
+        public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, fixedRing: CADID? = nil, followers: [CADID]? = nil,
                     pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
                     spinTurns: Double? = nil, reverse: Bool? = nil, track: Track? = nil) {
-            self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.followers = followers
+            self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.fixedRing = fixedRing; self.followers = followers
             self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
             self.spinTurns = spinTurns
             self.track = track
@@ -106,6 +108,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 throw SketchError.invalid("Supply keys only for rotation or slide tracks.")
             }
             try stage.track?.validate(linear: stage.kind.linear)
+            guard (stage.kind == .carrier) == (stage.fixedRing != nil) else {
+                throw SketchError.invalid("Choose a fixed internal ring only for a planet carrier.")
+            }
+            if stage.kind == .carrier || stage.kind == .planet {
+                guard stage.pivot == nil, stage.reverse != true else {
+                    throw SketchError.invalid("The sun sets the carrier center and direction. Reverse the sun to reverse the drive.")
+                }
+            }
             if stage.kind.canDrive { sources.formUnion(stage.members) }
             guard stage.kind == .orbit ? (0...100000).contains(stage.spinTurns ?? -1) : stage.spinTurns == nil else {
                 throw SketchError.invalid("Set 0–100,000 spin turns per carrier revolution only for an orbit.")
@@ -122,6 +132,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             guard stage.kind == .feed ? (0.000001...100000).contains(stage.feedMM ?? 0) : stage.feedMM == nil else {
                 throw SketchError.invalid("Supply a positive distance per revolution only for a feed.")
             }
+        }
+        guard used.isDisjoint(with: stages.compactMap(\.fixedRing)) else {
+            throw SketchError.invalid("Keep the fixed ring out of all moving stages and follower lists.")
         }
         guard used.count <= GeometryService.maximumAssemblyBodyCount else { throw SketchError.invalid("Too many moving bodies.") }
     }
@@ -259,6 +272,19 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 }
             }
         }
+        func wheel(_ id: CADID?, axis: SIMD3<Double>, internalGear: Bool) throws -> (gear: SpurGearParameters, center: SIMD3<Double>) {
+            guard let id, let gear = gears[id], let version = part.active[id], bodies[id] != nil,
+                  gear.isInternal == internalGear, gear.profileShift == 0, gear.helixAngle == 0 else {
+                throw SketchError.invalid(internalGear ? "Select a stationary straight internal gear." :
+                                            "Select an external spur gear with zero profile shift for the sun or planet.")
+            }
+            let placement = part.resolvedPlacement(for: version)
+            guard simd_length(simd_cross(placement.rotation.act(SIMD3(0, 0, 1)), axis)) < 1e-8 else {
+                throw SketchError.invalid("Align all planetary gear axes with the carrier axis.")
+            }
+            return (gear, placement.point(SIMD3(0, 0, gear.faceWidth / 2)))
+        }
+
         var steps = [Resolved.Step]()
         for stage in stages {
             guard let body = bodies[stage.body], stage.members.allSatisfy({ bodies[$0] != nil }) else {
@@ -298,7 +324,48 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                    let module = gear?.module ?? racks[stage.body]?.module, abs(module - drivingGear.module) > 1e-7 {
                     throw SketchError.invalid("Meshing teeth need matching modules.")
                 }
-                if stage.kind == .orbit {
+                if stage.kind == .carrier || stage.kind == .planet {
+                    guard stage.kind == .carrier || (source.stage.kind == .carrier && source.stage.body == driver) else {
+                        throw SketchError.invalid("Choose an earlier planet carrier to drive the planet.")
+                    }
+                    let arm = stage.kind == .carrier ? stage : source.stage
+                    let sun = try wheel(arm.driver, axis: axis, internalGear: false)
+                    let ring = try wheel(arm.fixedRing, axis: axis, internalGear: true)
+                    func radius(_ point: SIMD3<Double>) -> Double {
+                        simd_length(simd_cross(point - sun.center, axis))
+                    }
+                    func compatible(_ gear: SpurGearParameters) -> Bool {
+                        abs(gear.module - sun.gear.module) < 1e-8 &&
+                        abs(gear.pressureAngleRadians - sun.gear.pressureAngleRadians) < 1e-8
+                    }
+                    let difference = ring.gear.teeth - sun.gear.teeth
+                    guard difference > 0, difference.isMultiple(of: 2), compatible(ring.gear),
+                          radius(ring.center) < 1e-6, radius(source.pivot) < 1e-6 else {
+                        throw SketchError.invalid("Center the sun and fixed ring on the same shaft. Match their module and pressure angle and use a positive even tooth-count difference.")
+                    }
+                    if stage.kind == .carrier {
+                        center = sun.center
+                        ratio = source.ratio * Double(sun.gear.teeth) / Double(sun.gear.teeth + ring.gear.teeth)
+                    } else {
+                        let planet = try wheel(stage.body, axis: axis, internalGear: false)
+                        let orbit = (sun.gear.pitchDiameter + planet.gear.pitchDiameter) / 2
+                        guard planet.gear.teeth == difference / 2, compatible(planet.gear),
+                              abs(radius(planet.center) - orbit) < 1e-6 else {
+                            throw SketchError.invalid("Use a matching planet with \(difference / 2) teeth at the sum of the sun and planet pitch radii.")
+                        }
+                        for other in [sun, ring] {
+                            let separation = abs(simd_dot(planet.center - other.center, axis))
+                            guard separation < (planet.gear.faceWidth + other.gear.faceWidth) / 2 else {
+                                throw SketchError.invalid("Place the planet across the faces of both the sun and the ring.")
+                            }
+                        }
+                        center = planet.center
+                        carrier = index
+                        // Relative to the carrier, the ring runs backwards.
+                        // The renderer needs absolute spin in the fixed frame.
+                        ratio = source.ratio * (1 - Double(ring.gear.teeth) / Double(planet.gear.teeth))
+                    }
+                } else if stage.kind == .orbit {
                     carrier = index
                     ratio = source.ratio * (stage.spinTurns ?? 0)
                 } else if stage.kind == .feed {

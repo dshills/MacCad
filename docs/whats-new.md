@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Watch Hyperion’s five planets](../Examples/videos/229-hyperion.mp4) turn inside a fixed ring. Select a gear and [open the motor editor](assembly-motion.md#drive-a-planet-carrier) to see its speed. The new carrier and planet links calculate the orbit and spin from the gear sizes. [Build the transmission through MCP](mcp.md#design-a-planetary-reducer) from a target ratio and housing diameter.
+
+[![Five orbiting planets in Hyperion](../Examples/screenshots/229-hyperion.png)](../Examples/README.md#229-hyperion-planetary-drive)
+
 [Build a reducer from a target ratio](mcp.md#design-a-gear-train-from-a-ratio). MacCad finds gear counts that fit the shaft spacing, aligns both meshes and checks the starting clearances. Include the motor in the same preview. [Open Alrescha](../Examples/README.md#228-alrescha-reduction-drive) or watch six input turns become one output turn.
 
 [![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)

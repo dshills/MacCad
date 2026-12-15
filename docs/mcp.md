@@ -49,6 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Design a planetary reducer](#design-a-planetary-reducer) | Hyperion’s five orbiting gears |
 | [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) and [check the moving teeth](#check-a-running-gear-mesh) | Alrescha’s coaxial reducer |
 | [Find parts by name](#find-parts-in-a-large-assembly), [pick from a picture](#pick-a-face-from-a-picture) or [measure hidden walls](#look-through-an-assembly) | Monarch, Denebola or Riverton |
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) and [keep both fits in spec](#reuse-design-requirements) | Spica’s roller clearance |
@@ -93,6 +94,37 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | `motorRPM` | Optional signed input speed. The drive runs for one output turn. A second pinion rides with the first wheel and drives the output. Omit this field to leave the motor unchanged. |
 
 For a custom plan, `maccad_motor` accepts `action: "save"` and `drive` as a step, including earlier body aliases. A saved drive replaces any existing drive when the plan is applied. Preview clearances cover the initial pose of the generated gears. Inspect other parts, [sample motion](#run-a-motor-and-export-a-movie) and check the tooth geometry and tolerances separately.
+
+## Design a planetary reducer
+
+> Build a 4:1 planetary drive with five equally spaced planets and a stationary ring. Keep its outside diameter under 142 mm. Show me the tooth counts and check the starting fit before applying anything.
+
+Call `maccad_design_planetary` in the development build. No document is needed for the search. The `motion` catalog includes the search and all commands used by its plan.
+
+```json
+{
+  "reduction": 4,
+  "planetCount": 5,
+  "moduleMM": 2,
+  "faceWidthMM": 8,
+  "boreDiameterMM": 10,
+  "rimThicknessMM": 8,
+  "maxOutsideDiameterMM": 142,
+  "motorRPM": 40
+}
+```
+
+The matching layout has a **20-tooth sun**, five **20-tooth planets**, a **60-tooth internal ring** and a **40 mm orbit radius**. The ring measures **141 mm** across. MacCad checks planet spacing and whether the sun and ring can both mesh at every station. The sun drives the carrier at one quarter speed.
+
+Open a new document. Pass the returned `steps` to `maccad_preview_plan`. Wait for `maccad_plan_status` to finish. The last step checks all **28 pairs** of the eight solids. Inspect the small gaps, then apply with `maccad_apply_plan`. The result includes the gears and carrier plate. Add pins, bearings and a housing to take it toward [Hyperion](../Examples/README.md#229-hyperion-planetary-drive).
+
+- Supply `reduction`, `moduleMM` and `faceWidthMM`. Choose 2–5 planets, default 3. Optional `centerDistanceMM` fixes the orbit radius. The default rim is three modules thick. The sun, planets and plate share a bore diameter, default zero. Positive tooth thinning defaults to 5% of the module.
+- Review `candidates` in order of absolute ratio error, then outside diameter. `maxErrorPercent` defaults to zero. Only a matching `rank` returns plan steps. Lowering the diameter limit above to **136 mm** gives `noLayout`.
+- Include `motorRPM` to save a drive for one carrier turn. For a custom drive, add a `carrier` stage with the plate as `body`, the sun as `driver` and the stationary ring as `fixedRing`. Each `planet` stage uses its gear as `body` and the carrier body as `driver`. Give all stages the same `axis`. MacCad calculates the centers and spin for both links. [See the motor controls](assembly-motion.md#drive-a-planet-carrier).
+
+On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyperion.json) with `maccad_verify_design`. For the individual checks, pass either `drive` object to `maccad_check_drive` with the document and revision. A tooth pitch in the moving carrier frame takes **1/60** of the run. Replay the returned `inspection` with `maccad_inspect_clearance` to see the gap at that position.
+
+[![Satellite 1 against the ring at 12 degrees of sun rotation](screenshots/hyperion-ring.png)](screenshots/hyperion-ring.png)
 
 ## Check a running gear mesh
 
