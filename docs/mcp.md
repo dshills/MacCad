@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 227 tools in MacCad 0.15.0. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 228 tools in this development build. To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -169,6 +169,8 @@ Open copies of [Chertan and Kraz](assembly-motion.md#link-dimensions-between-des
 4. Repeat at **80 mm**. Only **Front mounting pattern** fails. Use `maccad_inspect_fixture` to locate the obstruction and `maccad_cancel_plan` to leave Kraz unchanged.
 
 For a new connection, use `action: "link"` on an independent target with a source handle and revision and up to 64 bindings. For example, `"bindings":[{"target":"bore","source":"journal","factor":1,"offset":0.06}]` adds 0.06 mm to the journal diameter. Length offsets use mm, angles use degrees. Use `"relink"` to explicitly replace a lost source. Use `"detach"` with `"targets":["bore"]` and no source to make the last value independent. Links track parameter identities through renames. Deleting and recreating the same name cannot silently redirect a link.
+
+For configurable gears, belts, cams, actuators and bearings, [insert a mechanism](mechanical-design.md#insert-a-mechanism) with `dimensions` from the catalog. Read `metrics`, `trace` and `parameters` before previewing. Use [machining and inspection planning](solid-modeling.md#plan-machining-and-inspection) for stock, tooling, sequences and dimensioned setup packets.
 
 ## Fit a coupling to two shafts
 
@@ -363,6 +365,51 @@ Select **Copy request** and paste into the MCP client that has the recovered mod
 To create another explorer, call `maccad_export_turning` with the document, revision and body ID plus an absolute `path` ending in `.html`. Optional `focusParameter` selects the first dimension. For Proxima, use `"focusParameter": "land_diameter_7"`. Keep `linkEqualLands` consistent with the recovery recipe. The file embeds the section, dimensions and a Studio image of the original body. It works without a network connection.
 
 You can pick a feature in the section or use **Outer lands**, **Bores**, **Stations** and **Corners** to reach narrow features. Try one dimension at a time. The diagram checks station order and section crossings. It calculates the volume by summing cylinders and tapered sections and subtracting the bore. MacCad still needs to solve the sketch, rebuild the solid and check the fit.
+
+## Design an indexer from requirements
+
+Use the **motion** catalog on the development build. [Lyra](../Examples/README.md#251-lyra-indexer) starts with a design request.
+
+> Give me three six-station mechanisms with a 0.4-second index window. Fit the assembly within 150 mm and leave at least 0.1 mm on each side of the roller. Favor the smallest midpoint angle error.
+
+Call `maccad_design_indexer` without a document.
+
+```json
+{
+  "intent": {"positions": 6, "indexSeconds": 0.4, "envelopeMM": 150, "minimumPlayMM": 0.1},
+  "objective": "precision",
+  "rank": 1
+}
+```
+
+[![Five feasible roller sizes, housing spans and angular errors from the native comparison export](../Examples/screenshots/251-alternatives.png)](../Examples/screenshots/251-alternatives.png)
+
+The search evaluates straight-slot external Geneva mechanisms with five roller sizes and center distances in 0.5 mm increments. It keeps at most one candidate per roller size. `precision` minimizes angular lag halfway through the index. `compact` minimizes span and `roller` favors a larger roller. Each alternative includes 61 angles. Add an absolute PNG `path` to export the comparison. An unavailable rank returns a reason without modeling steps.
+
+1. Read `reason` and `alternatives`. Lyra’s first rank uses a **62 mm** center distance, **31 mm** throw, **3.6 mm** roller and **3.8 mm** slots. Its nominal span is **149.38 mm**. At 50 rpm the index window spans the middle third of the 1.2-second cycle. The midpoint lags the nominal 30° by about **0.185°**.
+2. Use `maccad_new_document`, then `maccad_preview_plan` with that handle, revision and the returned `steps`. Poll `maccad_plan_status` until ready. Inspect the candidate and use `maccad_apply_plan` with its plan ID. Repeat with ranks 2 and 3 in separate new documents.
+3. Run `maccad_motor` with `action: "check"` and `samples: 61`. All three examples completed all 61 poses without sampled overlaps. Side play is the clearance on **each side of a centered roller**. During engagement one side comes into contact. A whole-assembly minimum gap of 0.1 mm would reject the intended drive contact.
+4. Save and reopen. Read `maccad_motor` with `action: "status"`. The saved `drive.intent` travels with the model. Copy the drive, change `rpm` to 25 and pass the copy to `action: "resolve"`. Only the 0.4-second window fails. The reported 0.8 seconds, event fraction and suggested correction explain why. To accept a revision, use `action: "save"` with the current revision. Resolve and analyze leave the document unchanged.
+
+The span check measures the largest rest-pose bounding-box dimension of the assembly. The index window runs from geometric entry through seating. Use the separate swept-space and clearance tools for moving envelopes. The optimizer covers this family of indexers and does not size bearings or certify loads.
+
+## Run Regent through MCP
+
+Open a disposable copy of [247 Regent Automatic](../Examples/README.md#247-regent-automatic). Use `maccad_motor` with its document handle. Read `drive.stages` from `status` instead of copying body IDs across documents.
+
+| Action | Arguments and observations |
+| --- | --- |
+| `analyze` | Pass `bodyID` from the index stage’s `contact.wheel`. Choose 3–601 `samples` and optionally an absolute PNG `path`. Each row in `graph.samples` gives time, displacement, velocity, input rpm, torque, force, phase and the slot gap while engaged. |
+| `show` | Set `fraction` to 0.5, `trailBody` to the wheel ID and `ghosts` to true. Use an empty string to clear the trail. `fraction` measures elapsed time. `progress` measures input travel after acceleration. |
+| `step` | Use `frames: 12` and `fps: 24` to advance half a second, or −12 frames to return. `play` accepts a `rate` of 0.05–4. Pause or close before editing. |
+| `resolve` | Supply a copy of `drive` with `load.torqueNm` set to 0.4. `stalled` becomes true against 0.42 N·m resistance. Restore 1.5 and change `intent.indexSeconds` to 3 to fail only the timing check. |
+| `check` | Inspect each sampled pose and its issue count. `sweep` tests continuous travel with bounds. A contact or unresolved interval needs separate review. |
+
+**Building the drive.** Use `load` with `torqueNm`, `resistanceNm` and `inertiaKgM2` referred to the crank. Put the roller on the motor and the slotted wheel on a `rotateTrack` stage with `contact: {roller, wheel, slots}` instead of keys. A separate `rotateTrack` accepts `independentRPM` in place of keys or `transmission: {backlashDegrees, ratchetTeeth}` alongside one cycle of rotation keys. Use zero teeth to disable the pawl.
+
+On a `slideTrack`, pass an earlier rotating disk ID as `eccentric` instead of keys for a perpendicular flat tappet. With keys, add `slider` with `massKg`, `stiffnessNPerMM`, `dampingNsPerM`, `frictionN`, `gravityMPerS2`, `lowerMM` and `upperMM` for spring response. X and Y slides accept an additional Z key track in `crossTravel`. The [motion guide](assembly-motion.md#run-regent) explains the assumptions. Use `maccad_export_animation` in `motor` or `cinematicCutaway` mode with `ghostBodyIDs` for the film.
+
+Run [the Regent verification script](../Scripts/verify-regent.py) with the local executable. It uses temporary copies, checks the 399 linked bodies, both cam lifts, stock transfer, counter, saved targets, stall and sampled poses.
 
 ## Design a gear train from a ratio
 
@@ -5365,7 +5412,7 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 ## Refresh the Imperial through MCP
 
-Use MacCad 0.15.0 or later. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+Use the development build for the contact-driven turret or the matching 0.15.0 examples for that release. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
 
 1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
 2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.
@@ -5374,7 +5421,7 @@ Use MacCad 0.15.0 or later. Open disposable copies of [the turret and its cartri
 ```json
 {
   "document": "<turret handle>",
-  "revision": 63,
+  "revision": 64,
   "action": "refresh",
   "source": {"document": "<cartridge handle>", "revision": 15},
   "minimumMM": 0

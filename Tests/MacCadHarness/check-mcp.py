@@ -76,7 +76,7 @@ def check_transport(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_studio_batch", "maccad_studio_batch_job", "maccad_engrave", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
-            "maccad_motor", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
+            "maccad_motor", "maccad_design_indexer", "maccad_export_animation", "maccad_iso_fit", "maccad_tolerance_stack",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
             "maccad_list_joints", "maccad_suggest_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
@@ -358,6 +358,7 @@ def check_assemblies(client, scratch):
     check_independent_motion(client, scratch)
     check_tolerance_study(client, scratch)
     check_gear_train(client, scratch)
+    check_indexer(client, scratch)
     check_planetary(client, scratch)
     check_design_history(client, scratch)
 
@@ -7082,6 +7083,41 @@ def wait_for_study(call, job):
             return report
         time.sleep(.05)
     raise TimeoutError("Design study did not finish")
+
+
+def check_indexer(client, scratch):
+    goal = dict(positions=6, indexSeconds=0.4, envelopeMM=150, minimumPlayMM=0.1)
+    result = client.call("design_indexer", intent=goal)
+    assert result["status"] == "matched" and len(result["alternatives"]) >= 3
+    first = result["alternatives"][0]
+    assert first["spanMM"] <= 150 and math.isclose(first["rpm"], 50)
+    assert all(a["halfIndexLagDegrees"] <= b["halfIndexLagDegrees"]
+               for a, b in zip(result["alternatives"], result["alternatives"][1:]))
+    too_small = client.call("design_indexer", intent=dict(goal, envelopeMM=20, minimumPlayMM=10))
+    assert too_small["status"] == "unavailable" and "steps" not in too_small
+    doc = client.call("new_document")["id"]
+    plan = client.call("preview_plan", document=doc, revision=0, steps=result["steps"])
+    wait_for_plan(client, doc, plan, "ready")
+    assert "drive" not in client.call("motor", document=doc, action="status")
+    client.call("apply_plan", document=doc, planId=plan["planId"])
+    path = str(scratch / "Index study.maccad")
+    client.call("save_document", document=doc, path=path)
+    client.call("close_document", document=doc)
+    doc = client.call("open_document", path=path, compact=True)["id"]
+    status = client.call("motor", document=doc, action="status")
+    drive = status["drive"]
+    assert drive["intent"] == goal and status["passed"]
+    wheel = drive["stages"][1]
+    assert "track" not in wheel and wheel["contact"]["slots"] == 6
+    curve = client.call("motor", document=doc, action="analyze", bodyID=wheel["body"], samples=11)["graph"]
+    middle = curve["samples"][5]
+    assert middle["phase"] == "driving" and abs(middle["gapMM"]) < 1e-7
+    assert math.isclose(middle["position"], first["halfIndexLagDegrees"] - 30)
+    failed = client.call("motor", document=doc, action="resolve", drive=dict(drive, rpm=25))
+    bad, = [r for r in failed["findings"] if not r["passed"]]
+    assert math.isclose(bad["actual"], 0.8) and not failed["passed"]
+    assert client.call("motor", document=doc, action="status")["drive"] == drive
+    client.call("close_document", document=doc)
 
 
 def check_gear_train(client, scratch):
