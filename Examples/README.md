@@ -3067,6 +3067,8 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 [![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)
 
+[Branch the design](../docs/mcp.md#compare-and-restore-design-snapshots) with `key_width` at **14.3 mm**. Cancel the preview, compare against the **14 mm** original, then recover just the width. The saved withdrawal check still passes at the upper tolerance limit.
+
 Choose [Model → Design Checks](../docs/assembly-motion.md#review-design-checks) or run the [saved check](../docs/mcp.md#carry-design-checks-with-the-model) to test the width limits in a fresh session. Recall **Cross key** on a copy. The brass slide can leave to the right only after the steel keeper lifts through the bridge. The red key prevents it from lifting. Ask MCP to remove **Captive slide**, allowing **Keeper pin** and **Cross key** to come out first.
 
 Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key. [Trace the stop](../docs/mcp.md#find-where-a-pull-stops) to measure the first obstruction about **2.2835 mm** into the pull. [Try automatic discovery](../docs/mcp.md#discover-which-parts-must-move) with the base fixed to find another way out.

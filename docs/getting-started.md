@@ -104,6 +104,8 @@ The **Blueprint** palette changes workspace colors. To inspect a model in the ac
 
 ## Compare and restore designs
 
+To record an alternative, select the baseline in **Design History**, enter a name and design decision, then enable **Branch from selection**. **Save Branch** captures your current design and records the selected snapshot as its parent. To reuse just a few dimensions, choose the source snapshot, open **Recover dimensions**, select up to 16 changed formulas and choose **Preview Merge**. Review the result before applying. Locked, linked and incompatible parameters stay out of this menu. Use **Restore as Copy** to work on the entire alternative independently.
+
 Use **File → Design History…** to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.
 
 1. Open a disposable copy of Mirzam. Finish any active edit. Choose **File → Design History…**, enter **Long throw** and click **Save Snapshot**, then **Done**.

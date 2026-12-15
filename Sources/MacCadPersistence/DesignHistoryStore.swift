@@ -12,6 +12,8 @@ public actor DesignHistoryStore {
         public let revision: UInt64
         public let name: String
         public let date: Date
+        public let parent: CADID?
+        public let rationale: String?
         fileprivate let digest: String
     }
 
@@ -61,13 +63,18 @@ public actor DesignHistoryStore {
         }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 
-    public func capture(_ package: PartPackage, name: String) throws -> Entry {
+    public func capture(_ package: PartPackage, name: String, parent: CADID? = nil, rationale: String? = nil) throws -> Entry {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 80, title.utf8.count <= 512,
               title.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw SketchError.invalid("Enter a snapshot name of 1–80 characters on one line.")
         }
         let documentID = package.manifest.documentId
+        let note = rationale?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let note, note.utf8.count > 1024 || note.rangeOfCharacter(from: .controlCharacters) != nil {
+            throw SketchError.invalid("Keep the design decision on one line within 1024 bytes.")
+        }
+        if let parent { _ = try locate(parent, in: documentID) }
         guard let folder = try directory(documentID, create: true) else { throw CocoaError(.fileNoSuchFile) }
         let id = CADID()
         let destination = folder.appendingPathComponent(id.description)
@@ -75,7 +82,7 @@ public actor DesignHistoryStore {
         defer { try? files.removeItem(at: stage) }
         let written = try NativePackage.write(package, to: stage.appendingPathComponent("Design.maccad"), expecting: .absent)
         let entry = Entry(id: id, documentID: documentID, revision: package.manifest.revision,
-                          name: title, date: Date(), digest: written.manifestDigest)
+                          name: title, date: Date(), parent: parent, rationale: note?.isEmpty == true ? nil : note, digest: written.manifestDigest)
         try JSONEncoder().encode(entry).write(to: stage.appendingPathComponent("entry.json"))
         try Task.checkCancellation()
         try files.moveItem(at: stage, to: destination)

@@ -1461,6 +1461,8 @@ Open [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) and pass its `d
 
 ### Compare and restore design snapshots
 
+For an alternative that leaves the live geometry untouched, capture a baseline and preview the change. Pass the ready `planId` to `maccad_capture_snapshot` with a new `name`, the live `revision`, the baseline snapshot ID as `parentID` and a one-line `rationale`. Cancel the plan. The branch remains available in Design History. Compare it with the current design, choose entries in `parameterChanges` and send their `step` objects to `maccad_preview_plan` at the reviewed revision. Only compatible, unlocked parameters with matching identities are offered. A formula uses current dependency values. Verify the preview and pass `requirements: "saved"` on apply when the design carries checks. Deleting the parent leaves the child intact.
+
 Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank). See [Design History](getting-started.md#compare-and-restore-designs) for storage and comparison limits. Pass the open window’s `document` handle to every call. Include the current `revision` on every snapshot tool except the list.
 
 1. Call `maccad_capture_snapshot` with `name: "Long throw"`. Keep the returned `snapshotID`. Capture saves the current applied model locally without changing its revision.

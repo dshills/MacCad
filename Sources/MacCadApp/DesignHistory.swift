@@ -146,14 +146,49 @@ extension SceneDocument {
     var canReviewDesign: Bool { canDuplicate && !editing && !saving }
 }
 
+/// A formula can only cross branches if its driver and every referenced
+/// symbol keep the same identity. Never bind a retired name to a new driver.
+struct BranchDimension: Identifiable {
+    let id: CADID
+    let name: String
+    let current, saved: ParameterFormula
+
+    var step: MCPServer.Object {
+        let formula = ["text":saved.text, "lengthUnit":saved.lengthUnit.rawValue]
+        let fields: MCPServer.Object = ["action":"set", "parameterID":id.description, "formula":formula]
+        return ["command":"maccad_edit_parameter", "arguments":fields]
+    }
+
+    static func changes(from snapshot: PartManifest, into live: PartManifest) -> [Self] {
+        guard snapshot.documentId == live.documentId else { return [] }
+        let parameters = Dictionary(uniqueKeysWithValues: (live.parameters ?? []).map { ($0.name, $0) })
+        return (snapshot.parameters ?? []).compactMap { saved in
+            guard let id = snapshot.parameterIdentity(named:saved.name),
+                  let name = live.parameterName(for:id), let now = parameters[name],
+                  now.kind == saved.kind, !live.isParameterLocked(name), live.dimensionLink(for:id) == nil,
+                  now.formula.text != saved.formula.text || now.formula.lengthUnit != saved.formula.lengthUnit,
+                  let refs = try? saved.formula.references(), refs.allSatisfy({ symbol in
+                      guard let source = snapshot.parameterIdentity(named:symbol),
+                            live.parameterIdentity(named:symbol) == source else { return false }
+                      if let map = saved.formula.parameterBindings { return map[symbol] == source }
+                      return true
+                  }) else { return nil }
+            return Self(id:id, name:name, current:now.formula, saved:saved.formula)
+        }
+    }
+}
+
 extension MacCadMCP {
     func designHistory(_ command: String, _ args: Arguments, in window: DocumentWindow) async throws -> MCPServer.ToolResult {
         let store = application.designHistory
         let doc = window.sceneDocument, part = doc.part
         let id = part.package.manifest.documentId, revision = part.package.manifest.revision
         func entry(_ value: DesignHistoryStore.Entry) -> Object {
-            ["snapshotID": value.id.description, "name": value.name, "revision": value.revision,
+            var row: Object = ["snapshotID": value.id.description, "name": value.name, "revision": value.revision,
              "created": value.date.ISO8601Format()]
+            row["parentID"] = value.parent?.description
+            row["rationale"] = value.rationale
+            return row
         }
         if command == "maccad_list_snapshots" {
             let entries = try await store.list(id)
@@ -166,11 +201,23 @@ extension MacCadMCP {
                 throw MCPFailure("Finish editing and read the current design again.")
             }
         }
-        try check()
         if command == "maccad_capture_snapshot" {
-            let saved = try await store.capture(part.package, name: args.required("name"))
+            let package: PartPackage
+            if let plan: UUID = try args.optional("planId") {
+                let requested: UInt64 = try args.required("revision")
+                guard requested == revision else { throw MCPFailure("Read the current revision before branching.") }
+                let candidate = try inspectedPlan(plan, in:doc)
+                try candidate.validate()
+                package = candidate.part.package
+            } else {
+                try check()
+                package = part.package
+            }
+            let saved = try await store.capture(package, name: args.required("name"),
+                                                parent: args.optional("parentID"), rationale: args.optional("rationale"))
             return .init(value: entry(saved), pngs: [])
         }
+        try check()
         let snapshot: CADID = try args.required("snapshotID")
         if command == "maccad_delete_snapshot" {
             guard try args.required("confirm") == true else { throw MCPFailure("Confirm deletion of the snapshot.") }
@@ -192,7 +239,10 @@ extension MacCadMCP {
                                                          includeImages: args.optional("includeImages") ?? false)
         let pngs = try await review.pngs()
         try check()
-        return .init(value: ["snapshotID": snapshot.description, "revision": revision,
+        let changes: [Object] = BranchDimension.changes(from:package.manifest, into:part.package.manifest).map {
+            ["name":$0.name, "current":$0.current.text, "snapshot":$0.saved.text, "step":$0.step]
+        }
+        return .init(value: ["snapshotID": snapshot.description, "revision": revision, "parameterChanges":changes,
                              "comparison": try json(review.report), "imageFrames": pngs.isEmpty ? [] : ["snapshot", "current"]],
                      pngs: pngs)
     }
@@ -242,6 +292,11 @@ struct DesignHistorySheet: View {
     @State private var entries = [Entry]()
     @State private var selection: CADID?
     @State private var title = ""
+    @State private var note = ""
+    @State private var branch = false
+    @State private var dimensions: [BranchDimension] = []
+    @State private var picked = Set<CADID>()
+    @State private var evaluated: UUID?
     @State private var busy = false
     @State private var deleting = false
     @State private var error: String?
@@ -314,8 +369,10 @@ struct DesignHistorySheet: View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Snapshot name", text: $title).textFieldStyle(.roundedBorder).onSubmit(capture)
                 .padding(.horizontal, 12)
+            TextField("Design decision", text:$note).textFieldStyle(.roundedBorder).padding(.horizontal,12)
+            Toggle("Branch from selection",isOn:$branch).disabled(selected == nil).padding(.horizontal,12)
             Button(action: capture) {
-                Label("Save Snapshot", systemImage: "plus").frame(maxWidth: .infinity)
+                Label(branch && selected != nil ? "Save Branch" : "Save Snapshot", systemImage: "plus").frame(maxWidth: .infinity)
             }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !document.canReviewDesign)
                 .padding(.horizontal, 12)
             Divider()
@@ -347,6 +404,25 @@ struct DesignHistorySheet: View {
                 MatchedImages(images: images, wipe: wipe, split: $split, sliderLabel: "Snapshot on the left, current on the right")
             } else if !loading {
                 Text("A visual comparison needs visible solids in both designs.").foregroundStyle(.secondary)
+            }
+            if let parent = item.parent {
+                Label("From " + (entries.first { $0.id == parent }?.name ?? "removed snapshot"), systemImage:"arrow.triangle.branch")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let note = item.rationale { Text(note).font(.callout).lineLimit(2).help(note) }
+            if !dimensions.isEmpty {
+                HStack {
+                    Menu("Recover dimensions · \(picked.count)") {
+                        ForEach(dimensions) { row in
+                            Button {
+                                if !picked.insert(row.id).inserted { picked.remove(row.id) }
+                            } label: {
+                                Label("\(row.name)  \(row.current.text) → \(row.saved.text)",systemImage:picked.contains(row.id) ? "checkmark.circle.fill" : "circle")
+                            }
+                        }
+                    }
+                    Button("Preview Merge") { merge() }.disabled(picked.isEmpty || picked.count > MacCadModelingPlan.maximumModeledEdits || busy)
+                }
             }
             details(report)
         }
@@ -407,7 +483,20 @@ struct DesignHistorySheet: View {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
+    private func merge() {
+        guard evaluated == document.part.evaluationID, let app = NSApp.delegate as? Application else { return }
+        do {
+            let steps = dimensions.filter { picked.contains($0.id) }.map(\.step)
+            let plan = try MacCadModelingPlan(label:"Merge dimensions",objects:steps)
+            try MacCadMCP(application:app).beginPlan(plan,in:document,revision:document.part.package.manifest.revision)
+            close(nil)
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func compare() async {
+        dimensions = []
+        picked = []
+        evaluated = nil
         report = nil
         images = []
         split = 0.5
@@ -422,6 +511,8 @@ struct DesignHistorySheet: View {
             let review = try await DesignComparison.compare(package, with: part, using: document.geometry, includeImages: true)
             try Task.checkCancellation()
             report = review.report
+            dimensions = BranchDimension.changes(from:package.manifest,into:part.package.manifest)
+            evaluated = part.evaluationID
             let pair = try await review.images()
             try Task.checkCancellation()
             images = pair
@@ -435,8 +526,10 @@ struct DesignHistorySheet: View {
         Task {
             defer { busy = false }
             do {
-                let saved = try await store.capture(package, name: name)
+                let saved = try await store.capture(package, name:name, parent:branch ? selection : nil, rationale:note)
                 title = ""
+                note = ""
+                branch = false
                 await refresh(select: saved.id)
             } catch { self.error = error.localizedDescription }
         }

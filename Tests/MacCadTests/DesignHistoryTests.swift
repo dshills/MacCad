@@ -19,10 +19,16 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertTrue(try history.setBodyAppearance(.steel, for: stock.id))
         try await makeStock(in: history, size: Point2(10, 20), origin: Point2(80, 0), thickness: 4)
         let latest = history.current
-        let second = try await store.capture(latest.package, name: "With lug")
+        let second = try await store.capture(latest.package, name: "With lug", parent:saved.id, rationale:"Fit second stop")
         let reopened = DesignHistoryStore(root: root)
         let rows = try await reopened.list(doc)
         XCTAssertEqual(rows, [second, saved])
+        XCTAssertEqual(rows.first?.parent, saved.id)
+        XCTAssertEqual(rows.first?.rationale, "Fit second stop")
+        do {
+            _ = try await store.capture(latest.package, name:"Invalid", parent:CADID())
+            XCTFail("Missing parent")
+        } catch {}
         let original = try await reopened.load(saved.id, in: doc)
         let review = try await DesignComparison.compare(original, with: latest, using: geometry, includeImages: false)
         XCTAssertEqual(review.report.changes.map(\.kind), ["changed", "added"])
