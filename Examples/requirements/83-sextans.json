@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "name": "Index wheel clears the ground stop",
+      "travel": {
+        "motionID": "db825db3-4e92-4965-84be-80daf2df57ef",
+        "unit": "rad",
+        "start": 0,
+        "target": 6.283185307179586,
+        "minimumClearanceMM": 0.12,
+        "clearanceBodyID": "7f2a52c3-49ee-4b7c-8895-b640ce93b878"
+      }
+    }
+  ]
+}

@@ -60,6 +60,14 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
+        if "travel" in row:
+            path = row["travel"]
+            status = path["travelStatus"]
+            if path["firstSampledViolation"] is not None:
+                status += f" at {path['firstSampledViolation']:.9g} {path['unit']}"
+            print(f"    {path['start']:.9g} to {path['target']:.9g} {path['unit']}  "
+                  f"({len(path['intervals'])} intervals, {status})")
+            continue
         corners = row.get("corners", [])
         for interval in rule["constraints"]:
             metric = interval["metric"]

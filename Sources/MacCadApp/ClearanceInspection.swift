@@ -5,8 +5,10 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. No changes.",
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional pose from check_travel measures at a specific position. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
+              "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
+                                      "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
               "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
              requiring: ["revision", "bodyIDs"], readOnly: true)
@@ -19,7 +21,19 @@ extension MacCadMCP {
             throw MCPFailure("Choose a finite maximum clearance at least as large as the minimum.")
         }
         let source = try await inspectionSource(args, in: doc)
-        let part = source.part, camera = doc.camera
+        let camera = doc.camera
+        var part = source.part
+        var positionLabel = ""
+        if args.values["pose"] != nil {
+            let input = Arguments(values: try args.object("pose"))
+            let move = try Self.motionChange(input, in: part)
+            let value: Double = try input.required("target")
+            part = try await PartEvaluator(geometry: doc.geometry).positioning(move.configuration, in: part)
+            try source.validate()
+            guard part.rebuildIssues.isEmpty else { throw MCPFailure(part.rebuildIssues.joined(separator: " ")) }
+            let position = move.unit == "mm" ? StudySheet.number(value) + " mm" : StudySheet.number(value * 180 / .pi) + "°"
+            positionLabel = "    /    " + position
+        }
         let ids: [CADID] = try args.required("bodyIDs")
         let report = try await ClearanceReport.check(ids, against: nil, minimum: minimum,
                                                       part: part, geometry: doc.geometry)
@@ -30,6 +44,7 @@ extension MacCadMCP {
         var result: Object = ["bodyIDs": ids.map(\.description),
                               "status": pair.status.rawValue, "distanceMM": reading.distance,
                               "minimumClearanceMM": report.minimum, "overlapMM3": reading.overlapVolume]
+        result["pose"] = args.values["pose"]
         result.merge(source.details) { _, value in value }
         if let maximum {
             result["maximumClearanceMM"] = maximum
@@ -70,7 +85,7 @@ extension MacCadMCP {
         }
         else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
         else { subject = "MACCAD" }
-        let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject)
+        let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel)
         try source.validate()
         result["sectionOriginMM"] = vector(section.center)
         result["sectionNormal"] = vector(section.normal)

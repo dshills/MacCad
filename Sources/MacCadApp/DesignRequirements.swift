@@ -10,7 +10,7 @@ import MacCadCore
     init(_ args: MacCadMCP.Arguments) throws {
         let entries = try args.array("requirements")
         guard (1...16).contains(entries.count) else { throw MCPFailure("Use 1–16 named requirements.") }
-        var names = Set<String>(), corners = 0
+        var names = Set<String>(), corners = 0, travels = 0
         groups = try entries.map { entry in
             guard let object = entry as? Object else { throw MCPFailure("Supply a named requirement.") }
             let item = MacCadMCP.Arguments(values: object)
@@ -18,6 +18,10 @@ import MacCadCore
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard (1...100).contains(name.count), names.insert(name.lowercased()).inserted else {
                 throw MCPFailure("Use distinct requirement names of 1–100 characters.")
+            }
+            if object["travel"] != nil {
+                travels += 1
+                guard travels <= 4 else { throw MCPFailure("Check up to four travel ranges in one request.") }
             }
             if object["deviations"] != nil {
                 let count = try item.array("deviations").count
@@ -37,10 +41,23 @@ import MacCadCore
             try source.validate()
             var row: Object
             do {
-                let checks = try DesignChecks(input, in: part)
-                let result = try await checks.assess(source, geometry: geometry, requirePass: requirePass)
-                row = result.object
-                if !result.passed { failed.append(name) }
+                if input.values["travel"] != nil {
+                    let args = MacCadMCP.Arguments(values: try input.object("travel"))
+                    let travel = try await MacCadMCP.travelReport(args, source: source, geometry: geometry)
+                    let status = travel["travelStatus"] as? String ?? "unresolved"
+                    let passed = status == "clear" && travel["samplesComplete"] as? Bool == true
+                    if requirePass && !passed {
+                        let at = (travel["firstSampledViolation"] as? Double).map { " at " + StudySheet.number($0) } ?? ""
+                        throw MCPFailure("Travel " + status + at + ". Inspect the path with check_travel.")
+                    }
+                    row = ["passed": passed, "travel": travel]
+                    if !passed { failed.append(name) }
+                } else {
+                    let checks = try DesignChecks(input, in: part)
+                    let result = try await checks.assess(source, geometry: geometry, requirePass: requirePass)
+                    row = result.object
+                    if !result.passed { failed.append(name) }
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -89,12 +106,16 @@ extension MacCadMCP {
     static var requirementList: Object {
         var properties = checkProperties
         properties["name"] = string
-        return ["type": "array", "items": modelingObject(properties, requiring: ["name", "constraints"]),
-                "minItems": 1, "maxItems": 16]
+        let travel = modelingObject(travelProperties, requiring: ["motionID", "start", "target", "unit"])
+        let item: Object = ["anyOf": [
+            modelingObject(properties, requiring: ["name", "constraints"]),
+            modelingObject(["name": string, "travel": travel], requiring: ["name", "travel"])
+        ]]
+        return ["type": "array", "items": item, "minItems": 1, "maxItems": 16]
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Each uses check_design limits, independent bodyIDs (default visible), clearancePair and optional deviations. Up to 32 tolerance corners total. Reports all failures. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, or travel with explicit start, target and unit. Only fully clear adaptive travel passes. Up to 32 tolerance corners and 4 travel ranges total. Reports all failures. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementList], requiring: ["revision", "requirements"], readOnly: true)
     }

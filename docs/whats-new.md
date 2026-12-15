@@ -20,6 +20,8 @@
 
 [Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance. [Size the tolerances in shop increments](mcp.md#size-the-tolerances) and compare the passing band with the next rejected size.
 
+[Check a full stroke against a proposed edit](mcp.md#require-a-clear-motion-path). On Sextans, find where the gap first falls short and inspect the smallest measured shortfall in a native section without moving the saved wheel.
+
 [Zoom in on a measured clearance](mcp.md#see-a-measured-gap-in-section). A native sheet places the assembly, the cut through both parts and an enlarged view of the gap together.
 
 [Inspect a study row or a pending plan](mcp.md#review-a-proposal-and-limit-its-scope) before editing. Compare changed bodies and limit an MCP apply to the intended parts.

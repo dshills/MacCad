@@ -417,9 +417,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Omit axis for primary travel or choose spin, v, pitch or roll in the units from list_motions. Other axes remain fixed. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
-             ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
-             requiring: ["motionID", "target", "revision"], readOnly: true),
+        checkTravelTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
               requiring: ["diameterMM", "pair"], readOnly: true),
@@ -850,7 +848,9 @@ struct MacCadMCP {
         case "maccad_list_joints": return jointList(in: doc.part)
         case "maccad_joint_playback": return try jointPlayback(args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
-        case "maccad_check_travel": return try await checkTravel(args, in: doc)
+        case "maccad_check_travel":
+            let source = try await inspectionSource(args, in: doc)
+            return try await Self.travelReport(args, source: source, geometry: doc.geometry)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
         default:
             // Commands without a direct editor always use the same validated,
@@ -1834,7 +1834,7 @@ struct MacCadMCP {
                     result = try await jointStep(step.command, args: args, history: history, geometry: geometry)
                 case .listMotions: result = motionList(in: part)
                 case .setMotion:
-                    let move = try motionChange(args, in: part)
+                    let move = try Self.motionChange(args, in: part)
                     if try args.optional("stopAtContact") == true {
                         let motion = try InteractiveMotion(id: move.id, in: part, coordinate: move.coordinate)
                         let target: Double = try args.required("target")
@@ -2919,55 +2919,6 @@ struct MacCadMCP {
         var result: Object = ["path": url.path, "subject": subjectName, "revision": revision]
         if let sourceID { result["sourceID"] = sourceID.description }
         return result
-    }
-
-    private func checkTravel(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        try requireRevision(args, in: doc)
-        let move = try motionChange(args, in: doc.part)
-        let adaptive = try args.optional("adaptive") ?? true
-        let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
-        let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
-        let clearanceBodyID: CADID? = try args.optional("clearanceBodyID")
-        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive, coordinate: move.coordinate,
-                                                          minimumClearance: minimum, clearanceBodyID: clearanceBodyID)
-        try Task.checkCancellation()
-        guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision else {
-            throw MCPFailure("The model changed. Check travel again.")
-        }
-        let helical = move.configuration.joints.first { $0.id == move.id && $0.kind == .helical }
-        let results: [Object] = samples.map { sample in
-            let overlaps: [Object] = sample.report.overlaps.map {
-                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "volumeMM3": $0.volume]
-            }
-            let issues: [Object] = sample.report.issues.map { issue in
-                switch issue {
-                case .unavailableBody(let id): ["kind": "unavailableBody", "body": id.description]
-                case .pairUnverified(let a, let b, let reason):
-                    ["kind": "pairUnverified", "firstBody": a.description, "secondBody": b.description, "reason": reason]
-                case .probeLimit: ["kind": "probeLimit"]
-                case .poseUnavailable(let reason): ["kind": "poseUnavailable", "reason": reason]
-                }
-            }
-            let shortfalls: [Object] = sample.report.shortfalls.map {
-                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "distanceMM": $0.distance]
-            }
-            var result: Object = ["position": sample.value, "overlaps": overlaps, "issues": issues, "shortfalls": shortfalls]
-            if let helical { result["axialOffsetMM"] = helical.axialOffset(at: sample.value) }
-            return result
-        }
-        let first = samples.first { !$0.report.overlaps.isEmpty }
-        let intervals: [Object] = zip(samples, samples.dropFirst()).compactMap { a, b in
-            guard let coverage = a.toNext else { return nil }
-            return ["from": a.value, "to": b.value, "status": coverage.rawValue]
-        }
-        let coverage = AssemblyInterference.travelCoverage(samples)
-        return ["motionID": move.id.description, "axis": move.coordinate?.rawValue ?? "primary", "revision": doc.part.package.manifest.revision, "unit": move.unit,
-                "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
-                "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
-                "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
-                "minimumClearanceMM": minimum, "clearanceBodyID": clearanceBodyID.map { $0.description as Any } ?? NSNull(),
-                "firstSampledViolation": samples.first(where: { $0.report.hasViolation }).map { $0.value as Any } ?? NSNull(),
-                "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
     }
 
     private func fitReport(_ fit: ShopShaftFit) -> Object {

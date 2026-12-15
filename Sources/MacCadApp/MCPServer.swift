@@ -46,6 +46,10 @@ final class MCPServer {
         }
 
         private static func matches(_ value: Any, schema: Object) -> Bool {
+            if let alternatives = schema["anyOf"] as? [Object] {
+                guard alternatives.contains(where: { matches(value, schema: $0) }) else { return false }
+                if schema.count == 1 { return true }
+            }
             if let cases = schema["enum"] as? [String] {
                 guard let string = value as? String else { return false }
                 return cases.contains(string)

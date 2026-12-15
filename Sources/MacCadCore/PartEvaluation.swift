@@ -1220,7 +1220,7 @@ public struct PartEvaluator: Sendable {
 
     /// A joint edit changes only the assembly overlay. Share the solved feature
     /// history, including component placement, but invalidate presentation caches.
-    func positioning(_ configuration: AssemblyConfiguration, in previous: PartEvaluation) async throws -> PartEvaluation {
+    public func positioning(_ configuration: AssemblyConfiguration, in previous: PartEvaluation) async throws -> PartEvaluation {
         try Task.checkCancellation()
         var result = previous
         try result.package.manifest.setAssemblyConfiguration(configuration)

@@ -135,7 +135,21 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 2. [Solve for 0.075 mm](#find-the-dimension-that-controls-a-gap). Repeat the verification with the winning `studyID` and `index`, then replace both fields with the ready `planId`. The roller now measures **0.071 and 0.079 mm** at the two specified limits. Both fall inside **0.070–0.080 mm**. The shaft fit stays unchanged.
 3. Send `document`, `planId` and the same `requirements` to `maccad_apply_plan`. MacCad reruns the checks against the preview. The first failure blocks application and identifies the requirement. The plan stays available for inspection. Save the successful edit, reopen the copy and run step 1 again with its new document handle and revision.
 
-Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Each of 1–16 uniquely named entries takes the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
+Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
+
+### Require a clear motion path
+
+> Keep the pin at least 0.120 mm from the ground stop over a full turn. Would it also clear 0.130 mm? Show me the closest measured gap without moving the wheel.
+
+Open a copy of [83 Sextans Limit Gauge](../Examples/README.md#83-sextans-limit-gauge). Send the [full-turn requirements](../Examples/requirements/83-sextans.json) to `maccad_verify_design` with the current document and revision. The first check should pass. In a second request, change `minimumClearanceMM` to **0.130**.
+
+1. Read `results[0].travel`. The first sampled shortfall is near **122.61°**. The smallest recorded gap below the requested limit is **0.125 mm** at **123.37°**. The first violation and the smallest measured gap can occur at different positions.
+2. Copy `smallestSampledShortfall.bodyIDs` and `smallestSampledShortfall.pose` into `maccad_inspect_clearance`. Include the document, revision and the same minimum. Keep any plan or study selection. MacCad solves that position privately and cuts a section through the closest points.
+3. Preview **Index wheel** at π radians with `maccad_set_motion`. Add the ready `planId` to your verification. Both checks give the same results because the specified path starts at zero. Use `requirements` on `maccad_apply_plan` to enforce the full path before applying.
+
+[![Sextans at the measured clearance shortfall](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png)
+
+A travel entry has its own name and a `travel` object. Set `motionID`, `start`, `target` and `unit` using [the motion’s coordinates](#check-assembly-travel). You can specify a secondary `axis`, minimum clearance and a body for that clearance. Use up to four ranges per request. Only a complete adaptive check with every interval clear passes. The smallest sampled shortfall excludes overlaps and can be absent. It is not a continuous minimum.
 
 ### Run saved checks from Terminal
 
@@ -3566,7 +3580,7 @@ Close the session before committing. Pass `stopAtContact: true` to `maccad_set_m
 
 Call `maccad_list_motions` with the document ID. Choose a saved moving joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
 
-Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary `unit` or the selected secondary axis’s `axisUnits` from `maccad_list_motions`). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position using the primary `unit` or the selected secondary axis’s `axisUnits` from `maccad_list_motions`). The check starts at the saved pose by default. Supply an absolute `start` to check a fixed range. Set `unit` to `mm` or `rad` to reject a mismatch. For a proposed design, add the ready `planId` or `studyID` and `index` with an optional `cornerIndex`. The check leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
 Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 

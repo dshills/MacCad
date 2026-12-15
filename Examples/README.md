@@ -1150,6 +1150,10 @@ Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → 
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Ground stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **123.37°** the pin clears the stop by **0.125 mm**.
 
+[Run the full-turn check](../docs/mcp.md#require-a-clear-motion-path) with [the saved requirements](requirements/83-sextans.json). Ask for **0.13 mm** and send the tightest reported pose to clearance inspection. The sheet should show **0.125 mm** at **123.37°** without moving the saved wheel.
+
+[![Sextans inspection at 123.37 degrees with a magnified pin and stop section](screenshots/83-sextans-clearance.png)](screenshots/83-sextans-clearance.png)
+
 ### 84 Sextans Drilled Bezel
 
 [Editable assembly](84%20Sextans%20Drilled%20Bezel.maccad) · [Radial clearance](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)

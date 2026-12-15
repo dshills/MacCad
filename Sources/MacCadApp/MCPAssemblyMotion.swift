@@ -115,7 +115,7 @@ extension MacCadMCP {
     }
 
     // Both travel checks and previews resolve the same absolute target against their own evaluation.
-    func motionChange(_ args: Arguments, in part: PartEvaluation) throws -> MotionChange {
+    static func motionChange(_ args: Arguments, in part: PartEvaluation) throws -> MotionChange {
         let id: CADID = try args.required("motionID")
         let target: Double = try args.required("target")
         let manifest = part.package.manifest
@@ -144,6 +144,9 @@ extension MacCadMCP {
             unit = (coordinate?.isAngular ?? joint.kind.isAngular) ? "rad" : "mm"
         } else {
             throw MCPFailure("Choose the ID of a saved moving joint or screw drive from maccad_list_motions.")
+        }
+        if let requested: String = try args.optional("unit"), requested != unit {
+            throw MCPFailure("This axis uses \(unit). Check list_motions before testing travel.")
         }
         receipt["unit"] = unit
         return MotionChange(id: id, unit: unit, coordinate: coordinate, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
@@ -359,5 +362,94 @@ extension MacCadMCP {
         try history.acceptModelingPlanStep(candidate)
         result["bodies"] = history.current.assembledBodies.filter { affected.contains($0.id) }.map(Self.bodySummary)
         return result
+    }
+}
+
+extension MacCadMCP {
+    static var travelProperties: Object {
+        ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
+         "start": number, "target": number, "unit": choice(["mm", "rad"]),
+         "minimumClearanceMM": number, "clearanceBodyID": string]
+    }
+
+    static var checkTravelTool: Tool {
+        let extra: Object = ["adaptive": boolean, "revision": integer, "planId": string, "studyID": string,
+                             "index": integer, "cornerIndex": integer]
+        return tool("check_travel", "Check a saved motion from start (default saved pose) to absolute target on the current model, a ready planId or a studyID with index and optional cornerIndex. Optional unit guards against changes to the axis units. Other axes stay fixed. minimumClearanceMM defaults to zero for overlap only. clearanceBodyID restricts positive gap checks to pairs involving that body. All moving pairs still check overlap. smallestSampledShortfall supplies bodyIDs and pose for inspect_clearance. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+                    travelProperties.merging(extra) { _, value in value }, requiring: ["motionID", "target", "revision"], readOnly: true)
+    }
+
+    static func travelReport(_ args: Arguments, source: InspectionSource, geometry: GeometryService) async throws -> Object {
+        let part = source.part
+        let move = try motionChange(args, in: part)
+        let baseline: AssemblyConfiguration
+        if let start: Double = try args.optional("start") {
+            var first = args.values
+            first["target"] = start
+            baseline = try motionChange(.init(values: first), in: part).configuration
+        } else {
+            let manifest = part.package.manifest
+            baseline = AssemblyConfiguration(joints: manifest.assemblyJoints, drives: manifest.screwDrives)
+        }
+        let adaptive = try args.optional("adaptive") ?? true
+        let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
+        let clearanceBodyID: CADID? = try args.optional("clearanceBodyID")
+        let samples = try await AssemblyInterference.checkTravel(move.id, in: part, baseline: baseline,
+            configuration: move.configuration, adaptive: adaptive, minimumClearance: minimum, clearanceBodyID: clearanceBodyID,
+            coordinate: move.coordinate, using: geometry)
+        try source.validate()
+        let helical = move.configuration.joints.first { $0.id == move.id && $0.kind == .helical }
+        let results: [Object] = samples.map { sample in
+            let overlaps: [Object] = sample.report.overlaps.map {
+                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "volumeMM3": $0.volume]
+            }
+            let issues: [Object] = sample.report.issues.map { issue in
+                switch issue {
+                case .unavailableBody(let id): ["kind": "unavailableBody", "body": id.description]
+                case .pairUnverified(let a, let b, let reason):
+                    ["kind": "pairUnverified", "firstBody": a.description, "secondBody": b.description, "reason": reason]
+                case .probeLimit: ["kind": "probeLimit"]
+                case .poseUnavailable(let reason): ["kind": "poseUnavailable", "reason": reason]
+                }
+            }
+            let shortfalls: [Object] = sample.report.shortfalls.map {
+                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "distanceMM": $0.distance]
+            }
+            var result: Object = ["position": sample.value, "overlaps": overlaps, "issues": issues, "shortfalls": shortfalls]
+            if let helical { result["axialOffsetMM"] = helical.axialOffset(at: sample.value) }
+            return result
+        }
+        let first = samples.first { !$0.report.overlaps.isEmpty }
+        let intervals: [Object] = zip(samples, samples.dropFirst()).compactMap { a, b in
+            guard let coverage = a.toNext else { return nil }
+            return ["from": a.value, "to": b.value, "status": coverage.rawValue]
+        }
+        let coverage = AssemblyInterference.travelCoverage(samples)
+        var report = source.details
+        let summary: Object = ["motionID": move.id.description, "axis": move.coordinate?.rawValue ?? "primary", "unit": move.unit,
+                "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
+                "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
+                "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
+                "minimumClearanceMM": minimum, "clearanceBodyID": clearanceBodyID.map { $0.description as Any } ?? NSNull(),
+                "firstSampledViolation": samples.first(where: { $0.report.hasViolation }).map { $0.value as Any } ?? NSNull(),
+                "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
+        report.merge(summary) { _, value in value }
+        report["start"] = samples.first?.value
+        report["target"] = samples.last?.value
+        // Keep the first observed violation separate from the tightest
+        // measured shortfall. A near miss can span many adaptive samples.
+        var smallest = Double.infinity
+        for sample in samples {
+            for gap in sample.report.shortfalls where gap.distance < smallest {
+                smallest = gap.distance
+                var pose: Object = ["motionID": move.id.description, "target": sample.value, "unit": move.unit]
+                pose["axis"] = move.coordinate?.rawValue
+                report["smallestSampledShortfall"] = [
+                    "position": sample.value, "distanceMM": gap.distance, "pose": pose,
+                    "bodyIDs": [gap.firstBodyID.description, gap.secondBodyID.description]
+                ] as Object
+            }
+        }
+        return report
     }
 }

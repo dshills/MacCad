@@ -58,6 +58,15 @@ final class DesignStudyTests: XCTestCase {
         second["name"] = " envelope "
         XCTAssertThrowsError(try parse())
         let apply = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_apply_plan" })
+        let path: Object = ["motionID": "motion", "start": 3, "target": 12, "unit": "mm"]
+        let motion: Object = ["name": "Feed", "travel": path]
+        func accepts(_ row: Object) -> Bool {
+            apply.accepts(["document": "doc", "planId": "id", "requirements": [first, row]])
+        }
+        XCTAssertTrue(accepts(motion))
+        XCTAssertFalse(accepts(["name": "Quick", "travel": path.merging(["adaptive": false]) { _, value in value }]))
+        XCTAssertFalse(accepts(["name": "Mixed", "travel": path, "constraints": [limit]]))
+        XCTAssertFalse(accepts(["name": "No units", "travel": path.filter { $0.key != "unit" }]))
         for bad in [[], [["name": "Empty"]], [first.merging(["requirePass": false]) { _, v in v }]] as [[Object]] {
             XCTAssertFalse(apply.accepts(["document": "doc", "planId": "id", "requirements": bad]))
         }

@@ -328,6 +328,7 @@ def check(client, scratch):
     check_component_placement(client, scratch)
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
+    check_motion_requirements(client, scratch)
     check_independent_motion(client, scratch)
     check_tolerance_study(client, scratch)
     check_design_history(client, scratch)
@@ -11195,6 +11196,41 @@ def check_motor(client, scratch):
     motor("close")
     client.call("save_document", document=doc)
     client.call("close_document", document=doc)
+
+
+def check_motion_requirements(client, scratch):
+    examples = Path(__file__).resolve().parents[2] / "Examples"
+    path = shutil.copytree(examples / "83 Sextans Limit Gauge.maccad", scratch / "Sextans checks.maccad")
+    opened = client.call("open_document", path=str(path), compact=True)
+    requirement, = json.loads((examples / "requirements/83-sextans.json").read_text())["requirements"]
+    sweep = requirement["travel"]
+    tight = dict(name="Tighter clearance", travel=dict(sweep, minimumClearanceMM=.13))
+    model = dict(document=opened["id"], revision=opened["revision"])
+    client.call("check_travel", **model, **dict(sweep, unit="mm"), error=True)
+    reverse = client.call("check_travel", **model, **dict(sweep, start=math.tau, target=0))
+    assert reverse["travelStatus"] == "clear" and reverse["start"] == math.tau and reverse["target"] == 0
+    # The proposed pose is past the critical angle. A check starting at
+    # that pose would miss the violation earlier in the specified stroke.
+    proposal = client.call("set_motion", **model, motionID=sweep["motionID"], target=math.pi)
+    plan = wait_for_plan(client, opened["id"], proposal, "ready")["planId"]
+    report = client.call("verify_design", **model, planId=plan, requirements=[requirement, tight])
+    assert report["failed"] == [tight["name"]]
+    trace = report["results"][1]["travel"]
+    assert trace["travelStatus"] == "belowMinimum"
+    detail = trace["smallestSampledShortfall"]
+    assert trace["firstSampledViolation"] < detail["position"]
+    assert math.isclose(math.degrees(detail["position"]), 123.37, abs_tol=.001)
+    assert math.isclose(detail["distanceMM"], .125)
+    sheet = client.call("inspect_clearance", **model, planId=plan, pose=detail["pose"], bodyIDs=detail["bodyIDs"],
+                        minimumClearanceMM=.13)
+    assert sheet["status"] == "belowMinimum" and math.isclose(sheet["distanceMM"], .125)
+    assert sheet["pose"] == detail["pose"] and "imageUnavailable" not in sheet
+    failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[tight], error=True)
+    assert tight["name"] in failure and "belowMinimum" in failure
+    result = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[requirement])
+    client.call("history", document=opened["id"], action="undo", revision=result["revision"])
+    client.call("save_document", document=opened["id"])
+    client.call("close_document", document=opened["id"])
 
 
 def check_assembly_travel(client, scratch):
