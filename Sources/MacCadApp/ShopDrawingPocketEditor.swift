@@ -158,7 +158,7 @@ private struct PocketDimensionForm: View {
                         }.fixedSize()
                     }
                     preview(candidates, selected: selected?.id)
-                    let selection = Binding(get: { selected?.id }, set: select)
+                    let selection = Binding(get: { selected?.id }, set: { @MainActor in select($0) })
                     Picker("Pocket target", selection: selection) {
                         Text("Choose a target").tag(nil as ShopDrawingPocketCandidate.ID?)
                         ForEach(candidates) { candidate in Text(candidate.title).tag(Optional(candidate.id)) }

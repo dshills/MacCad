@@ -619,9 +619,10 @@ final class ViewportRenderer {
         try Task.checkCancellation()
         guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
         if color.buffer != nil { return try Self.rasterImage(from: color, failure: .viewportImage) }
+        let capture = CompletedCapture(color)
         let readback = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            return try Self.rasterImage(from: color, failure: .viewportImage)
+            return try capture.image()
         }
         return try await withTaskCancellationHandler { try await readback.value } onCancel: { readback.cancel() }
     }
@@ -696,6 +697,19 @@ final class ViewportRenderer {
             return target
         }
         return device.makeTexture(descriptor: descriptor)
+    }
+
+    // Each offscreen capture owns a fresh target. Only hand it to the
+    // copy worker after Metal completes. No renderer reuses or writes this
+    // texture and the worker can only request an immutable image.
+    private struct CompletedCapture: @unchecked Sendable {
+        private let texture: MTLTexture
+
+        init(_ texture: MTLTexture) { self.texture = texture }
+
+        nonisolated func image() throws -> CGImage {
+            try ViewportRenderer.rasterImage(from: texture, failure: .viewportImage)
+        }
     }
 
     private nonisolated static func imageProvider(_ texture: MTLTexture) -> CGDataProvider? {

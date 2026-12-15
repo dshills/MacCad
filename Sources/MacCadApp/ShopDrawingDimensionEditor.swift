@@ -244,7 +244,7 @@ private struct ShopDrawingDimensionForm: View {
         }
         VStack(alignment: .leading, spacing: 16) {
             Form {
-                Picker("View", selection: Binding(get: { draft.view }, set: chooseView)) {
+                Picker("View", selection: Binding(get: { draft.view }, set: { @MainActor in chooseView($0) })) {
                     ForEach(ShopDrawingDimension.View.allCases, id: \.self) { view in
                         Text(view.editorTitle).tag(view)
                     }
@@ -438,10 +438,10 @@ private struct ShopDrawingDimensionForm: View {
 
     private func centerPicker(_ label: String, selection: Binding<ShopDrawingHoleCenter?>,
                               options: [ShopDrawingCenter], labels: [ShopDrawingHoleCenter: String]) -> some View {
-        func displayedID() -> ShopDrawingHoleCenter? {
+        let displayedID: @MainActor @Sendable () -> ShopDrawingHoleCenter? = {
             options.center(representing: selection.wrappedValue)?.id ?? selection.wrappedValue
         }
-        let displayedSelection = Binding(get: displayedID, set: { newValue in
+        let displayedSelection = Binding(get: displayedID, set: { @MainActor newValue in
             if newValue != displayedID() { selection.wrappedValue = newValue }
         })
         let selectedCenter = sheet.holes.lazy.flatMap(\.centers).center(representing: selection.wrappedValue)
