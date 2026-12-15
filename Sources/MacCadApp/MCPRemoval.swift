@@ -96,7 +96,7 @@ extension MacCadMCP {
         }
     }
 
-    private static func removalSheet(_ plan: RemovalPlanner.Plan, in part: PartEvaluation,
+    static func removalSheet(_ plan: RemovalPlanner.Plan, in part: PartEvaluation,
                                      page: Int, camera: Camera) async throws -> Data {
         let start = (page - 1) * 3
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })

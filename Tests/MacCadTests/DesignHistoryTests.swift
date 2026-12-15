@@ -125,4 +125,44 @@ final class DesignHistoryTests: XCTestCase {
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: shot))
         }
     }
+
+    @MainActor func testJanusReviewDistinguishesNominalFromToleranceLimitWithoutEditing() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "230 Janus Captive Slide.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let tools = MacCadMCP(application: Application())
+        XCTAssertTrue(doc.canReviewChecks)
+        let manifest = doc.part.package.manifest
+        let source = try await tools.variedInspection(.init(values: [
+            "revision": manifest.revision, "variation": [["name": "key_width", "value": 14.4] as MacCadMCP.Object]
+        ]), in: doc)
+        let checks = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: source.part.package.manifest)
+        let result = try await checks.evaluate(source, geometry: doc.geometry, requirePass: false, detail: .summary)
+        let row = try XCTUnwrap(result.rows.first)
+        XCTAssertEqual(result.failed, ["Withdraw slide"])
+        XCTAssertTrue(DesignChecksSheet.summary(row).contains("Keeper pin"))
+        let corners = try XCTUnwrap(row["corners"] as? [MacCadMCP.Object])
+        XCTAssertEqual(corners.map { $0["passed"] as? Bool }, [true, false])
+        XCTAssertTrue(DesignChecksSheet.summary(corners[1]).contains("No straight removal"))
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+        guard let shot = ProcessInfo.processInfo.environment["MACCAD_CHECKS_SHOT"] else { return }
+        let view = DesignChecksSheet(document: doc, client: tools) {}
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 750), styleMask: [.titled], backing: .buffered, defer: false)
+        panel.contentView = host
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0
+        panel.orderBack(nil)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .seconds(5))
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: shot))
+    }
 }

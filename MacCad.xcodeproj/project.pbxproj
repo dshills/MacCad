@@ -60,6 +60,7 @@
 		B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */; };
 		C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000005 /* ProductConfigurationsEditor.swift */; };
 		A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939607B607C842819DD886A4 /* DesignHistory.swift */; };
+		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */; };
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
@@ -441,6 +442,7 @@
 		B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionEditor.swift; sourceTree = "<group>"; };
 		C0F160010000000000000005 /* ProductConfigurationsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductConfigurationsEditor.swift; sourceTree = "<group>"; };
 		939607B607C842819DD886A4 /* DesignHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistory.swift; sourceTree = "<group>"; };
+		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksEditor.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
@@ -1002,6 +1004,7 @@
 				B47E677002ED48838DB20401 /* AssemblyMotionEditor.swift */,
 				C0F160010000000000000005 /* ProductConfigurationsEditor.swift */,
 				939607B607C842819DD886A4 /* DesignHistory.swift */,
+				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */,
 				3C45AB170000000000000021 /* PartLibraryThumbnail.swift */,
 				3C45AB170000000000000011 /* PartLibraryWindow.swift */,
@@ -1445,6 +1448,7 @@
 				B47E677002ED48838DB20402 /* AssemblyMotionEditor.swift in Sources */,
 				C0F160010000000000000006 /* ProductConfigurationsEditor.swift in Sources */,
 				A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */,
+				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */,
 				3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */,
 				3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */,

@@ -1,0 +1,348 @@
+import MacCadCore
+import SwiftUI
+
+/// A read-only run of the same checks used to admit a proposed MCP edit.
+/// Keep nominal results distinct from a failure at a tolerance corner.
+@MainActor
+struct DesignChecksSheet: View {
+    typealias Object = MacCadMCP.Object
+    @ObservedObject var document: SceneDocument
+    let client: MacCadMCP
+    let close: () -> Void
+
+    @State private var rows: [Object] = []
+    @State private var rules: [Object] = []
+    @State private var selected = 0
+    @State private var sample = 0
+    @State private var page = 1
+    @State private var refresh = 0
+    @State private var busy = true
+    @State private var error: String?
+    @State private var image: NSImage?
+    @State private var imageIssue: String?
+    @State private var evaluation: UUID?
+
+    private var saved: Bool { document.part.package.manifest.designRequirements != nil }
+    private var failed: Int { rows.filter { $0["passed"] as? Bool != true }.count }
+    private var current: Bool { evaluation == document.part.evaluationID }
+    private var selection: String { "\(evaluation?.uuidString ?? "")/\(selected)/\(sample)/\(page)" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "checklist").font(.title).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Design Checks").font(.title2.weight(.semibold))
+                    Text(document.url?.deletingPathExtension().lastPathComponent ?? "Untitled")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Button("Run Again", systemImage: "arrow.clockwise") { refresh += 1 }
+                    .disabled(busy).keyboardShortcut("r")
+                Button("Done", action: close).keyboardShortcut(.cancelAction)
+            }.padding(18)
+            Divider()
+            if busy {
+                ProgressView("Checking model…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error {
+                ContentUnavailableView("Checks unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text(error))
+            } else if !current {
+                ContentUnavailableView("Model changed", systemImage: "arrow.clockwise",
+                                       description: Text("Run the checks again for the current revision."))
+            } else if rows.indices.contains(selected) {
+                HStack(spacing: 0) {
+                    sidebar.frame(width: 235)
+                    Divider()
+                    detail(rows[selected]).id(selected).padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(minWidth: 760, minHeight: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: refresh) { await run() }
+        .task(id: selection) { await illustrate() }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(saved ? "SAVED CHECKS" : "QUICK CHECK").font(.caption.weight(.semibold))
+                .tracking(1).foregroundStyle(.secondary)
+            Text("\(rows.count - failed) of \(rows.count) passed").font(.headline).monospacedDigit()
+            ScrollView {
+                VStack(spacing: 5) {
+                    ForEach(rows.indices, id: \.self) { i in
+                        let row = rows[i]
+                        Button {
+                            page = 1
+                            selected = i
+                            sample = Self.initialSample(row)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                mark(row["passed"] as? Bool == true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row["name"] as? String ?? "Check").fontWeight(.medium)
+                                        .lineLimit(3).multilineTextAlignment(.leading)
+                                    Text(Self.kind(rules[i])).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }.padding(10).contentShape(Rectangle())
+                                .background(Color.accentColor.opacity(selected == i ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain).accessibilityAddTraits(selected == i ? .isSelected : [])
+                    }
+                }
+            }
+            if !saved {
+                Text("Test every active body for interference, including hidden parts. Touching is allowed.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Keep Check in Model") { keepCheck() }.disabled(!document.canStartFeature)
+            }
+            Divider()
+            Text("Revision \(document.part.package.manifest.revision) · \(document.part.active.count) bodies")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(15).background(.quaternary.opacity(0.4))
+    }
+
+    private func mark(_ pass: Bool) -> some View {
+        Image(systemName: pass ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .foregroundStyle(pass ? Color.green : .orange)
+            .accessibilityLabel(pass ? "Passed" : "Failed")
+    }
+
+    @ViewBuilder private func detail(_ row: Object) -> some View {
+        let samples = Self.samples(row)
+        if samples.indices.contains(sample) {
+            let reading = samples[sample]
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(row["name"] as? String ?? "Check").font(.title2.weight(.semibold)).lineLimit(1)
+                    Spacer()
+                    if let route = reading["removal"] as? Object, let steps = route["steps"] as? [Object], steps.count > 3 {
+                        let pages = (steps.count + 2) / 3
+                        Stepper("Page \(page) of \(pages)", value: $page, in: 1...pages).fixedSize()
+                    }
+                    let ok = Self.passed(reading)
+                    mark(ok)
+                    Text(ok ? "Pass" : "Fail").font(.headline)
+                }
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.12))
+                    if let image {
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                            .accessibilityLabel("Model at the selected check")
+                    } else if let imageIssue {
+                        Text(imageIssue).font(.callout).foregroundStyle(.secondary).padding()
+                    } else { ProgressView().controlSize(.small) }
+                }.clipShape(RoundedRectangle(cornerRadius: 12)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                if samples.count > 1 {
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(samples.indices, id: \.self) { i in
+                                    Button {
+                                        page = 1
+                                        sample = i
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            mark(Self.passed(samples[i]))
+                                            Text(sampleTitle(i, in: row, reading: samples[i])).font(.callout.weight(.medium))
+                                        }.padding(.vertical, 7).padding(.horizontal, 10)
+                                            .background(sample == i ? Color.accentColor.opacity(0.17) : .clear,
+                                                        in: RoundedRectangle(cornerRadius: 7))
+                                            .overlay(RoundedRectangle(cornerRadius: 7)
+                                                .strokeBorder(sample == i ? Color.accentColor : Color.secondary.opacity(0.28)))
+                                    }.buttonStyle(.plain).id(i).accessibilityAddTraits(sample == i ? .isSelected : [])
+                                }
+                            }
+                        }.fixedSize(horizontal: false, vertical: true)
+                            .onAppear { proxy.scrollTo(sample) }
+                            .onChange(of: sample) { _, index in proxy.scrollTo(index) }
+                    }
+                    Text(inputs(row, reading)).font(.callout.weight(.medium)).monospacedDigit()
+                        .lineLimit(2).textSelection(.enabled)
+                }
+                let text = Self.summary(reading, rule: rules[selected])
+                ScrollView {
+                    Text(text).font(.body).monospacedDigit().textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 49)
+            }
+        }
+    }
+
+    private static func samples(_ row: Object) -> [Object] { [row] + (row["corners"] as? [Object] ?? []) }
+    static func passed(_ row: Object) -> Bool {
+        if let metrics = row["metrics"] as? Object, let problems = metrics["problems"] as? [String] {
+            return problems.isEmpty
+        }
+        return (row["nominalPassed"] ?? row["passed"]) as? Bool == true
+    }
+    private static func initialSample(_ row: Object) -> Int { samples(row).firstIndex { !passed($0) } ?? 0 }
+    private static func kind(_ input: Object) -> String {
+        for (key, label) in [("assembly", "Assembly interference"), ("removal", "Removal sequence"),
+                             ("drive", "Motor samples"), ("travel", "Travel"), ("envelope", "Motion envelope"),
+                             ("stack", "Material stack"), ("clearancePair", "Clearance")] where input[key] != nil { return label }
+        return "Design limits"
+    }
+
+    private func sampleTitle(_ index: Int, in row: Object, reading: Object) -> String {
+        guard index > 0 else { return "Nominal" }
+        if let axes = row["axes"] as? [String], axes.count == 1,
+           let value = (reading["values"] as? [Double])?.first,
+           let parameter = try? document.part.package.manifest.parameterValues()[axes[0]] {
+            let unit = parameter.kind == .length ? " mm" : parameter.kind == .angle ? "°" : ""
+            return StudySheet.number(value) + unit
+        }
+        return "Limit \(index)"
+    }
+
+    private func inputs(_ row: Object, _ reading: Object) -> String {
+        let axes = row["axes"] as? [String] ?? []
+        let values = reading["values"] as? [Double]
+        let parameters = try? document.part.package.manifest.parameterValues()
+        return axes.enumerated().map { index, name in
+            let nominal = parameters?[name]
+            let value = values?[index] ?? nominal?.studyValue
+            let unit = nominal?.kind == .length ? " mm" : nominal?.kind == .angle ? "°" : ""
+            return name + "   " + (value.map(StudySheet.number) ?? "—") + unit
+        }.joined(separator: "    ·    ")
+    }
+
+    static func summary(_ reading: Object, rule: Object = [:]) -> String {
+        if let error = reading["error"] as? String { return error }
+        if let problems = reading["problems"] as? [String], !problems.isEmpty { return problems.joined(separator: " ") }
+        if let removal = reading["removal"] as? Object, let pulls = removal["steps"] as? [Object] {
+            return pulls.compactMap { step -> String? in
+                guard let names = step["names"] as? [String], let mm = step["distanceMM"] as? Double,
+                      let direction = step["direction"] as? String else { return nil }
+                return "\(names.joined(separator: " + "))  \(direction.uppercased())  \(StudySheet.number(mm)) mm"
+            }.joined(separator: "    →    ")
+        }
+        if let scan = reading["assembly"] as? Object, let count = scan["scopePairCount"] as? Int {
+            return "\(count.formatted()) pairs checked. No overlapping material."
+        }
+        if let scan = reading["drive"] as? Object {
+            if let issue = scan["problem"] as? String { return issue }
+            if let pair = scan["tightest"] as? Object, let mm = pair["distanceMM"] as? Double {
+                return "Smallest sampled gap   \(StudySheet.number(mm)) mm"
+            }
+        }
+        if let scan = reading["travel"] as? Object, let status = scan["travelStatus"] as? String {
+            if let hit = scan["smallestSampledShortfall"] as? Object, let gap = hit["distanceMM"] as? Double {
+                return "Clearance below minimum. Sampled gap   \(StudySheet.number(gap)) mm"
+            }
+            return "Travel   \(status)"
+        }
+        if let fit = reading["fit"] as? Object, let slack = fit["slackMM"] as? Double {
+            return "Space remaining   \(StudySheet.number(slack)) mm"
+        }
+        if let stack = reading["stack"] as? Object {
+            if let gauge = stack["passage"] as? Object, let margin = gauge["radialMarginMM"] as? Double {
+                return "Radial margin   \(StudySheet.number(margin)) mm"
+            }
+            if let count = stack["layerCount"] as? Int { return "\(count) material spans" }
+        }
+        if let metrics = reading["metrics"] as? Object {
+            if let status = metrics["clearance"] as? String, ["overlap", "contact"].contains(status) { return "Clearance pair in " + status + "." }
+            let limits = rule["constraints"] as? [Object] ?? []
+            let values = limits.compactMap { limit -> String? in
+                guard let key = limit["metric"] as? String, let value = metrics[key] as? Double,
+                      let metric = DesignChecks.Metric(rawValue: key) else { return nil }
+                let low = (limit["minimum"] as? Double).map { "min " + StudySheet.number($0) } ?? ""
+                let high = (limit["maximum"] as? Double).map { "max " + StudySheet.number($0) } ?? ""
+                return "\(metric.label.name)   \(StudySheet.number(value)) \(metric.label.unit)   \(low) \(high)"
+            }
+            if !values.isEmpty { return values.joined(separator: "   ·   ") }
+            if let issues = metrics["problems"] as? [String], !issues.isEmpty { return issues.joined(separator: " ") }
+        }
+        return passed(reading) ? "The selected check passed." : "The selected check failed."
+    }
+
+    private func run() async {
+        busy = true
+        error = nil
+        evaluation = nil
+        do {
+            let source = try await client.inspectionSource(.init(values: ["revision": document.part.package.manifest.revision]), in: document)
+            let inputs: [Object] = saved ? try MacCadMCP.storedChecks(source.part.package.manifest)
+                : [["name": "No interference", "assembly": Object()]]
+            let checks = try DesignRequirements(.init(values: ["requirements": inputs]))
+            let results = try await checks.evaluate(source, geometry: document.geometry, requirePass: false, detail: .summary)
+            try source.validate()
+            rules = inputs
+            rows = results.rows
+            page = 1
+            selected = rows.firstIndex { $0["passed"] as? Bool != true } ?? 0
+            sample = Self.initialSample(rows[selected])
+            evaluation = source.part.evaluationID
+        } catch is CancellationError { return }
+        catch { self.error = error.localizedDescription }
+        busy = false
+    }
+
+    private func keepCheck() {
+        do {
+            guard !saved, current else { return }
+            let json = try JSONSerialization.data(withJSONObject: rules)
+            try document.saveDesignChecks(SavedDesignChecks(json: json, in: document.part.package.manifest))
+            refresh += 1
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func illustrate() async {
+        image = nil
+        imageIssue = nil
+        guard current, rows.indices.contains(selected) else { return }
+        let row = rows[selected]
+        let samples = Self.samples(row)
+        guard samples.indices.contains(sample) else { return }
+        let reading = samples[sample]
+        guard reading["error"] == nil else { imageIssue = "This configuration could not be evaluated."; return }
+        do {
+            var request: Object = ["revision": document.part.package.manifest.revision]
+            if let names = row["axes"] as? [String], let values = reading["values"] as? [Double] {
+                request["variation"] = zip(names, values).map { ["name": $0, "value": $1] as Object }
+            }
+            let source = try await client.variedInspection(.init(values: request), in: document)
+            let result = try await illustration(reading, request: request, source: source)
+            try source.validate()
+            try Task.checkCancellation()
+            image = result
+        } catch is CancellationError { return }
+        catch { if !Task.isCancelled { imageIssue = error.localizedDescription } }
+    }
+
+    private func illustration(_ reading: Object, request: Object, source: MacCadMCP.InspectionSource) async throws -> NSImage {
+        if let key = ["inspection", "stackInspection", "envelopeInspection"].first(where: { reading[$0] != nil }),
+           let fields = reading[key] as? Object {
+            let args = MacCadMCP.Arguments(values: request.merging(fields) { a, _ in a })
+            let (_, images) = switch key {
+            case "inspection": try await client.inspectClearance(args, in: document)
+            case "stackInspection": try await client.probeStack(args, in: document)
+            default: try await client.motionEnvelope(args, in: document)
+            }
+            if let png = images.first, let result = NSImage(data: png) { return result }
+        }
+        if let input = rules[selected]["removal"] as? Object, Self.passed(reading) {
+            let plan = try await MacCadMCP.removalPlan(.init(values: input), source: source, geometry: document.geometry)
+            if plan.status == .clear {
+                let png = try await MacCadMCP.removalSheet(plan, in: source.part, page: page, camera: document.camera)
+                if let result = NSImage(data: png) { return result }
+            }
+        }
+        let bodies = source.part.assembledBodies
+        let records = Dictionary(uniqueKeysWithValues: source.part.package.manifest.bodies.map { ($0.id, $0) })
+        guard let camera = document.camera.framedForHD(bodies, offsets: [:], section: nil, fill: 0.86) else {
+            throw ViewportPNG.Failure.invalidScene
+        }
+        let frame = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: camera)
+        let cg = try await ViewportPNG.image(frame, resolution: .viewport)
+        return NSImage(cgImage: cg, size: .zero)
+    }
+}
+
+extension SceneDocument {
+    var canReviewChecks: Bool {
+        canReviewDesign && (part.package.manifest.designRequirements != nil || part.active.count >= 2)
+    }
+}

@@ -18,6 +18,18 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Review design checks
+
+Before changing a part, see which fits and motions the model needs to preserve. In the development build, open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.
+
+[![Janus removal steps and selectable key widths in Design Checks](screenshots/janus-design-checks.png)](screenshots/janus-design-checks.png)
+
+1. Select **Withdraw slide**. The red key leaves first. Then the pin lifts and the slide moves right. Click **13.85 mm** or **14.15 mm** to review either limit. These previews leave the saved dimensions alone.
+2. Click **Done**. In **Model → Parameters…**, set **key_width** to **14.4 mm** and apply the change.
+3. Open **Design Checks** again. The first failing limit is **14.55 mm**. Click **Nominal** to confirm that the 14.4 mm key itself can still slide free. Use **Undo** after closing the panel to restore the example.
+
+For an assembly without saved checks, the same command checks all active bodies for overlap, even hidden parts. Touching is allowed. Choose **Keep Check in Model** to add the check to the undo history, then save the document. [Use MCP to define other checks or change the set](mcp.md#carry-design-checks-with-the-model). The checks run when requested. They do not restrict manual editing.
+
 ## Move independent axes
 
 Open [Lacerta Optical Stage](../Examples/README.md#219-lacerta-optical-stage) and choose **Model → Assembly Motion…**. Select **Traverse slot**, change **U travel** from **13 mm** to **−13 mm** and choose **Preview**. The brass saddle and lens move 26 mm along the blue guide. Change **Spin** to **0°** to square the saddle without affecting its location. Choose **Apply** to save both changes as one edit.

@@ -811,6 +811,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
     }
+    @objc private func showDesignChecks() {
+        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
+              owner.sceneDocument.canReviewChecks else { return }
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        sheet.title = "Design Checks"
+        let review = DesignChecksSheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
+            if let parent, let sheet { parent.endSheet(sheet) }
+        }
+        sheet.contentView = NSHostingView(rootView: review)
+        sheet.contentMinSize = NSSize(width: 760, height: 520)
+        sheet.setContentSize(NSSize(width: min(1050, max(760, parent.frame.width - 40)),
+                                    height: min(750, max(520, parent.frame.height - 90))))
+        parent.beginSheet(sheet)
+    }
+
     @objc private func showDesignHistory() {
         guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
               owner.sceneDocument.canReviewDesign else { return }
@@ -1394,6 +1409,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
+        case #selector(showDesignChecks): return doc?.canReviewChecks == true && current?.window?.attachedSheet == nil
         case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
             let edit = doc?.localFaceSelection
@@ -1596,6 +1612,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Move Joint", #selector(moveJoint), to: modeling)
+        add("Design Checks…", #selector(showDesignChecks), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
         add("Measure", #selector(measure), to: modeling)
 

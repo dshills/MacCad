@@ -3,7 +3,7 @@ import MacCadCore
 import MacCadSketch
 import simd
 
-private extension ParameterValue {
+extension ParameterValue {
     var studyValue: Double { kind == .angle ? value * 180 / .pi : value }
     var studyLabel: String {
         let unit = kind == .angle ? "°" : kind == .length ? " mm" : ""

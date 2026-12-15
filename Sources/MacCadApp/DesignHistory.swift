@@ -97,6 +97,7 @@ struct DesignComparison: Sendable {
             a.parameterIDsByName.keys.contains(where: { a.isParameterLocked($0) != b.isParameterLocked($0) }) { sections.append("Parameters") }
         if a.assemblyJoints != b.assemblyJoints || a.screwDrives != b.screwDrives || a.components != b.components ||
             a.motorDrive != b.motorDrive { sections.append("Assembly") }
+        if a.designRequirements != b.designRequirements { sections.append("Design checks") }
         if a.shopDrawings != b.shopDrawings || a.assemblyDrawing != b.assemblyDrawing { sections.append("Drawings") }
         if a.savedCameraViews != b.savedCameraViews || a.explodedView != b.explodedView { sections.append("Views") }
         if a.configurations != b.configurations || a.configurationRules != b.configurationRules { sections.append("Configurations") }

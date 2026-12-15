@@ -95,6 +95,11 @@ final class DesignStudyTests: XCTestCase {
         second["deviations"] = nil
         second["name"] = " envelope "
         XCTAssertThrowsError(try parse())
+        let nominal: Object = ["passed": false, "metrics": ["problems": [String]()]]
+        XCTAssertTrue(DesignChecksSheet.passed(nominal))
+        let failed: Object = ["passed": false, "metrics": ["problems": ["Gap is too small."]]]
+        XCTAssertFalse(DesignChecksSheet.passed(failed))
+        XCTAssertEqual(DesignChecksSheet.summary(failed), "Gap is too small.")
         let apply = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_apply_plan" })
         let path: Object = ["motionID": "motion", "start": 3, "target": 12, "unit": "mm"]
         let motion: Object = ["name": "Feed", "travel": path]
