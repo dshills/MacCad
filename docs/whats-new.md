@@ -4,6 +4,8 @@
 
 ## MCP design studies · local preview
 
+[Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly.
+
 [Compare four Mirzam variants](mcp.md#run-a-design-study) in one request. Vary up to three named dimensions, check fit, rank the valid results and preview a candidate before applying it as a single undoable edit.
 
 [Compare Denebola’s wheels in Photo Studio](mcp.md#compare-designs-in-photo-studio). See up to four alternatives together at the same scale with their measured results in one PNG.

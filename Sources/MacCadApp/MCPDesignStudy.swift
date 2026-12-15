@@ -54,6 +54,7 @@ import simd
     private let tolerance: Double?
     private let trialLimit: Int
     private let isCornerStudy: Bool
+    private let probes: DesignProbes?
     private var termination: String?
     private let checks: DesignChecks
     private let objective: DesignChecks.Metric
@@ -66,13 +67,18 @@ import simd
     private let tradeoff: Tradeoff?
     private var ranking: [Score] = []
 
-    init(_ args: MacCadMCP.Arguments, part: PartEvaluation) throws {
+    init(_ args: MacCadMCP.Arguments, part: PartEvaluation, probing: Bool = false) throws {
         let m = part.package.manifest
         revision = m.revision
         evaluation = part.evaluationID
         let goal = args.values["parameter"] != nil
         isCornerStudy = args.values["deviations"] != nil && args.values["axes"] == nil
-        if goal {
+        probes = probing ? try DesignProbes(args, in: m) : nil
+        if let probes {
+            axes = probes.axes
+            trialLimit = 32
+            tolerance = nil
+        } else if goal {
             let low: Double = try args.required("lower")
             let high: Double = try args.required("upper")
             let accuracy: Double = try args.required("tolerance")
@@ -87,7 +93,7 @@ import simd
             tolerance = nil
             trialLimit = 32
         }
-        grid = try Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
+        grid = try probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
         objective = try args.required("objective")
         tradeoff = try args.optional("tradeoff")
         if let tradeoff {
@@ -187,7 +193,11 @@ import simd
     }
 
     private func parameters(_ base: PartManifest, at index: Int) throws -> PartManifest {
-        try Self.adjusted(base, axes: axes, values: grid[index])
+        if probes != nil {
+            let i = index / 2
+            return try Self.adjusted(base, axes: [axes[i]], values: [grid[index][i]])
+        }
+        return try Self.adjusted(base, axes: axes, values: grid[index])
     }
 
     fileprivate static func adjusted(_ base: PartManifest, axes: [Axis], values: [Double]) throws -> PartManifest {
@@ -305,7 +315,7 @@ import simd
             if !outcome.passed { row["status"] = "rejected" }
             else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
             else {
-                if !isCornerStudy { ranking.append(Score(index: index, score: score, secondary: second)) }
+                if !isCornerStudy, probes == nil { ranking.append(Score(index: index, score: score, secondary: second)) }
                 row["status"] = "feasible"
             }
             rows.append(row)
@@ -342,6 +352,10 @@ import simd
             result.removeValue(forKey: "direction")
             result["mode"] = "tolerance"
         }
+        if probes != nil {
+            result.removeValue(forKey: "direction")
+            result["mode"] = "drivers"
+        }
         result["error"] = failure
         result["target"] = target
         if let tradeoff {
@@ -362,7 +376,9 @@ import simd
         }
         if task == nil {
             result["rows"] = rows
-            if state == "completed", isCornerStudy {
+            if state == "completed", let probes {
+                result["effects"] = probes.effects(objective.rawValue, baseline: baseline, rows: rows)
+            } else if state == "completed", isCornerStudy {
                 result["corners"] = cornerReport()
             } else if state == "completed" {
                 result["rankedIndices"] = ranking.sorted(by: Score.ordered).map(\.index)
@@ -420,6 +436,7 @@ import simd
                 let unit = definition.kind == .angle ? "°" : definition.kind == .length ? " mm" : ""
                 return "\(axis.name)  \(StudySheet.number(display))\(unit)"
             }
+            if probes != nil { dimensions = [index.map { dimensions[$0 / 2] } ?? "Current dimensions"] }
             var label = "BASELINE"
             var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline",
                                 "inputs": dimensions.joined(separator: "  ·  ")]
@@ -495,6 +512,7 @@ import simd
             return "\(direction.rawValue.capitalized) \(label.name)."
         }
         var goals = [isCornerStudy ? "Measure \(objective.caption) at the input limits." : goal(objective, direction, target)]
+        if probes != nil { goals = ["Measure \(objective.caption) with one input changed at a time."] }
         if let other = tradeoff { goals.append(goal(other.metric, other.direction, other.target)) }
         if let tolerance { goals.append("Target tolerance ±\(StudySheet.number(tolerance)).") }
         goals += checks.limitLabels
@@ -534,6 +552,7 @@ import simd
     }
 
     func preview(_ index: Int, in doc: SceneDocument) throws {
+        guard probes == nil else { throw MCPFailure("Driver probes are diagnostic. Choose a driver for a design study or goal seek.") }
         guard !isCornerStudy else { throw MCPFailure("Tolerance cases are diagnostic. Use a design study to propose a nominal change.") }
         guard current(doc.part), state == "completed", ranking.contains(where: { $0.index == index }) else {
             throw MCPFailure("Choose a feasible index from a completed study of this revision.")
@@ -800,7 +819,13 @@ extension MacCadMCP {
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         let direction = choice(["minimize", "maximize", "target"])
         let tradeoff = modelingObject(["metric": metric, "direction": direction, "target": number], requiring: ["metric", "direction"])
+        let probe = modelingObject(["name": string, "step": number], requiring: ["name", "step"])
         return [
+            tool("probe_drivers", "Find which dimensions affect a measured objective. Rebuild both sides of each unlocked independent length separately, using stepMM (default 0.01). Or supply explicit probes with a positive step in mm, degrees or numbers. 1–16 drivers. Poll study_status for signed local effects and slopes. Diagnostic samples only.",
+                 ["revision": integer, "objective": metric, "bodyIDs": strings, "stepMM": number,
+                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
+                  "probes": ["type": "array", "items": probe, "minItems": 1, "maxItems": 16] as Object],
+                 requiring: ["revision", "objective"]),
             tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
                  ["revision": integer, "bodyIDs": strings, "requirePass": boolean,
                   "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
@@ -836,8 +861,8 @@ extension MacCadMCP {
                   "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                   "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 12] as Object],
                  requiring: ["revision", "studyID", "indices", "path"]),
-            tool("study_status", "Read progress and ranked feasible row indices for the latest design study. Values follow axis order. Check current before preview.",
-                 ["studyID": string], requiring: ["studyID"], readOnly: true),
+            tool("study_status", "Read progress, then rankings or diagnostic effects. Values follow axis order. Set includeRows false for just the summary. Check current before preview.",
+                 ["studyID": string, "includeRows": boolean], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),
             tool("preview_study", "Rebuild one feasible row by its zero-based index in a native plan preview. Inspect plan_status, then apply_plan or cancel_plan.",
                  ["revision": integer, "studyID": string, "index": integer], requiring: ["revision", "studyID", "index"])
@@ -845,10 +870,10 @@ extension MacCadMCP {
     }
 
     func studyCall(_ name: String, _ args: Arguments, in doc: SceneDocument) throws -> Object {
-        if ["maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study"].contains(name) {
+        if ["maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers"].contains(name) {
             try requireRevision(args, in: doc)
             guard doc.designStudy?.task == nil else { throw MCPFailure("Finish or cancel the running study first.") }
-            let study = try DesignStudy(args, part: doc.part)
+            let study = try DesignStudy(args, part: doc.part, probing: name == "maccad_probe_drivers")
             doc.designStudy = study
             study.start(in: doc)
             return study.receipt(in: doc.part)
@@ -861,6 +886,8 @@ extension MacCadMCP {
             return planStatus(in: doc)
         }
         if name == "maccad_cancel_study" { study.cancel() }
-        return study.receipt(in: doc.part)
+        var summary = study.receipt(in: doc.part)
+        if try args.optional("includeRows") == false { summary.removeValue(forKey: "rows") }
+        return summary
     }
 }

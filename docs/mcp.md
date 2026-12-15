@@ -23,6 +23,19 @@ Reconnect the client and ask it to list the open MacCad documents using `maccad_
 
 MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server runs locally and requires no port or account. Use a client you trust with your designs. It can read model data and request edits, saves and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
 
+## Design experiments in the development build
+
+Use a [local build](development.md#build-and-test) for the experiments below. MacCad 0.10.0 predates these tools. Start with a copy of the model and keep the original open separately if needed.
+
+| Ask your client to… | Try it on |
+| --- | --- |
+| [Find parts by name](#find-parts-in-a-large-assembly) or [pick from a picture](#pick-a-face-from-a-picture) | Monarch or Denebola |
+| [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) | Spica’s roller clearance |
+| [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
+| [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
+| [Choose a size that passes the tolerance checks](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
+| [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
+
 ## Find parts in a large assembly
 
 > Open Monarch. Find the three largest spindle-related parts by volume, show their component names and tell me which ones have an assigned density. Leave the lathe unchanged.
@@ -66,6 +79,30 @@ Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP c
 Send one to eight points. Faces are the default. Edges and vertices snap within eight pixels of the original image. A miss returns `hit: false`. A face without a reusable reference has a body ID and a reason, with no `selection`. When present, `meshPointMM` is an approximate point on the display mesh. Use the returned reference with the measurement tools for precise values.
 
 You can reuse the same frame after rotating the view. A new capture in that document replaces it. Capture again after an edit or reopen. Set `includeImage: false` with points for a data-only response.
+
+## Find the dimension that controls a gap
+
+> Find which dimension sets the first roller’s clearance on Spica. Bring the gap to 0.075 mm without changing the shaft fit. Show me both measurements and wait before applying.
+
+Open a copy of [210 Spica Bearing Showcase](../Examples/README.md#210-spica-bearing-showcase). Use `maccad_design_brief` to find **Roller**, **Inner race** and **Stepped shaft**. Match the exact roller name because the bearing contains several.
+
+1. Send these arguments to `maccad_probe_drivers`. Use the current revision and substitute the first two body IDs.
+
+```json
+{
+  "document": "<document>", "revision": 12, "objective": "gapMM",
+  "bodyIDs": ["<roller>", "<race>"], "clearancePair": ["<roller>", "<race>"],
+  "stepMM": 0.01
+}
+```
+
+2. Poll `maccad_study_status` with the document, returned `studyID` and `includeRows: false`. At completion, inspect `baseline` and `effects`. Spica has nine unlocked independent lengths. The 18 samples move each one down and up by 0.01 mm while keeping the other drivers fixed. **running_gap** takes the gap from **0.060 mm** to **0.050 and 0.070 mm**. Repeat with the shaft and inner race. **seat_clearance** controls their **0.040 mm** gap.
+3. Using the roller and race again, replace `stepMM` with `"parameter":"running_gap", "lower":0.05, "upper":0.1, "target":0.075, "tolerance":0.00001` and call `maccad_goal_seek`. Poll the new study and preview the first ranked row with `maccad_preview_study`.
+4. Wait for the plan to be ready, then use its `planId` with [clearance inspection](#see-a-measured-gap-in-section) on each pair. Expect **0.075 mm** on the roller and **0.040 mm** on the shaft. [Review the affected bodies](#review-a-proposal-and-limit-its-scope) before applying. One dimension changes many components. Cancel the plan to leave the example unchanged.
+
+For selected drivers, replace `stepMM` with `"probes":[{"name":"running_gap","step":0.01},{"name":"coverage","step":5}]`. Supply 1–16 distinct unlocked independent parameters with positive steps in mm, degrees or unitless numbers. Automatic probing skips non-length, locked and formula-linked inputs.
+
+Effects are sorted by the largest absolute measured change at the chosen steps. `slope` is the signed output difference divided by the input span. Read both changes because they can have the same sign. Incomplete pairs have no slope. Request status again with rows included to inspect the failed indices. Probe results describe a local sample. A tiny or zero change does not establish independence over a wider range. Only a subsequent design study or goal seek can propose an edit.
 
 ## Run a design study
 

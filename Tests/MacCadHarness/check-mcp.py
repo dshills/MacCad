@@ -6457,6 +6457,17 @@ def check_tolerance_study(client, scratch):
     assert struct.unpack(">II", base64.b64decode(image["data"])[16:24]) == (1680, 1100)
     assert call("studio", action="status") == studio
     call("inspect_clearance", revision=original["revision"] + 1, bodyIDs=ids, error=True)
+    probe = dict(revision=original["revision"], objective="gapMM", bodyIDs=ids, clearancePair=ids)
+    scan = call("probe_drivers", **probe)
+    readings = wait_for_study(call, scan)
+    compact = call("study_status", studyID=scan["studyID"], includeRows=False)
+    assert readings["mode"] == "drivers" and len(readings["rows"]) == 4 and "rankedIndices" not in readings
+    assert compact["effects"] == readings["effects"] and "rows" not in compact
+    slopes = {e["name"]: e["slope"] for e in compact["effects"]}
+    assert math.isclose(slopes["journal"], -.5) and math.isclose(slopes["bore"], .5)
+    call("preview_study", revision=original["revision"], studyID=scan["studyID"], index=0, error=True)
+    call("probe_drivers", **probe, stepMM=.01, probes=[dict(name="journal", step=.01)], error=True)
+    assert call("get_model")["manifest"] == manifest
     for shaft, bore, passes in [(.02, .02, False), (.01, .01, True)]:
         bands = [dict(name=name, lower=-v, upper=v) for name, v in zip(("journal", "bore"), (shaft, bore))]
         job = call("tolerance_study", revision=original["revision"], objective="gapMM", deviations=bands,

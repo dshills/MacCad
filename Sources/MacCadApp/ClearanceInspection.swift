@@ -267,7 +267,8 @@ extension ClearanceInspection {
             for offset: CGFloat in [-9,9] { line(tip, CGPoint(x: tip.x + offset, y: tip.y - sign * 16), .white, 3) }
             let y: CGFloat = i == 0 ? 44 : 124
             let witness = i == 0 ? reading.firstPoint : reading.secondPoint
-            let coords = [witness.x, witness.y, witness.z].map(StudySheet.number).joined(separator: ",  ")
+            let coords = [witness.x, witness.y, witness.z].map { abs($0) < 1e-10 ? "0" : StudySheet.number($0) }
+                .joined(separator: ",  ")
             label(names[i], CGRect(x: 910, y: y + 28, width: 710, height: 40), 24, colors[i])
             label("XYZ   " + coords + " mm", CGRect(x: 910, y: y, width: 710, height: 33), 19, muted)
         }

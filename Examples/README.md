@@ -2691,6 +2691,10 @@ In the [adaptive workspace](../docs/assembly-motion.md#follow-the-power-feed), s
 
 Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.
 
+**Find the right dimension.** On a fresh copy, [probe the bearing through MCP](../docs/mcp.md#find-the-dimension-that-controls-a-gap). Ask for a roller clearance of **0.075 mm**. MacCad should identify `running_gap`. Inspect the preview and confirm that the shaft’s clearance stays at **0.040 mm**.
+
+[![Native section showing the proposed clearance between the roller and inner race](screenshots/210-spica-clearance.png)](screenshots/210-spica-clearance.png)
+
 ## Keyed drives
 
 ### 211 Alphard Keyed Gear

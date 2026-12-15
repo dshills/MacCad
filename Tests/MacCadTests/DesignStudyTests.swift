@@ -130,6 +130,23 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(incomplete["allSamplesPassed"] as? Bool, false)
         XCTAssertNil(incomplete["minimum"])
         XCTAssertNil(incomplete["effects"])
+        func probe(_ step: Double) async throws -> (DesignStudy, MacCadMCP.Object) {
+            let job = try DesignStudy(.init(values: ["stepMM": step, "objective": "gapMM",
+                "clearancePair": [stock.id.description, ceiling.bodyId.description]]), part: doc.part, probing: true)
+            job.start(in: doc)
+            await job.task?.value
+            let result = job.receipt(in: doc.part)
+            XCTAssertEqual(result["axes"] as? [String], ["thickness"])
+            XCTAssertNil(result["rankedIndices"])
+            return (job, try XCTUnwrap((result["effects"] as? [MacCadMCP.Object])?.first))
+        }
+        let (sweep, effect) = try await probe(0.25)
+        XCTAssertEqual(try XCTUnwrap(effect["slope"] as? Double), -1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(effect["highChange"] as? Double), -0.25, accuracy: 1e-9)
+        XCTAssertThrowsError(try sweep.preview(0, in: doc))
+        let (_, badProbe) = try await probe(4)
+        XCTAssertEqual(badProbe["complete"] as? Bool, false)
+        XCTAssertNil(badProbe["slope"])
 
         // The 7 mm row meets the nominal gap but misses it at 8.25.
         // The 1 mm row must fail closed when its low corner cannot build.
@@ -204,6 +221,15 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertThrowsError(try study("driver", (0...32).map(Double.init)))
         XCTAssertThrowsError(try study("fixed", [2]))
         XCTAssertThrowsError(try study("linked", [2]))
+        func probes(_ name: String, _ step: Double) throws -> DesignStudy {
+            try DesignStudy(.init(values: ["objective": "heightMM", "probes": [
+                ["name": name, "step": step] as MacCadMCP.Object
+            ]]), part: doc.part, probing: true)
+        }
+        XCTAssertThrowsError(try probes("fixed", 1))
+        XCTAssertThrowsError(try probes("linked", 1))
+        XCTAssertThrowsError(try probes("driver", 0))
+        XCTAssertThrowsError(try probes("driver", -.leastNonzeroMagnitude))
         let run = try study("driver", [4, 5])
         run.start(in: doc)
         run.cancel()
