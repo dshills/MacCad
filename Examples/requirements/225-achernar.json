@@ -1,0 +1,30 @@
+{
+  "requirements": [
+    {
+      "name": "Achernar radial clearance",
+      "clearancePair": [
+        "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+        "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3"
+      ],
+      "constraints": [
+        {
+          "metric": "gapMM",
+          "minimum": 0.015,
+          "maximum": 0.045
+        }
+      ],
+      "deviations": [
+        {
+          "name": "journal",
+          "lower": -0.01,
+          "upper": 0.01
+        },
+        {
+          "name": "bore",
+          "lower": -0.01,
+          "upper": 0.01
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Run reusable design requirements on a disposable copy of a MacCad document."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from maccad_mcp import Client
+
+
+def unique_keys(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError(f"Duplicate field {key!r} in the requirements file.")
+        result[key] = value
+    return result
+
+
+def verify(executable, model, path):
+    if model.suffix.lower() != ".maccad" or not model.is_dir():
+        raise ValueError("Choose a .maccad document package.")
+    recipe = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    if not isinstance(recipe, dict) or set(recipe) != {"requirements"}:
+        raise ValueError("Expected a JSON object containing only the requirements array.")
+    if executable.suffix == ".app":
+        executable = executable / "Contents/MacOS/MacCad"
+    with tempfile.TemporaryDirectory(prefix="maccad-design-") as folder:
+        copy = shutil.copytree(model, Path(folder) / model.name, symlinks=True)
+        with Client(executable, sys.stderr, "--mcp-tools", "inspect", timeout=240,
+                    env=dict(os.environ, MACCAD_BACKGROUND_TESTS="1")) as client:
+            client.initialize("MacCad design checks")
+            document = client.call("open_document", path=str(copy.resolve()), compact=True)
+            report = client.call("verify_design", document=document["id"], revision=document["revision"], **recipe)
+            client.call("close_document", document=document["id"])
+            return report, recipe["requirements"]
+
+
+def explain(problem):
+    # Round the display only. Preserve narrow misses if the values would
+    # otherwise print as identical. The JSON report has full precision.
+    parts = problem.split()
+    if len(parts) == 4 and parts[2] in ("below", "above"):
+        actual, limit = (format(float(parts[i]), ".10g") for i in (1, 3))
+        if actual != limit:
+            return f"{parts[0]} {actual} {parts[2]} {limit}"
+    return problem
+
+
+def describe(report, requirements):
+    count = len(report["results"])
+    print(f"Revision {report['revision']}  ·  {count} {'check' if count == 1 else 'checks'}  ·  {len(report['failed'])} failed")
+    for row, rule in zip(report["results"], requirements):
+        print("PASS" if row["passed"] else "FAIL", row["name"])
+        if "error" in row:
+            print("    " + row["error"])
+            continue
+        corners = row.get("corners", [])
+        for interval in rule["constraints"]:
+            metric = interval["metric"]
+            measured = row["metrics"][metric]
+            detail = f"    {metric} = {measured:.9g}"
+            if corners and all("metrics" in c for c in corners):
+                values = [c["metrics"][metric] for c in corners]
+                detail += f"  ({len(values)} corners, {min(values):.9g} to {max(values):.9g})"
+            print(detail)
+        for issue in row["metrics"]["problems"]:
+            print("    " + explain(issue))
+        for corner in corners:
+            if not corner["passed"]:
+                reason = corner.get("error") or ", ".join(map(explain, corner["metrics"]["problems"]))
+                print(f"    Corner {corner['index']}  {reason}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("checks", type=Path)
+    parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
+                        ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
+    parser.add_argument("--json", action="store_true", help="Print the complete MCP report")
+    args = parser.parse_args()
+    try:
+        report, requirements = verify(args.app.resolve(), args.model, args.checks)
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, allow_nan=False))
+        else:
+            describe(report, requirements)
+        return 0 if report["passed"] else 1
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        print(f"Design verification could not run. {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

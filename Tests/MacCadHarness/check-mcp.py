@@ -7,7 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import selectors
 import shutil
 import statistics
 import struct
@@ -19,55 +18,20 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
-class Client:
-    def __init__(self, executable, log, *options):
-        self.process = subprocess.Popen(
-            [executable, "--mcp", *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log
-        )
-        self.sequence = 0
-        self.ready = selectors.DefaultSelector()
-        self.ready.register(self.process.stdout, selectors.EVENT_READ)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
+from maccad_mcp import Client as MCPClient
 
-    def send(self, message):
-        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
-        self.process.stdin.flush()
 
-    def receive(self):
-        if not self.ready.select(timeout=60):
-            raise TimeoutError("MacCad did not return an MCP response")
-        return json.loads(self.process.stdout.readline())
-
-    def request(self, method, **params):
-        self.sequence += 1
-        self.send({"method": method, "id": self.sequence, "params": params})
-        response = self.receive()
-        assert response["id"] == self.sequence, response
-        return response
-
+class Client(MCPClient):
     def call(self, tool_name, *, error=False, **arguments):
         response = self.request("tools/call", name="maccad_" + tool_name, arguments=arguments)
         result = response["result"]
         assert bool(result.get("isError", False)) == error, response
         return result["content"][0]["text"] if error else result["structuredContent"]
 
-    def close(self):
-        self.process.stdin.close()
-        try:
-            assert self.process.wait(timeout=15) == 0
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-            raise
-        finally:
-            self.ready.close()
-            self.process.stdout.close()
-
 
 def initialize(client):
-    initialized = client.request("initialize", protocolVersion="2025-11-25",
-                                 capabilities={}, clientInfo={"name": "MacCad harness", "version": "1"})
-    assert initialized["result"]["protocolVersion"] == "2025-11-25"
-    client.send({"method": "notifications/initialized"})
+    client.initialize("MacCad harness")
 
 
 def check_step_archive(client, model, scratch):
@@ -11362,6 +11326,20 @@ def benchmark(client, scratch):
                           "viewMedianMS": round(statistics.median(view_times), 2), "pngHDMS": round(exported, 2)}), flush=True)
 
 
+def check_design_command(executable):
+    root = Path(__file__).resolve().parents[2]
+    command = [sys.executable, root / "Scripts" / "verify-design.py", "--app", executable]
+    examples = root / "Examples"
+    passed = subprocess.run([*command, examples / "225 Achernar Spindle.maccad",
+                             examples / "requirements/225-achernar.json"],
+                            check=True, timeout=90, text=True, stdout=subprocess.PIPE)
+    assert "PASS Achernar radial clearance" in passed.stdout and "0.02 to 0.04" in passed.stdout
+    failed = subprocess.run([*command, "--json", examples / "210 Spica Bearing Showcase.maccad",
+                             examples / "requirements/210-spica.json"],
+                            timeout=90, text=True, stdout=subprocess.PIPE)
+    assert failed.returncode == 1 and json.loads(failed.stdout)["failed"] == ["Roller running clearance"]
+
+
 if __name__ == "__main__":
     if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--benchmark"):
         raise SystemExit("Usage: check-mcp.py /path/to/MacCad [--benchmark]")
@@ -11380,6 +11358,8 @@ if __name__ == "__main__":
                 client = Client(executable, log, "--mcp-tools", "studies")
                 check_study_catalog(client, scratch)
             client.close()
+            if not benchmark_only:
+                check_design_command(executable)
         except BaseException:
             if client.process.poll() is None:
                 client.process.kill()

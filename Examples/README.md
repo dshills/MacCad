@@ -2900,6 +2900,8 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 **Guard the edit.** [Add a tolerance check to the plan](../docs/mcp.md#check-tolerance-corners-inside-a-plan). A **40.08 mm** bore with ±0.020 mm on both diameters fails at the loose corner. A **40.07 mm** bore with ±0.010 mm on both diameters passes all four corners.
 
+**Test a saved model.** [Run the spindle checks from Terminal](../docs/mcp.md#run-saved-checks-from-terminal) with [these requirements](requirements/225-achernar.json). Look for a **0.020–0.040 mm** gap across four cases.
+
 **Find a tolerance budget.** Use [these inputs](requirements/225-achernar-budget.json) to [size both tolerances together](../docs/mcp.md#size-the-tolerances). Increasing the bore from **40.06 to 40.08 mm** should tighten the passing band on each diameter from **±0.015 to ±0.005 mm**.
 
 **Save bronze.** [Rank five bore sizes](../docs/mcp.md#choose-a-bore-that-passes-at-the-limits) by liner volume. At ±0.010 mm, **40.07 mm** should win. The **40.08 mm** bore saves more material but opens the gap to **0.050 mm** at one corner.

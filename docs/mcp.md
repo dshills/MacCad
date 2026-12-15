@@ -137,6 +137,24 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 
 Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Each of 1–16 uniquely named entries takes the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
 
+### Run saved checks from Terminal
+
+Use [verify-design.py](../Scripts/verify-design.py) in the repository with Python 3 and a current [Debug build](development.md#build-and-test). It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+
+```sh
+python3 Scripts/verify-design.py 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
+```
+
+Expect **PASS** with a 0.030 mm nominal gap and four corners between 0.020 and 0.040 mm. For a failing case, run the new roller specification against the original Spica model.
+
+```sh
+python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Examples/requirements/210-spica.json --json
+```
+
+Read `failed` to see **Roller running clearance**. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
+
+Use `--app /path/to/MacCad.app` for another build. The default is `.build/DerivedData/Build/Products/Debug/MacCad.app`. Exit code **0** means all checks passed, **1** means one or more checks failed, and **2** means the command could not run the checks. With `--json`, read the complete report on standard output and diagnostics on standard error.
+
 ## Run a design study
 
 > On a copy of Mirzam, try both grips with both cases. Find the largest material volume that fits a 76.5 mm overall height. Explain every combination you ruled out. Show me the winning geometry before applying it.

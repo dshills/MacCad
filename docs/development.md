@@ -32,6 +32,8 @@ MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh -only-testing:MacCadTests/Surfa
 
 Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. Keep the Dock icon pointed at `.build/DerivedData/Build/Products/Debug/MacCad.app`. Xcode tracks the geometry bridge in the **Embed OCCT and geometry bridge** phase so that incremental changes to the embedded library trigger signing.
 
+To check a model against saved measurements, [run the design verification command](mcp.md#run-saved-checks-from-terminal). It uses the local MCP server and exits with a status suitable for a build script.
+
 To run the [MCP harness](mcp.md#verify-a-build) against that background host, set the flag again on the harness command. A variable prefixed to the previous test command applies only to that invocation.
 
 ```sh
