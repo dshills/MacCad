@@ -811,6 +811,26 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
     }
+    @objc private func recoverTurning() {
+        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
+              owner.sceneDocument.canRecoverTurning else { return }
+        let doc = owner.sceneDocument, client = MacCadMCP(application: self)
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        sheet.title = "Recover Turning"
+        let review = TurningRecoverySheet(document: doc, client: client) { [weak parent, weak sheet] inspected, linked in
+            guard let parent, let sheet else { return }
+            parent.endSheet(sheet)
+            guard let inspected else { return }
+            do { _ = try client.openTurningPreview(inspected, linked: linked, in: doc) }
+            catch { doc.report(error) }
+        }
+        sheet.contentView = NSHostingView(rootView: review)
+        sheet.contentMinSize = NSSize(width: 760, height: 510)
+        sheet.setContentSize(NSSize(width: min(1030, max(760, parent.frame.width - 40)),
+                                    height: min(660, max(510, parent.frame.height - 90))))
+        parent.beginSheet(sheet)
+    }
+
     @objc private func showDesignChecks() {
         guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
               owner.sceneDocument.canReviewChecks else { return }
@@ -1409,6 +1429,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
+        case #selector(recoverTurning): return doc?.canRecoverTurning == true && current?.window?.attachedSheet == nil
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && current?.window?.attachedSheet == nil
         case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
         case #selector(editLocalFace):
@@ -1612,6 +1633,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Motor Drive…", #selector(editMotor), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Move Joint", #selector(moveJoint), to: modeling)
+        add("Recover Turning…", #selector(recoverTurning), to: modeling)
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)
         add("Measure", #selector(measure), to: modeling)

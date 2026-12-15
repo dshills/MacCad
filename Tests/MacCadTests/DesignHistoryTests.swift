@@ -154,8 +154,47 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest, manifest)
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_CHECKS_SHOT"] else { return }
         let view = DesignChecksSheet(document: doc, client: tools) {}
+        try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
+    }
+
+    @MainActor func testProximaRecoveryHighlightsLinkedLandsAndPreservesSelectedRibWhenUnlinked() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "231 Proxima Spindle.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        XCTAssertTrue(doc.canRecoverTurning)
+        let tools = MacCadMCP(application: Application())
+        let manifest = doc.part.package.manifest
+        let id = try XCTUnwrap(manifest.bodies.first?.id)
+        let inspected = try await tools.inspectTurning(.init(values: ["revision": manifest.revision, "body": id.description]), in: doc)
+        let linked = inspected.profile(linked: true)
+        let rows = linked.dimensions(stationsOnly: false)
+        let ribs = try XCTUnwrap(rows.first { $0.id == "land_diameter_7" })
+        XCTAssertEqual(ribs.title, "Outer land 7")
+        XCTAssertEqual(ribs.indices.map { linked.points[$0].x }, [39, 41, 47, 49, 55, 57])
+        let plot = TurningPlot(linked, size: CGSize(width: 752, height: 410))
+        let top = CGPoint(x: plot.x0 + 56.4 * plot.scale, y: plot.cy - 33 * plot.scale)
+        let chosen = try XCTUnwrap(plot.pick(top, rows: rows))
+        XCTAssertEqual(chosen, ribs.indices.last)
+        XCTAssertEqual(plot.pick(CGPoint(x: top.x, y: 2 * plot.cy - top.y), rows: rows), chosen)
+        XCTAssertNil(plot.pick(CGPoint(x: top.x, y: plot.cy), rows: rows))
+        let independent = inspected.profile(linked: false).dimensions(stationsOnly: false)
+        let rib = try XCTUnwrap(independent.first { $0.indices.contains(chosen) })
+        XCTAssertEqual(rib.indices.map { linked.points[$0].x }, [55, 57])
+        let stations = linked.dimensions(stationsOnly: true)
+        XCTAssertEqual(stations.map(\.value), linked.stations.values.sorted())
+        XCTAssertEqual(stations.first(where: { $0.indices.contains(chosen) })?.value, 57)
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+        guard let shot = ProcessInfo.processInfo.environment["MACCAD_TURNING_SHOT"] else { return }
+        let view = TurningRecoverySheet(document: doc, client: tools) { _, _ in }
+        try await captureSheet(view, size: NSSize(width: 1030, height: 660), path: shot)
+    }
+
+    @MainActor private func captureSheet(_ view: some View, size: NSSize, path shot: String) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1050, height: 750), styleMask: [.titled], backing: .buffered, defer: false)
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
         panel.contentView = host
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.ignoresMouseEvents = true

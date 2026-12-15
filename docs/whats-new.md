@@ -4,7 +4,7 @@
 
 ## MCP design studies · local preview
 
-[Recover an editable spindle from a STEP file](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
+[Recover an editable spindle from STEP](solid-modeling.md#recover-a-turned-part-from-step) from the Model menu or [in one MCP call](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
 
 [![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/README.md#231-proxima-spindle)
 

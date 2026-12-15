@@ -10,6 +10,7 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
+| Recover an editable spindle from STEP | [Recover Turning](#recover-a-turned-part-from-step) | Link equal diameters or give every seat its own control. |
 | Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
 | Add a seal, retaining ring and slotted nut | [Shaft Hardware](#fit-a-seal-retaining-ring-and-locknut) | Lengthen the drive end while keeping the seal on the shoulder. |
 | Fit a gear to a shaft | [Bore keyway](#cut-a-bore-keyway), [integral hub](#extend-a-gear-hub) or [spoked web](#make-a-spoked-gear) | Rotate the keyway, extend the hub or change the spoke count while preserving the tooth profile. |
@@ -599,6 +600,19 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 3. For overlapping circles, click inside their shared lens. Review the curved preview and choose **Apply**. Edit a source circle’s radius to see the result rebuild. Use the same sketch in another feature to model a different region. If an intersection disappears, use **Edit Feature** to choose a replacement region.
 
 Selected Region uses lines, circles, and arcs. It keeps circular edges exact, including circular openings. Separate overlapping edges and curves that just touch away from a shared endpoint. Use **Whole Sketch** or **Selected Contours** for closed spline contours. Construction geometry and standalone points stay outside region boundaries.
+
+## Recover a turned part from STEP
+
+Build an editable spindle from a single imported solid. MacCad cuts an axial section, revolves it and checks the result against the source in both directions. The copy starts at X = 0 with an XZ sketch, named dimensions and a full Revolve. The original stays open.
+
+1. Choose **File → Open STEP…** and open [Proxima](../Examples/exchange/231-proxima.step). Choose **Model → Recover Turning…**. If you have several bodies, select one in the Body menu.
+2. Under **Diameters**, click the top of the rightmost cooling rib in the section or choose **Outer land 7** in the list. The amber marks show the six corners of the three Ø66 mm ribs. Switch to **Stations** to trace an axial position through the wall and bore.
+3. Turn off **Link equal lands** to give each cylindrical run a separate dimension. With linking on, equal outer lands share a parameter and equal bores share another. Corners keep their own diameters. Check which features light up before accepting the inferred links.
+4. Turn linking back on. Choose **Preview Copy** and review the new document. Choose **Apply Plan**, then change **Model → Parameters → land_diameter_7** to **67 mm**. All three ribs grow together. The chamfer at X = 23 stays at 66 mm. Save the copy under a new name.
+
+[![Proxima's axial section in Recover Turning](screenshots/proxima-recovery.png)](screenshots/proxima-recovery.png)
+
+Choose a single solid with a closed half section of 3–64 straight edges. Steps, bores and straight tapers work. Fillets, threads, cross holes and keyways prevent exact recovery. Check the intended fit, material and tolerances separately. See [how to run the same recovery through MCP](mcp.md#recover-an-editable-turning-from-step) or [compare the finished example](../Examples/README.md#231-proxima-spindle).
 
 ## Choose an axis for Revolve
 

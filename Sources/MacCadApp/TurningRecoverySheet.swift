@@ -1,0 +1,259 @@
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+
+extension SceneDocument {
+    var canRecoverTurning: Bool { canReviewDesign && !part.active.isEmpty }
+}
+
+struct TurningRecoverySheet: View {
+    @ObservedObject var document: SceneDocument
+    let client: MacCadMCP
+    let finish: (MacCadMCP.InspectedTurning?, Bool) -> Void
+    @State private var chosen: CADID?
+    @State private var linked = true
+    @State private var inspected: MacCadMCP.InspectedTurning?
+    @State private var issue: String?
+
+    private var bodies: [BodyRecord] {
+        document.part.package.manifest.bodies.filter { document.part.active[$0.id] != nil }
+    }
+
+    private var selection: CADID? {
+        if let id = chosen ?? document.selectedBody, document.part.active[id] != nil { return id }
+        return bodies.first(where: \.visible)?.id ?? bodies.first?.id
+    }
+
+    private var verified: MacCadMCP.InspectedTurning? {
+        guard inspected?.body.id == selection, inspected?.source.part.evaluationID == document.part.evaluationID else { return nil }
+        return inspected
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.triangle.2.circlepath").font(.title).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Recover Turning").font(.title2.weight(.semibold))
+                    Text("Find the dimensions behind a turned solid.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("Body", selection: Binding(get: { selection }, set: { chosen = $0 })) {
+                    ForEach(bodies) { body in
+                        Text(body.name + (body.visible ? "" : " (hidden)")).tag(Optional(body.id))
+                    }
+                }.frame(maxWidth: 310)
+            }.padding(18)
+            Divider()
+            if let verified {
+                TurningSection(profile: verified.profile(linked: linked), volume: verified.turning.volume)
+                    .id(verified.body.id)
+            } else if let issue {
+                ContentUnavailableView("Section unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text(issue + "\nChoose a coaxial solid with straight tapers and shoulders."))
+            } else {
+                ProgressView("Checking section against the source…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Divider()
+            HStack(spacing: 14) {
+                Toggle("Link equal lands", isOn: $linked)
+                    .help("Equal outer diameters share one parameter. Equal bores form a separate group. Corners stay independent.")
+                Spacer()
+                Text("The preview opens in a new document.").font(.callout).foregroundStyle(.secondary)
+                Button("Cancel") { finish(nil, linked) }.keyboardShortcut(.cancelAction)
+                Button("Preview Copy") {
+                    if let verified { finish(verified, linked) }
+                }.disabled(verified == nil || !document.canRecoverTurning).keyboardShortcut(.defaultAction)
+            }.padding(16)
+        }
+        .frame(minWidth: 760, minHeight: 510)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .task(id: "\(document.part.evaluationID)/\(selection?.description ?? "")") {
+            inspected = nil
+            issue = nil
+            guard let selection else { issue = "No current solid."; return }
+            let args: MacCadMCP.Object = ["revision": document.part.package.manifest.revision, "body": selection.description]
+            do {
+                let result = try await client.inspectTurning(.init(values: args), in: document)
+                try Task.checkCancellation()
+                inspected = result
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
+        }
+    }
+}
+
+/// Use the same transform to draw and pick either half of the section.
+struct TurningPlot {
+    let x0, cy, scale: CGFloat
+    let vertices: [CGPoint]
+
+    init(_ profile: TurningProfile, size: CGSize) {
+        let length = profile.points.map(\.x).max() ?? 0, radius = profile.points.map(\.y).max() ?? 0
+        let k = length > 0 && radius > 0 ? max(0, min((size.width - 32) / length, (size.height - 32) / (radius * 2))) : 0
+        let start = (size.width - length * k) / 2
+        scale = k
+        x0 = start
+        cy = size.height / 2
+        vertices = profile.points.map { CGPoint(x: start + $0.x * k, y: $0.y * k) }
+    }
+
+    func pick(_ location: CGPoint, rows: [TurningProfile.Dimension]) -> Int? {
+        guard scale > 0 else { return nil }
+        let x = location.x, y = abs(location.y - cy)
+        var nearest: Int?, distance = 12.0
+        for row in rows {
+            let group = Set(row.indices)
+            for i in row.indices {
+                let a = vertices[i], next = (i + 1) % vertices.count
+                // A shared coordinate spans a vertical shoulder or horizontal
+                // land. An independent chamfer tip has only a point target.
+                let b = group.contains(next) ? vertices[next] : a
+                let dx = x - min(max(x, min(a.x, b.x)), max(a.x, b.x))
+                let dy = y - min(max(y, min(a.y, b.y)), max(a.y, b.y))
+                let d = hypot(dx, dy)
+                if d < distance {
+                    distance = d
+                    nearest = hypot(x - b.x, y - b.y) < hypot(x - a.x, y - a.y) ? next : i
+                }
+            }
+        }
+        return nearest
+    }
+}
+
+private struct TurningSection: View {
+    let profile: TurningProfile
+    let volume: Double
+    @State private var stations = false
+    @State private var vertex: Int?
+
+    private static let gold = Color(red: 1, green: 0.74, blue: 0.3)
+    private static let ice = Color(red: 0.54, green: 0.88, blue: 0.99)
+
+    var body: some View {
+        let rows = profile.dimensions(stationsOnly: stations)
+        let repeated = rows.filter { $0.id.hasPrefix("land_") && $0.indices.count > 2 }
+        let focus = rows.first { $0.indices.contains(vertex ?? -1) }
+            ?? repeated.max { $0.value < $1.value } ?? rows.first
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("Dimensions", selection: $stations) {
+                    Text("Diameters").tag(false)
+                    Text("Stations").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.top, 14)
+                ScrollViewReader { proxy in
+                    List(rows, selection: Binding<String?>(get: { focus?.id }, set: { id in
+                        if id != focus?.id { vertex = rows.first { $0.id == id }?.indices.first }
+                    })) { row in
+                        HStack {
+                            Text(row.title)
+                            Spacer()
+                            Text((stations ? "" : "Ø ") + mm(row.value)).monospacedDigit()
+                        }.padding(.vertical, 3).tag(row.id)
+                    }.listStyle(.sidebar)
+                    .onChange(of: focus?.id, initial: true) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                        if vertex == nil { vertex = focus?.indices.first }
+                    }
+                }
+            }.frame(width: 214)
+            Divider()
+            if let focus {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Label("Verified section", systemImage: "checkmark.seal.fill")
+                            .font(.headline).foregroundStyle(Self.ice)
+                        Spacer()
+                        Text("\(profile.points.count) edges   /   \(profile.stations.count + profile.diameters.count) parameters")
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                    GeometryReader { area in
+                        let plot = TurningPlot(profile, size: area.size)
+                        diagram(focus, plot: plot)
+                            .contentShape(Rectangle())
+                            .onTapGesture { point in
+                                if let hit = plot.pick(point, rows: rows) { vertex = hit }
+                            }
+                            .help(stations ? "Click a shoulder or corner to find its station." : "Click a land, bore or corner to find its diameter.")
+                    }
+                    HStack(alignment: .lastTextBaseline) {
+                        Text(focus.title).font(.title3.weight(.medium))
+                        Text((stations ? "X " : "Ø ") + mm(focus.value) + " mm")
+                            .font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(Self.gold)
+                        Spacer()
+                        Text(focus.id).font(.system(.callout, design: .monospaced)).foregroundStyle(Self.ice).textSelection(.enabled)
+                    }
+                    Divider().overlay(.white.opacity(0.15))
+                    HStack {
+                        Text("Length  " + mm(profile.points.map(\.x).max() ?? 0) + " mm")
+                        Spacer()
+                        Text("Volume  " + volume.formatted(.number.precision(.fractionLength(2))) + " mm³")
+                    }.monospacedDigit().foregroundStyle(.white.opacity(0.75))
+                }
+                .foregroundStyle(.white).padding(20)
+                .background(LinearGradient(colors: [Color(red: 0.06, green: 0.13, blue: 0.21),
+                                                     Color(red: 0.03, green: 0.07, blue: 0.12)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }
+    }
+
+    private func mm(_ x: Double) -> String {
+        x.formatted(.number.precision(.fractionLength(0...6)))
+    }
+
+    private func diagram(_ focus: TurningProfile.Dimension, plot: TurningPlot) -> some View {
+        Canvas { context, size in
+            let width = size.width, height = size.height
+            guard plot.scale > 0 else { return }
+            let cy = plot.cy
+            func line(_ a: CGPoint, _ b: CGPoint) -> Path {
+                var p = Path()
+                p.move(to: a)
+                p.addLine(to: b)
+                return p
+            }
+            var grid = Path()
+            for x in stride(from: 0.0, to: width, by: 20.0) {
+                grid.addPath(line(CGPoint(x: x, y: 0), CGPoint(x: x, y: height)))
+            }
+            for y in stride(from: cy.truncatingRemainder(dividingBy: 20), to: height, by: 20.0) {
+                grid.addPath(line(CGPoint(x: 0, y: y), CGPoint(x: width, y: y)))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.065)), lineWidth: 0.65)
+            let axis = line(CGPoint(x: 0, y: cy), CGPoint(x: width, y: cy))
+            context.stroke(axis, with: .color(Self.ice.opacity(0.72)), style: .init(lineWidth: 1, dash: [14, 4, 3, 4]))
+            let selected = Set(focus.indices)
+            for side in [-1.0, 1.0] {
+                let vertices = plot.vertices.map { CGPoint(x: $0.x, y: cy + $0.y * side) }
+                var section = Path()
+                section.addLines(vertices)
+                section.closeSubpath()
+                context.fill(section, with: .color(Self.ice.opacity(0.15)))
+                var clipped = context
+                clipped.clip(to: section)
+                var hatch = Path()
+                for x in stride(from: -height, to: width, by: 8.0) {
+                    hatch.addPath(line(CGPoint(x: x, y: height), CGPoint(x: x + height, y: 0)))
+                }
+                clipped.stroke(hatch, with: .color(Self.ice.opacity(0.34)), lineWidth: 0.8)
+                context.stroke(section, with: .color(Self.ice), lineWidth: 1.55)
+                for i in selected {
+                    let next = (i + 1) % vertices.count, p = vertices[i]
+                    if selected.contains(next) {
+                        context.stroke(line(p, vertices[next]), with: .color(Self.gold), lineWidth: 4)
+                    }
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(Self.gold))
+                }
+            }
+            if focus.isStation {
+                let x = plot.x0 + focus.value * plot.scale
+                context.stroke(line(CGPoint(x: x, y: 0), CGPoint(x: x, y: height)),
+                               with: .color(Self.gold), style: .init(lineWidth: 1, dash: [5, 4]))
+            }
+        }
+        .accessibilityLabel("Axial section, highlighted \(focus.title), \(mm(focus.value)) millimeters")
+    }
+}

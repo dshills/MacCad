@@ -3049,7 +3049,7 @@ Try **14.4 mm** on a copy. Only the widest allowed key jams. [Ask MCP to repair 
 
 [![Proxima’s hollow turned steel spindle, tapered drive end and three cooling ribs in Foundry light](screenshots/231-proxima.png)](screenshots/231-proxima.png)
 
-Recall **Foundry** for the warm reflections, **Softbox** for the turned finish or **Drive end** for the rear taper. The editable model came from a STEP solid. MacCad recovered a 60-segment section and revolved it around X. Open the sketch to see the internal taper and two bore sizes behind it.
+Recall **Foundry** for the warm reflections, **Softbox** for the turned finish or **Drive end** for the rear taper. To rebuild the editable model from the original STEP solid, try [Model → Recover Turning…](../docs/solid-modeling.md#recover-a-turned-part-from-step). MacCad recovered a 60-segment section and revolved it around X. Open the sketch to see the internal taper and two bore sizes behind it.
 
 On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to **67 mm**. All three cooling ribs grow together. In the [turning schedule](../docs/shop-drawings.md#draw-a-turning-schedule), check the diameters at X = 39, 41, 47, 49, 55 and 57 mm. The chamfer at X = 23 mm keeps its original 66 mm diameter.
 

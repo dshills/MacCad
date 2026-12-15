@@ -148,6 +148,34 @@ struct TurningProfile {
         diameters = dimensions
     }
 
+    struct Dimension: Identifiable {
+        let id: String
+        let value: Double
+        let indices: [Int]
+        var isStation: Bool { id.hasPrefix("station_") }
+        var title: String {
+            let number = id.split(separator: "_").last ?? ""
+            let kind = isStation ? "Station" : id.hasPrefix("land") ? "Outer land" : id.hasPrefix("bore") ? "Bore" : "Corner"
+            return "\(kind) \(number)"
+        }
+    }
+
+    /// Index the vertices directly, so changing the linkage can keep the
+    /// same physical location selected even when the parameters renumber.
+    func dimensions(stationsOnly: Bool) -> [Dimension] {
+        let names = stationsOnly ? points.map { xNames[$0.x] } : dNames
+        let values = stationsOnly ? stations : diameters
+        var groups = [String: [Int]]()
+        for (i, name) in names.enumerated() {
+            if let name { groups[name, default: []].append(i) }
+        }
+        return values.map { Dimension(id: $0.key, value: $0.value, indices: groups[$0.key] ?? []) }
+            .sorted { a, b in
+                if stationsOnly { return a.value < b.value }
+                return a.indices[0] < b.indices[0]
+            }
+    }
+
     var segments: [Object] {
         points.indices.map { i in
             let p = points[i], q = points[(i + 1) % points.count]

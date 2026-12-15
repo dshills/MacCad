@@ -69,7 +69,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 > Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.
 
-Start with the [STEP file](../Examples/exchange/231-proxima.step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch the development build with `--mcp --mcp-tools turning`.
+Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, try [Model → Recover Turning…](solid-modeling.md#recover-a-turned-part-from-step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch the development build with `--mcp --mcp-tools turning`.
 
 1. Create an empty document with `maccad_new_document`. Pass its handle, revision and the absolute STEP path to `maccad_import_step`. Read the returned revision and body ID.
 2. Call `maccad_recover_turning` with those values. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
