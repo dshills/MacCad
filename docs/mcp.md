@@ -73,6 +73,21 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 - Use `widthMM`, `depthMM` and `heightMM` for world X, Y and Z spans. `volumeMM3` sums assembled bodies, including any overlap. `massGrams` requires a saved physical density on each measured body. Supply `bodyIDs` for a specific group or leave it out for all visible bodies. Use one inclusive minimum and/or maximum per constrained metric.
 - Supply `clearancePair` with two distinct body IDs to measure `gapMM` between those solids at their assembled pose, independently of the measurement group. Contact and overlap disqualify a row. Other pairs and travel paths need [separate checks](#check-clearances-between-groups).
 
+## Compare designs in Photo Studio
+
+Try [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your client to “show the original gear train alongside four, eight and ten spokes and rank by least material.” Recall **Open web** with `maccad_saved_view` to set the camera angle.
+
+1. Call `maccad_design_study` with the current document and revision, `objective: "volumeMM3"` and `axes: [{"name":"arms","values":[4,8,10]}]`. Poll `maccad_study_status` until complete.
+2. Call `maccad_render_study` with the document, revision, returned `studyID` and `indices: [0,1,2]`. The image arrives as a PNG content block. The structured `panels` array gives the unrounded inputs and measurements in reading order.
+
+[![Native comparison of Denebola’s original six spokes and the four, eight and ten spoke variants](../Examples/screenshots/213-denebola-study.png)](../Examples/screenshots/213-denebola-study.png)
+
+The four-spoke variant uses about **2,146 mm³** less material than the six-spoke baseline. The study measures volume. Check strength separately before choosing a production design.
+
+- Choose two to four panels in total. The current design comes first unless you send `includeBaseline: false`. Use distinct zero-based row indices. Rejected or out-of-tolerance rows can be pictured for diagnosis. Failed rebuilds have no image.
+- MacCad fits all visible assembled bodies together at one camera angle and scale. A `bodyIDs` measurement scope leaves surrounding parts visible. Set `preset` to `gallery` (default), `showcase`, `precision`, `workshop` or `classic`. The live camera and document stay untouched.
+- Use the same tool after [goal seek](#balance-a-mechanism-with-goal-seek) with just the winning index to compare before and after. To make a change, preview the row separately.
+
 ## Balance a mechanism with goal seek
 
 Open a fresh copy of [Wasat](../Examples/README.md#176-wasat-balance-beam). Ask your MCP client to balance **just the two weights** about X = 0. The blue weight stays at −84 mm. The red one is heavier, so it must move closer to the pivot.

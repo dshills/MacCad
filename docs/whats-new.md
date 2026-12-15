@@ -6,6 +6,8 @@
 
 [Compare four Mirzam variants](mcp.md#run-a-design-study) in one request. Vary up to three named dimensions, check fit, rank the valid results and preview a candidate before applying it as a single undoable edit.
 
+[Compare Denebola’s wheels in Photo Studio](mcp.md#compare-designs-in-photo-studio). See up to four alternatives together at the same scale with their measured results in one PNG.
+
 [Balance two unequal weights](mcp.md#balance-a-mechanism-with-goal-seek) by asking for a center of mass. Goal seek finds a driving dimension within your specified tolerance and shows every trial.
 
 ## Compact MCP inspection · local preview

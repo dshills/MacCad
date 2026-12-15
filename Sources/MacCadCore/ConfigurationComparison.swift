@@ -47,11 +47,17 @@ public struct ConfigurationComparison: Sendable {
     }
 }
 
-struct ConfigurationMeshBudget {
+public struct ConfigurationMeshBudget {
     private var meshIDs: Set<UUID>
     private var bufferIDs: Set<UUID>
     private(set) var triangles = 0
     private(set) var bytes = 0
+
+    /// For independent display samples that can outlive the original model.
+    public init() {
+        meshIDs = []
+        bufferIDs = []
+    }
 
     init(live: PartEvaluation) {
         // A comparison expires when its live history changes. Only additional
@@ -63,10 +69,14 @@ struct ConfigurationMeshBudget {
     }
 
     mutating func retain(_ result: PartEvaluation) throws {
-        var next = self
         // A retained candidate keeps historical and authored meshes as well
         // as those posed for the viewport. Reused meshes share their storage.
         let meshes = result.versions.values.map { $0.scene.mesh } + result.assembly.bodies.values.map { $0.scene.mesh }
+        try retain(meshes)
+    }
+
+    public mutating func retain(_ meshes: [DisplayMesh]) throws {
+        var next = self
         for mesh in meshes where next.meshIDs.insert(mesh.id).inserted {
             next.bytes += mesh.referenceStorageBytes
             if next.bufferIDs.insert(mesh.bufferID).inserted {

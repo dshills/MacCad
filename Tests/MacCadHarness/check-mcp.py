@@ -6419,7 +6419,19 @@ def check_goal_seek(client, scratch):
     row = report["rows"][winner]
     assert abs(row["values"][0] - 84 * 2700 / 4500) < .002
     assert math.isclose(initial["inertiaDiagonalKgM2"][2], report["baseline"]["inertiaZZKgM2"])
-    choice = dict(studyID=job["studyID"], index=winner, revision=revision)
+    sheet = dict(studyID=job["studyID"], revision=revision)
+    call("render_study", indices=[0, 0], error=True, **sheet)
+    call("render_study", indices=[winner], includeBaseline=False, error=True, **sheet)
+    response = client.request("tools/call", name="maccad_render_study",
+                              arguments=dict(document=doc, indices=[0, winner], **sheet))["result"]
+    panels = response["structuredContent"]["panels"]
+    assert [p["status"] for p in panels] == ["baseline", "outsideTolerance", "feasible"]
+    assert panels[0]["values"] == [84] and panels[2]["values"] == row["values"]
+    assert abs(panels[2]["metrics"]["centerXMM"]) <= .001
+    image, = response["content"][1:]
+    assert image["mimeType"] == "image/png"
+    assert struct.unpack(">II", base64.b64decode(image["data"])[16:24]) == (2208, 529)
+    choice = dict(index=winner, **sheet)
     ready = wait_for_plan(client, doc, call("preview_study", **choice), "ready")
     assert call("get_model")["manifest"] == before
     revision = call("apply_plan", planId=ready["planId"])["revision"]
@@ -6428,6 +6440,7 @@ def check_goal_seek(client, scratch):
     assert math.isclose(actual["massKg"], initial["massKg"])
     assert math.isclose(actual["inertiaDiagonalKgM2"][2], row["metrics"]["inertiaZZKgM2"])
     call("preview_study", error=True, **choice)
+    call("render_study", indices=[winner], error=True, **sheet)
     revision = call("history", action="undo", revision=revision)["revision"]
     assert math.isclose(measure()["centroidMM"][0], 21)
     revision = call("history", action="redo", revision=revision)["revision"]
@@ -6459,6 +6472,7 @@ def check_design_history(client, scratch):
     assert "excludes" in report["rows"][3]["error"]
     selection = dict(studyID=job["studyID"], revision=revision)
     call("preview_study", index=3, error=True, **selection)
+    call("render_study", indices=[3], error=True, **selection)
     ready = wait_for_plan(client, doc, call("preview_study", index=2, **selection), "ready")
     assert math.isclose(ready["results"][0]["metrics"]["volumeMM3"], report["rows"][2]["metrics"]["volumeMM3"])
     call("cancel_plan", planId=ready["planId"])

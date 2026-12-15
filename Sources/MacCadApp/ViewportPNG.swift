@@ -255,3 +255,18 @@ enum ViewportPNG {
         point.x.isFinite && point.y.isFinite && point.z.isFinite
     }
 }
+
+extension ViewportPNG {
+    static func comparisonBodies(_ bodies: [EvaluatedBody], _ records: [CADID: BodyRecord]) -> [Body] {
+        bodies.map { body in
+            ViewportPNG.Body(mesh: body.scene.mesh,
+                color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
+                preset: records[body.id]?.appearance ?? .default, id: body.id)
+        }
+    }
+
+    static func comparisonFrame(_ meshes: [Body], camera: Camera, preset: StudioSettings.Preset = .gallery) -> Snapshot {
+        .init(bodies: meshes, camera: camera, viewportSize: CGSize(width: 1280, height: 720),
+                     preservesViewportFraming: false, studio: preset.settings)
+    }
+}

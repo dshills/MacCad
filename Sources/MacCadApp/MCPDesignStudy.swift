@@ -265,6 +265,22 @@ import simd
         }
     }
 
+    // Cache immutable display buffers only. Retaining native history candidates
+    // here would keep their B-reps alive and risk bypassing preview validation.
+    private struct Sample {
+        let bodies: [ViewportPNG.Body]
+        let reading: Reading
+
+        init(_ part: PartEvaluation, _ reading: Reading) {
+            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+            bodies = ViewportPNG.comparisonBodies(part.visibleAssembledBodies, records)
+            self.reading = reading
+        }
+    }
+
+    private var samples = [Int: Sample]()
+    private var budget = ConfigurationMeshBudget()
+
     private func trial(_ index: Int, in doc: SceneDocument) async throws -> Double? {
         var row: Object = ["index": index, "values": grid[index]]
         do {
@@ -275,6 +291,12 @@ import simd
             guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
             let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
             guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
+            if score <= (tolerance ?? .infinity) {
+                let sample = Sample(part, reading)
+                if (try? budget.retain(sample.bodies.map(\.mesh))) != nil {
+                    samples[index] = sample
+                }
+            }
             row["metrics"] = reading.object
             if target != nil { row["absoluteError"] = score }
             if !reading.problems.isEmpty { row["status"] = "rejected" }
@@ -305,6 +327,8 @@ import simd
 
     func cancel() {
         if let task { state = "canceling"; task.cancel() }
+        samples.removeAll()
+        budget = ConfigurationMeshBudget()
     }
 
     func receipt(in part: PartEvaluation) -> Object {
@@ -327,6 +351,68 @@ import simd
             }
         }
         return result
+    }
+
+    func render(indices: [Int], includeBaseline: Bool, preset: StudioSettings.Preset,
+                in doc: SceneDocument) async throws -> (Object, Data) {
+        let count = indices.count + (includeBaseline ? 1 : 0)
+        guard state == "completed", (2...4).contains(count), Set(indices).count == indices.count,
+              indices.allSatisfy({ rows.indices.contains($0) && rows[$0]["metrics"] != nil }) else {
+            throw MCPFailure("Choose distinct measured rows for two to four panels including the optional baseline.")
+        }
+        try check(doc)
+        let view = doc.camera, manifest = doc.part.package.manifest
+        let best = ranking.min { ($0.score, $0.index) < ($1.score, $1.index) }?.index
+        let order: [Int?] = (includeBaseline ? [nil] : []) + indices.map(Optional.some)
+        var panels = [StudySheet.Panel](), metadata = [Object]()
+        var vertices = 0
+        for index in order {
+            try check(doc)
+            let m = try index.map { try parameters(manifest, at: $0) } ?? manifest
+            let sample: Sample
+            if let index, let saved = samples[index] {
+                sample = saved
+            } else {
+                let part = m == manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
+                sample = try await Sample(part, measure(part, geometry: doc.geometry))
+                try check(doc)
+            }
+            let bodies = sample.bodies, reading = sample.reading
+            vertices += bodies.reduce(0) { $0 + $1.mesh.vertices.count }
+            guard vertices <= 6_000_000, !bodies.isEmpty, let measured = reading.values[objective] else {
+                throw MCPFailure("The sheet needs visible geometry and at most six million displayed vertices. Try fewer panels or hide parts.")
+            }
+            let values = try m.parameterValues()
+            var inputs = [Double]()
+            let dimensions = try axes.map { axis -> String in
+                guard let definition = m.parameters?.first(where: { $0.name == axis.name }),
+                      let v = values[axis.name]?.value else { throw MCPFailure("Missing study input.") }
+                let display = definition.kind == .angle ? v * 180 / .pi : v
+                inputs.append(display)
+                let unit = definition.kind == .angle ? "°" : definition.kind == .length ? " mm" : ""
+                return "\(axis.name)  \(StudySheet.number(display))\(unit)"
+            }
+            var label = "BASELINE"
+            var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline"]
+            let missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
+            let flagged = !reading.problems.isEmpty || missed
+            if let index {
+                let status = !reading.problems.isEmpty ? "rejected" : missed ? "outsideTolerance" : "feasible"
+                info["index"] = index
+                info["status"] = status
+                label = "ROW \(index)"
+                if flagged { label += missed && reading.problems.isEmpty ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
+                else if index == best { label += "   /   FIRST RANKED" }
+            }
+            metadata.append(info)
+            panels.append(.init(bodies: bodies,
+                                label: label, dimensions: dimensions.joined(separator: "    ·    "),
+                                measurement: "\(objective.caption)    \(StudySheet.number(measured))", flagged: flagged))
+        }
+        let png = try await StudySheet.render(panels, view: view, preset: preset)
+        try check(doc)
+        return (["studyID": id.uuidString, "revision": revision, "axes": axes.map(\.name), "objective": objective.rawValue,
+                 "preset": preset.rawValue, "panels": metadata], png)
     }
 
     func preview(_ index: Int, in doc: SceneDocument) throws {
@@ -375,6 +461,11 @@ extension MacCadMCP {
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "parameter", "lower", "upper", "objective", "target", "tolerance"]),
+            tool("render_study", "Return one native Studio comparison PNG plus panel measurements in reading order. Choose 2–4 panels total. Baseline first by default, then distinct measured row indices, even rejected ones. Uses visible assembled bodies and current camera direction with common framing. No writes.",
+                 ["revision": integer, "studyID": string, "includeBaseline": boolean,
+                  "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
+                  "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 4] as Object],
+                 requiring: ["revision", "studyID", "indices"], readOnly: true),
             tool("study_status", "Read progress and ranked feasible row indices for the latest design study. Values follow axis order. Check current before preview.",
                  ["studyID": string], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),

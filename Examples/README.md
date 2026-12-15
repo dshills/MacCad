@@ -2710,6 +2710,10 @@ Open the drive and recall **Open web**. [Compare six and eight spokes](../docs/s
 
 In **Model → Parameters…**, change `arms` from **6** to **8**, then preview and apply. Only the brass wheel gains two spokes. Change `clocking` from **18 deg** to **40.5 deg** to move a spoke into the middle of the previous opening. Watch the keyway and the teeth as you apply the change. Both stay in place.
 
+**Compare four wheels at once.** Recall **Open web** on a fresh copy and [ask MCP for a Studio comparison](../docs/mcp.md#compare-designs-in-photo-studio). Try `arms` values 4, 8 and 10 alongside the original six. Check that the four-spoke version ranks first for minimum volume and that the two outer gears stay put.
+
+[![Denebola Study showing the same drive with four different brass wheels](screenshots/213-denebola-study.png)](screenshots/213-denebola-study.png)
+
 ### 214 Saros Orrery
 
 [Editable orrery](214%20Saros%20Orrery.maccad) · [Watch one Earth year in HD](videos/saros-orbit.mp4) · [Drive the mechanism](../docs/assembly-motion.md#turn-the-crank-on-saros) · [Control it with MCP](../docs/mcp.md#turn-the-saros-crank)

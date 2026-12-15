@@ -540,6 +540,18 @@ struct MacCadMCP {
             return review.value
         case "maccad_design_study", "maccad_goal_seek", "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
+        case "maccad_render_study":
+            try requireRevision(args, in: doc)
+            let id: UUID = try args.required("studyID")
+            let name: String = try args.optional("preset") ?? "gallery"
+            guard let study = doc.designStudy, study.id == id, let preset = StudioSettings.Preset(rawValue: name) else {
+                throw MCPFailure("Choose the current study and a valid Studio preset.")
+            }
+            let (info, png) = try await study.render(indices: args.required("indices"),
+                                                    includeBaseline: args.optional("includeBaseline") ?? true,
+                                                    preset: preset, in: doc)
+            pngs = [png]
+            return info
         case "maccad_design_brief": return try Self.designBrief(args, part: doc.part)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in

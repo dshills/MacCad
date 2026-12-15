@@ -168,12 +168,20 @@ struct Camera: Equatable {
                aspect: aspect, includeTravel: true, rotations: travel, trackExtrema: trackExtrema)
     }
 
+    /// Studio studies keep only display meshes between measuring and rendering.
+    func framedForHD(meshes: [DisplayMesh], fill: Double) -> Camera? {
+        framed([], offsets: [:], section: nil, fill: fill, aspect: 16.0 / 9, includeTravel: false, meshes: meshes)
+    }
+
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                         section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
-                        rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:]) -> Camera? {
-        guard let first = bodies.first, (0.5...0.96).contains(fill) else { return nil }
+                        rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:],
+                        meshes: [DisplayMesh] = []) -> Camera? {
+        guard (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
-        let origin = first.scene.mesh.origin + (offsets[first.id] ?? .zero)
+        guard let origin = bodies.first.map({ $0.scene.mesh.origin + (offsets[$0.id] ?? .zero) }) ?? meshes.first?.origin else {
+            return nil
+        }
         let axes = basis
         let right = SIMD3<Double>(axes.0), up = SIMD3<Double>(axes.1), eye = SIMD3<Double>(axes.2)
         let slope = Double(lensSlope(projection))
@@ -217,6 +225,11 @@ struct Camera: Equatable {
                 if first + .pi <= sweep { include(at(first + .pi)) }
             }
         }
+        func includeMesh(_ mesh: DisplayMesh, at base: SIMD3<Double>) {
+            for vertex in mesh.vertices { include(base + vertex.position) }
+            for point in mesh.edgePoints { include(base + point) }
+        }
+        for mesh in meshes { includeMesh(mesh, at: mesh.origin) }
         for body in bodies {
             let mesh = body.scene.mesh
             if includeTravel {
@@ -257,9 +270,7 @@ struct Camera: Equatable {
             } else if let section {
                 section.includeVisibleExtrema(of: mesh, in: include)
             } else {
-                let base = mesh.origin + (offsets[body.id] ?? .zero)
-                for vertex in mesh.vertices { include(base + vertex.position) }
-                for point in mesh.edgePoints { include(base + point) }
+                includeMesh(mesh, at: mesh.origin + (offsets[body.id] ?? .zero))
             }
         }
         guard low.x.isFinite else { return nil }

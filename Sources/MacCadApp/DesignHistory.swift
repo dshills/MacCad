@@ -119,16 +119,10 @@ struct DesignComparison: Sendable {
               let camera = Camera().framedForHD(first + last, offsets: [:], section: nil, fill: 0.86) else {
             return Self(report: report, frames: [])
         }
-        func frame(_ bodies: [EvaluatedBody], _ records: [CADID: BodyRecord]) -> ViewportPNG.Snapshot {
-            let meshes = bodies.map { body in
-                ViewportPNG.Body(mesh: body.scene.mesh,
-                    color: body.rgba.flatMap { $0.count < 3 ? nil : SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) },
-                    preset: records[body.id]?.appearance ?? .default, id: body.id)
-            }
-            return .init(bodies: meshes, camera: camera, viewportSize: CGSize(width: 1280, height: 720),
-                         preservesViewportFraming: false, studio: StudioSettings.Preset.gallery.settings)
-        }
-        return Self(report: report, frames: [frame(first, original), frame(last, current)])
+        return Self(report: report, frames: [
+            ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(first, original), camera: camera),
+            ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(last, current), camera: camera)
+        ])
     }
 
     @MainActor func images() async throws -> [CGImage] {
