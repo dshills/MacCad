@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 234 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 234 editable models](Examples/README.md)
 
 <a href="Examples/videos/218-aurelia.mp4">
   <picture>
@@ -15,55 +15,35 @@ MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine i
 
 **Six seconds. One revolution. 389 editable solids.** Open the [Aurelia Chronograph](Examples/README.md#218-aurelia-chronograph), recall **Nocturne** and choose **Play Drive**. [Halve the balance speed](docs/assembly-motion.md#synchronize-independent-tracks) without changing the sweep hand, engrave your initials or [watch the mechanism in HD](Examples/videos/218-aurelia.mp4).
 
-## Change one dimension
+## Turn a STEP file into an editable part
 
-[Drag a face or double-click a bore](docs/solid-modeling.md#edit-a-face-on-the-model) and compare the rebuilt part with a translucent copy of the original.
+[![Proxima spindle with turned bearing seats, cooling ribs and a tapered nose in MacCad Photo Studio](Examples/screenshots/231-proxima.png)](Examples/README.md#231-proxima-spindle)
 
-| [Denebola in Photo Studio](Examples/README.md#213-denebola-spoked-drive) | [Eight-spoke preview in the adaptive workspace](docs/solid-modeling.md#compare-six-and-eight-spokes) |
-| --- | --- |
-| [![Six-spoke brass wheel between turned steel and cobalt gears](Examples/screenshots/213-denebola-spoked-drive.png)](Examples/screenshots/213-denebola-spoked-drive.png) | [![MacCad showing the proposed eight-spoke wheel and the live gear inspector](docs/screenshots/workspace-denebola.png)](docs/screenshots/workspace-denebola.png) |
-
-**Six spokes or eight?** Switch between **Current** and **Proposed** before committing to a design. The teeth, keyway and neighboring gears stay put. The [adaptive workspace](docs/getting-started.md#navigate-the-adaptive-workspace) brings the editor alongside the model and clears the window for [full-width playback](docs/assembly-motion.md#follow-the-power-feed).
-
-## From the studio to the shop
-
-| [Take apart a bearing in Photo Studio](Examples/videos/spica-exploded.mp4) | [Inspect a turned shaft](Examples/drawings/monarch-turning.pdf) |
-| --- | --- |
-| [![Spica's roller bearing under HDR lighting](Examples/screenshots/210-spica-bearing-showcase.png)](Examples/README.md#210-spica-bearing-showcase) | [![Machined shaft with a split retaining ring](Examples/screenshots/206-monarch-precision-shaft.png)](Examples/README.md#206-monarch-precision-shaft) |
-| [Orbit the separated parts](Examples/videos/spica-turntable.mp4) and bring the rollers into focus. | Change a taper, [check a fit](docs/shop-drawings.md#try-a-standard-fit-or-a-tolerance-stack) or [dimension a journal](docs/shop-drawings.md#dimension-a-shaft-and-mark-its-inspection-requirements). |
-
-[![Kitalpha Regulator in MacCad Photo Studio, with five exposed gears, polished gold minute marks and a red sweep hand on an emerald dial](Examples/screenshots/168-kitalpha.png)](Examples/README.md#168-kitalpha-regulator)
-
-**Make the dial yours.** Open [Kitalpha Regulator](Examples/README.md#168-kitalpha-regulator) and recall **Saved Views → Emerald dial**. Change the chapter ring from Racing Enamel to Anodized Blue. The same light now falls across a different finish, right down to the gaps between the 60 minute marks.
+Open the [Proxima STEP file](Examples/exchange/231-proxima.step) and choose [**Model → Recover Turning…**](docs/solid-modeling.md#recover-a-turned-part-from-step). MacCad rebuilds the profile and checks the solid against the original. Change one diameter from 66 to 67 mm and all three cooling ribs grow together. [Explore the section](Examples/studies/231-proxima.html) or [read the four-sheet turning drawing](Examples/drawings/231-proxima-turning.pdf).
 
 ## See how it fits together
 
-Turn the [Saros Orrery](Examples/README.md#214-saros-orrery) through [one Earth year](Examples/videos/saros-orbit.mp4), take apart the [Solstice R9 radial engine](Examples/README.md#20-solstice-r9) or [slice through its 249 solids](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways).
-
-| Pull the cylinders away from the pistons | Cut through the engine in Blueprint |
+| [Watch Hyperion run](Examples/videos/229-hyperion.mp4) | [Watch Janus come apart](Examples/videos/230-janus.mp4) |
 | --- | --- |
-| [![Exploded radial engine with the pistons exposed and cam ring lifted off the shaft](docs/screenshots/solstice-exploded.png)](docs/inspection-and-exchange.md#exploded-views) | [![Shaded cylinders beside a hatched section through the pistons and connecting rods](docs/screenshots/solstice-blueprint-section.png)](docs/inspection-and-exchange.md#blueprint-and-section) |
+| [![Five brass planet gears around the Hyperion sun gear](Examples/screenshots/229-hyperion.png)](Examples/README.md#229-hyperion-planetary-drive) | [![Janus captive brass slide with a red cross key and steel keeper](Examples/screenshots/230-janus.png)](Examples/README.md#230-janus-captive-slide) |
+| [Drive the carrier](docs/assembly-motion.md#drive-a-planet-carrier). Watch each planet spin twice backward as it makes one orbit. | [Run Design Checks](docs/assembly-motion.md#review-design-checks). A key can fit perfectly when assembled and still trap the slide at the exit. |
 
-**Check the fit before you cut.** [Drive a screw lift](Examples/README.md#try-the-meridian-screw-lift), [find a tight spot between positions](docs/whats-new.md#catch-a-tight-spot-between-sampled-positions), or [compare two configurations](docs/whats-new.md#compare-two-versions-of-a-part).
-
-**Take it to the shop.** [Unfold a rolled hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank) into a flat DXF, export STEP or STL, or make [shop drawings](docs/shop-drawings.md) that update as you edit. Look inside [Riverton’s 228-part spindle](Examples/drawings/199-riverton-assembly.pdf) or see [Cyclone exploded](Examples/drawings/cyclone-presentation.pdf).
-
-**New in 0.10.0** · [Compare design snapshots](docs/getting-started.md#compare-and-restore-designs), [nest seven trays on one sheet](docs/solid-modeling.md#nest-blanks-on-stock), [share a branded assembly in 3D](docs/inspection-and-exchange.md#put-a-decal-on-capella) or [send an entire lathe as verified STEP files](docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set).
+[Drag a face](docs/solid-modeling.md#edit-a-face-on-the-model), [section an engine](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways) or [unfold a sheet metal hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank). Take the result to the shop with [associative drawings](docs/shop-drawings.md), flat DXF, STEP or STL.
 
 ## AI automation with MCP
 
-Connect your AI client to MacCad’s built-in local [MCP server](docs/mcp.md#connect-a-client). Try this on the [spindle cartridge](docs/mcp.md#spindle-cartridge-walkthrough).
+Connect your AI client to MacCad’s [built-in local MCP server](docs/mcp.md#connect-a-client). Try this on a copy of [Janus](Examples/README.md#230-janus-captive-slide) with a 14.4 mm key.
 
-> Widen the mounting bolt circle from 88 to 90 mm. Check the spindle clearance before and after, then export the updated shop drawing.
+> Run the saved withdrawal check at both tolerance limits. Show me where the key jams. Find the smallest change in 0.1 mm steps that lets the slide come out. Preview it and wait for me to approve.
 
-The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/assets/spindle-cartridge-shop-drawing-90-mm.pdf), [try the edit by hand](docs/shop-drawings.md#update-a-bolt-circle-on-a-saved-sheet), or [preview an AI modeling plan](docs/mcp.md#preview-and-apply-a-modeling-plan) before applying it.
+The widest key measures **14.55 mm** at a **14.5 mm** opening. [Compare the 14.3 mm repair](Examples/studies/230-janus.html) or [follow the MCP walkthrough](docs/mcp.md#find-the-smallest-permitted-repair).
 
-**In the development build**, ask your AI client to [find the lightest bronze liner that still fits](docs/mcp.md#choose-a-bore-that-passes-at-the-limits). MacCad rebuilds each candidate at the tolerance limits and shows why each one passed or failed.
+MacCad can also [design a reducer from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio), [compare supplier revisions](docs/mcp.md#match-a-revised-step-plate) and [design an adapter that fits both bolt circles](docs/mcp.md#design-an-adapter-between-two-bolt-circles).
 
 ## Get started
 
 1. On an **Apple Silicon Mac running macOS 15 or later**, unzip the [Apple-notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) and move it to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
-2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 224 models for 0.10.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip) and open the **Examples** folder.
+2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 234 models for 0.11.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) and open the **Examples** folder.
 
 ## Guides
 
@@ -73,4 +53,4 @@ The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/asse
 | Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
 | <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Move a joint](docs/assembly-motion.md#move-a-joint-by-hand) · [Inspection and exchange](docs/inspection-and-exchange.md) |
 | Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Assembly drawings](docs/shop-drawings.md#draw-an-assembly) |
-| <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |
+| <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |

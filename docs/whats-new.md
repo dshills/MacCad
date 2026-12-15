@@ -1,8 +1,26 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## MCP design studies · local preview
+## MacCad 0.11.0
+
+[Download MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip) · [Get all 234 matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
+
+Start with a supplier’s STEP file, turn the geometry into editable features and test your changes against the parts that have to fit. **Model → Recover Turning…**, **Recover Plate…** and **Design Checks…** work directly in MacCad. A connected MCP client can also search for designs, compare alternatives and preview a repair.
+
+### Try the ten new examples
+
+| Open a copy of | What to try |
+| --- | --- |
+| [225 Achernar](../Examples/README.md#225-achernar-spindle) · [226 Porrima](../Examples/README.md#226-porrima-inertia-wheel) | Check a spindle fit at its limits or size a flywheel for two targets. |
+| [227 Saros Gallery](../Examples/README.md#227-saros-gallery) · [228 Alrescha](../Examples/README.md#228-alrescha-reduction-drive) | Measure space for a moving handle or inspect two teeth during rotation. |
+| [229 Hyperion](../Examples/README.md#229-hyperion-planetary-drive) · [230 Janus](../Examples/README.md#230-janus-captive-slide) | Reverse a planetary drive or see why a key traps a slide. |
+| [231 Proxima](../Examples/README.md#231-proxima-spindle) · [232 Shaula](../Examples/README.md#232-shaula-mandrel-family) | Recover a spindle or compare three sizes of one mandrel. |
+| [233 Chertan](../Examples/README.md#233-chertan-fixture-plate) · [234 Kraz](../Examples/README.md#234-kraz-adapter) | Check a revised bolt circle or test an adapter against both mounting patterns. |
+
+Open the HTML studies from the unzipped **Examples/studies** folder in a browser. Keep an older copy of any model you need to reopen in a previous release, especially before saving design checks or a planetary drive.
+
+### Recover a part and adapt it to another
 
 [Design an adapter between two bolt circles](mcp.md#design-an-adapter-between-two-bolt-circles). MacCad reads both parts, finds a rotation with room for the fasteners and builds an editable ring. [Kraz](../Examples/README.md#234-kraz-adapter) keeps both patterns as independent checks for future edits.
 
@@ -18,11 +36,15 @@
 
 [![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/README.md#231-proxima-spindle)
 
+### Check assembly and service access
+
 [Can you take Janus apart?](../Examples/README.md#230-janus-captive-slide) [Watch a key, a keeper pin and a brass slide](../Examples/videos/230-janus.mp4) come out in order and slide back into place. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
 
 [Review tolerance limits in Model → Design Checks](assembly-motion.md#review-design-checks). [Save the design checks inside a model](mcp.md#carry-design-checks-with-the-model). Open Janus in a new session and run its withdrawal test without a separate file. Use the same checks to rank edits and protect the final change. [Find the smallest permitted repair](mcp.md#find-the-smallest-permitted-repair) and [review the result offline](../Examples/studies/230-janus.html).
 
 [Protect the finished liner](mcp.md#repair-a-fit-while-protecting-one-component) during a fit repair or [restrict a cut to two edge zones](mcp.md#restrict-cuts-to-permitted-zones). MacCad checks the material removed and added in each proposal.
+
+### Design a transmission and inspect its motion
 
 [Watch Hyperion’s five planets](../Examples/videos/229-hyperion.mp4) turn inside a fixed ring. Select a gear and [open the motor editor](assembly-motion.md#drive-a-planet-carrier) to see its speed. The new carrier and planet links calculate the orbit and spin from the gear sizes. [Build the transmission through MCP](mcp.md#design-a-planetary-reducer) from a target ratio and housing diameter.
 
@@ -42,6 +64,8 @@
 
 [![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)
 
+### Compare proposed designs through MCP
+
 [Give Porrima a target mass and moment of inertia](mcp.md#solve-for-mass-and-inertia-together). MacCad varies both dimensions of the brass rim, measures the entire assembly and checks both goals before applying. Unchanged solids reuse their geometric mass properties across trials. [See exactly what changed](mcp.md#see-what-material-changed) with separate views of material removed and added.
 
 [![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.png)](../Examples/README.md#226-porrima-inertia-wheel)
@@ -55,6 +79,8 @@
 [Balance two unequal weights](mcp.md#balance-a-mechanism-with-goal-seek) by asking for a center of mass. Goal seek finds a driving dimension within your specified tolerance and shows every trial.
 
 [Require an MCP plan to meet design limits](mcp.md#require-a-design-check-before-applying-edits). Check dimensions, mass, balance, inertia or clearance after the proposed edits. A missed limit stops the plan before it changes the document.
+
+### Check the limits before applying an edit
 
 [Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance. [Size the tolerances in shop increments](mcp.md#size-the-tolerances) and compare the passing band with the next rejected size.
 

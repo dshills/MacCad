@@ -20,7 +20,7 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 
 ## Review design checks
 
-Before changing a part, see which fits and motions the model needs to preserve. In the development build, open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.
+Before changing a part, see which fits and motions the model needs to preserve. Open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.
 
 [![Janus removal steps and selectable key widths in Design Checks](screenshots/janus-design-checks.png)](screenshots/janus-design-checks.png)
 
@@ -179,7 +179,7 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
 
-In the development build, [measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
+[Measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
 
 ### Follow the power feed
 
@@ -254,7 +254,7 @@ Use parallel axes for wheels and matching modules for meshing teeth. MacCad appl
 
 [![Hyperion’s five planets and fixed ring](../Examples/screenshots/229-hyperion.png)](../Examples/videos/229-hyperion.mp4)
 
-In the development build, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Select **Satellite 1 · 20T** and choose **Motion → Edit Motor Drive**. The editor opens on that gear. Select its carrier under **Stage** to see which parts set its speed. Selecting a follower opens the stage it rides with.
+Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Select **Satellite 1 · 20T** and choose **Motion → Edit Motor Drive**. The editor opens on that gear. Select its carrier under **Stage** to see which parts set its speed. Selecting a follower opens the stage it rides with.
 
 | Carrier | Planet |
 | --- | --- |

@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-In the [development build](development.md#build-and-test), leave `args` as `["--mcp"]` to load every tool. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load every tool. To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -45,9 +45,9 @@ To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,st
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
 
-## Design experiments in the development build
+## Design experiments
 
-Use a [local build](development.md#build-and-test) for the experiments below. MacCad 0.10.0 predates these tools. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
@@ -177,7 +177,7 @@ The ring inherits drill sizes. Specify recesses separately. Web clearance uses t
 
 > Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.
 
-Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, try [Model → Recover Turning…](solid-modeling.md#recover-a-turned-part-from-step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch the development build with `--mcp --mcp-tools turning`.
+Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, try [Model → Recover Turning…](solid-modeling.md#recover-a-turned-part-from-step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch MacCad with `--mcp --mcp-tools turning`.
 
 1. Create an empty document with `maccad_new_document`. Pass its handle, revision and the absolute STEP path to `maccad_import_step`. Read the returned revision and body ID.
 2. Call `maccad_recover_turning` with those values. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
@@ -256,10 +256,10 @@ Use a copy of [Shaula](../Examples/README.md#232-shaula-mandrel-family) and the 
 
 To replay a failed inspection, include its `configurationID` along with the original document, revision and any plan or study reference. A single `configurationID` also works with world-coordinate probes, clearance inspections, assembly and drive checks, motion ranges, motion envelopes, travel reports and removal checks. MacCad rebuilds the chosen size privately before applying any temporary variation.
 
-Run the example from the repository with a current Debug build. Expect exit code **1** on the unmodified family. The PNG destination must be new.
+Run this from the unzipped repository with MacCad in Applications. Expect exit code **1** on the unmodified family. The PNG destination must be new.
 
 ```sh
-python3 Scripts/verify-design.py 'Examples/232 Shaula Mandrel Family.maccad' \
+python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/232 Shaula Mandrel Family.maccad' \
   Examples/requirements/232-shaula-fixture.json --all-configurations --failure-image Shaula.png
 ```
 
@@ -340,7 +340,7 @@ For a custom plan, `maccad_motor` accepts `action: "save"` and `drive` as a step
 
 > Build a 4:1 planetary drive with five equally spaced planets and a stationary ring. Keep its outside diameter under 142 mm. Show me the tooth counts and check the starting fit before applying anything.
 
-Call `maccad_design_planetary` in the development build. No document is needed for the search. The `motion` catalog includes the search and all commands used by its plan.
+Call `maccad_design_planetary`. No document is needed for the search. The `motion` catalog includes the search and all commands used by its plan.
 
 ```json
 {
@@ -387,7 +387,7 @@ Call `maccad_check_assembly` with the document and revision. It checks every act
 
 > Can I remove the brass slide without taking off the bridge? You may set the pin and the red key aside. Check a 15 mm key too. Leave the document unchanged.
 
-Open [Janus](../Examples/README.md#230-janus-captive-slide) with the development build. Resolve the first three names with `maccad_design_brief`. Call `maccad_plan_removal` with the document, revision and these fields from the supplied model.
+Open [Janus](../Examples/README.md#230-janus-captive-slide). Resolve the first three names with `maccad_design_brief`. Call `maccad_plan_removal` with the document, revision and these fields from the supplied model.
 
 ```json
 {
@@ -486,7 +486,7 @@ Up to eight removal and assembly checks may run in total across rows, nominal si
 
 > Check both pairs in Alrescha at nine positions over a tooth pitch. Show me the smallest sampled gap and the input angle where you found it. Leave the model unchanged.
 
-Open [228 Alrescha Reduction Drive](../Examples/README.md#228-alrescha-reduction-drive) in the development build. Use `maccad_design_brief` to find the **Stage 2 pinion** and **Stage 2 wheel**. Send their IDs to `maccad_check_drive` with the open document and current revision.
+Open [228 Alrescha Reduction Drive](../Examples/README.md#228-alrescha-reduction-drive). Use `maccad_design_brief` to find the **Stage 2 pinion** and **Stage 2 wheel**. Send their IDs to `maccad_check_drive` with the open document and current revision.
 
 ```json
 {
@@ -686,12 +686,12 @@ Keep the JSON with the project. The model does not store these checks or enforce
 3. To store your own checks, call `maccad_set_requirements` with the current revision, `action: "replace"` and a complete `requirements` list. Check `passed` and `failed`. A valid requirement may describe an unmet target. Replacement and clearing each support Undo. Use `action: "clear"` without a list to remove the set.
 4. Use `maccad_save_document` to write the edited document. Reopen it and read back the checks. A named tolerance follows a renamed parameter. Deleting the parameter breaks the reference even if another parameter takes its name. Replace or clear stale checks explicitly.
 
-The development build stores up to 16 named checks within 64 KiB. Earlier apps can reject a document containing this new field. Use a copy for older releases. Passing an explicit list uses that list for one call and leaves stored checks intact. Hand edits and ordinary saves never run these checks automatically.
+MacCad 0.11.0 stores up to 16 named checks within 64 KiB. Earlier apps can reject a document containing this new field. Use a copy for older releases. Passing an explicit list uses that list for one call and leaves stored checks intact. Hand edits and ordinary saves never run these checks automatically.
 
 To run the checks from Terminal, omit the second file argument. [More verifier options](#run-saved-checks-from-terminal)
 
 ```sh
-python3 Scripts/verify-design.py "Examples/230 Janus Captive Slide.maccad"
+python3 Scripts/verify-design.py --app /Applications/MacCad.app "Examples/230 Janus Captive Slide.maccad"
 ```
 
 ### Find the smallest permitted repair
@@ -837,16 +837,16 @@ For motion checks, set `includeSamples: false` to keep counts, verdicts, the fir
 
 ### Run saved checks from Terminal
 
-Use [verify-design.py](../Scripts/verify-design.py) in the repository with Python 3 and a current [Debug build](development.md#build-and-test). It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
 
 ```sh
-python3 Scripts/verify-design.py 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
+python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
 ```
 
 Expect **PASS** with a 0.030 mm nominal gap and four corners between 0.020 and 0.040 mm. For a failing case, run the new roller specification against the original Spica model.
 
 ```sh
-python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Examples/requirements/210-spica.json --failure-image Spica.png --json
+python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/210 Spica Bearing Showcase.maccad' Examples/requirements/210-spica.json --failure-image Spica.png --json
 ```
 
 Read `failed` to see **Roller running clearance** and open **Spica.png** to see the section. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
@@ -3797,7 +3797,7 @@ Open a copy of [Capella](../Examples/README.md#217-capella-bearing-carrier). Cal
 
 For a new layout, `axis` is the section normal (`x`, `y` or `z`) and `fraction` runs from 0 to 1 across the visible bodies. Defaults are `y` and 0.5. Omit `detailBodyID` to leave out Detail B. The optional title fields are `title`, `organization`, `number`, `drawnBy` and `checkedBy`. Each of `width`, `height`, `depth`, `positionX`, `positionY`, `detailWidth` and `detailHeight` in `offsets` accepts −6 to +6 paper mm. Send `clear` with the current revision to remove the saved layout.
 
-MacCad 0.10.0 accepts up to twelve `additionalSections` after A–A. Each requires an `axis` and a unique `id` from `C E G I K M O Q S U W Y`. The following letter identifies the optional detail. Keep IDs when reordering or moving cuts. The array order controls the sheet order. Use optional `fraction`, `detailBodyID` and local `offsets` for `positionX`, `positionY`, `detailWidth` and `detailHeight`. For example, the second cut in the current Capella package is
+MacCad accepts up to twelve `additionalSections` after A–A. Each requires an `axis` and a unique `id` from `C E G I K M O Q S U W Y`. The following letter identifies the optional detail. Keep IDs when reordering or moving cuts. The array order controls the sheet order. Use optional `fraction`, `detailBodyID` and local `offsets` for `positionX`, `positionY`, `detailWidth` and `detailHeight`. For example, the second cut in the current Capella package is
 
 ```json
 {"id":"C","axis":"x","fraction":0.5,"detailBodyID":"ad291a8f-e928-4a6c-99c5-b3cdbe921be1","offsets":{"detailWidth":2}}

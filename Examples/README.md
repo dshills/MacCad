@@ -1,8 +1,10 @@
 # MacCad examples
 
-[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip)
 
-[Download the 0.10.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 234 models for 0.11.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+
+**New in 0.11.0** · [Spin five planet gears](#229-hyperion-planetary-drive), [find the key that traps a slide](#230-janus-captive-slide) or [recover a spindle from STEP](#231-proxima-spindle). Models 225–234 also include a [mandrel family](#232-shaula-mandrel-family) and [an adapter for two bolt circles](#234-kraz-adapter). [Try the ten new examples](../docs/whats-new.md#maccad-0110).
 
 **New in 0.10.0** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Try the [Mirzam crank](#224-mirzam-slotted-crank) to move a single axis or check grip and case compatibility.
 
@@ -3026,7 +3028,7 @@ On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only th
 
 [![Five brass planets orbiting Hyperion’s silver sun inside a blue chapter ring](screenshots/229-hyperion.png)](videos/229-hyperion.mp4)
 
-Open a copy in the development build, recall **Orbit** and choose **Play Drive**. Watch a white dot on a brass gear. Each planet spins twice backwards as the carrier makes one forward turn. The outer ring stays still.
+Open a copy, recall **Orbit** and choose **Play Drive**. Watch a white dot on a brass gear. Each planet spins twice backwards as the carrier makes one forward turn. The outer ring stays still.
 
 Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.
 
@@ -3038,7 +3040,7 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 [![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)
 
-Choose [Model → Design Checks](../docs/assembly-motion.md#review-design-checks) or run the [saved check](../docs/mcp.md#carry-design-checks-with-the-model) to test the width limits in a fresh session. Recall **Cross key** on a copy in the development build. The brass slide can leave to the right only after the steel keeper lifts through the bridge. The red key prevents it from lifting. Ask MCP to remove **Captive slide**, allowing **Keeper pin** and **Cross key** to come out first.
+Choose [Model → Design Checks](../docs/assembly-motion.md#review-design-checks) or run the [saved check](../docs/mcp.md#carry-design-checks-with-the-model) to test the width limits in a fresh session. Recall **Cross key** on a copy. The brass slide can leave to the right only after the steel keeper lifts through the bridge. The red key prevents it from lifting. Ask MCP to remove **Captive slide**, allowing **Keeper pin** and **Cross key** to come out first.
 
 Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key. [Trace the stop](../docs/mcp.md#find-where-a-pull-stops) to measure the first obstruction about **2.2835 mm** into the pull. [Try automatic discovery](../docs/mcp.md#discover-which-parts-must-move) with the base fixed to find another way out.
 

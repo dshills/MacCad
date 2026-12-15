@@ -604,7 +604,7 @@ Selected Region uses lines, circles, and arcs. It keeps circular edges exact, in
 
 ## Recover a drilled plate from STEP
 
-Change the bolt circle on a supplier’s part without redrawing its hole layouts. Start with the [Chertan STEP file](../Examples/exchange/233-chertan.step) in a [development build](development.md#build-and-test).
+Change the bolt circle on a supplier’s part without redrawing its hole layouts. Start with the [Chertan STEP file](../Examples/exchange/233-chertan.step) in MacCad 0.11.0 or later.
 
 1. Choose **File → Open STEP…**, open Chertan and choose **Model → Recover Plate…**. Use the **Body** menu if the document has several solids.
 2. Click one of the twelve countersinks around the center bore. MacCad highlights all twelve and shows the 78 mm pitch diameter, 15° phase and parameter names. Use the list to select an **Underside** group. Dashed circles show the recesses drilled from below, projected onto the same top view.
@@ -615,7 +615,7 @@ Change the bolt circle on a supplier’s part without redrawing its hole layouts
 
 The result is a blank on XY, one layout per drilled face and one Hole feature per group. MacCad places the reconstructed solid back on the source for comparison and rejects any remaining material in either direction. The original stays open. Use a rectangular blank with parallel through or flat-bottom blind holes, optionally with one counterbore or countersink each. Pockets, side holes, rounds or chamfers can prevent a match.
 
-[Try the finished example](../Examples/README.md#233-chertan-fixture-plate) or [ask an MCP client to check the web around the bolt circle](mcp.md#find-a-bolt-circle-that-clears-both-faces).
+[Try the finished example](../Examples/README.md#233-chertan-fixture-plate), [check the web around the bolt circle](mcp.md#find-a-bolt-circle-that-clears-both-faces) or [build an adapter for a second pattern](mcp.md#design-an-adapter-between-two-bolt-circles).
 
 ## Recover a turned part from STEP
 
