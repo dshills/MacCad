@@ -97,14 +97,18 @@ To benchmark broad-phase pair selection, use the Metal rendering command below w
 
 For large scans the Metal kernel packs possible neighbors into one bit per pair. It rounds each bound outward and conservatively includes contacts. MacCad evaluates the original double-precision predicate, joint exceptions and per-body clearances in the original survey order. This keeps the same probe budget and exact geometry tests. Small scans or unavailable Metal resources use the CPU scan.
 
-The December 15, 2026 M4 Pro run used the focused Debug build. These are broad-phase timings only. Repeat with the Release command below before comparing optimized builds.
+The December 15, 2026 M4 Pro run compared the same 79,401 potential pairs in Debug and testable Release. The benchmark forces both routes and waits for the GPU to finish. These are pair selection timings only.
 
 | Imperial, 399 bodies | CPU | Metal with CPU rechecks | Matching ordered pairs |
 | --- | ---: | ---: | ---: |
-| Overlap | 8.377 ms | 0.811 ms | 1,847 |
-| 0.25 mm gap | 38.917 ms | 2.431 ms | 3,267 |
+| Release overlap | 0.145 ms | 0.531 ms | 1,847 |
+| Release 0.25 mm gap | 0.191 ms | 0.512 ms | 3,267 |
+| Debug overlap | 8.377 ms | 0.811 ms | 1,847 |
+| Debug 0.25 mm gap | 38.917 ms | 2.431 ms | 3,267 |
 
-GPU load matters. A concurrent HD path trace pushed the overlap scan to 13.99 ms against 9.53 ms on the CPU. Run throughput comparisons separately from Studio renders.
+Release keeps Imperial on the CPU. It considers Metal starting at 400,000 potential overlap comparisons or 300,000 clearance comparisons. These cutoffs are estimates. The precise crossover on larger assemblies remains unmeasured. Debug uses 65,536 comparisons.
+
+GPU load also matters. A concurrent HD path trace pushed the unbounded Debug overlap scan to 13.99 ms against 9.53 ms on the CPU. Interactive scans now fall back to the CPU after waiting 1 ms for overlap or 3 ms for clearance. They skip Metal for the next half second. Run throughput comparisons separately from Studio renders.
 
 ### Benchmark Metal rendering
 
@@ -112,11 +116,11 @@ The offscreen benchmark opens disposable copies of the [Monarch lathe](../Exampl
 
 ```sh
 Scripts/build-occt.sh --ensure
-TEST_RUNNER_MACCAD_GPU_REPORT="$PWD/.build/assembly-gpu.json" MACCAD_BACKGROUND_TESTS=1 \
+TEST_RUNNER_MACCAD_GPU_REPORT="$PWD/.build/assembly-gpu.json" TEST_RUNNER_MACCAD_BACKGROUND_TESTS=1 \
   python3 Scripts/with-maccad-scratch.py xcodebuild test \
   -project MacCad.xcodeproj -scheme MacCad -configuration Release \
   -destination platform=macOS,arch=arm64 -derivedDataPath "$PWD/.build/DerivedData-Background" \
-  ENABLE_TESTABILITY=YES SWIFT_COMPILATION_MODE=incremental CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO \
+  ENABLE_TESTABILITY=YES SWIFT_COMPILATION_MODE=incremental CODE_SIGN_IDENTITY=- ENABLE_HARDENED_RUNTIME=NO COMPILER_INDEX_STORE_ENABLE=NO \
   -only-testing:MacCadTests/AssemblyGPU
 ```
 

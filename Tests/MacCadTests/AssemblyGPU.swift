@@ -43,8 +43,28 @@ final class AssemblyGPU: XCTestCase {
             let origin = SIMD3(Double(i % 7) * 1.01, Double(i / 7 % 8), Double(i / 56) + 1e9)
             return (origin, origin + SIMD3(1, 1, 1.001))
         }
+        let imperial = boxes.count * (boxes.count - 1) / 2
+        #if DEBUG
+        XCTAssertTrue(AssemblyInterference.prefersMetal(comparisons: imperial, minimum: 0))
+        #else
+        XCTAssertFalse(AssemblyInterference.prefersMetal(comparisons: imperial, minimum: 0))
+        XCTAssertFalse(AssemblyInterference.prefersMetal(comparisons: imperial, minimum: 0.25))
+        #endif
+        XCTAssertTrue(AssemblyInterference.prefersMetal(comparisons: 499_500, minimum: 0))
         let small = try await AssemblyInterference.broadPhase(boxes, moving: 1, minimum: 0)
         XCTAssertNil(small)
+        // Simulate a long command without actually blocking the machine's GPU.
+        let budget = AssemblyInterference.ScreeningBudget()
+        let completed = await budget.wait(milliseconds: 100) { finish in
+            finish(true)
+            finish(false) // The losing callback must not resume twice or start a cooldown.
+        }
+        XCTAssertTrue(completed)
+        XCTAssertTrue(budget.available)
+        let stalled = await budget.wait(milliseconds: 0) { _ in }
+        XCTAssertFalse(stalled)
+        let throttled = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: 0, budget: budget)
+        XCTAssertNil(throttled)
         var invalid = boxes
         invalid[3].1.x = Double.greatestFiniteMagnitude
         let fallback = try await AssemblyInterference.broadPhase(invalid, moving: boxes.count, minimum: 1)

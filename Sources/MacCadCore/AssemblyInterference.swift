@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import os
 import MacCadSketch
 import simd
 
@@ -174,7 +175,7 @@ public enum AssemblyInterference {
         let stages = eligible.map { verifiedStages[$0.id] }
         let boxes = eligible.map { ($0.properties.minimum, $0.properties.maximum) }
         let activeCount = active.count(where: { $0 })
-        let mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum)
+        let mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum, budget: .shared)
         let useRadial = eligible.count * (eligible.count - 1) / 2 > maximumPairProbes
         var pairs = [(first: Int, second: Int, minimum: Double)]()
         var truncated = false
@@ -821,11 +822,55 @@ public enum AssemblyInterference {
         }
     }
 
-    static func broadPhase(_ boxes: [Box], moving: Int, minimum: Double) async throws -> [UInt32]? {
+    // A full-resolution render can occupy the device longer than a CPU
+    // scan. Bound the wait and avoid submitting more work during that burst.
+    // The command buffer retains its resources until the GPU really finishes.
+    final class ScreeningBudget: Sendable {
+        static let shared = ScreeningBudget()
+        private let retry = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+
+        var available: Bool { retry.withLock { $0 <= .now } }
+
+        func wait(milliseconds: Int, isolation: isolated (any Actor)? = #isolation,
+                  submit: (@escaping @Sendable (Bool) -> Void) -> Void) async -> Bool {
+            await withCheckedContinuation { continuation in
+                let pending = OSAllocatedUnfairLock(initialState: Optional(continuation))
+                let finish: @Sendable (Bool) -> Void = { [retry] success in
+                    let waiter = pending.withLock { state in
+                        defer { state = nil }
+                        return state
+                    }
+                    guard let waiter else { return }
+                    if !success { retry.withLock { $0 = .now + .milliseconds(500) } }
+                    waiter.resume(returning: success)
+                }
+                submit(finish)
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(milliseconds)) {
+                    finish(false)
+                }
+            }
+        }
+    }
+
+    static func prefersMetal(comparisons: Int, minimum: Double) -> Bool {
+        #if DEBUG
+        // Unoptimized SIMD and range loops dominate as early as Imperial.
+        return comparisons >= 65_536
+        #else
+        // In an optimized build the 399-body CPU scan beat command overhead.
+        // Favor the CPU until there are several times more potential pairs.
+        return comparisons >= (minimum == 0 ? 400_000 : 300_000)
+        #endif
+    }
+
+    static func broadPhase(_ boxes: [Box], moving: Int, minimum: Double,
+                           budget: ScreeningBudget? = nil) async throws -> [UInt32]? {
         try Task.checkCancellation()
         let count = boxes.count
-        guard count <= 4096, moving * (2 * count - moving - 1) / 2 >= 65_536,
-              let screening = Screening.shared else { return nil }
+        let comparisons = moving * (2 * count - moving - 1) / 2
+        guard count <= GeometryService.maximumAssemblyBodyCount, comparisons >= 65_536,
+              budget == nil || prefersMetal(comparisons: comparisons, minimum: minimum),
+              budget?.available != false, let screening = Screening.shared else { return nil }
         let width = (count + 31) / 32
         let device = screening.queue.device
         guard let input = device.makeBuffer(length: count * 2 * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared),
@@ -849,9 +894,18 @@ public enum AssemblyInterference {
         encoder.dispatchThreadgroups(MTLSize(width: width, height: count, depth: 1),
                                      threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
         encoder.endEncoding()
-        let success = await withCheckedContinuation { continuation in
-            command.addCompletedHandler { continuation.resume(returning: $0.status == .completed) }
-            command.commit()
+        let success: Bool
+        if let budget {
+            success = await budget.wait(milliseconds: minimum == 0 ? 1 : 3) { finish in
+                command.addCompletedHandler { finish($0.status == .completed) }
+                command.commit()
+            }
+        } else {
+            // Isolated benchmarks measure through completion, including queue contention.
+            success = await withCheckedContinuation { continuation in
+                command.addCompletedHandler { continuation.resume(returning: $0.status == .completed) }
+                command.commit()
+            }
         }
         try Task.checkCancellation()
         guard success else { return nil }
