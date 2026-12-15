@@ -119,7 +119,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: org.maccad.app
         MARKETING_VERSION: "0.14.0"
-        CURRENT_PROJECT_VERSION: "15"
+        CURRENT_PROJECT_VERSION: "16"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
         SWIFT_INCLUDE_PATHS: ['$(MACCAD_GEOMETRY_HEADERS)']

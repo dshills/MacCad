@@ -872,11 +872,9 @@ struct MacCadMCP {
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image":
-            #if DEBUG
             if Application.backgroundTests, args.values["subject"] as? String != "sketch" {
                 try await prepareBackgroundViewport(in: window)
             }
-            #endif
             return try await exportImage(args, from: doc)
         case "maccad_list_components": return componentList(in: doc.part)
         case "maccad_list_screw_drives": return try screwDriveList(args, in: doc.part)
@@ -2920,9 +2918,8 @@ struct MacCadMCP {
         return try ["views": json(manifest.savedCameraViews), "revision": manifest.revision]
     }
 
-    #if DEBUG
-    // Hidden windows don't receive SwiftUI presentation updates. Use the same
-    // Metal viewport and PNG exporter with the current document snapshot.
+    // Background MCP sessions skip SwiftUI in both Debug and Release.
+    // Attach the Metal viewport on demand for the normal PNG exporter.
     private func prepareBackgroundViewport(in controller: DocumentWindow) async throws {
         guard let window = controller.window else { throw MCPFailure("The document window is closed.") }
         let doc = controller.sceneDocument
@@ -2955,7 +2952,6 @@ struct MacCadMCP {
                         section: section, sectionGeometry: geometry,
                         focusedSectionBody: geometry?.surfaces.first { $0.body.bodyId == doc.sectionFocus }?.body)
     }
-    #endif
 
     private func exportImage(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
         let url = try args.path(extensions: ["png"])
