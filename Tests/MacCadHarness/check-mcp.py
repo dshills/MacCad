@@ -6572,6 +6572,14 @@ def check_exploded_view(client, scratch):
     assert current["auxiliary"] == proposed["auxiliary"]
     assert current["number"] == "GA-101" and current["additionalSections"][0]["id"] == "C"
     rev = drawing("clear", revision=layout["revision"])["revision"]
+    pinned = dict(number="GA-102", axis="y", stationMM=2, additionalSections=[dict(id="C", axis="z", stationMM=5)])
+    cut = drawing("save", revision=rev, layout=pinned)
+    rev = cut["revision"]
+    assert [s["cutPositionMM"] for s in cut["sections"]] == [2, 5]
+    drawing("preview", revision=rev, layout=dict(pinned, stationMM=500), error=True)
+    restored = drawing("status")["layout"]
+    assert restored["stationMM"] == 2 and restored["additionalSections"][0]["stationMM"] == 5
+    rev = drawing("clear", revision=rev)["revision"]
     group = dict(name="Cover", bodyIDs=[cover], direction=[0, 0, 5], distanceMM=12)
     for invalid in [[group, group], [dict(group, direction=[0, 0, 0])], [dict(group, bodyIDs=[str(uuid4())])]]:
         view("preview", revision=rev, groups=invalid, error=True)

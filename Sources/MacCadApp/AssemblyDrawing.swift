@@ -23,10 +23,17 @@ struct AssemblyDrawing: Sendable {
     struct Plane: Equatable, Sendable {
         let axis: ShopDrawingSettings.SectionAxis
         let fraction: Double
+        let stationMM: Double?
+
+        func resolvedFraction(origin: SIMD3<Double>, size: SIMD3<Double>) -> Double {
+            guard let stationMM else { return fraction }
+            return (stationMM - origin[axis.index]) / size[axis.index] + 0.5
+        }
 
         init(_ section: Settings.Section) {
             axis = section.axis
             fraction = section.fraction
+            stationMM = section.stationMM
         }
 
         var view: View { .section(axis: axis, reversed: false) }
@@ -201,7 +208,14 @@ struct AssemblyDrawing: Sendable {
                 continue
             }
             let normal = plane.view.towardViewer
-            let point = origin + simd_abs(normal) * size * (plane.fraction - 0.5)
+            let index = plane.axis.index
+            var point = origin + simd_abs(normal) * size * (plane.fraction - 0.5)
+            if let station = plane.stationMM {
+                guard (low[index]...high[index]).contains(station) else {
+                    throw ShopDrawingError.message("The fixed section at \(station) mm is outside the assembly. Edit the station or switch to a percentage.")
+                }
+                point[index] = station
+            }
             var items = [Item]()
             for body in bodies {
                 try Task.checkCancellation()
@@ -595,16 +609,17 @@ private extension AssemblyDrawing {
                 var labeled = [Plane]()
                 for section in layout.sections where view == (section.axis == .z ? View.right : .top) {
                     let plane = Plane(section)
+                    let fraction = plane.resolvedFraction(origin: model.origin, size: model.size)
                     guard !labeled.contains(plane) else { continue }
                     labeled.append(plane)
                     let letters = layout.sections.filter { Plane($0) == plane }.map(\.id).joined(separator: "/")
                     // The arrows point into the assembly in the section's viewing direction.
                     c.saveGState()
                     if section.axis == .x {
-                        c.translateBy(x: x + (section.fraction - 0.5) * 2 * w, y: y)
+                        c.translateBy(x: x + (fraction - 0.5) * 2 * w, y: y)
                         c.rotate(by: .pi / 2)
                     } else {
-                        c.translateBy(x: x, y: y + (section.fraction - 0.5) * 2 * h)
+                        c.translateBy(x: x, y: y + (fraction - 0.5) * 2 * h)
                     }
                     let radius = (section.axis == .x ? h : w) + 19
                     let dir = section.axis == .z ? -1.0 : 1.0

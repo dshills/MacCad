@@ -302,6 +302,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         public let id: String
         public var axis: ShopDrawingSettings.SectionAxis
         public var fraction: Double
+        public var stationMM: Double?
         public var detailBodyID: CADID?
         public var offsets: [String: Double]
 
@@ -311,11 +312,12 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
             return String("BDFHJLNPRTVXZ".dropFirst(index).prefix(1))
         }
 
-        public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5,
+        public init(id: String, axis: ShopDrawingSettings.SectionAxis, fraction: Double = 0.5, stationMM: Double? = nil,
                     detailBodyID: CADID? = nil, offsets: [String: Double] = [:]) {
             self.id = id
             self.axis = axis
             self.fraction = fraction
+            self.stationMM = stationMM
             self.detailBodyID = detailBodyID
             self.offsets = offsets
         }
@@ -325,6 +327,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
             try self.init(id: values.decode(String.self, forKey: .id),
                           axis: values.decode(ShopDrawingSettings.SectionAxis.self, forKey: .axis),
                           fraction: values.decodeIfPresent(Double.self, forKey: .fraction) ?? 0.5,
+                          stationMM: values.decodeIfPresent(Double.self, forKey: .stationMM),
                           detailBodyID: values.decodeIfPresent(CADID.self, forKey: .detailBodyID),
                           offsets: values.decodeIfPresent([String: Double].self, forKey: .offsets) ?? [:])
         }
@@ -338,6 +341,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     public var revisions: [Revision] = []
     public var axis: ShopDrawingSettings.SectionAxis = .y
     public var fraction: Double = 0.5
+    public var stationMM: Double?
     public var detailBodyID: CADID?
     /// Signed offsets from the default dimension lane, in paper mm.
     public var offsets: [String: Double] = [:]
@@ -355,7 +359,7 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
     // Keep A–A at the original wire keys so single-cut packages need no migration.
     public var additionalSections: [Section]?
     public var sections: [Section] {
-        [Section(id: "A", axis: axis, fraction: fraction, detailBodyID: detailBodyID, offsets: offsets)]
+        [Section(id: "A", axis: axis, fraction: fraction, stationMM: stationMM, detailBodyID: detailBodyID, offsets: offsets)]
             + (additionalSections ?? [])
     }
     public init() {}
@@ -368,6 +372,9 @@ public struct AssemblyDrawingSettings: Codable, Equatable, Sendable {
         for section in sections {
             guard Section.ids.contains(section.id), letters.insert(section.id).inserted else {
                 throw SketchError.invalid("Give each added section a unique letter from \(Section.ids.dropFirst().joined(separator: ", ")).")
+            }
+            if let station = section.stationMM, !station.isFinite {
+                throw SketchError.invalid("Enter a finite station in mm.")
             }
             guard (0...1).contains(section.fraction) else {
                 throw SketchError.invalid("Section \(section.label) position must be between 0 and 100%.")

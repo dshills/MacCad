@@ -130,6 +130,7 @@ struct AssemblyDrawingPanel: View {
             if id == "A" {
                 layout.axis = value.axis
                 layout.fraction = value.fraction
+                layout.stationMM = value.stationMM
                 layout.detailBodyID = value.detailBodyID
                 layout.offsets = value.offsets
             } else if let i = layout.additionalSections?.firstIndex(where: { $0.id == id }) {
@@ -177,10 +178,26 @@ struct AssemblyDrawingPanel: View {
                 ForEach(ShopDrawingSettings.SectionAxis.allCases, id: \.self) { axis in Text(axis.planeLabel).tag(axis) }
             }.pickerStyle(.segmented).labelsHidden()
             HStack {
-                Slider(value: section.fraction, in: 0...1) { Text("Position") }.labelsHidden()
-                TextField("Cut", value: section.fraction, format: .percent.precision(.fractionLength(0...4)))
-                    .monospacedDigit().frame(width: 77).multilineTextAlignment(.trailing)
-                Button("Center") { section.fraction.wrappedValue = 0.5 }
+                Toggle("Fixed", isOn: Binding(get: { current.stationMM != nil }, set: { fixed in
+                    var changed = current
+                    if let cached, cached.0 == request.source {
+                        let cut = cached.1.cuts[selectedIndex]
+                        changed.fraction = max(0, min(1, cut.plane.resolvedFraction(origin: cached.1.origin, size: cached.1.size)))
+                        changed.stationMM = fixed ? cut.position : nil
+                    } else { changed.stationMM = fixed ? 0 : nil }
+                    section.wrappedValue = changed
+                })).help("Keep the cut at a world coordinate when assembly bounds change")
+                if let station = Binding(section.stationMM) {
+                    TextField("Station", value:station, format:.number.precision(.fractionLength(0...6)))
+                        .monospacedDigit().multilineTextAlignment(.trailing)
+                    Text("mm")
+                    Button("Zero") { section.stationMM.wrappedValue = 0 }
+                } else {
+                    Slider(value: section.fraction, in: 0...1) { Text("Position") }.labelsHidden()
+                    TextField("Cut", value: section.fraction, format: .percent.precision(.fractionLength(0...4)))
+                        .monospacedDigit().frame(width: 64).multilineTextAlignment(.trailing)
+                    Button("Center") { section.fraction.wrappedValue = 0.5 }
+                }
             }
             if let cached, cached.0 == request.source {
                 let cut = cached.1.cuts[selectedIndex]

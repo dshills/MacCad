@@ -20,6 +20,8 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 [Open the eight-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
 
+**Hold a cut on a centerline.** In the development build, turn on **Fixed** beside the section position. Enter a world coordinate in millimeters or choose **Zero**. Section A–A and each additional cut can use different settings. A fixed cut stays at that coordinate when the assembly grows. Clear **Fixed** to follow a percentage of the visible bounds again. If a changed assembly no longer reaches a fixed cut, move the station before exporting.
+
 MacCad stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.
 
 1. Open a [copy of Capella](../Examples/README.md#217-capella-bearing-carrier). Finish any active edit and choose **Drawing → Assembly Drawing…** or **File → Assembly Drawing…**. The drawing uses the current assembled positions of visible bodies. You can skip the exploded layout.
