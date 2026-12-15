@@ -3908,7 +3908,7 @@ def check_body_finish_presets(client, scratch):
                 "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon",
                 "turnedAluminum", "turnedSteel", "turnedBrass",
                 "cobaltMetallic", "garnetMetallic", "pearlWhite"]
-    studio_finishes = ["glass", "acrylic", "knurledSteel", "knurledBrass", "groundSteel", "amberGrease", "frostedGlass"]
+    studio_finishes = ["glass", "acrylic", "knurledSteel", "knurledBrass", "groundSteel", "amberGrease", "frostedGlass", "oilFilm", "wornSteel", "flyCutAluminum", "engravedBrass"]
     steps = [
         {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
         {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
@@ -6202,7 +6202,7 @@ def check_drive_stock(client, scratch):
                     axis="xyz"[index % 3], preview=True)
         preview = client.call("insert_mechanical_part", **args, part="detailed")
         ready = wait_for_plan(client, doc, preview, "ready")
-        assert len(ready["bodies"]) == {"C48": 3, "BS16": 3}.get(row["code"], 1)
+        assert len(ready["bodies"]) == row.get("bodyCount", {"C48": 3, "BS16": 3}.get(row["code"], 1))
         client.call("cancel_plan", document=doc, planId=preview["planId"])
     client.call("insert_mechanical_part", document=doc, revision=0, code="BS16", lengthMM=20, error=True)
     client.call("close_document", document=doc)

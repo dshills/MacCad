@@ -16,6 +16,7 @@
 		FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */; };
 		A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */; };
 		3F299EBDD8630E0FF7505EA6 /* MachineSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */; };
+		68012561491707C5DB6E095B /* MechanismCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */; };
 		F2C76ED9E30A80B044A032B6 /* LinkedAssemblyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */; };
 		7D5C0034A5B22C7D6E4DDE8B /* StockSimulationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85A72822972CE61F0EBF78A2 /* StockSimulationTests.swift */; };
 		0AAB7C1CF839695B8971B4B2 /* TransmissionAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB49A7AAD945D0BFA42F103B /* TransmissionAnalysisTests.swift */; };
@@ -186,6 +187,9 @@
 		6DA04290B0754E48ACEC95F1 /* MCPRevolve.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA04290B0754E48ACEC95F0 /* MCPRevolve.swift */; };
 		CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */; };
 		48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD075BBF0F4353A2A04676AD /* MCPMotor.swift */; };
+		266EB2C8AC8C13C2C9330C99 /* MotionTrailOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */; };
+		F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */; };
+		A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017D638808D038083C49416A /* MechanismCatalog.swift */; };
 		C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */; };
 		BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */; };
 		9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369F4985D38A4C2880E3157D /* JointPlayback.swift */; };
@@ -443,6 +447,7 @@
 		C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyBufferTests.swift; sourceTree = "<group>"; };
 		7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorDriveTests.swift; sourceTree = "<group>"; };
 		00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineSimulationTests.swift; sourceTree = "<group>"; };
+		6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanismCatalogTests.swift; sourceTree = "<group>"; };
 		4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedAssemblyTests.swift; sourceTree = "<group>"; };
 		85A72822972CE61F0EBF78A2 /* StockSimulationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockSimulationTests.swift; sourceTree = "<group>"; };
 		EB49A7AAD945D0BFA42F103B /* TransmissionAnalysisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransmissionAnalysisTests.swift; sourceTree = "<group>"; };
@@ -655,6 +660,9 @@
 		6DA04290B0754E48ACEC95F0 /* MCPRevolve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRevolve.swift; sourceTree = "<group>"; };
 		CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssemblyMotion.swift; sourceTree = "<group>"; };
 		CD075BBF0F4353A2A04676AD /* MCPMotor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMotor.swift; sourceTree = "<group>"; };
+		56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTrailOverlay.swift; sourceTree = "<group>"; };
+		9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingPlan.swift; sourceTree = "<group>"; };
+		017D638808D038083C49416A /* MechanismCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanismCatalog.swift; sourceTree = "<group>"; };
 		7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMovie.swift; sourceTree = "<group>"; };
 		FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalMovie.swift; sourceTree = "<group>"; };
 		369F4985D38A4C2880E3157D /* JointPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JointPlayback.swift; sourceTree = "<group>"; };
@@ -903,6 +911,7 @@
 				C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */,
 				7D7526FE00D2762564AA5596 /* MotorDriveTests.swift */,
 				00DE66BB84B603C08737D2C2 /* MachineSimulationTests.swift */,
+				6A32D3FC9BC7871E26C8934A /* MechanismCatalogTests.swift */,
 				4F8D6A7D80839AAA9C4BCF16 /* LinkedAssemblyTests.swift */,
 				85A72822972CE61F0EBF78A2 /* StockSimulationTests.swift */,
 				EB49A7AAD945D0BFA42F103B /* TransmissionAnalysisTests.swift */,
@@ -1201,6 +1210,9 @@
 				6DA04290B0754E48ACEC95F0 /* MCPRevolve.swift */,
 				CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */,
 				CD075BBF0F4353A2A04676AD /* MCPMotor.swift */,
+				56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */,
+				9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */,
+				017D638808D038083C49416A /* MechanismCatalog.swift */,
 				7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */,
 				FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */,
 				369F4985D38A4C2880E3157D /* JointPlayback.swift */,
@@ -1715,6 +1727,9 @@
 				6DA04290B0754E48ACEC95F1 /* MCPRevolve.swift in Sources */,
 				CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */,
 				48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */,
+				266EB2C8AC8C13C2C9330C99 /* MotionTrailOverlay.swift in Sources */,
+				F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */,
+				A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */,
 				C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */,
 				BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */,
 				9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */,
@@ -1849,6 +1864,7 @@
 				FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */,
 				A0F36D46048F78341F1CE37D /* MotorDriveTests.swift in Sources */,
 				3F299EBDD8630E0FF7505EA6 /* MachineSimulationTests.swift in Sources */,
+				68012561491707C5DB6E095B /* MechanismCatalogTests.swift in Sources */,
 				F2C76ED9E30A80B044A032B6 /* LinkedAssemblyTests.swift in Sources */,
 				7D5C0034A5B22C7D6E4DDE8B /* StockSimulationTests.swift in Sources */,
 				0AAB7C1CF839695B8971B4B2 /* TransmissionAnalysisTests.swift in Sources */,
