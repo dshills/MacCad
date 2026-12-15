@@ -26,7 +26,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">246&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">252&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0150">What’s&nbsp;new</a>
 </p>
 
@@ -38,11 +38,13 @@ The locking pin drops, the crank turns the turret **60°** and the pin seats in 
 
 [Try Imperial in MacCad 0.15.0](docs/whats-new.md#maccad-0150). Open **245 Imperial Turret** and choose **Motion → Play Drive**. Recall **Mechanism** to see the Geneva wheel under the carrier.
 
+**In the development build** · [Watch Regent](Examples/videos/247-regent.mp4) feed a brass bar, index Imperial and drop the finished part. [Inspect its motion](docs/assembly-motion.md#run-regent) or [ask your AI to design a six-station indexer](docs/mcp.md#design-an-indexer-from-requirements) and compare the alternatives.
+
 <a name="ai-automation-with-mcp"></a>
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [227 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [228 tools in the development build](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
 Through [MCP](docs/mcp.md#refresh-the-imperial-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 

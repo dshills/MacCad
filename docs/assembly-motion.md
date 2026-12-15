@@ -517,3 +517,38 @@ The drive uses a 48-tooth wheel and a 24-tooth pinion. The wheel carries a 40.5 
 - Choose **Package Project…** with one current copy of each dependency open. The ZIP contains `Assembly.maccad` and a `Sources` folder with one editable package per dependency, including linked dimensions. Unzip before opening. When a revision is stale, refresh the link or undo the source change before packaging.
 
 Review any affected drawing sheets and regenerate manufacturing outputs after an edit. MacCad flags bodies to recheck. Previously exported files remain unchanged.
+
+## Run Regent
+
+[![Regent on the Studio floor](../Examples/screenshots/247-regent.png)](../Examples/videos/247-regent.mp4)
+
+Open [247 Regent Automatic](../Examples/247%20Regent%20Automatic.maccad) in the development build. The machine carries [Imperial](#link-all-six-imperial-cartridges) as a 399-body linked subassembly. It plays from the saved copy even when the source is closed. For an upstream edit, refresh the cartridge in Imperial, save Imperial, then refresh Imperial in Regent.
+
+1. Recall **Regent** from Saved Views, then choose **Motion → Play Drive**. Four collet fingers open, the bar feeds 22 mm and the spindle accelerates. The forming slide advances and retreats before the turret turns 60°. The parting slide advances, the brass part drops 62 mm and the counter advances one division.
+2. Choose **Edit Drive → Simulate**. Trace the six-slot star. Drag over the five graphs to scrub. Step buttons move one frame at 30 fps. Choose **0.25×** for slow motion. **Trail** draws a point’s path. **Ghosts** shows earlier poses. The colored strip shows which part of the cycle has a gap, drives a flank or lies outside the slot.
+3. Open **Motor load and requirements**. Change the 3.4-second maximum index window to **3 seconds**. The actual 3.333 seconds exceeds the target. Click the failed check to jump to seating. Restore 3.4 seconds. Reduce **Available torque** from **1.5** to **0.4 N·m**. The 0.42 N·m load stalls the motor. Close without saving to discard the trial.
+4. Use **Clearance** for a chosen pair, **Space** for swept envelopes and **Stages** to check positions or run a continuous sweep. A roller deliberately touching a slot can stop a clearance sweep. A clear set of samples only describes the sampled instants.
+
+[![Regent at half time, with a ghost trail and synchronized drive instruments](../Examples/screenshots/247-simulation.png)](../Examples/screenshots/247-simulation.png)
+
+### Read the instruments
+
+The input starts from rest with constant available torque. Enter the total resisting torque and rotational inertia referred to the input shaft. Acceleration is the torque difference divided by inertia, followed by governed speed. A blocked input holds the synchronized cycle at its start. With no load model the input runs at constant speed. Motor rpm, torque and force refer to the crank unless a spring follower is selected. Crank tangent force is shaft torque divided by throw or pitch radius. It does not measure the local normal force at the slot.
+
+In Regent the 6 rpm drive takes **10.047 seconds** including spin-up. At half time the star has moved **28.60° clockwise**. Compare Imperial’s constant-speed **29.43°**. The two share the same geometry but reach mid-travel at different times. [Read Regent’s graph](../Examples/screenshots/247-study.png). Saved drive targets are reevaluated when the model changes. A warning beside Motion indicates a failed target or broken reference.
+
+**Add another input.** On a rotation track enable **Independent motor** and enter a signed shaft speed. It shares the drive’s cycle and start. For a reversing input, use a single cycle of angle keys and enable **Backlash and pawl**. The forward flank starts engaged. Reversal takes up the specified angular play. A positive tooth count prevents return past the last tooth. Zero teeth leaves backlash alone.
+
+**Drive a flat tappet.** Put a circular disk on a rotation track with its axis offset from the disk center. On a perpendicular slide choose **Flat tappet on eccentric** and select the disk. The lift follows the projection of its rotating offset, assuming the tappet stays against the rim. Regent’s 10 mm offsets give 20 mm strokes. The forming slide reaches −20 mm at 2.347 s and the parting slide +20 mm at 8.447 s. Use **Second travel on Z** for a keyed X or Y transfer such as the finished workpiece.
+
+### Tune a spring follower
+
+Open [Vesta](../Examples/README.md#252-vesta-spring-bench). Choose **Motion → Edit Motor Drive → Stages**, then **Load carriage**. Its slide keys command an anchor. **Spring follower** integrates the resulting carriage movement with mass, stiffness, viscous damping, dry friction, signed gravity and two inelastic travel stops. Use a single cycle lasting at most 600 seconds. Gravity is a signed acceleration along the travel direction, for example −9.81 m/s² on an upward Z slide.
+
+[![Vesta spring force and stop response](../Examples/screenshots/252-vesta-load.png)](../Examples/screenshots/252-vesta-load.png)
+
+Raise stiffness from **2** to **3 N/mm**. Scrub to 3 seconds under **Simulate**. With 10 mm of deflection the force rises from 20 to 30 N at the same stop. The solver integrates in substeps, retains 121 positions for playback and reuses unchanged strokes. Velocity is estimated from neighboring graph samples. The disc pack illustrates the travel with synchronized rigid bodies. No stress or elastic solid deformation is calculated.
+
+### Export the sequence
+
+Recall **Regent**, then export a **Motor drive** animation. Recall **Section light** for a **Cinematic cutaway** with transparent covers. [The film](../Examples/videos/247-regent.mp4) combines two eight-second 24 fps native exports with a half-second crossfade. It shows transfer of a pre-modeled brass component. Cutting forces and material removal belong to a separate [stock study](solid-modeling.md#plan-machining-and-inspection). [Automate the motion through MCP](mcp.md#run-regent-through-mcp).

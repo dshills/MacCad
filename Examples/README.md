@@ -4,6 +4,8 @@
 
 [Download the 246 models for 0.15.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development build** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). Use the matching build for contact motion and new finishes.
+
 **New in 0.15.0** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. [Watch the film](videos/245-imperial.mp4) or [try the new workflows](../docs/whats-new.md#maccad-0150).
 
 **New in 0.14.0** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
@@ -3334,3 +3336,61 @@ Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the 
 [![The Imperial toolholder with its inlaid travel scale, saddle and triangular insert](screenshots/246-imperial-cartridge.png)](screenshots/246-imperial-cartridge.png)
 
 In **Model → Parameters…**, change `cap_height` from **5.6 mm** to **7.6 mm**. The central socket screw rises by 2 mm. [Refresh the turret](../docs/assembly-motion.md#link-all-six-imperial-cartridges) to see the same change six times. For a second exercise, change `stop_gap` from **0.4 mm** to **0.8 mm**. Both adjustable stops under the tool bar retract 0.4 mm.
+
+[![Imperial cartridge under progressive Studio lighting](screenshots/246-imperial-path.png)](screenshots/246-imperial-path.png)
+
+**Try a different finish.** Under **Appearance → Machining & Wear**, give the tool bar Oil Film, the grip collar Engraved Brass, the saddle Fly-Cut Aluminum and the radial slide Worn Steel. Choose **Studio → Path Trace** and watch reflections settle over 16 passes. [Trace the cartridge](../docs/inspection-and-exchange.md#trace-a-machined-cartridge).
+
+### 247 Regent Automatic
+
+[Open the screw machine](247%20Regent%20Automatic.maccad) · [Watch the cycle and cutaway](videos/247-regent.mp4) · [Inspect the motion](../docs/assembly-motion.md#run-regent)
+
+[![Regent automatic screw machine with emerald standards, a brass headstock, two camshafts and a linked six-station turret](screenshots/247-regent.png)](videos/247-regent.mp4)
+
+Recall **Regent** and choose **Motion → Play Drive**. The four collet fingers open, the bar advances 22 mm, the spindle accelerates and Imperial indexes one station. Watch the cutoff slide, the falling part and the right-hand counter drum at the end.
+
+Choose **Edit Drive → Simulate**, open **Motor load and requirements**, lower available torque from **1.5** to **0.4 N·m** and press Play. The drive stalls against **0.42 N·m** of load. Restore **1.5** or close without saving. [Explore the linked turret](#245-imperial-turret).
+
+| Feed from the headstock | Plan view |
+| --- | --- |
+| [![Regent seen from the headstock](screenshots/247-feed.png)](screenshots/247-feed.png) | [![Regent camshafts and slides from above](screenshots/247-plan.png)](screenshots/247-plan.png) |
+
+### 248 Solara Actuators
+
+[Open the actuator bench](248%20Solara%20Actuators.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
+
+[![Hydraulic and pneumatic cylinders with three different springs](screenshots/248-solara.png)](screenshots/248-solara.png)
+
+Recall **On the bench**. In **Model → Parameters…**, change `hyd_extension` from **35** to **55 mm**. The blue hydraulic cylinder’s rod advances 20 mm while the red pneumatic cylinder stays put.
+
+### 249 Argus Transmissions
+
+[Open the transmission bench](249%20Argus%20Transmissions.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
+
+[![Bevel gears, belt, chain, joints and take-up bracket](screenshots/249-argus.png)](screenshots/249-argus.png)
+
+Recall **On the bench**. Change `takeup_position` from **32** to **42 mm** in **Model → Parameters…**. The brass idler and axle slide 10 mm toward the end of the blue slot.
+
+### 250 Celeste Indexers
+
+[Open the indexers](250%20Celeste%20Indexers.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
+
+[![An eccentric cam, ratchet, overrunning clutch and rolling bearing](screenshots/250-celeste.png)](screenshots/250-celeste.png)
+
+Choose **Motion → Play Drive** to watch the brass eccentric and roller. Return to Model and change `cam_lift` from **10** to **16 mm**. The roller moves 3 mm outward. The saved roller track illustrates the original 10 mm lift. Regent uses a separate flat-tappet calculation.
+
+### 251 Lyra Indexer
+
+[Open the generated indexer](251%20Lyra%20Indexer.maccad) · [Compare the alternatives](screenshots/251-alternatives.png) · [Build one through MCP](../docs/mcp.md#design-an-indexer-from-requirements)
+
+[![Lyra six-slot brass wheel and emerald crank](screenshots/251-lyra.png)](screenshots/251-lyra.png)
+
+Choose **Motion → Edit Motor Drive**. Reduce the speed from **50** to **25 rpm**. Under **Simulate** the index window doubles from 0.4 to 0.8 seconds and fails its saved timing limit. Click the warning to inspect the end of engagement. Close without saving to keep the original.
+
+### 252 Vesta Spring Bench
+
+[Open the spring bench](252%20Vesta%20Spring%20Bench.maccad) · [Inspect the spring load](screenshots/252-vesta-load.png) · [Set up a spring follower](../docs/assembly-motion.md#tune-a-spring-follower)
+
+[![Vesta’s two indicator dials, vertical spring pack and load carriage](screenshots/252-vesta.png)](screenshots/252-vesta.png)
+
+Recall **Twin indicators** and play the drive. At 0.6 seconds the 3 N spring force cannot overcome 4 N of dry friction. In **Motion → Edit Motor Drive → Stages**, select **Load carriage** and change **Spring · N/mm** from **2** to **3**. In **Simulate**, scrub to 3 seconds. The force rises from 20 to 30 N and the carriage stays at the 30 mm stop. Separate moving discs illustrate compression.
