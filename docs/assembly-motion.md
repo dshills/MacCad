@@ -203,17 +203,28 @@ Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge) in the de
 
 1. Choose **Motion → Edit Motor Drive → Clearance**. Pyxis recalls **Orbit pin** and **Radius stop** from the saved full-turn check. The 0.10 mm minimum clears.
 2. Enter **0.13** in **Min mm** and choose **Check Full Drive**. The motor pauses near 98.44° with a measured gap of about 0.12532 mm. This misses the requested minimum while still leaving space between the parts.
-3. Choose **Widest** to see where the parts separate, then **Tightest** to return. Click anywhere on the graph to visit the nearest measurement. Close the panel to restore the original pose. Changing these limits in the inspector leaves the document’s saved checks intact.
+3. Choose **Widest** to see where the parts separate, then **Tightest** to return. Click anywhere on the graph to visit the nearest measurement. Close the panel to restore the original pose. Close without choosing **Update Check** to leave the saved limit intact.
 
 ![The native Clearance tab showing the saved Pyxis check over a full turn](screenshots/pyxis-motor-clearance.png)
 
-The graph shows measured gaps across the selected travel. The line connects the samples for orientation. The strip beneath it marks verified intervals in green, intervals touching failed measurements in red and unresolved intervals in orange. Use **Check first unresolved interval** to spend another 61 measurements on that portion alone. A result for a smaller range only describes that range.
+The graph shows measured gaps across the selected travel. Dashed lines mark your limits. Light green shading marks the acceptable range. The line connects the samples for orientation. The strip beneath it marks verified intervals in green, intervals touching failed measurements in red and unresolved intervals in orange. Use **Check first unresolved interval** to spend the selected budget on that portion alone. A result for a smaller range only describes that range.
 
-**Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. To enforce limits on a proposed change, [save an adaptive drive requirement through MCP](mcp.md#check-clearance-between-motor-positions).
+**Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. Use **Save Check** to keep a full-drive result as a requirement or [set the same limits through MCP](mcp.md#check-clearance-between-motor-positions).
 
 For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and choose **Motion → Edit Motor Drive → Clearance**. The first planet can spin and orbit without moving along Z. Its bottom face stays **4 mm** above the back plate. MacCad uses that separation to verify the **3.9 mm** minimum between the two measured endpoints. The separation sets a lower bound. A maximum gap can still require more measurements.
 
 ![Hyperion’s fixed Z separation during one orbit](screenshots/hyperion-plate-gap.png)
+
+### Keep more than one drive check
+
+On a copy of Hyperion, add a second check to cover the carrier.
+
+1. In **Clearance**, choose **New check** from the **Check** menu. Set **Moving** to **Planet carrier** and **Against** to **Back plate**.
+2. Set **Min mm** to **0.6**, leave **Max mm** blank and set **Budget** to **9**. Choose **Check Full Drive**. The carrier stays about **0.667 mm** above the plate. Try **0.7** to see both measured endpoints fail, then restore **0.6** and run again.
+3. Enter **Carrier to back plate** as the name and choose **Save Check**. Save the document. **Model → Design Checks…** now checks both the planet and carrier.
+4. Reopen **Clearance** and choose either saved pair in the **Check** menu. To revise one, change its limits, recheck the full drive and choose **Update Check**. Undo once to revert that edit. Changing either body starts a new check.
+
+**Budget** limits each adaptive check to 2–61 measurements. The document allows 64 requested drive measurements across all saved checks, including tolerance corners. A failed check can be saved as a target for a repair. To save a check after refining an interval, rerun the full drive. Save motor edits first. Checks scoped to a tooth, a partial drive or tolerance corners stay available through MCP.
 
 ### Check how much space the drive needs
 

@@ -480,27 +480,23 @@ struct MotorGapPanel: View {
     @State private var minimum = "0"
     @State private var maximum = ""
     @State private var error: String?
-    @State private var reading: DriveClearanceScan?
+    @State private var reading: MotorPairReading?
+    @State private var rules: [MotorPairReading.Rule] = []
+    @State private var original: MotorPairReading.Rule?
+    @State private var name = "Drive gap"
+    @State private var budget = "61"
     @State private var range = 0.0...1.0
     private var moving: [CADID] { motion.steps.flatMap(\.stage.members) }
     private var available: [CADID] { document.part.assembledBodies.map(\.id) }
 
     private func initialPair() {
         let active = available, driven = moving
-        // Recall the first full-run rule for this mechanism, including a follower as input.
-        if let rules = try? MacCadMCP.storedChecks(document.part.package.manifest) {
-            for rule in rules {
-                guard let drive = rule["drive"] as? MacCadMCP.Object, drive["adaptive"] as? Bool == true,
-                      drive["oneTooth"] as? Bool != true, drive["startFraction"] == nil, drive["endFraction"] == nil,
-                      let ids = drive["bodyIDs"] as? [String], ids.count == 2,
-                      let a = driven.first(where: { $0.description == ids[0] }),
-                      let b = active.first(where: { $0.description == ids[1] }), a != b else { continue }
-                pair = [a, b]
-                minimum = (drive["minimumClearanceMM"] as? NSNumber)?.stringValue ?? "0"
-                maximum = (drive["maximumClearanceMM"] as? NSNumber)?.stringValue ?? ""
-                run(0...1)
-                return
-            }
+        let manifest = document.part.package.manifest
+        rules = ((try? MotorPairReading.Rule.editable(in: manifest, motor: motion.drive)) ?? [])
+            .filter { $0.pair.allSatisfy(active.contains) }
+        if let first = rules.first {
+            recall(first)
+            return
         }
         let selection = document.selectedBody
         guard let a = driven.first(where: { $0 == selection }) ?? driven.first,
@@ -509,15 +505,42 @@ struct MotorGapPanel: View {
         pair = [a, b]
     }
 
+    private func recall(_ rule: MotorPairReading.Rule?) {
+        invalidate()
+        original = rule
+        name = rule?.name ?? "Drive gap"
+        if let rule {
+            pair = rule.pair
+            minimum = NSNumber(value: rule.minimum).stringValue
+            maximum = rule.maximum.map { NSNumber(value: $0).stringValue } ?? ""
+            budget = String(rule.budget)
+            run(0...1)
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             if pair.count == 2 {
                 Group {
+                    if !rules.isEmpty {
+                        Picker("Check", selection: Binding(get: { original?.name }, set: { selected in
+                            recall(rules.first { $0.name == selected })
+                        })) {
+                            Text("New check").tag(nil as String?)
+                            ForEach(rules, id: \.name) { Text($0.name).tag(Optional($0.name)) }
+                        }
+                    }
                     picker("Moving", candidates: moving, index: 0)
                     picker("Against", candidates: available.filter { $0 != pair[0] }, index: 1)
                     HStack {
                         limit("Min mm", text: $minimum, hint: "0")
                         limit("Max mm", text: $maximum, hint: "None")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Budget").font(.caption).foregroundStyle(.secondary)
+                            TextField("Budget", text: $budget)
+                                .textFieldStyle(.roundedBorder).monospacedDigit()
+                                .onSubmit { if scan == nil { run(0...1) } }
+                        }.frame(width: 54).help("Maximum of 2–61 measurements. Saved drive checks share a total of 64.")
                     }
                 }.disabled(scan != nil)
                 HStack {
@@ -531,10 +554,18 @@ struct MotorGapPanel: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
                 if let reading {
-                    MotorGapResult(reading: reading, range: range, fraction: document.motorFraction,
-                                   show: show, refine: run)
+                    MotorGapResult(reading: reading.scan, range: range, fraction: document.motorFraction,
+                                   minimum: reading.settings.minimum, maximum: reading.settings.maximum, show: show, refine: run)
+                    if range == 0...1, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
+                        TextField("Check name", text: $name).textFieldStyle(.roundedBorder)
+                        Button(original == nil ? "Save Check" : "Update Check", systemImage: "checkmark.seal") {
+                            do { try document.saveMotorCheck(reading, name: name) }
+                            catch { self.error = error.localizedDescription }
+                        }.disabled(original == reading.settings && original?.name == name)
+                        .help("Save these limits in Model → Design Checks and close the motor editor")
+                    }
                 } else {
-                    Text("Checks one pair between positions using up to 61 measurements. Contact fails even at a zero minimum.").font(.caption).foregroundStyle(.secondary)
+                    Text("Check one pair between positions. Choose a budget of 2–61 measurements. Contact fails even at a zero minimum.").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -543,10 +574,12 @@ struct MotorGapPanel: View {
         .onChange(of: pair) { invalidate() }
         .onChange(of: minimum) { invalidate() }
         .onChange(of: maximum) { invalidate() }
+        .onChange(of: budget) { invalidate() }
     }
 
     private func picker(_ label: String, candidates: [CADID], index: Int) -> some View {
         Picker(label, selection: Binding(get: { pair[index] }, set: { next in
+            if original != nil && pair[index] != next { recall(nil) }
             if pair[1 - index] == next { pair.swapAt(0, 1) }
             else { pair[index] = next }
         })) {
@@ -582,27 +615,17 @@ struct MotorGapPanel: View {
             error = "Enter a nonnegative minimum. Leave the maximum empty or set it at least as high."
             return
         }
-        let part = document.part, editor = document.motorEditorID
-        let bodies = pair.compactMap { part.active[$0].flatMap(part.assembledBody) }
-        guard bodies.count == 2, part.rebuildIssues.isEmpty else {
-            error = "Repair the assembly before checking this pair."
-            return
-        }
+        guard let budget = Int(budget.trimmingCharacters(in: .whitespaces)), (2...61).contains(budget) else { error = "Use a budget of 2–61 measurements."; return }
+        let settings = MotorPairReading.Rule(name: original?.name ?? "", pair: pair, minimum: low, maximum: high, budget: budget)
         document.pauseMotor()
         range = domain
         scan = Task { @MainActor in
             defer { if !Task.isCancelled { scan = nil } }
             do {
-                let result = try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
-                    start: domain.lowerBound, end: domain.upperBound, minimum: low, maximum: high,
-                    count: 61, adaptive: true, geometry: document.geometry) {
-                    try Task.checkCancellation()
-                    guard document.motorEditorID == editor, document.part.evaluationID == part.evaluationID else {
-                        throw CancellationError()
-                    }
-                }
+                let result = try await MotorPairReading.measure(in: document, motion: motion, settings: settings,
+                                                                original: original, range: domain)
                 reading = result
-                show(result.worst.fraction)
+                show(result.scan.worst.fraction)
             } catch is CancellationError { return }
             catch { self.error = error.localizedDescription }
         }
@@ -613,6 +636,8 @@ struct MotorGapResult: View {
     let reading: DriveClearanceScan
     let range: ClosedRange<Double>
     let fraction: Double
+    let minimum: Double
+    let maximum: Double?
     let show: (Double) -> Void
     let refine: (ClosedRange<Double>) -> Void
 
@@ -650,8 +675,13 @@ struct MotorGapResult: View {
             if range != 0...1 {
                 Text("This result covers only the range shown.").font(.caption).foregroundStyle(.secondary)
             }
-            poseButton("Tightest", reading.low)
-            poseButton("Widest", reading.high)
+            if reading.samples.count == 2, reading.low.gap.distance == reading.high.gap.distance {
+                poseButton("Start", reading.samples[0])
+                poseButton("End", reading.samples[1])
+            } else {
+                poseButton("Tightest", reading.low)
+                poseButton("Widest", reading.high)
+            }
             if let span = reading.unresolved.first {
                 Text("\(reading.unresolved.count) intervals need more measurements.").font(.caption)
                 Button("Check first unresolved interval") { refine(span) }
@@ -685,7 +715,22 @@ struct MotorGapResult: View {
             let width = size.width - 10, height = size.height - 18
             let span = range.upperBound - range.lowerBound
             func x(_ f: Double) -> CGFloat { 5 + width * ((f - range.lowerBound) / span) }
-            let peak = max(1e-12, reading.high.gap.distance)
+            let bottom = min(minimum, reading.low.gap.distance)
+            let peak = max(reading.high.gap.distance, maximum ?? minimum)
+            let scale = max(1e-12, peak - bottom)
+            func y(_ mm: Double) -> CGFloat {
+                5 + height * (0.88 - 0.76 * (mm - bottom) / scale)
+            }
+            let top = maximum.map(y) ?? 5
+            let band = CGRect(x: 5, y: top, width: width, height: max(1, y(minimum) - top))
+            context.fill(Path(band), with: .color(.green.opacity(0.12)))
+            for limit in [minimum, maximum].compactMap({ $0 }) {
+                let level = y(limit)
+                var line = Path()
+                line.move(to: CGPoint(x: 5, y: level))
+                line.addLine(to: CGPoint(x: width + 5, y: level))
+                context.stroke(line, with: .color(.green.opacity(0.85)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
             for interval in reading.intervals {
                 let a = x(interval.range.lowerBound), b = x(interval.range.upperBound)
                 let tint: Color = interval.status == "clear" ? .green : interval.status == "violation" ? .red : .orange
@@ -693,13 +738,13 @@ struct MotorGapResult: View {
             }
             var path = Path()
             for (i, sample) in reading.samples.enumerated() {
-                let p = CGPoint(x: x(sample.fraction), y: 5 + height * (1 - sample.gap.distance / peak))
+                let p = CGPoint(x: x(sample.fraction), y: y(sample.gap.distance))
                 if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
             context.stroke(path, with: .color(.accentColor), lineWidth: 1.5)
             for sample in reading.samples {
                 let radius: CGFloat = sample.status == "clear" ? 2 : 4
-                let point = CGRect(x: x(sample.fraction) - radius, y: 5 + height * (1 - sample.gap.distance / peak) - radius,
+                let point = CGRect(x: x(sample.fraction) - radius, y: y(sample.gap.distance) - radius,
                                    width: 2 * radius, height: 2 * radius)
                 context.fill(Path(ellipseIn: point), with: .color(sample.status == "clear" ? .accentColor : .red))
             }
@@ -720,7 +765,7 @@ struct MotorGapResult: View {
             }
         }
         .accessibilityLabel("Measured clearance versus motor position")
-        .help("Click to inspect a measurement. Green intervals cleared, red touch a failed sample, orange need more checks.")
+        .help("Click to inspect a measurement. Dashed lines show requested limits. Green intervals cleared, red touch a failed sample, orange need more checks.")
     }
 }
 

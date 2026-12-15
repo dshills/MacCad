@@ -142,6 +142,89 @@ extension MacCadMCP {
     }
 }
 
+@MainActor protocol MotorCheckReading {
+    func saved(in document: SceneDocument, name: String) throws -> SavedDesignChecks
+}
+
+/// Keep the exact settings used for the measurement. A refined subrange or a
+/// changed draft must never replace a full-drive rule.
+@MainActor struct MotorPairReading: MotorCheckReading {
+    typealias Object = MacCadMCP.Object
+    struct Rule: Equatable {
+        var name: String
+        var pair: [CADID]
+        var minimum: Double
+        var maximum: Double?
+        var budget: Int
+
+        @MainActor static func editable(in manifest: PartManifest, motor: MotorDrive) throws -> [Rule] {
+            let moving = Set(motor.stages.flatMap(\.members))
+            return try MacCadMCP.storedChecks(manifest).compactMap { entry in
+                guard entry.count == 2, let name = entry["name"] as? String,
+                      let drive = entry["drive"] as? Object, drive["adaptive"] as? Bool == true,
+                      Set(drive.keys).isSubset(of: ["bodyIDs","adaptive","samples","minimumClearanceMM","maximumClearanceMM"]) else { return nil }
+                let args = MacCadMCP.Arguments(values: drive)
+                var ids: [CADID] = try args.required("bodyIDs")
+                guard ids.count == 2, ids[0] != ids[1] else { return nil }
+                if !moving.contains(ids[0]) { ids.reverse() }
+                guard moving.contains(ids[0]) else { return nil }
+                return try Self(name: name, pair: ids, minimum: args.optional("minimumClearanceMM") ?? 0,
+                                maximum: args.optional("maximumClearanceMM"), budget: args.optional("samples") ?? 9)
+            }
+        }
+    }
+
+    let scan: DriveClearanceScan
+    let settings: Rule
+    let original: Rule?
+    let editor, evaluation: UUID
+    let revision: UInt64
+    let drive: MotorDrive
+
+    static func measure(in document: SceneDocument, motion: MotorDrive.Resolved, settings: Rule, original: Rule?,
+                        range: ClosedRange<Double>) async throws -> Self {
+        let part = document.part, revision = part.package.manifest.revision
+        let bodies = settings.pair.compactMap { part.active[$0].flatMap(part.assembledBody) }
+        guard let editor = document.motorEditorID, bodies.count == 2, bodies[0].id != bodies[1].id,
+              motion.drive.stages.contains(where: { $0.members.contains(bodies[0].id) }),
+              part.rebuildIssues.isEmpty, (2...61).contains(settings.budget) else {
+            throw MCPFailure("Choose a moving part and a different body in a fully rebuilt assembly.")
+        }
+        let scan = try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
+            start: range.lowerBound, end: range.upperBound, minimum: settings.minimum, maximum: settings.maximum,
+            count: settings.budget, adaptive: true, geometry: document.geometry) {
+                try Task.checkCancellation()
+                guard document.motorEditorID == editor, document.part.evaluationID == part.evaluationID,
+                      document.part.package.manifest.revision == revision else { throw CancellationError() }
+            }
+        return Self(scan: scan, settings: settings, original: original, editor: editor,
+                    evaluation: part.evaluationID, revision: revision, drive: motion.drive)
+    }
+
+    func saved(in document: SceneDocument, name: String) throws -> SavedDesignChecks {
+        let manifest = document.part.package.manifest
+        guard editor == document.motorEditorID, evaluation == document.part.evaluationID,
+              revision == manifest.revision, drive == manifest.motorDrive,
+              scan.samples.first?.fraction == 0, scan.samples.last?.fraction == 1 else {
+            throw MCPFailure("Check the full saved drive again before saving this pair.")
+        }
+        var args: Object = ["bodyIDs": settings.pair.map(\.description), "minimumClearanceMM": settings.minimum,
+                            "samples": settings.budget, "adaptive": true]
+        args["maximumClearanceMM"] = settings.maximum
+        let entry: Object = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "drive": args]
+        var list = try MacCadMCP.storedChecks(manifest)
+        if let original {
+            guard settings.pair == original.pair, try Rule.editable(in: manifest, motor: drive).contains(original),
+                  let i = list.firstIndex(where: { $0["name"] as? String == original.name }) else {
+                throw MCPFailure("Choose the saved pair again or start a new check.")
+            }
+            list[i] = entry
+        } else { list.append(entry) }
+        _ = try DesignRequirements(.init(values: ["requirements": list]))
+        return try SavedDesignChecks(json: JSONSerialization.data(withJSONObject: list), in: manifest)
+    }
+}
+
 /// Native motor editor and MCP checks share the same exact-solid measurements and interval decisions.
 struct DriveClearanceScan {
     typealias Object = MacCadMCP.Object

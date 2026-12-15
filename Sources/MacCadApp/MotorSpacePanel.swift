@@ -4,7 +4,7 @@ import MacCadSketch
 
 /// A result belongs to one motor draft, one evaluation and one editing session.
 /// A draft can be measured before saving it, but only a saved drive can own a rule.
-@MainActor struct MotorSpaceReading {
+@MainActor struct MotorSpaceReading: MotorCheckReading {
     typealias Object = MacCadMCP.Object
     let map: MotionMap
     let room: MotionCaseInterior?

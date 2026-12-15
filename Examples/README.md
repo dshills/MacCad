@@ -3045,7 +3045,7 @@ Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input t
 
 In the development build, choose **Motion → Edit Motor Drive → Clearance**. The saved [planet-to-plate check](../docs/mcp.md#check-clearance-between-motor-positions) shows a fixed **4 mm** separation along Z. The first planet stays above the plate even as it orbits and spins. Change **Min mm** from **3.9** to **4.1** and choose **Check Full Drive**. The two measured positions both miss the new minimum.
 
-[See the native clearance inspector](../docs/screenshots/hyperion-plate-gap.png)
+[See the native clearance inspector](../docs/screenshots/hyperion-plate-gap.png) · [Add a second check for the planet carrier](../docs/assembly-motion.md#keep-more-than-one-drive-check)
 
 Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each checks five positions on one pitch of the first planet, first against the sun and then against the ring. Both smallest sampled gaps are about **0.094 mm**.
 

@@ -373,6 +373,14 @@ final class DesignHistoryTests: XCTestCase {
         let both = try MacCadMCP.storedChecks(doc.part.package.manifest)
         XCTAssertEqual(both.count, 2)
         XCTAssertEqual((both.first?["driveEnvelope"] as? MacCadMCP.Object)?["intervals"] as? Int, 12)
+        doc.beginMotor()
+        let motor = try XCTUnwrap(manifest.motorDrive).resolve(in: doc.part)
+        let pair = try MacCadMCP.Arguments(values: args).required("bodyIDs") as [CADID]
+        let guide = MotorPairReading.Rule(name: "Rack guide", pair: pair, minimum: 0.25, maximum: 20, budget: 9)
+        let measured = try await MotorPairReading.measure(in: doc, motion: motor, settings: guide, original: nil, range: 0...1)
+        try doc.saveMotorCheck(measured, name: guide.name)
+        XCTAssertEqual(try MotorPairReading.Rule.editable(in: doc.part.package.manifest, motor: motor.drive), [guide])
+        XCTAssertEqual(try MacCadMCP.storedChecks(doc.part.package.manifest).count, 3)
     }
 
     @MainActor func testPyxisSavedMotorRuleAndBetweenSampleFailureReplay() async throws {
@@ -393,15 +401,18 @@ final class DesignHistoryTests: XCTestCase {
         let verified = try await saved.evaluate(source, geometry: doc.geometry, requirePass: true)
         XCTAssertTrue(verified.failed.isEmpty)
         XCTAssertTrue(DesignChecksSheet.summary(try XCTUnwrap(verified.rows.first)).contains("Travel clear"))
-        let result = try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
-            start: 0, end: 1, minimum: 0.13, maximum: nil, count: 61, adaptive: true, geometry: doc.geometry, validate: {})
+        doc.beginMotor()
+        defer { doc.closeMotor() }
+        let original = try XCTUnwrap(MotorPairReading.Rule.editable(in: manifest, motor: motion.drive).first)
+        var revised = original
+        revised.minimum = 0.13
+        let measurement = try await MotorPairReading.measure(in: doc, motion: motion, settings: revised, original: original, range: 0...1)
+        let result = measurement.scan
         XCTAssertEqual(result.status, "violation")
         XCTAssertEqual(result.low.gap.distance, 0.12532, accuracy: 0.00001)
         XCTAssertEqual(result.low.degrees, 98.4375, accuracy: 0.0001)
         XCTAssertEqual(result.intervals.map(\.range.lowerBound), result.samples.dropLast().map(\.fraction))
         XCTAssertEqual(result.intervals.map(\.range.upperBound), result.samples.dropFirst().map(\.fraction))
-        doc.beginMotor()
-        defer { doc.closeMotor() }
         doc.positionMotor(motion, at: result.worst.fraction)
         XCTAssertEqual(doc.motorFraction, result.low.fraction)
         let cancelled = Task { @MainActor in
@@ -419,6 +430,21 @@ final class DesignHistoryTests: XCTestCase {
                 .background(Color(nsColor: .windowBackgroundColor))
             try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)
         }
+        let partial = try await MotorPairReading.measure(in: doc, motion: motion, settings: revised,
+                                                        original: original, range: 0...0.05)
+        XCTAssertThrowsError(try doc.saveMotorCheck(partial, name: "Only 5%"))
+        let duplicate = try await MotorPairReading.measure(in: doc, motion: motion, settings: revised,
+                                                          original: nil, range: 0...1)
+        XCTAssertThrowsError(try doc.saveMotorCheck(duplicate, name: "Over the shared budget"))
+        try doc.saveMotorCheck(measurement, name: "Pin allowance")
+        XCTAssertNil(doc.motorEditorID)
+        let updated = try MotorPairReading.Rule.editable(in: doc.part.package.manifest, motor: motion.drive)
+        XCTAssertEqual(updated.map(\.name), ["Pin allowance"])
+        XCTAssertEqual(updated.first?.minimum, 0.13)
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
+        doc.beginMotor()
+        XCTAssertThrowsError(try doc.saveMotorCheck(measurement, name: "Stale"))
     }
 
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
