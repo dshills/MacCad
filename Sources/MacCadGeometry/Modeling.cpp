@@ -14441,6 +14441,75 @@ MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoin
     });
 }
 
+// Recover a meridian of an analytic turning, independent of tessellation
+// and of which seams survived STEP import. The caller revolves this wire
+// again and checks the result against the original in both directions.
+MCGStatus mcg_turning_section(const MCGShape *shape, MCGFrame *frame, MCGPoint2 *points, size_t capacity, size_t *count) {
+    if (!shape || !frame || !points || !count) { return status(MCG_INVALID_INPUT, "Select a turned solid."); }
+    *count = 0;
+    return guarded([&] {
+        MCGProperties props{};
+        if (const auto check = oneValidSolid(*shape, props); check.code != MCG_OK) { return check; }
+        std::optional<gp_Ax1> spindle;
+        for (TopExp_Explorer it(shape->solid, TopAbs_FACE); it.More(); it.Next()) {
+            const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+            if (surface.GetType() == GeomAbs_Cylinder) { spindle = surface.Cylinder().Axis(); break; }
+            if (surface.GetType() == GeomAbs_Cone) { spindle = surface.Cone().Axis(); break; }
+        }
+        if (!spindle) { return status(MCG_INVALID_INPUT, "Select a turning with cylindrical or conical faces."); }
+
+        gp_Dir axis = spindle->Direction();
+        int major = 1;
+        for (int i = 2; i <= 3; ++i) {
+            if (std::abs(axis.Coord(i)) > std::abs(axis.Coord(major))) { major = i; }
+        }
+        if (axis.Coord(major) < 0) { axis.Reverse(); }
+        const auto base = spindle->Location();
+        const auto center = toPnt(props.minimum).Translated(gp_Vec(toPnt(props.minimum), toPnt(props.maximum)) * 0.5);
+        const auto origin = base.Translated(gp_Vec(axis) * gp_Vec(base, center).Dot(gp_Vec(axis)));
+        int32_t invariant = 0;
+        const MCGPoint direction{axis.X(), axis.Y(), axis.Z()};
+        const auto check = mcg_rotation_invariant(shape, toPoint(origin), direction, &invariant);
+        if (check.code != MCG_OK) { return check; }
+        if (!invariant) {
+            return status(MCG_INVALID_INPUT, "The body has non-coaxial or unsupported faces. Choose a plain turning without flats, slots or cross holes.");
+        }
+        const auto radial = gp_Ax2(origin, axis).XDirection().Rotated(gp_Ax1(origin, axis), 0.437);
+        const gp_Pln plane(gp_Ax3(origin, axis.Crossed(radial), axis));
+        const double span = 1 + toPnt(props.minimum).Distance(toPnt(props.maximum));
+        BRepBuilderAPI_MakeFace sheet(plane, -span, span, 0, span);
+        BRepAlgoAPI_Common common;
+        if (!sheet.IsDone() || !runBoolean(common, BRepBuilderAPI_Copy(shape->solid, false, false).Shape(), sheet.Face())) {
+            return status(MCG_KERNEL_ERROR, "Could not intersect the solid with a radial plane.");
+        }
+        const auto faces = mapShapes(common.Shape(), TopAbs_FACE);
+        const auto wires = mapShapes(common.Shape(), TopAbs_WIRE);
+        if (faces.Extent() != 1 || wires.Extent() != 1) {
+            return status(MCG_INVALID_INPUT, "The axial profile must have a single closed boundary.");
+        }
+        const auto face = TopoDS::Face(faces(1));
+        const auto wire = TopoDS::Wire(wires(1));
+        std::vector<MCGPoint2> outline;
+        for (BRepTools_WireExplorer edge(wire, face); edge.More(); edge.Next()) {
+            if (BRepAdaptor_Curve(edge.Current()).GetType() != GeomAbs_Line) {
+                return status(MCG_INVALID_INPUT, "This profile includes a curved edge. Choose straight shoulders, tapers and bores.");
+            }
+            const gp_Vec p(origin, BRep_Tool::Pnt(edge.CurrentVertex()));
+            const double r = p.Dot(gp_Vec(radial));
+            if (r < -1e-7 || !std::isfinite(r)) { return status(MCG_INVALID_SHAPE, "Invalid radial section."); }
+            outline.push_back({p.Dot(gp_Vec(axis)), std::abs(r) < 1e-9 ? 0.0 : r});
+        }
+        if (outline.size() < 3 || outline.size() > capacity ||
+            outline.size() != static_cast<size_t>(mapShapes(wire, TopAbs_EDGE).Extent())) {
+            return status(MCG_INVALID_INPUT, "Choose a simple turning with 3–64 profile segments.");
+        }
+        const auto start = std::min_element(outline.begin(), outline.end(), [](auto a, auto b) { return a.x < b.x; })->x;
+        *frame = {toPoint(origin.Translated(gp_Vec(axis) * start)), direction, {radial.X(), radial.Y(), radial.Z()}};
+        for (auto p : outline) { points[(*count)++] = {p.x - start, p.y}; }
+        return status();
+    });
+}
+
 // Rotation preserves each point's distance to the hinge. Bound that
 // distance on the solid itself, including any off-center bosses. A cap
 // with an open center can also prove a positive inner radius.

@@ -4,7 +4,7 @@ extension MacCadMCP {
     /// Optional catalogs reduce the definitions a client loads. They are
     /// workflow presets, not a sandbox for an untrusted MCP client.
     enum Toolset: String, CaseIterable {
-        case studies, inspect, studio, drawings, motion
+        case studies, inspect, studio, drawings, motion, turning
 
         static func parse(_ args: [String]) throws -> Set<Self> {
             let positions = args.indices.filter { args[$0] == "--mcp-tools" }
@@ -30,10 +30,10 @@ extension MacCadMCP {
             case .studies:
                 return plans.union(["set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
-                                    "edit_parameter", "set_body", "visual_pick", "probe_stack", "measure", "check_clearances",
+                                    "edit_parameter", "set_body", "visual_pick", "probe_stack", "recognize_turning", "measure", "check_clearances",
                                     "inspect_clearance", "material_difference", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect:
-                return common.union(["visual_pick", "probe_stack", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
+                return common.union(["visual_pick", "probe_stack", "recognize_turning", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
                                      "measure", "check_design", "verify_design", "tolerance_budget", "check_clearances", "inspect_clearance",
                                      "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope"])
@@ -44,6 +44,10 @@ extension MacCadMCP {
                 return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
+            case .turning:
+                return plans.union(["new_document", "import_step", "recognize_turning", "set_parameters", "edit_parameter",
+                                    "create_sketch_geometry", "revolve", "set_body", "get_sketch", "get_topology", "measure",
+                                    "shop_drawing", "shaft_fit", "iso_fit", "check_design", "material_difference", "export_model"])
             case .motion:
                 return plans.union(["design_gear_train", "design_planetary", "new_document", "create_sketch_geometry", "extrude", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
                                     "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",

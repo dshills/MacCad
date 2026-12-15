@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Turn a STEP spindle back into a parametric model | [Proxima Spindle](#231-proxima-spindle) | [Recover a turning](../docs/mcp.md#recover-an-editable-turning-from-step) |
 | Find the order to remove a captive part | [Janus Captive Slide](#230-janus-captive-slide) | [Plan removal](../docs/mcp.md#plan-a-removal-sequence) |
 | Drive five planets inside a fixed ring | [Hyperion Planetary Drive](#229-hyperion-planetary-drive) | [Drive a planet carrier](../docs/assembly-motion.md#drive-a-planet-carrier) |
 | Turn a speed ratio into editable gears | [Alrescha Reduction Drive](#228-alrescha-reduction-drive) | [Design a gear train](../docs/mcp.md#design-a-gear-train-from-a-ratio) |
@@ -3041,3 +3042,13 @@ Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still f
 Try **14.4 mm** on a copy. Only the widest allowed key jams. [Ask MCP to repair the fit](../docs/mcp.md#find-the-smallest-permitted-repair) in 0.1 mm steps. The first edit passes at both limits. [Compare 14.4 and 14.3 mm](studies/230-janus.html) and select **Base** to see where the withdrawal check fails.
 
 [Try a controlled trim](../docs/mcp.md#restrict-cuts-to-permitted-zones) on the original **14 mm** key. Preview **13.9 mm** with the [two allowed edge zones](limits/230-janus-trim.json). Check the [two strips of removed material](screenshots/230-janus-trim.png), then try **13.8 mm** to see the limit block the edit.
+
+### 231 Proxima Spindle
+
+[Editable model](231%20Proxima%20Spindle.maccad) · [Original STEP](exchange/231-proxima.step) · [Shop drawing and turning schedule](drawings/231-proxima-turning.pdf) · [Rebuild from STEP with MCP](../docs/mcp.md#recover-an-editable-turning-from-step)
+
+[![Proxima’s hollow turned steel spindle, tapered drive end and three cooling ribs in Foundry light](screenshots/231-proxima.png)](screenshots/231-proxima.png)
+
+Recall **Foundry** for the warm reflections, **Softbox** for the turned finish or **Drive end** for the rear taper. The editable model came from a STEP solid. MacCad recovered a 60-segment section and revolved it around X. Open the sketch to see the internal taper and two bore sizes behind it.
+
+On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to **67 mm**. All three cooling ribs grow together. In the [turning schedule](../docs/shop-drawings.md#draw-a-turning-schedule), check the diameters at X = 39, 41, 47, 49, 55 and 57 mm. The chamfer at X = 23 mm keeps its original 66 mm diameter.

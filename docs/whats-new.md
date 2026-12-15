@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Recover an editable spindle from a STEP file](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
+
+[![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/README.md#231-proxima-spindle)
+
 [Can you take Janus apart?](../Examples/README.md#230-janus-captive-slide) [Watch a key, a keeper pin and a brass slide](../Examples/videos/230-janus.mp4) come out in order and slide back into place. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
 
 [Review tolerance limits in Model → Design Checks](assembly-motion.md#review-design-checks). [Save the design checks inside a model](mcp.md#carry-design-checks-with-the-model). Open Janus in a new session and run its withdrawal test without a separate file. Use the same checks to rank edits and protect the final change. [Find the smallest permitted repair](mcp.md#find-the-smallest-permitted-repair) and [review the result offline](../Examples/studies/230-janus.html).

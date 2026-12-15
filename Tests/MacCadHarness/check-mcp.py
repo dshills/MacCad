@@ -337,6 +337,7 @@ def check(client, scratch):
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
     check_turning_fit(client, scratch)
+    check_recover_turning(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -5963,6 +5964,43 @@ def check_geometry_measurements(client, scratch):
     measure("distance", dict(top, selector=dict(top["selector"], featureID=str(uuid4()))), other, error=True)
     assert client.call("get_model", document=doc)["manifest"] == before
     client.call("save_document", document=doc, path=str(scratch / "Measured geometry.maccad"))
+    client.call("close_document", document=doc)
+
+
+def check_recover_turning(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples/exchange/231-proxima.step"
+    doc = client.call("new_document")["id"]
+    imported = client.call("import_step", document=doc, revision=0, path=str(source))
+    request = dict(document=doc, revision=imported["revision"], body=imported["bodies"][0]["id"])
+    recovered = client.call("recognize_turning", includeSteps=True, **request)
+    assert recovered["verified"] and len(recovered["segments"]) == 60
+    assert len(recovered["stationsMM"]) == 36
+    def ribs(result):
+        return {s["fromDiameter"] for s in result["segments"] if s["kind"] == "land" and s["fromMM"][1] == 66}
+    driver, = ribs(recovered)
+    assert recovered["diametersMM"][driver] == 66
+    assert len(ribs(client.call("recognize_turning", linkEqualLands=False, **request))) == 3
+    assert client.call("get_model", document=doc)["manifest"]["revision"] == imported["revision"]
+    client.call("save_document", document=doc, path=str(scratch / "Imported spindle.maccad"))
+    client.call("close_document", document=doc)
+
+    doc = client.call("new_document")["id"]
+    plan = client.call("preview_plan", document=doc, revision=0, steps=recovered["steps"])
+    ready = wait_for_plan(client, doc, plan, "ready")
+    rev = client.call("apply_plan", document=doc, planId=ready["planId"])["revision"]
+    body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]
+    rebuilt = client.call("recognize_turning", document=doc, revision=rev, body=body)
+    assert rebuilt["segments"] == recovered["segments"] and "steps" not in rebuilt
+    assert math.isclose(rebuilt["volumeMM3"], recovered["volumeMM3"])
+    edit = client.call("edit_parameter", document=doc, revision=rev, action="set",
+                       name=driver, formula=dict(text="67 mm", lengthUnit="mm"))
+    ready = wait_for_plan(client, doc, edit, "ready")
+    rev = client.call("apply_plan", document=doc, planId=ready["planId"])["revision"]
+    changed = client.call("recognize_turning", document=doc, revision=rev, body=body)
+    lands = [s for s in changed["segments"] if s["kind"] == "land" and s["fromMM"][1] == 67]
+    assert len(lands) == 3 and changed["volumeMM3"] > rebuilt["volumeMM3"]
+    assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
+    client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
 
 

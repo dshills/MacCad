@@ -121,6 +121,26 @@ final class PartTemplateTests: XCTestCase {
         XCTAssertEqual(sheet.visibleEntries[.top]?.count, 4)
     }
 
+    @MainActor func testRecoverTurnedShaftWithBoreTapersAndUndercutsAfterPlacement() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.steppedShaft).value
+        let shaft = try doc.firstBody()
+        let moved = try await doc.geometry.transform(shaft.scene.solid, by: .init(
+            rotation: SIMD3(0.13, -0.18, 0.32), translation: SIMD3(100, 20, -300)))
+        let profile = try await doc.geometry.recognizeTurning(moved)
+        XCTAssertEqual(profile.points.count, 24)
+        XCTAssertEqual(profile.points.map(\.x).max(), 128)
+        XCTAssertEqual(profile.points.map(\.y).min(), 8)
+        XCTAssertEqual(profile.points.map(\.y).max(), 34)
+        XCTAssertEqual(profile.volume, shaft.scene.properties.volume, accuracy: 1e-4)
+        let block = try await doc.geometry.box(width: 10, depth: 10, height: 10)
+        do {
+            _ = try await doc.geometry.recognizeTurning(block)
+            XCTFail("A square block cannot be recovered as a turning")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("cylindrical"), error.localizedDescription) }
+    }
+
     @MainActor func testSteppedShaftRebuildsJournalAndThroughBore() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }

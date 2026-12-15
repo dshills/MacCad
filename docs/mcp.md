@@ -37,6 +37,7 @@ In the [development build](development.md#build-and-test), leave `args` as `["--
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
+| `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
 | `motion` | Design gear trains in new documents, work with joints and motors, check travel and export animation |
 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
@@ -49,6 +50,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Rebuild a STEP turning as an editable part](#recover-an-editable-turning-from-step) | Proxima’s hollow spindle |
 | [Find the smallest permitted repair](#find-the-smallest-permitted-repair) | Janus’s captive cross key |
 | [Find interference across an assembly](#find-interference-across-an-assembly) | Achernar’s spindle and liner |
 | [Design a planetary reducer](#design-a-planetary-reducer) | Hyperion’s five orbiting gears |
@@ -62,6 +64,34 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [test the diameter limits](#check-motion-at-manufacturing-limits) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
+
+## Recover an editable turning from STEP
+
+> Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.
+
+Start with the [STEP file](../Examples/exchange/231-proxima.step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch the development build with `--mcp --mcp-tools turning`.
+
+1. Create an empty document with `maccad_new_document`. Pass its handle, revision and the absolute STEP path to `maccad_import_step`. Read the returned revision and body ID.
+2. Call `maccad_recognize_turning` with those values. Omit `includeSteps` if you only need the profile.
+
+```json
+{
+  "document": "<import document>",
+  "revision": 1,
+  "body": "<solid ID>",
+  "includeSteps": true,
+  "linkEqualLands": true
+}
+```
+
+3. Expect `verified: true` and 60 segments. Each `fromMM` and `toMM` pair gives **axial station and diameter**. The origin and unit axis describe the source placement. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
+4. **Create a second, empty document.** Send the returned `steps` to `maccad_preview_plan` with the **new** handle and revision. The first step replaces the parameter list. The recipe puts the turning on +X starting at zero, with a constrained XZ sketch and a full Revolve. Use `maccad_plan_status` to wait for a ready preview, then `maccad_apply_plan`. Read the new body with `maccad_design_brief`.
+5. Recognize the new body and compare its ordered segment coordinates with the first report. The example has a volume of **198,738.20 mm³**. Its 36 positive stations plus the origin give 37 entries in the [turning schedule](shop-drawings.md#draw-a-turning-schedule).
+6. In the recovered document, preview `land_diameter_7` at **67 mm** using `maccad_edit_parameter`. Call [`maccad_material_difference`](#see-what-material-changed) on the proposed spindle. Expect **three added regions**, **936.19 mm³** added and no cuts. The chamfer beginning at X = 23 mm stays at 66 mm. Cancel the plan or apply it and save to a new path.
+
+A **land** is a cylindrical portion of the outside surface. Equal outer lands share a diameter by default. Equal cylindrical bores share their own diameter. Corners stay independent. Set `linkEqualLands: false` to give each continuous cylindrical run its own diameter. The segment fields `fromDiameter`, `toDiameter`, `fromStation` and `toStation` name the proposed parameters. Zero coordinates are fixed. These are inferred relationships. Review them before editing.
+
+Choose a single coaxial turning with a simple closed half section of 3–64 straight segments. Cylinders, shoulders, straight tapers, chamfers and straight-sided grooves work. Fillet arcs, threads, cross holes, flats, keyways and other non-rotational details are outside this tool’s scope. The recipe reconstructs shape. Original assembly placement, feature history, finishes, tolerances and design intent need separate review.
 
 ## Design a gear train from a ratio
 

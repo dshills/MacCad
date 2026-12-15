@@ -596,6 +596,8 @@ MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, M
 // Signed separation of two extrusions along a common axis. Negative means
 // their axial spans intersect. Unsupported shapes leave the output at -infinity.
 MCGStatus mcg_prism_axial_gap(const MCGShape *first, const MCGShape *second, MCGPoint direction, double *gap);
+// Returns (axial distance, radius) vertices in the spindle frame.
+MCGStatus mcg_turning_section(const MCGShape *shape, MCGFrame *frame, MCGPoint2 *points, size_t capacity, size_t *count);
 MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoint direction, int32_t *invariant);
 // Conservative distances to the hinge axis. A negative maximum means unsupported geometry.
 MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direction,

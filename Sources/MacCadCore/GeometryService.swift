@@ -2550,6 +2550,44 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Recover a straight-sided half section, then independently rebuild
+    /// it with the same sweep used by the native Revolve feature.
+    public struct Turning: Sendable {
+        public let frame: SketchFrame
+        public let points: [Point2]
+        public let volume: Double
+    }
+
+    public func recognizeTurning(_ solid: Solid) async throws -> Turning {
+        let (frame, points): (SketchFrame, [Point2]) = try await runCancellable { cancellation in
+            var native = MCGFrame(), points = Array(repeating: MCGPoint2(), count: 64), n = 0
+            try points.withUnsafeMutableBufferPointer {
+                try Self.check(mcg_turning_section(solid.pointer, &native, $0.baseAddress, $0.count, &n))
+            }
+            try cancellation()
+            let frame = SketchFrame(origin: native.origin.vector, xDirection: native.x.vector, yDirection: native.y.vector)
+            func clean(_ v: Double) -> Double { (v * 1e9).rounded() / 1e9 }
+            return (frame, points.prefix(n).map { Point2(clean($0.x), clean($0.y)) })
+        }
+        var draft = SketchDraft()
+        for i in points.indices {
+            draft.entities.append(SketchEntity(.line(points[i], points[(i + 1) % points.count])))
+        }
+        let pieces = try await revolve(draft, frame: frame, axis: (.zero, Point2(1, 0)),
+                                       angle: 2 * .pi, mode: .newBody, outputs: [])
+        guard pieces.count == 1, let turned = pieces.first?.solid else {
+            throw SketchError.invalid("The recovered profile does not revolve into a single solid.")
+        }
+        let a = try await materialDifference(solid, minus: turned, includeMesh: false)
+        let b = try await materialDifference(turned, minus: solid, includeMesh: false)
+        let original = try await properties(of: solid), recovered = try await properties(of: turned)
+        guard a.properties == nil, b.properties == nil,
+              abs(original.volume - recovered.volume) <= max(1e-6, original.volume * 1e-8) else {
+            throw SketchError.invalid("The reconstructed turning differs from the supplied solid.")
+        }
+        return Turning(frame: frame, points: points, volume: original.volume)
+    }
+
     /// One directed difference in assembled coordinates. A failed or oversized
     /// display mesh must not invalidate a verified volume measurement.
     public func materialDifference(_ source: Solid, minus other: Solid, includeMesh: Bool) async throws -> MaterialDifference {
