@@ -1,0 +1,63 @@
+import Foundation
+
+extension MacCadMCP {
+    /// Optional catalogs reduce the definitions a client loads. They are
+    /// workflow presets, not a sandbox for an untrusted MCP client.
+    enum Toolset: String, CaseIterable {
+        case studies, inspect, studio, drawings, motion
+
+        static func parse(_ args: [String]) throws -> Set<Self> {
+            let positions = args.indices.filter { args[$0] == "--mcp-tools" }
+            guard let index = positions.first else { return [] }
+            let usage = "Pass --mcp-tools once with one or more comma-separated names: " + allCases.map(\.rawValue).joined(separator: ", ")
+            guard positions.count == 1, index + 1 < args.count else { throw MCPFailure(usage) }
+            var result = Set<Self>()
+            for token in args[index + 1].split(separator: ",", omittingEmptySubsequences: false) {
+                guard let group = Self(rawValue: token.trimmingCharacters(in: .whitespaces)) else {
+                    throw MCPFailure(usage)
+                }
+                result.insert(group)
+            }
+            return result
+        }
+
+        var names: Set<String> {
+            let common: Set<String> = ["list_documents", "open_document", "close_document", "design_brief",
+                                       "get_model", "list_parameters", "list_components", "list_configurations"]
+            let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
+            let plans = editable.union(["preview_plan", "plan_status", "review_changes", "apply_plan", "cancel_plan"])
+            switch self {
+            case .studies:
+                return plans.union(["probe_drivers", "design_study", "tolerance_study", "goal_seek", "study_status",
+                                    "cancel_study", "preview_study", "render_study", "export_study", "check_design",
+                                    "edit_parameter", "set_body", "visual_pick", "measure", "check_clearances",
+                                    "inspect_clearance", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
+            case .inspect:
+                return common.union(["visual_pick", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
+                                     "measure", "check_design", "check_clearances", "inspect_clearance",
+                                     "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
+                                     "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints"])
+            case .studio:
+                return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "exploded_view",
+                                       "motor", "export_animation", "list_motions", "list_joints", "joint_playback"])
+            case .drawings:
+                return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
+                                       "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
+                                       "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
+            case .motion:
+                return plans.union(["motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
+                                    "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",
+                                    "list_screw_drives", "create_screw_drive", "edit_screw_drive", "remove_screw_drive",
+                                    "check_travel", "get_topology", "measure", "check_clearances", "inspect_clearance"])
+            }
+        }
+    }
+
+    static func catalog(_ groups: Set<Toolset>) -> [Tool] {
+        guard !groups.isEmpty else { return tools }
+        let active = Set(groups.flatMap(\.names).map { "maccad_" + $0 })
+        return tools.filter { active.contains($0.name) }.map {
+            $0.name == "maccad_preview_plan" ? previewPlanTool(allowed: active) : $0
+        }
+    }
+}

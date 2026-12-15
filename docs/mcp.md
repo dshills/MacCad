@@ -23,6 +23,26 @@ Reconnect the client and ask it to list the open MacCad documents using `maccad_
 
 MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server runs locally and requires no port or account. Use a client you trust with your designs. It can read model data and request edits, saves and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
 
+### Load a smaller tool catalog
+
+In the [development build](development.md#build-and-test), leave `args` as `["--mcp"]` to load every tool. To help a client concentrate on a specific job, change only the arguments and reconnect.
+
+```json
+{"args":["--mcp","--mcp-tools","studies"]}
+```
+
+| Catalog | Use it to |
+| --- | --- |
+| `studies` | Find a driving dimension, run experiments, measure fit, preview edits, review changes, save and export results |
+| `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
+| `studio` | Set materials, lighting and saved views, render images and export motion |
+| `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
+| `motion` | Work with joints, drives, motors, travel checks and animation |
+
+To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To create a new document or use the full range of CAD operations, reconnect with `["--mcp"]`.
+
+These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
+
 ## Design experiments in the development build
 
 Use a [local build](development.md#build-and-test) for the experiments below. MacCad 0.10.0 predates these tools. Start with a copy of the model and keep the original open separately if needed.

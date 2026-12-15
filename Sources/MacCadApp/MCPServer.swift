@@ -80,6 +80,16 @@ final class MCPServer {
     private var structuredOutput = true
     private let toolsByName: [String: Tool]
     private let schemas: [Object]
+    private var instructions: String {
+        if toolsByName["maccad_new_document"] != nil {
+            return "Open or create a document, then use its document handle. Read model revisions and topology before editing. Document changes use MacCad's native undo history."
+        }
+        var text = "This session lists a focused --mcp-tools catalog. Open or list documents with compact:true. Use design_brief to find body IDs and read the current revision."
+        if toolsByName["maccad_probe_drivers"] != nil {
+            text += " Probe drivers before choosing inputs. Poll study_status, preview a feasible row and review_changes before applying."
+        }
+        return text
+    }
     private let invoke: @MainActor (String, Object) async throws -> ToolResult
     private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     nonisolated private static let messageLimit = 8 * 1024 * 1024
@@ -174,7 +184,7 @@ final class MCPServer {
             structuredOutput = version >= "2025-06-18"
             return result(["protocolVersion": version, "capabilities": ["tools": ["listChanged": false]],
                            "serverInfo": ["name": "MacCad", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"],
-                           "instructions": "Open or create a document, then use its document handle. Read model revisions and topology before editing. Document changes use MacCad's native undo history."], id: id)
+                           "instructions": instructions], id: id)
         case "ping":
             return result([:], id: id)
         default:

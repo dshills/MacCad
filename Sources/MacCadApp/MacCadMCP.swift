@@ -170,6 +170,15 @@ struct MacCadMCP {
                      "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
     }()
 
+    static func previewPlanTool(allowed: Set<String>? = nil) -> Tool {
+        let commands = MacCadModelingPlan.Command.allCases.map(\.rawValue).filter { allowed?.contains($0) ?? true }
+        return tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Steps use command, arguments and optional as. On new modeling features or topology, face and region queries set step-level beforeFeatureID to work earlier in history. Inserts continue body history by default.",
+             ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
+                "items": ["type": "object", "properties": ["command": choice(commands),
+                                   "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean], "required": ["command", "arguments"], "additionalProperties": false]]],
+             requiring: ["revision", "steps"])
+    }
+
     static let tools: [Tool] = [
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
@@ -316,11 +325,7 @@ struct MacCadMCP {
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
              requiring: ["revision", "unit"]),
-        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Steps use command, arguments and optional as. On new modeling features or topology, face and region queries set step-level beforeFeatureID to work earlier in history. Inserts continue body history by default.",
-             ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
-                "items": ["type": "object", "properties": ["command": choice(MacCadModelingPlan.Command.allCases.map(\.rawValue)),
-                                   "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean], "required": ["command", "arguments"], "additionalProperties": false]]],
-             requiring: ["revision", "steps"]),
+        previewPlanTool(),
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
         tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. includeImages adds matched Studio PNGs. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,

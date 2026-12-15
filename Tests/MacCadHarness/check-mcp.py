@@ -20,9 +20,9 @@ from zipfile import ZipFile
 
 
 class Client:
-    def __init__(self, executable, log):
+    def __init__(self, executable, log, *options):
         self.process = subprocess.Popen(
-            [executable, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log
+            [executable, "--mcp", *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log
         )
         self.sequence = 0
         self.ready = selectors.DefaultSelector()
@@ -366,7 +366,6 @@ def check(client, scratch):
     check_joint_definitions(client, scratch)
     check_independent_motion(client, scratch)
     check_tolerance_study(client, scratch)
-    check_goal_seek(client, scratch)
     check_design_history(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
@@ -6595,6 +6594,19 @@ def check_tolerance_study(client, scratch):
     call("close_document")
 
 
+def check_study_catalog(client, scratch):
+    initialize(client)
+    names = {t["name"] for t in client.request("tools/list")["result"]["tools"]}
+    assert {"maccad_probe_drivers", "maccad_goal_seek", "maccad_preview_plan", "maccad_export_study"} <= names
+    assert not {"maccad_hole", "maccad_new_document", "maccad_studio"} & names
+    assert client.request("tools/call", name="maccad_new_document", arguments={})["error"]["code"] == -32602
+    steps = [dict(command="maccad_hole", arguments={})]
+    plan = client.request("tools/call", name="maccad_preview_plan", arguments=dict(document="d", revision=1, steps=steps))
+    assert plan["error"]["code"] == -32602
+    assert client.call("list_documents") == {"documents": []}
+    check_goal_seek(client, scratch)
+
+
 def check_goal_seek(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "176 Wasat Balance Beam.maccad"
     path = shutil.copytree(source, scratch / "Balanced.maccad")
@@ -11318,6 +11330,9 @@ if __name__ == "__main__":
                 benchmark(client, scratch)
             else:
                 check(client, scratch)
+                client.close()
+                client = Client(executable, log, "--mcp-tools", "studies")
+                check_study_catalog(client, scratch)
             client.close()
         except BaseException:
             if client.process.poll() is None:

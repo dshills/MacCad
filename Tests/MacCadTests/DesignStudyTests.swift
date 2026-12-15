@@ -5,6 +5,40 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testFocusedCatalogsRetainSchemasAndLimitPlanCommands() throws {
+        typealias Catalog = MacCadMCP.Toolset
+        let all = MacCadMCP.tools
+        XCTAssertEqual(MacCadMCP.catalog(try Catalog.parse(["--mcp"])).map(\.name), all.map(\.name))
+        for arguments in [["--mcp-tools"], ["--mcp-tools", "stuido"], ["--mcp-tools", "inspect,"],
+                          ["--mcp-tools", "studies", "--mcp-tools", "studio"]] {
+            XCTAssertThrowsError(try Catalog.parse(arguments))
+        }
+        for group in Catalog.allCases {
+            let catalog = MacCadMCP.catalog([group])
+            XCTAssertEqual(Set(catalog.map(\.name)), Set(group.names.map { "maccad_" + $0 }))
+            if group == .inspect {
+                XCTAssertEqual(Set(catalog.filter { !$0.readOnly }.map(\.name)), ["maccad_open_document", "maccad_close_document"])
+            }
+            for tool in catalog where tool.name != "maccad_preview_plan" {
+                let original = try XCTUnwrap(all.first { $0.name == tool.name })
+                XCTAssertEqual(tool.schema as NSDictionary, original.schema as NSDictionary)
+            }
+        }
+        let combined = try Catalog.parse(["--mcp", "--mcp-tools", "studies,studio"])
+        let tools = MacCadMCP.catalog(combined)
+        XCTAssertEqual(tools.filter { $0.name == "maccad_list_documents" }.count, 1)
+        XCTAssertTrue(tools.contains { $0.name == "maccad_studio" })
+        XCTAssertFalse(tools.contains { $0.name == "maccad_hole" })
+        let plan = try XCTUnwrap(tools.first { $0.name == "maccad_preview_plan" })
+        func accepts(_ command: String) -> Bool {
+            plan.accepts(["document": "d", "revision": 1,
+                          "steps": [["command": "maccad_" + command, "arguments": [:]] as MacCadMCP.Object]])
+        }
+        XCTAssertTrue(accepts("edit_parameter"))
+        XCTAssertTrue(accepts("check_design"))
+        XCTAssertFalse(accepts("hole"))
+    }
+
     func testFrontierNeedsOneDesignBetterOnAtLeastOneGoalAndNoWorseOnEither() {
         let a = DesignStudy.Score(index: 0, score: 4, secondary: 6)
         let same = DesignStudy.Score(index: 1, score: 4, secondary: 6)

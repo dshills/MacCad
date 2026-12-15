@@ -602,6 +602,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return NSApp.keyWindow === window
     }
     fileprivate var mcpOutput: FileHandle?
+    fileprivate var mcpToolsets: Set<MacCadMCP.Toolset> = []
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
     )
@@ -616,7 +617,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         buildMenus()
         if let output = mcpOutput {
             let tools = MacCadMCP(application: self)
-            MCPServer(tools: MacCadMCP.tools, invoke: tools.call).start(output: output) { [weak self] in
+            MCPServer(tools: MacCadMCP.catalog(mcpToolsets), invoke: tools.call).start(output: output) { [weak self] in
                 guard let self else { return }
                 for window in self.windows where window.sceneDocument.automatedMotor {
                     window.sceneDocument.closeMotor()
@@ -1644,7 +1645,10 @@ private extension UTType {
 
 let application = Application()
 if CommandLine.arguments.contains("--mcp") {
-    do { application.mcpOutput = try MCPServer.isolateOutput() }
+    do {
+        application.mcpToolsets = try MacCadMCP.Toolset.parse(CommandLine.arguments)
+        application.mcpOutput = try MCPServer.isolateOutput()
+    }
     catch {
         FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
         exit(EXIT_FAILURE)
