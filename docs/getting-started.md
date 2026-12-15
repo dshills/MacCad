@@ -16,16 +16,18 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models come separately from the app. For MacCad 0.15.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip), unzip it and open **Examples** for models 01–246, including [Imperial and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
+The models come separately from the app. For MacCad 0.16.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip), unzip it and open **Examples** for models 01–252, including [Regent Automatic](assembly-motion.md#run-regent). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-**Try a mechanical design next.** Open a duplicate of [230 Janus](../Examples/README.md#230-janus-captive-slide) and choose [Model → Design Checks…](assembly-motion.md#review-design-checks). Select **Withdraw slide** to see how the key, pin and slide come out. To start with a supplier’s file, open [Proxima STEP](../Examples/exchange/231-proxima.step) using **File → Open STEP…** and follow [Recover Turning](solid-modeling.md#recover-a-turned-part-from-step).
+**Run a machine.** Open a copy of **247 Regent Automatic.maccad**, recall **Regent** in **Saved Views** and choose **Motion → Play Drive**. Watch the turret turn one station and the counter advance. [Try a smaller motor](assembly-motion.md#run-regent) and see why the machine stalls.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.15.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+**Check an assembly.** Open a duplicate of [230 Janus](../Examples/README.md#230-janus-captive-slide) and choose [Model → Design Checks…](assembly-motion.md#review-design-checks). Select **Withdraw slide** to see how the key, pin and slide come out. To start with a supplier’s file, open [Proxima STEP](../Examples/exchange/231-proxima.step) using **File → Open STEP…** and follow [Recover Turning](solid-modeling.md#recover-a-turned-part-from-step).
+
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.16.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 

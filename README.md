@@ -20,7 +20,7 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">252&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0150">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0160">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -40,15 +40,15 @@ The collet opens. A brass bar advances **22 mm**. Two cams drive the tool slides
   </tr>
 </table>
 
-**Will the motor start?** In the development build, [run Regent](docs/assembly-motion.md#run-regent) or [ask your AI to test it through MCP](docs/mcp.md#run-regent-through-mcp). Lower the available torque from **1.5 to 0.4 N·m** and the **0.42 N·m** load stalls the drive. Then [compare three alternative indexers](docs/mcp.md#design-an-indexer-from-requirements).
+**Will the motor start?** [Run Regent](docs/assembly-motion.md#run-regent) or [ask your AI to test it through MCP](docs/mcp.md#run-regent-through-mcp). Lower the available torque from **1.5 to 0.4 N·m** and the **0.42 N·m** load stalls the drive. Then [compare three alternative indexers](docs/mcp.md#design-an-indexer-from-requirements).
 
 <a name="ai-automation-with-mcp"></a>
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [228 tools in the development build](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [228 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
-Through [MCP](docs/mcp.md#refresh-the-imperial-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
+Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 
 **[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer)** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Take it apart](Examples/videos/238-atlas-exploded.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
 
@@ -120,7 +120,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Download all 246 examples for v0.15.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip)** · Unzip the repository and open **Examples**. Start with [Atlas](docs/mechanical-design.md#try-the-mechanism) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
+**[Download all 252 examples for v0.16.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip)** · Unzip the repository and open **Examples**. Start with [Regent](docs/assembly-motion.md#run-regent) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
 
 ## Guides
 

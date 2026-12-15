@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 228 tools in this development build. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 228 tools in MacCad 0.16.0. To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -39,7 +39,7 @@ Leave `args` as `["--mcp"]` to load all 228 tools in this development build. To 
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
-| `motion` | Design gear trains in new documents, work with joints and motors, check travel and export animation |
+| `motion` | Design indexers and gear trains, simulate drives under load, check travel and export animation |
 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
@@ -47,7 +47,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Design experiments
 
-Use [MacCad 0.15.0](https://github.com/dshills/MacCad/releases/download/v0.15.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.16.0](https://github.com/dshills/MacCad/releases/download/v0.16.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
@@ -368,7 +368,7 @@ You can pick a feature in the section or use **Outer lands**, **Bores**, **Stati
 
 ## Design an indexer from requirements
 
-Use the **motion** catalog on the development build. [Lyra](../Examples/README.md#251-lyra-indexer) starts with a design request.
+Load the [motion catalog](#load-a-smaller-tool-catalog). [Lyra](../Examples/README.md#251-lyra-indexer) starts with a design request.
 
 > Give me three six-station mechanisms with a 0.4-second index window. Fit the assembly within 150 mm and leave at least 0.1 mm on each side of the roller. Favor the smallest midpoint angle error.
 
@@ -478,7 +478,7 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.15.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.16.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
 
 To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
 
@@ -499,7 +499,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.15.0 and a fresh destination.
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.16.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -1075,7 +1075,7 @@ For motion checks, set `includeSamples: false` to keep counts, verdicts, the fir
 
 ### Run saved checks from Terminal
 
-Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
 
 ```sh
 python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
@@ -5412,7 +5412,7 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 ## Refresh the Imperial through MCP
 
-Use the development build for the contact-driven turret or the matching 0.15.0 examples for that release. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+Use MacCad 0.16.0 and its matching examples for the contact-driven turret. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
 
 1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
 2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.

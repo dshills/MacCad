@@ -1,6 +1,34 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.16.0
+
+**Mechanical Simulator** · [Download MacCad 0.16.0](https://github.com/dshills/MacCad/releases/download/v0.16.0/MacCad.zip) · [Get all 252 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
+
+[![Regent Automatic feeds brass stock, indexes its turret and reveals the mechanism under transparent covers](../Examples/screenshots/247-regent.png)](../Examples/videos/247-regent.mp4)
+
+**Can a smaller motor run this machine?** [Watch Regent Automatic](../Examples/videos/247-regent.mp4), then open a copy of **247 Regent Automatic**. Recall **Regent** in **Saved Views** and choose **Motion → Play Drive**. The bar advances 22 mm, the six-station turret turns 60° and the counter ticks up. The 659-body machine includes a saved copy of the linked Imperial turret, so you can run Regent on its own.
+
+In **Motion → Edit Motor Drive → Simulate**, trace the six-slot star. Step through the instant the roller touches a slot, then open **Motor load and requirements**. Lower the available torque from **1.5 to 0.4 N·m**. The drive stalls against **0.42 N·m** of resistance. Restore 1.5 and [inspect the motion graphs](assembly-motion.md#read-the-instruments) or [repeat the experiment through MCP](mcp.md#run-regent-through-mcp).
+
+| [Look inside the headstock](assets/maccad-regent-cutaway.png) | [Inspect contact at half time](assembly-motion.md#run-regent) |
+| --- | --- |
+| ![Regent with transparent covers over the spindle and turret](assets/maccad-regent-cutaway.png) | ![Regent's roller at the slot wall beside the motor graphs](../Examples/screenshots/247-simulation.png) |
+
+### Five more machines to try
+
+- [Solara Actuators](../Examples/README.md#248-solara-actuators), [Argus Transmissions](../Examples/README.md#249-argus-transmissions) and [Celeste Indexers](../Examples/README.md#250-celeste-indexers) demonstrate [16 editable mechanisms](mechanical-design.md#insert-a-mechanism). Change Celeste’s cam lift from 10 to 16 mm and the roller moves 3 mm outward.
+- [Lyra Indexer](../Examples/README.md#251-lyra-indexer) stores its timing requirement. Halve the speed to 25 rpm and the index takes 0.8 seconds, twice the target. Click the failed check to inspect the mechanism. [Ask your AI to compare three designs](mcp.md#design-an-indexer-from-requirements) using the new indexer tool in the 228-tool MCP catalog.
+- [Vesta Spring Bench](assembly-motion.md#tune-a-spring-follower) has two independent motors and a spring-loaded carriage. Raise the stiffness from 2 to 3 N/mm. At the stop, the force climbs from 20 to 30 N at the same deflection.
+
+### Take a part to the shop or the studio
+
+[Plan machining and inspection](solid-modeling.md#plan-machining-and-inspection) for a turned spindle or drilled plate. Size the blank, review the suggested cut order and check tool reach. Compare your setup with the [Proxima turning packet](../Examples/drawings/231-proxima-setup.pdf) or [Chertan milling packet](../Examples/drawings/233-chertan-setup.pdf).
+
+[Path trace the Imperial cartridge](inspection-and-exchange.md#trace-a-machined-cartridge) to compare Oil Film, Engraved Brass, Fly-Cut Aluminum and Worn Steel. The image refines over successive passes. Cinematic cutaways keep long assemblies in frame throughout the orbit. Large collision searches can use Metal to narrow the list of pairs for geometry checks.
+
+Keep copies for older MacCad versions. The motion models cover constrained mechanisms. Regent transfers a pre-modeled part, and its sampled checks leave the intervals between poses untested. Verify machining paths and workholding separately before cutting stock.
 
 ## MacCad 0.15.0
 

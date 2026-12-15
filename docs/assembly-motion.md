@@ -497,7 +497,7 @@ Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the
 
 ## Link all six Imperial cartridges
 
-Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.15.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip).
+Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.16.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip).
 
 [![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.png)](../Examples/screenshots/245-imperial-exploded.png)
 
@@ -522,7 +522,7 @@ Review any affected drawing sheets and regenerate manufacturing outputs after an
 
 [![Regent on the Studio floor](../Examples/screenshots/247-regent.png)](../Examples/videos/247-regent.mp4)
 
-Open [247 Regent Automatic](../Examples/247%20Regent%20Automatic.maccad) in the development build. The machine carries [Imperial](#link-all-six-imperial-cartridges) as a 399-body linked subassembly. It plays from the saved copy even when the source is closed. For an upstream edit, refresh the cartridge in Imperial, save Imperial, then refresh Imperial in Regent.
+Open [247 Regent Automatic](../Examples/247%20Regent%20Automatic.maccad) in MacCad 0.16.0 or later. The machine carries [Imperial](#link-all-six-imperial-cartridges) as a 399-body linked subassembly. It plays from the saved copy even when the source is closed. For an upstream edit, refresh the cartridge in Imperial, save Imperial, then refresh Imperial in Regent.
 
 1. Recall **Regent** from Saved Views, then choose **Motion → Play Drive**. Four collet fingers open, the bar feeds 22 mm and the spindle accelerates. The forming slide advances and retreats before the turret turns 60°. The parting slide advances, the brass part drops 62 mm and the counter advances one division.
 2. Choose **Edit Drive → Simulate**. Trace the six-slot star. Drag over the five graphs to scrub. Step buttons move one frame at 30 fps. Choose **0.25×** for slow motion. **Trail** draws a point’s path. **Ghosts** shows earlier poses. The colored strip shows which part of the cycle has a gap, drives a flank or lies outside the slot.
