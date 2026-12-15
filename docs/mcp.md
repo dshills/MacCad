@@ -168,6 +168,18 @@ To make your own with `maccad_export_travel` in the `motion` or `studies` catalo
 
 The badge and **First violation** cover the assembly travel check, including interference with other bodies. The graph and **Smallest gap** refer to the two selected bodies. At least one must move and the pair must include any specified clearance body. Lines join samples for orientation. They cannot establish the gap between samples. The exported file works offline and stays fixed when the model changes.
 
+### Show the first failed fit
+
+> Check the roller and shaft against the saved limits. If a fit fails, show me the section, the measured gap and the requirement that failed.
+
+Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both bearing checks](../Examples/requirements/210-spica.json) to `maccad_verify_design` with `includeFailureImage: true`. The roller misses the **0.070–0.080 mm** range. The shaft passes. The returned PNG shows the original **0.060 mm** gap.
+
+[![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.png)](../Examples/screenshots/210-spica-failure.png)
+
+MacCad looks for the first measured positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
+
+For motion checks, set `includeSamples: false` to keep counts, verdicts, the first violation and the tightest sampled shortfall while omitting the arrays of poses and intervals. This changes only the returned detail. The same adaptive checks run. With [Sextans at its diameter limits](#check-motion-at-manufacturing-limits) the first failed fit is corner **1**, at **6.02 mm**.
+
 ### Run saved checks from Terminal
 
 Use [verify-design.py](../Scripts/verify-design.py) in the repository with Python 3 and a current [Debug build](development.md#build-and-test). It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
@@ -179,10 +191,12 @@ python3 Scripts/verify-design.py 'Examples/225 Achernar Spindle.maccad' Examples
 Expect **PASS** with a 0.030 mm nominal gap and four corners between 0.020 and 0.040 mm. For a failing case, run the new roller specification against the original Spica model.
 
 ```sh
-python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Examples/requirements/210-spica.json --json
+python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Examples/requirements/210-spica.json --failure-image Spica.png --json
 ```
 
-Read `failed` to see **Roller running clearance**. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
+Read `failed` to see **Roller running clearance** and open **Spica.png** to see the section. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
+
+The optional `--failure-image` needs a new PNG path outside any model package. A passing design or a failure without a measurable gap produces no PNG.
 
 Use `--app /path/to/MacCad.app` for another build. The default is `.build/DerivedData/Build/Products/Debug/MacCad.app`. Exit code **0** means all checks passed, **1** means one or more checks failed, and **2** means the command could not run the checks. With `--json`, read the complete report on standard output and diagnostics on standard error.
 

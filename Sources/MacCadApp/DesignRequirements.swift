@@ -44,8 +44,9 @@ import MacCadCore
         travelCount = travels
     }
 
-    func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool) async throws -> Object {
-        let checks = try await evaluate(source, geometry: geometry, requirePass: requirePass)
+    func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
+                includeSamples: Bool = true) async throws -> Object {
+        let checks = try await evaluate(source, geometry: geometry, requirePass: requirePass, detail: includeSamples ? .full : .summary)
         var report = source.details
         report["passed"] = checks.failed.isEmpty
         report["failed"] = checks.failed
@@ -53,8 +54,10 @@ import MacCadCore
         return report
     }
 
+    enum Detail { case full, summary, study }
+
     func evaluate(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
-                  compact: Bool = false) async throws -> (rows: [Object], failed: [String]) {
+                  detail: Detail = .full) async throws -> (rows: [Object], failed: [String]) {
         let part = source.part
         var results = [Object](), failed = [String]()
         for (name, input) in groups {
@@ -62,12 +65,12 @@ import MacCadCore
             var row: Object
             do {
                 if input.values["travel"] != nil {
-                    row = try await checkTravel(input, source: source, geometry: geometry, requirePass: requirePass, compact: compact)
+                    row = try await checkTravel(input, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
                     let checks = try DesignChecks(input, in: part)
                     let result = try await checks.assess(source, geometry: geometry, requirePass: requirePass)
-                    if compact {
+                    if detail == .study {
                         row = ["passed": result.passed, "problems": result.nominal.problems]
                         if !result.corners.isEmpty {
                             row["failedCorners"] = result.corners.indices.filter { result.corners[$0]["passed"] as? Bool != true }
@@ -86,6 +89,7 @@ import MacCadCore
                 row = ["passed": false, "error": message]
                 failed.append(name)
             }
+            if !requirePass, row["passed"] as? Bool == false { Self.attachGapInspections(to: &row, input: input) }
             row["name"] = name
             results.append(row)
         }
@@ -93,19 +97,56 @@ import MacCadCore
         return (results, failed)
     }
 
+    private static func attachGapInspections(to row: inout Object, input: MacCadMCP.Arguments) {
+        func request(_ reading: Object) -> Object? {
+            let path = reading["travel"] as? Object ?? reading
+            if let gap = path["smallestSampledShortfall"] as? Object, let mm = gap["distanceMM"] as? Double, mm > 0 {
+                var result = gap.filter { ["pose", "bodyIDs"].contains($0.key) }
+                result["minimumClearanceMM"] = path["minimumClearanceMM"]
+                return result
+            }
+            guard let ids = input.values["clearancePair"],
+                  let limits = input.values["constraints"] as? [Object],
+                  let gap = limits.first(where: { $0["metric"] as? String == "gapMM" }) else { return nil }
+            guard let metrics = reading["metrics"] as? Object, let distance = metrics["gapMM"] as? Double,
+                  distance > 0, let status = metrics["clearance"] as? String,
+                  status == "belowMinimum" || status == "aboveMaximum" else { return nil }
+            var result: Object = ["bodyIDs": ids]
+            if let minimum = gap["minimum"] as? NSNumber, minimum.doubleValue >= 0 { result["minimumClearanceMM"] = minimum }
+            if let maximum = gap["maximum"] as? NSNumber {
+                guard maximum.doubleValue >= 0 else { return nil }
+                result["maximumClearanceMM"] = maximum
+            }
+            return result
+        }
+        row["inspection"] = request(row)
+        if let names = row["axes"] as? [String], var corners = row["corners"] as? [Object] {
+            for i in corners.indices {
+                guard let values = corners[i]["values"] as? [Double], var inspection = request(corners[i]) else { continue }
+                inspection["variation"] = zip(names, values).map { ["name": $0, "value": $1] as Object }
+                corners[i]["inspection"] = inspection
+            }
+            row["corners"] = corners
+        }
+    }
+
     private func checkTravel(_ input: MacCadMCP.Arguments, source: MacCadMCP.InspectionSource, geometry: GeometryService,
-                             requirePass: Bool, compact: Bool) async throws -> Object {
+                             requirePass: Bool, detail: Detail) async throws -> Object {
         let args = MacCadMCP.Arguments(values: try input.object("travel"))
         func run(_ part: PartEvaluation) async throws -> (Object, [String]) {
             try source.validate()
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking motion.") }
             let posed = MacCadMCP.InspectionSource(part: part, details: source.details, validate: source.validate)
-            let travel = try await MacCadMCP.travelReport(args, source: posed, geometry: geometry)
+            var travel = try await MacCadMCP.travelReport(args, source: posed, geometry: geometry)
             let status = travel["travelStatus"] as? String ?? "unresolved"
             let passed = status == "clear" && travel["samplesComplete"] as? Bool == true
             let at = (travel["firstSampledViolation"] as? Double).map { " at " + StudySheet.number($0) } ?? ""
             let problems = passed ? [] : ["Travel " + status + at + ". Inspect the path with check_travel."]
-            if !compact { return (["travel": travel], problems) }
+            if detail == .summary {
+                travel["sampleCount"] = (travel.removeValue(forKey: "samples") as? [Object])?.count
+                travel["intervalCount"] = (travel.removeValue(forKey: "intervals") as? [Object])?.count
+            }
+            if detail != .study { return (["travel": travel], problems) }
             var summary: Object = ["travelStatus": status]
             summary["minimumClearanceMM"] = travel["minimumClearanceMM"]
             summary["firstSampledViolation"] = travel["firstSampledViolation"]
@@ -117,22 +158,11 @@ import MacCadCore
         if requirePass, let problem = problems.first { throw MCPFailure(problem) }
         result["passed"] = problems.isEmpty
         if let bands: [DesignStudy.Deviation] = try input.optional("deviations") {
-            var corners = try await DesignStudy.evaluateCorners(bands, in: source.part, requirePass: requirePass, rebuild: { manifest in
+            let corners = try await DesignStudy.evaluateCorners(bands, in: source.part, requirePass: requirePass, rebuild: { manifest in
                 try source.validate()
                 return try await PartHistory.evaluateParameters(manifest, from: source.part, geometry: geometry)
             }, evaluate: run)
             try source.validate()
-            // The same fields can be replayed against the source document,
-            // plan or row. Keep the request independent of the current window.
-            for i in corners.indices {
-                let details = corners[i]["travel"] as? Object ?? corners[i]
-                guard let gap = details["smallestSampledShortfall"] as? Object,
-                      let values = corners[i]["values"] as? [Double] else { continue }
-                var inspection = gap.filter { ["pose", "bodyIDs"].contains($0.key) }
-                inspection["minimumClearanceMM"] = details["minimumClearanceMM"]
-                inspection["variation"] = zip(bands, values).map { ["name": $0.name, "value": $1] as Object }
-                corners[i]["inspection"] = inspection
-            }
             result["nominalPassed"] = problems.isEmpty
             result["axes"] = bands.map(\.name)
             result["corners"] = corners
@@ -179,9 +209,44 @@ extension MacCadMCP {
         return ["type": "array", "items": item, "minItems": 1, "maxItems": 16]
     }
 
+    func verifyDesign(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+        let tests = try DesignRequirements(args)
+        let source = try await inspectionSource(args, in: doc)
+        let samples = try args.optional("includeSamples") ?? true
+        let image = try args.optional("includeFailureImage") ?? false
+        var report = try await tests.verify(source, geometry: doc.geometry, requirePass: false, includeSamples: samples)
+        guard image, report["passed"] as? Bool == false else { return (report, []) }
+        // Inspect in input order. An unavailable section must not hide the
+        // original numerical failure or turn it into a transport error.
+        for row in report["results"] as? [Object] ?? [] {
+            for check in [row] + (row["corners"] as? [Object] ?? []) {
+                guard let inspection = check["inspection"] as? Object else { continue }
+                var selected: Object = ["inspection": inspection]
+                selected["requirement"] = row["name"]
+                selected["cornerIndex"] = check["index"]
+                report["failureImage"] = selected
+                do {
+                    try source.validate()
+                    let inputs = source.details.merging(inspection) { old, _ in old }
+                    let (detail, frames) = try await inspectClearance(.init(values: inputs), in: doc)
+                    try source.validate()
+                    report["imageUnavailable"] = detail["imageUnavailable"]
+                    return (report, frames)
+                } catch is CancellationError { throw CancellationError() }
+                catch {
+                    try source.validate()
+                    report["imageUnavailable"] = String(error.localizedDescription.prefix(512))
+                    return (report, [])
+                }
+            }
+        }
+        report["imageUnavailable"] = "No measured positive gap failed its clearance limits."
+        return (report, [])
+    }
+
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, or travel with explicit start, target and unit. Travel also accepts deviations beside travel for 1–2 parameters. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total travel checks. Reports all failures. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, or travel with explicit start, target and unit. Travel also accepts deviations beside travel for 1–2 parameters. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total travel checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a native section of the first measurable gap violation. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "requirements": requirementList], requiring: ["revision", "requirements"], readOnly: true)
+              "requirements": requirementList, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }
 }

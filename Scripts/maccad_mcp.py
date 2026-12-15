@@ -43,14 +43,17 @@ class Client:
             raise RuntimeError("Unexpected MCP response ID.")
         return response
 
-    def call(self, tool_name, **arguments):
+    def call_with_content(self, tool_name, **arguments):
         response = self.request("tools/call", name="maccad_" + tool_name, arguments=arguments)
         if "error" in response:
             raise RuntimeError(response["error"]["message"])
         result = response["result"]
         if result.get("isError"):
             raise RuntimeError(result["content"][0]["text"])
-        return result["structuredContent"]
+        return result
+
+    def call(self, tool_name, **arguments):
+        return self.call_with_content(tool_name, **arguments)["structuredContent"]
 
     def close(self):
         try:

@@ -702,9 +702,9 @@ struct MacCadMCP {
             let source = try await inspectionSource(args, in: doc)
             return try await budget.run(source, geometry: doc.geometry)
         case "maccad_verify_design":
-            let tests = try DesignRequirements(args)
-            let source = try await inspectionSource(args, in: doc)
-            return try await tests.verify(source, geometry: doc.geometry, requirePass: false)
+            let (report, frames) = try await verifyDesign(args, in: doc)
+            pngs = frames
+            return report
         case "maccad_apply_plan":
             let id: UUID = try args.required("planId")
             if args.values["allowedBodyIDs"] != nil {

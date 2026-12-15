@@ -22,6 +22,8 @@
 
 [Check a full stroke against a proposed edit](mcp.md#require-a-clear-motion-path). On Sextans, find where the gap first falls short and inspect the smallest measured shortfall in a native section without moving the saved wheel. [Rank four pin diameters](mcp.md#rank-designs-through-a-full-turn) and pick the largest that clears the stop through the entire rotation.
 
+[Ask for a section of a failed fit](mcp.md#show-the-first-failed-fit) in the verification response. See the measured gap, the two bodies and the tolerance case. Save the PNG from Terminal with `--failure-image` or omit the travel samples for a shorter MCP response.
+
 [Check travel at manufacturing limits](mcp.md#check-motion-at-manufacturing-limits). The 5.98 mm Sextans pin clears at its nominal size but fails at the upper limit. The study, offline comparison and command-line check show which diameter caused the shortfall.
 
 [Share an offline motion study](mcp.md#share-a-motion-study). Step through the measured positions in Sextans, zoom in on the gap graph and see why a pin that clears at the end of travel still fails partway around the wheel.

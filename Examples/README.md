@@ -2712,7 +2712,7 @@ Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The a
 
 [![Native section showing the proposed clearance between the roller and inner race](screenshots/210-spica-clearance.png)](screenshots/210-spica-clearance.png)
 
-[Run both fit checks](../docs/mcp.md#reuse-design-requirements) with [Spica’s requirements](requirements/210-spica.json). The original roller falls below the new limit. The solved version should pass both checks, even at **±0.004 mm** on the roller clearance.
+[Run both fit checks](../docs/mcp.md#reuse-design-requirements) with [Spica’s requirements](requirements/210-spica.json). [Request a failure image](../docs/mcp.md#show-the-first-failed-fit) to see why the original roller’s **0.060 mm** clearance falls below the new limit. The solved version should pass both checks, even at **±0.004 mm** on the roller clearance.
 
 ## Keyed drives
 

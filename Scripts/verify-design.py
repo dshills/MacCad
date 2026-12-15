@@ -2,6 +2,7 @@
 """Run reusable design requirements on a disposable copy of a MacCad document."""
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -22,12 +23,18 @@ def unique_keys(items):
     return result
 
 
-def verify(executable, model, path):
+def verify(executable, model, path, failure_image=None, include_samples=True):
     if model.suffix.lower() != ".maccad" or not model.is_dir():
         raise ValueError("Choose a .maccad document package.")
     recipe = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
     if not isinstance(recipe, dict) or set(recipe) != {"requirements"}:
         raise ValueError("Expected a JSON object containing only the requirements array.")
+    if failure_image is not None:
+        if failure_image.suffix.lower() != ".png" or any(
+                folder.suffix.lower() == ".maccad" for folder in failure_image.resolve().parents):
+            raise ValueError("Choose a new .png file outside the model package.")
+        if failure_image.exists() or failure_image.is_symlink():
+            raise ValueError("The failure image already exists. Choose a new file.")
     if executable.suffix == ".app":
         executable = executable / "Contents/MacOS/MacCad"
     with tempfile.TemporaryDirectory(prefix="maccad-design-") as folder:
@@ -36,8 +43,21 @@ def verify(executable, model, path):
                     env=dict(os.environ, MACCAD_BACKGROUND_TESTS="1")) as client:
             client.initialize("MacCad design checks")
             document = client.call("open_document", path=str(copy.resolve()), compact=True)
-            report = client.call("verify_design", document=document["id"], revision=document["revision"], **recipe)
+            result = client.call_with_content("verify_design", document=document["id"], revision=document["revision"],
+                                              includeFailureImage=failure_image is not None, includeSamples=include_samples, **recipe)
+            report = result["structuredContent"]
             client.call("close_document", document=document["id"])
+            if failure_image is not None and not report["passed"]:
+                image = next((item for item in result["content"] if item.get("mimeType") == "image/png"), None)
+                if image:
+                    png = base64.b64decode(image["data"], validate=True)
+                    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise ValueError("Invalid failure image.")
+                    with failure_image.open("xb") as out:
+                        out.write(png)
+                    print(f"Saved failure section to {failure_image}", file=sys.stderr)
+                else:
+                    print(report.get("imageUnavailable", "No gap section available."), file=sys.stderr)
             return report, recipe["requirements"]
 
 
@@ -59,7 +79,8 @@ def travel_summary(path):
     gap = path.get("smallestSampledShortfall")
     if gap:
         status += f", measured {gap['distanceMM']:.9g} mm at {gap['position']:.9g} {path['unit']}"
-    return f"{len(path['intervals'])} intervals, {status}"
+    intervals = path["intervalCount"] if "intervalCount" in path else len(path["intervals"])
+    return f"{intervals} intervals, {status}"
 
 
 def describe(report, requirements):
@@ -101,10 +122,12 @@ def main():
     parser.add_argument("checks", type=Path)
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
+    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section for the first measurable gap failure")
     parser.add_argument("--json", action="store_true", help="Print the complete MCP report")
     args = parser.parse_args()
     try:
-        report, requirements = verify(args.app.resolve(), args.model, args.checks)
+        report, requirements = verify(args.app.resolve(), args.model.resolve(), args.checks,
+                                      args.failure_image, include_samples=args.json)
         if args.json:
             print(json.dumps(report, ensure_ascii=False, allow_nan=False))
         else:

@@ -331,7 +331,7 @@ private extension ParameterValue {
             var reading = outcome.nominal
             if let requirements {
                 let source = MacCadMCP.InspectionSource(part: part, details: [:]) { try self.check(doc) }
-                let verification = try await requirements.evaluate(source, geometry: doc.geometry, requirePass: false, compact: true)
+                let verification = try await requirements.evaluate(source, geometry: doc.geometry, requirePass: false, detail: .study)
                 row["requirements"] = verification.rows
                 reading.problems += verification.failed.map { "Failed requirement — " + $0 }
             }
@@ -671,7 +671,7 @@ private extension ParameterValue {
             var report = result.object
             if let requirements = self.requirements {
                 let source = MacCadMCP.InspectionSource(part: history.current, details: [:]) { try Task.checkCancellation() }
-                let verification = try await requirements.evaluate(source, geometry: geometry, requirePass: true, compact: true)
+                let verification = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
                 report["requirements"] = verification.rows
             }
             progress(1)
@@ -837,9 +837,15 @@ private extension ParameterValue {
             // Gap errors depend on both world points, even for tiny clearances.
             let roundoff = 16 * value.ulp
             if let low = rule.minimum, rule.metric == .gapMM
-                ? clearance?.fallsBelow(low) == true : low - value > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) below \(low)") }
+                ? clearance?.fallsBelow(low) == true : low - value > roundoff {
+                if rule.metric == .gapMM && value > 0 { r.clearance = "belowMinimum" }
+                r.problems.append("\(rule.metric.rawValue) \(value) below \(low)")
+            }
             if let high = rule.maximum, rule.metric == .gapMM
-                ? clearance?.exceeds(high) == true : value - high > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) above \(high)") }
+                ? clearance?.exceeds(high) == true : value - high > roundoff {
+                if rule.metric == .gapMM && value > 0 { r.clearance = "aboveMaximum" }
+                r.problems.append("\(rule.metric.rawValue) \(value) above \(high)")
+            }
         }
         return r
     }

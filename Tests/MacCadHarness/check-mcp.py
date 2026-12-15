@@ -6588,6 +6588,8 @@ def check_tolerance_study(client, scratch):
     fit_check = result["results"][1]
     assert math.isclose(fit_check["metrics"]["gapMM"], .04)
     assert math.isclose(fit_check["corners"][1]["metrics"]["gapMM"], .05)
+    assert fit_check["corners"][1]["metrics"]["clearance"] == "aboveMaximum"
+    assert fit_check["corners"][1]["inspection"]["maximumClearanceMM"] == .045
     issue = call("apply_plan", planId=ready["planId"], requirements=tests, error=True)
     assert "Journal fit" in issue and "corner 1" in issue
     revised = call("tolerance_budget", **plan, **recipe)
@@ -11239,13 +11241,19 @@ def check_motion_requirements(client, scratch):
     failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[tight], error=True)
     assert tight["name"] in failure and "belowMinimum" in failure
     limits = json.loads((examples / "requirements/83-sextans-limits.json").read_text())["requirements"]
-    limited = client.call("verify_design", **model, planId=plan, requirements=limits)
+    response = client.call_with_content("verify_design", **model, planId=plan, requirements=limits,
+                                        includeFailureImage=True, includeSamples=False)
+    limited = response["structuredContent"]
+    assert limited["failureImage"]["cornerIndex"] == 1 and response["content"][1]["mimeType"] == "image/png"
     full = limited["results"][0]
     assert not limited["passed"] and full["nominalPassed"]
     low, high = full["corners"]
     assert low["passed"] and not high["passed"] and high["values"] == [6.02]
     assert math.isclose(high["travel"]["smallestSampledShortfall"]["distanceMM"], .115)
+    assert "samples" not in high["travel"] and "intervals" not in full["travel"]
+    assert high["travel"]["sampleCount"] == high["travel"]["intervalCount"] + 1
     replay = high["inspection"]
+    assert limited["failureImage"]["inspection"] == replay
     assert replay["variation"] == [{"name": "pin_diameter", "value": 6.02}]
     bad_fit = client.call("inspect_clearance", **model, planId=plan, **replay)
     assert bad_fit["status"] == "belowMinimum" and math.isclose(bad_fit["distanceMM"], .115)
@@ -11413,10 +11421,12 @@ def check_design_command(executable):
                              examples / "requirements/225-achernar.json"],
                             check=True, timeout=90, text=True, stdout=subprocess.PIPE)
     assert "PASS Achernar radial clearance" in passed.stdout and "0.02 to 0.04" in passed.stdout
-    failed = subprocess.run([*command, "--json", examples / "210 Spica Bearing Showcase.maccad",
+    proof = Path(os.environ["TMPDIR"]) / f"Spica failure {uuid4()}.png"
+    failed = subprocess.run([*command, "--json", "--failure-image", proof, examples / "210 Spica Bearing Showcase.maccad",
                              examples / "requirements/210-spica.json"],
                             timeout=90, text=True, stdout=subprocess.PIPE)
     assert failed.returncode == 1 and json.loads(failed.stdout)["failed"] == ["Roller running clearance"]
+    assert proof.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 if __name__ == "__main__":
