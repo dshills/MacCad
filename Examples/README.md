@@ -2874,3 +2874,7 @@ In **File → Design History…**, save **Long throw** before changing **Crank t
 Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index and countersunk pin holes, or **Toolroom** for the cooling fins. The assembly has 165 bodies and 109 features.
 
 **Check the fit.** Use the MCP exercise to vary both `journal` and `bore` by **±0.020 mm**. The nominal radial gap is **0.030 mm**. Two limit combinations miss the exercise’s 0.015–0.045 mm range. Tighten both deviations to **±0.010 mm**. All four combinations should pass, with the original dimensions unchanged.
+
+**See the gap.** With **Headstock** recalled, [request a clearance inspection](../docs/mcp.md#see-a-measured-gap-in-section) for **Spindle journal** and **Bronze liner**. Try a minimum of **0.035 mm** and then **0.025 mm**. The warning clears while the measured gap stays the same.
+
+[![Studio, longitudinal section and magnified journal clearance in one inspection sheet](screenshots/225-achernar-clearance.png)](screenshots/225-achernar-clearance.png)

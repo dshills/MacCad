@@ -3189,6 +3189,10 @@ def check_group_clearances(client, scratch):
     pairs = edit("check_clearances", bodyIDs=[a, b, c, d])
     assert pairs["pairCount"] == len({frozenset([r["bodyID"], r["otherBodyID"]]) for r in pairs["items"]}) == 6
     assert pairs["issueCount"] == 3
+    for other, expected in [(c, "contact"), (d, "overlap")]:
+        detail = edit("inspect_clearance", bodyIDs=[a, other])
+        assert detail["status"] == expected and detail["distanceMM"] == 0 and detail["imageUnavailable"]
+        assert ("firstPointMM" in detail) == (expected == "contact")
     assert edit("check_clearances", bodyIDs=[a, b], minimumClearanceMM=2, requireClear=True)["passed"]
     call("check_clearances", revision=0, bodyIDs=[a, b], error=True)
     for bad in [dict(bodyIDs=[a]), dict(bodyIDs=[a, a]), dict(bodyIDs=[a, b], againstBodyIDs=[b]),
@@ -6403,6 +6407,23 @@ def check_tolerance_study(client, scratch):
     manifest = call("get_model")["manifest"]
     ids = [next(b["id"] for b in manifest["bodies"] if b["name"] == name)
            for name in ("Spindle journal", "Bronze liner")]
+    view = next(v for v in call("saved_view", action="list")["views"] if v["name"] == "Headstock")
+    call("saved_view", action="recall", viewID=view["id"])
+    studio = call("studio", action="status")
+    request = dict(document=original["id"], revision=original["revision"], bodyIDs=ids, minimumClearanceMM=.035)
+    detail = client.request("tools/call", name="maccad_inspect_clearance", arguments=request)["result"]
+    info = detail["structuredContent"]
+    assert info["status"] == "belowMinimum" and math.isclose(info["distanceMM"], .03)
+    assert math.isclose(math.dist(info["firstPointMM"], info["secondPointMM"]), info["distanceMM"])
+    assert math.isclose(info["detailWidthMM"], .18)
+    for key in ("firstPointMM", "secondPointMM"):
+        delta = [a - b for a, b in zip(info[key], info["sectionOriginMM"])]
+        assert abs(sum(a * b for a, b in zip(delta, info["sectionNormal"]))) < 1e-8
+    image, = detail["content"][1:]
+    assert image["mimeType"] == "image/png"
+    assert struct.unpack(">II", base64.b64decode(image["data"])[16:24]) == (1680, 1100)
+    assert call("studio", action="status") == studio
+    call("inspect_clearance", revision=original["revision"] + 1, bodyIDs=ids, error=True)
     for shaft, bore, passes in [(.02, .02, False), (.01, .01, True)]:
         bands = [dict(name=name, lower=-v, upper=v) for name, v in zip(("journal", "bore"), (shaft, bore))]
         job = call("tolerance_study", revision=original["revision"], objective="gapMM", deviations=bands,

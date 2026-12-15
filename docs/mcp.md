@@ -181,6 +181,25 @@ The last input changes fastest. Row 2 combines the largest journal and smallest 
 - `complete` means every corner could be measured. Rejected measurements count toward the range. A failed rebuild omits the range and identifies `failedIndices`. Check `allSamplesPassed` for the nominal and all sampled limits together.
 - Nonlinear models can have extremes between corners. [Sample interior values](#run-a-design-study) where needed. Tolerance cases are diagnostic. Use [a design study](#run-a-design-study) for nominal edits.
 
+## See a measured gap in section
+
+On [Achernar](../Examples/README.md#225-achernar-spindle), recall **Headstock**. Find the body IDs for **Spindle journal** and **Bronze liner** with `maccad_design_brief`. Call `maccad_inspect_clearance` with those IDs in that order and a deliberately tight minimum.
+
+```json
+{
+  "document": "<document>", "revision": 17,
+  "bodyIDs": ["<journal>", "<liner>"], "minimumClearanceMM": 0.035
+}
+```
+
+[![Native clearance sheet locating the 0.030 mm radial gap at the end of the bronze liner](../Examples/screenshots/225-achernar-clearance.png)](../Examples/screenshots/225-achernar-clearance.png)
+
+The gap is **0.030 mm**, so the status is `belowMinimum`. Try **0.025 mm** for `clear`. The image block shows the assembly, the section through the measured pair and a detail **0.180 mm across**. The white circle locates one closest pair. Concentric surfaces can have many equally close points.
+
+Use `distanceMM`, `firstPointMM` and `secondPointMM` from the structured response for calculations. These come from the solid geometry. The section uses display meshes and magnifies both directions equally. The sheet uses the current camera angle, includes explicitly selected hidden bodies, and leaves the document and view unchanged.
+
+For contact or overlap, read `status`, `overlapMM3` and `imageUnavailable`. A numeric result without an image is also possible when the cut cannot resolve both edges. For larger groups, [check clearances](#check-clearances-between-groups) first, then inspect the pair of interest.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

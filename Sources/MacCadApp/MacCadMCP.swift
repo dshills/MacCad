@@ -190,7 +190,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -715,6 +715,10 @@ struct MacCadMCP {
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
+        case "maccad_inspect_clearance":
+            let (report, images) = try await inspectClearance(args, in: doc)
+            pngs = images
+            return report
         case "maccad_check_design":
             try requireRevision(args, in: doc)
             let part = doc.part

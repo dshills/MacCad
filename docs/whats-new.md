@@ -14,6 +14,8 @@
 
 [Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance.
 
+[Zoom in on a measured clearance](mcp.md#see-a-measured-gap-in-section). A native sheet places the assembly, the cut through both parts and an enlarged view of the gap together.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.
