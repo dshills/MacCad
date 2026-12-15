@@ -18,6 +18,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Lift a twin-screw slide | [Dione Linear Stage](#237-dione-linear-stage) | [Select standard parts](../docs/mechanical-design.md#lay-out-a-belt-drive) |
 | Mount opposed bearings | [Atlas Bearing Cartridge](#236-atlas-bearing-cartridge) | [Generate a carrier](../docs/mechanical-design.md#fit-a-bearing-through-mcp) |
 | Fit a sleeve between shaft ends | [Atlas Input Coupling](#235-atlas-input-coupling) | [Generate a coupling from two rims](../docs/mcp.md#fit-a-coupling-to-two-shafts) |
 | Join two incompatible bolt circles | [Kraz Adapter](#234-kraz-adapter) | [Design an adapter](../docs/mcp.md#design-an-adapter-between-two-bolt-circles) |
@@ -3131,3 +3132,11 @@ The 46 solids illustrate the input stack and the stepped sleeve blank before ret
 [![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.png)](screenshots/236-atlas-cartridge.png)
 
 Recall **Thrust face** in the development build. On a copy, change `front_wall` in **Model → Parameters…** from 7 to 6 mm and run the assembly interference check. All 146 bodies clear one another. Try 8 mm instead to find six overlaps, including the front flange. The rolling elements illustrate the bearing layout.
+
+### 237 Dione Linear Stage
+
+[Editable stage](237%20Dione%20Linear%20Stage.maccad) · [Lay out a belt drive](../docs/mechanical-design.md#lay-out-a-belt-drive)
+
+[![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.png)](screenshots/237-dione.png)
+
+In the development build, recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.

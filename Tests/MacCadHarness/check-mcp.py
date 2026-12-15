@@ -342,6 +342,7 @@ def check(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
     check_linked_dimensions(client, scratch)
+    check_drive_stock(client, scratch)
     check_bearing_carrier(client, scratch)
     check_coupling(client, scratch)
     check_exploded_view(client, scratch)
@@ -6038,6 +6039,23 @@ def check_recover_turning(client, scratch):
     assert len(lands) == 3 and changed["volumeMM3"] > rebuilt["volumeMM3"]
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
+    client.call("close_document", document=doc)
+
+
+def check_drive_stock(client, scratch):
+    doc = client.call("new_document")["id"]
+    rows = client.call("mechanical_catalog")["items"]
+    assert len({row["code"] for row in rows}) == len(rows)
+    for index, row in enumerate(rows):
+        if row["family"] == "bearing":
+            continue
+        args = dict(document=doc, revision=0, code=row["code"], centerMM=[3, 4, 5],
+                    axis="xyz"[index % 3], preview=True)
+        preview = client.call("insert_mechanical_part", **args, part="detailed")
+        ready = wait_for_plan(client, doc, preview, "ready")
+        assert len(ready["bodies"]) == {"C48": 3, "BS16": 3}.get(row["code"], 1)
+        client.call("cancel_plan", document=doc, planId=preview["planId"])
+    client.call("insert_mechanical_part", document=doc, revision=0, code="BS16", lengthMM=20, error=True)
     client.call("close_document", document=doc)
 
 

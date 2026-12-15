@@ -126,6 +126,8 @@ extension MacCadMCP {
         let size: Double? = try args.optional("boreMM")
         let rows = CatalogBearing.all.filter {
             (size == nil || $0.bore == size) && (query.isEmpty || "\($0.code) \($0.description)".localizedCaseInsensitiveContains(query))
+        }.map(\.info) + DriveStock.allCases.filter {
+            (size == nil || $0.entry.bore == size) && (query.isEmpty || "\($0.rawValue) \($0.entry.name)".localizedCaseInsensitiveContains(query))
         }.map(\.info)
         return ["items": rows, "total": rows.count]
     }
@@ -133,16 +135,34 @@ extension MacCadMCP {
     static var mechanicalPartTool: Tool {
         let xyz: Object = ["type":"array", "items":number, "minItems":3, "maxItems":3]
         let end = modelingObject(["body":string, "featureID":string, "reference":string], requiring:["body","reference"])
-        return tool("insert_mechanical_part", "Size an editable part from mechanical_catalog. Choose XYZ centerMM and axis (default Z at origin), or shaftEnd from get_topology with optional insetMM measured from end to near face on a matching journal. For bearings, part is envelope (default), detailed (illustrative internals only, cardinal axes), or housing (separate shouldered carrier, wallMM and radialClearanceMM). reverse swaps axial orientation. Report only unless preview is true. Wait for a checked plan, then apply_plan.",
+        return tool("insert_mechanical_part", "Size an editable part from mechanical_catalog. Choose XYZ centerMM and axis (default Z at origin), or shaftEnd from get_topology with optional insetMM measured from end to near face on a matching journal. For bearings, part is envelope (default), detailed (illustrative internals only, cardinal axes), or housing (separate shouldered carrier, wallMM and radialClearanceMM). reverse swaps axial orientation. House stock supports envelope and detailed, optional lengthMM if listed. Rail runs along local Y. Report only unless preview is true. Wait for a checked plan, then apply_plan.",
                     ["revision": integer, "code": string, "part": choice(["envelope","detailed","housing"]),
                      "axis": choice(["x","y","z"]), "centerMM":xyz, "shaftEnd":end, "insetMM":number, "reverse":boolean,
-                     "wallMM":number, "radialClearanceMM":number, "prefix":string, "preview":boolean],
+                     "lengthMM":number, "wallMM":number, "radialClearanceMM":number, "prefix":string, "preview":boolean],
                     requiring:["revision","code"])
     }
 
     func insertMechanicalPart(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         try requireRevision(args, in: doc)
         let code: String = try args.required("code")
+        if let stock = DriveStock(rawValue:code.uppercased()) {
+            let mode: String = try args.optional("part") ?? "envelope"
+            guard ["detailed","envelope"].contains(mode),
+                  ["shaftEnd","insetMM","reverse","radialClearanceMM","wallMM","prefix"].allSatisfy({ args.values[$0] == nil }) else {
+                throw MCPFailure("For stock components, use centerMM and axis with envelope or detailed.")
+            }
+            let frame = try PartFrame(args)
+            let length: Double? = try args.optional("lengthMM")
+            let recipe = try stock.recipe(frame:frame, detailed:mode == "detailed", length:length, prefix:stock.rawValue)
+            var report = stock.info
+            report["lengthMM"] = length ?? stock.entry.length
+            report["part"] = mode
+            report["axis"] = vector(frame.axis)
+            report["centerMM"] = vector(frame.center)
+            report["limitations"] = "Layout geometry only. Check actual vendor dimensions before fabrication. Teeth, loops and travel envelopes do not model contact."
+            return try checkedInsertion(args, in:doc, recipe:recipe, label:"Insert \(stock.entry.name)", report:report)
+        }
+        guard args.values["lengthMM"] == nil else { throw MCPFailure("Bearing widths are fixed.") }
         guard let b = CatalogBearing.all.first(where: { $0.code == code.uppercased() }) else {
             throw MCPFailure("Choose a bearing code from mechanical_catalog.")
         }

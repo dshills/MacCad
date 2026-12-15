@@ -2,6 +2,32 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## Lay out a belt drive
+
+Open [Dione Linear Stage](../Examples/README.md#237-dione-linear-stage) and recall **Drive**. To rebuild the top transmission in a blank design, call `maccad_insert_mechanical_part` three times with the document, current revision, `part:"detailed"` and `preview:true`. Apply each ready plan before requesting the next.
+
+| Code | centerMM | Result |
+| --- | --- | --- |
+| P20 | [-50, 0, 76] | First 20-tooth pulley |
+| P20 | [50, 0, 76] | Matching pulley 100 mm away |
+| B60 | [0, 0, 76] | 60-pitch loop around both |
+
+The default axis is Z. The loop spans local X. For a chain layout use S16 at ±64 mm and C48 at the midpoint. Check the complete pose with `maccad_check_assembly`. Contact and dynamics need separate analysis.
+
+### Search the stock library
+
+Call `maccad_mechanical_catalog` with an optional `query` or `boreMM`. For stock entries, use the code, `centerMM` and `axis`. Supply `lengthMM` only when listed. Choose `detailed` to see rail holes, spring turns, clip eyelets, pulley teeth and flanged nut holes. Edit the resulting sketches, moves or features directly.
+
+| Parts | MacCad codes |
+| --- | --- |
+| Socket screw, washer, nut blank | SH6, W6, N6. For other thread sizes see `maccad_hardware_catalog`. |
+| Retaining clip, rotary lip seal, O-ring | CL20, SE40, OR40 |
+| Parallel key and matching hub, coupling sleeve | K6, KH20, SC14 |
+| Spring, rail, ball screw with flange | SP20, LR15, BS16 |
+| Belt and pulley, chain and sprocket | B60, P20, C48, S16 |
+
+These are MacCad layout parts. Nut bores are smooth. The rail runs along local Y, with holes along local Z. The screw represents travel space and omits recirculating tracks. Loops represent swept paths. Their tooth forms, link shapes and masses are illustrative. Confirm vendor interfaces before ordering.
+
 ## Build a bearing cartridge
 
 [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy in the development build, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
