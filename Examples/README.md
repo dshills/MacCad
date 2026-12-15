@@ -2836,6 +2836,8 @@ Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** a
 
 ### 224 Mirzam Slotted Crank
 
+**Ask MCP to explore the options.** [Run a four-row study](../docs/mcp.md#run-a-design-study) of `long_grip` and `shallow_case`. Three combinations work. Preview row 2 to see the taller grip with 25 mm of headroom, then cancel to keep the original.
+
 [Editable crank](224%20Mirzam%20Slotted%20Crank.maccad) · [Independent motion](../docs/assembly-motion.md#move-the-mirzam-crank) · [Compatibility rules](../docs/solid-modeling.md#check-product-options)
 
 | Travel case · 16 mm sleeve, U = 14 mm | Extended grip · 22 mm sleeve, U = −14 mm |

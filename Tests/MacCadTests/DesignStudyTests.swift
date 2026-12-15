@@ -34,4 +34,82 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertNil(try brief(["query": "No such part"])["scope"])
         XCTAssertEqual(h.current.evaluationID, part.evaluationID)
     }
+
+    @MainActor func testStudyRejectsInvalidRowsRanksClearanceAndPreviewsOneUndo() async throws {
+        let h = makeHistory()
+        let thickness = DocumentParameter(name: "thickness", kind: .length, formula: try .init("4 mm", unit: .mm))
+        let linked = DocumentParameter(name: "dependent", kind: .length, formula: try .init("2 * thickness", unit: .mm))
+        try await setParameters([thickness, linked], in: h)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(10, 6)), to: h)
+        var extrusion = Feature.extrude(profile.id, distance: 4)
+        extrusion.expressions = [.init(field: .amount, formula: try .init("thickness", unit: .mm))]
+        try await append(extrusion, to: h)
+        let stock = try firstBody(in: h)
+        let service = geometry
+        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let roof = try await service.transform(block, by: .init(translation: SIMD3(0, 0, 10)))
+        let (ceiling, _) = try await addImportedBody(roof, name: "Ceiling", to: h)
+        let doc = try await openDocument(copyOf: h.current.package)
+        defer { doc.cancelOperations() }
+        let before = doc.part.package.manifest
+        let request: MacCadMCP.Object = [
+            "axes": [["name": "thickness", "values": [0, 4, 7, 9, 11]] as MacCadMCP.Object],
+            "bodyIDs": [stock.id.description], "clearancePair": [stock.id.description, ceiling.bodyId.description],
+            "objective": "volumeMM3", "direction": "maximize", "constraints": [["metric": "gapMM", "minimum": 2] as MacCadMCP.Object]
+        ]
+        let study = try DesignStudy(.init(values: request), part: doc.part)
+        study.start(in: doc)
+        await study.task?.value
+        let result = study.receipt(in: doc.part)
+        XCTAssertEqual(result["state"] as? String, "completed", result["error"] as? String ?? "")
+        XCTAssertEqual(result["rankedIndices"] as? [Int], [2, 1])
+        let rows = try XCTUnwrap(result["rows"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows.compactMap { $0["status"] as? String }, ["failed", "feasible", "feasible", "rejected", "rejected"])
+        let best = try XCTUnwrap(rows[2]["metrics"] as? MacCadMCP.Object)
+        XCTAssertEqual(try XCTUnwrap(best["volumeMM3"] as? Double), 420, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(best["gapMM"] as? Double), 3, accuracy: 1e-6)
+        XCTAssertEqual(doc.part.package.manifest, before)
+        XCTAssertFalse(doc.canUndo)
+        XCTAssertThrowsError(try study.preview(3, in: doc))
+        try study.preview(2, in: doc)
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
+        let plan = try XCTUnwrap(doc.modelingPlan)
+        XCTAssertEqual(plan.phase, .ready, plan.issue ?? "")
+        XCTAssertEqual(doc.part.package.manifest, before)
+        try doc.applyModelingPlan(id: plan.id)
+        XCTAssertEqual(try doc.part.package.manifest.parameterValues()["dependent"]?.value, 14)
+        XCTAssertThrowsError(try study.preview(2, in: doc))
+        doc.undo()
+        XCTAssertEqual(doc.part.package.manifest.parameters, before.parameters)
+        XCTAssertFalse(doc.canUndo)
+        _ = await doc.discardRecovery()
+    }
+
+    @MainActor func testStudyProtectsDriversAndHonorsCancellation() async throws {
+        let h = makeHistory()
+        try await setParameters([
+            .init(name: "driver", kind: .length, formula: try .init("3 mm", unit: .mm)),
+            .init(name: "fixed", kind: .length, formula: try .init("6 mm", unit: .mm)),
+            .init(name: "linked", kind: .length, formula: try .init("2 * driver", unit: .mm))
+        ], in: h)
+        _ = try await addImportedBody(geometry.box(width: 2, depth: 3, height: 4), name: "Stock", to: h)
+        try await edit(h) { try $0.manifest.setParameterLocked("fixed", locked: true) }
+        let doc = try await openDocument(copyOf: h.current.package)
+        defer { doc.cancelOperations() }
+        func study(_ name: String, _ values: [Double]) throws -> DesignStudy {
+            try DesignStudy(.init(values: ["axes": [["name": name, "values": values] as MacCadMCP.Object],
+                                             "objective": "volumeMM3"]), part: doc.part)
+        }
+        XCTAssertThrowsError(try study("driver", [1, 1]))
+        XCTAssertThrowsError(try study("driver", (0...32).map(Double.init)))
+        XCTAssertThrowsError(try study("fixed", [2]))
+        XCTAssertThrowsError(try study("linked", [2]))
+        let run = try study("driver", [4, 5])
+        run.start(in: doc)
+        run.cancel()
+        await run.task?.value
+        XCTAssertEqual(run.receipt(in: doc.part)["state"] as? String, "canceled")
+        XCTAssertThrowsError(try run.preview(0, in: doc))
+        XCTAssertFalse(doc.canUndo)
+    }
 }

@@ -420,7 +420,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ] + designStudyTools + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -538,6 +538,8 @@ struct MacCadMCP {
             let review = try await designHistory(name, args, in: window)
             pngs = review.pngs
             return review.value
+        case "maccad_design_study", "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
+            return try studyCall(name, args, in: doc)
         case "maccad_design_brief": return try Self.designBrief(args, part: doc.part)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in
@@ -2213,7 +2215,7 @@ struct MacCadMCP {
         return receipt
     }
 
-    private func planStatus(in document: SceneDocument) -> Object {
+    func planStatus(in document: SceneDocument) -> Object {
         guard let plan = document.modelingPlan else { return ["status": "idle"] }
         let candidate = plan.phase == .ready ? document.confirmation : nil
         return ["planId": plan.id.uuidString.lowercased(), "status": plan.phase.rawValue, "label": plan.label,

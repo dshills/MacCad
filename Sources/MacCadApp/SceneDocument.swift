@@ -1802,7 +1802,7 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    private func prepareParameterCandidate(_ manifest: PartManifest) async throws -> PartHistory.Candidate {
+    func prepareParameterCandidate(_ manifest: PartManifest) async throws -> PartHistory.Candidate {
         var package = part.package
         guard manifest.documentId == package.manifest.documentId, manifest.revision == package.manifest.revision else {
             throw ModelInputError("The document changed while the parameter editor was open. Reopen the editor to load the current values.")
@@ -4952,9 +4952,11 @@ final class SceneDocument: ObservableObject {
         isPreviewing = false; isWorking = false
     }
 
+    var designStudy: DesignStudy?
     var studioBatchJob: StudioBatchJob?
 
     func cancelOperations() {
+        designStudy?.cancel()
         studioBatchJob?.task?.cancel()
         closeMotor()
         movieTicket?.stop(.closed)

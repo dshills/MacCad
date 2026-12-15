@@ -6392,6 +6392,23 @@ def check_design_history(client, scratch):
 
     revision = original["revision"]
     initial = call("get_model")["manifest"]
+    request = dict(revision=revision, objective="volumeMM3", direction="maximize",
+                   axes=[dict(name="long_grip", values=[0, 1]), dict(name="shallow_case", values=[0, 1])],
+                   constraints=[dict(metric="heightMM", maximum=76.5)])
+    job = call("design_study", **request)
+    for _ in range(600):
+        report = call("study_status", studyID=job["studyID"])
+        if report["state"] != "running":
+            break
+        time.sleep(.05)
+    assert report["state"] == "completed" and report["rankedIndices"] == [2, 0, 1], report
+    assert "excludes" in report["rows"][3]["error"]
+    selection = dict(studyID=job["studyID"], revision=revision)
+    call("preview_study", index=3, error=True, **selection)
+    ready = wait_for_plan(client, doc, call("preview_study", index=2, **selection), "ready")
+    assert math.isclose(ready["results"][0]["metrics"]["volumeMM3"], report["rows"][2]["metrics"]["volumeMM3"])
+    call("cancel_plan", planId=ready["planId"])
+    assert call("get_model")["manifest"] == initial
     saved = call("capture_snapshot", revision=revision, name="Long throw")
     key = dict(snapshotID=saved["snapshotID"])
     try:

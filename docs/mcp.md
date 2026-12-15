@@ -41,6 +41,38 @@ Search matches a substring of a body name, component name, generating feature na
 - Bounds use assembled millimeters. Summed volumes count overlaps twice. Mass in grams requires saved densities for every match. Inspect `rebuildIssues` before relying on totals.
 - Pass an item’s `id` to [check clearances](#check-clearances-between-groups) or [trace dependencies](#trace-dependencies). Use `maccad_get_model` for the complete native manifest.
 
+## Run a design study
+
+> On a copy of Mirzam, try both grips with both cases. Find the largest material volume that fits a 76.5 mm overall height. Explain every combination you ruled out. Show me the winning geometry before applying it.
+
+Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slotted-crank). Use the open document handle and revision. Each trial starts from that same revision. The study can run while the client does other work.
+
+```json
+{
+  "document": "DOCUMENT_ID",
+  "revision": 1,
+  "axes": [
+    {"name": "long_grip", "values": [0, 1]},
+    {"name": "shallow_case", "values": [0, 1]}
+  ],
+  "objective": "volumeMM3",
+  "direction": "maximize",
+  "constraints": [{"metric": "heightMM", "maximum": 76.5}]
+}
+```
+
+1. Poll `maccad_study_status` with `document` and `studyID`. Check `state` and `current`. A new run replaces the previous report in that window. To stop a run, call `maccad_cancel_study` with the same IDs.
+2. When complete, read `baseline` and `rows`. Values follow the input axis order, with the last axis varying fastest. A rejected row has measurements outside the specified bounds or a clearance conflict. A failed row has a rule, rebuild or measurement error. Only feasible rows appear in `rankedIndices`, best first, with ties in input order.
+3. For Mirzam the ranking is **2, 0, 1**. Row 2 uses the long grip and deep case, about **70,774 mm³**. Row 3 fails the rule that excludes the long grip from the shallow case. The case option changes headroom without changing the modeled volume.
+4. Send `document`, the original `revision`, `studyID` and `index: 2` to `maccad_preview_study`. Poll `maccad_plan_status` until ready. Check the rebuilt measurements in `results[0].metrics`. Use `maccad_cancel_plan` to discard the preview or `maccad_apply_plan` with its `planId` to keep both changes in one Undo step. The grip is now **22 mm** with **25 mm** headroom. Save separately. Start a fresh study after an edit.
+
+### Choose measurements
+
+- Use one to three independent unlocked parameters and up to 32 combinations. Supply lengths in millimeters, angles in degrees and unitless numbers directly. Vary a driving parameter to preserve formulas linked to it.
+- Choose `minimize` (default), `maximize` or `target` with a numeric `target` for the smallest absolute difference. The winner is best among the tested values. A discrete grid does not establish an optimum between samples.
+- Use `widthMM`, `depthMM` and `heightMM` for world X, Y and Z spans. `volumeMM3` sums assembled bodies, including any overlap. `massGrams` requires a saved physical density on each measured body. Supply `bodyIDs` for a specific group or leave it out for all visible bodies. Use one inclusive minimum and/or maximum per constrained metric.
+- Supply `clearancePair` with two distinct body IDs to measure `gapMM` between those solids at their assembled pose, independently of the measurement group. Contact and overlap disqualify a row. Other pairs and travel paths need [separate checks](#check-clearances-between-groups).
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

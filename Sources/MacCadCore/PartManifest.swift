@@ -1425,9 +1425,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var staged = self
         staged.setParameters(updated)
         try staged.bindParameterReferences()
-        let values = try staged.parameterValues()
-        for rule in configurationRules { try rule.validate(in: staged, values: values) }
+        try staged.validateConfigurationRules()
         self = staged
+    }
+
+    public func validateConfigurationRules() throws {
+        let values = try parameterValues()
+        for rule in configurationRules { try rule.validate(in: self, values: values) }
     }
 
     private func configurationIndex(_ id: CADID) throws -> Int {
