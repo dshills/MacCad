@@ -375,9 +375,10 @@ struct TurningSetupSheet: View {
                     let report = (try? raw.quoted(rates)) ?? raw
                     VStack(alignment:.leading,spacing:8) {
                         HStack {
+                            SimulateStockButton(setup:.lathe(report)).disabled(report.estimate == nil)
                             ShopCostButton(rates:$rates,estimate:report.estimate)
                             ShopSave(report:report,title:"Lathe setup").disabled(report.estimate == nil)
-                            Text("Material removed   \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
+                            Text("Remove \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
                         }
                         StockPlayback(progress:$progress,count:report.operations.count)
                         Canvas { context,size in

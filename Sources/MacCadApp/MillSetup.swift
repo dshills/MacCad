@@ -384,6 +384,7 @@ struct MillPanel: View {
                 Label(r.setups.joined(separator:" → "),systemImage:"square.3.layers.3d").font(.headline)
                 Spacer()
                 Text("Remove \(r.removalMM3/1000, specifier:"%.2f") cm³")
+                SimulateStockButton(setup:.mill(r)).disabled(r.estimate == nil || r.operations.isEmpty)
                 ShopCostButton(rates:$rates,estimate:r.estimate)
                 ShopSave(report:r,title:"Plate milling").disabled(r.estimate == nil)
             }

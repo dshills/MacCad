@@ -665,6 +665,38 @@ A land must fit within the specified reach from one end. On a bore the bar must 
 
 Choose the diameter, enter a reading and symmetric tolerance, then choose **Record**. Choose **Play cuts** to watch the faced billet take shape operation by operation. Use **Profiles** to save or load the machine, tooling and stock. Choose **Save Sheet…** before closing to keep readings and [play the section offline](../Examples/studies/231-proxima-lathe.html). For an automated inspection record, [export the setup through MCP](mcp.md#record-a-turning-inspection).
 
+### Simulate stock removal
+
+[Open Proxima](../Examples/README.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup… → Simulate…**. Press **Play** or scrub the time bar. The blue section shows the billet after the completed cuts. Amber areas still need material removed. The mint outline shows the intended profile. **Save frame…** exports an 1800 × 900 PNG.
+
+![Proxima during turning with the finished profile and remaining stock](screenshots/proxima-stock.png)
+
+- Select a cut in **Operation sequence** to jump halfway through its first station. Move it with the arrows. Facing is automatic on oversize round stock. Check the listed approach before moving an internal cut ahead of a bore closer to the entry.
+- Change **Grip mm** to **70** on Proxima. Select a flagged external cut to see where the insert envelope reaches the chuck. **Reset sequence** restores the original order and grip.
+- For [Chertan](../Examples/README.md#233-chertan-fixture-plate), choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. The top view keeps the original part coordinates. The side view looks across the active station with the entry face up. The dashed circle shows the holder. Bottom entries use dashed outlines. A recess needs its pilot first. Squaring must precede the other cuts.
+
+![Chertan during milling with a top view and active tool section](screenshots/chertan-stock.png)
+
+Change **Estimate…** in the setup panel to use your own rates. The simulation charges a setup at every side change, including a return to the same face after a flip. Initial facing adds one operation and one setup on an oversize turning. At 1× the cycle plays in 30 seconds. Cycle time uses the effective removal rate and overhead per station. The material totals assume every cut completes even when the checks flag a problem.
+
+The displayed profiles model nominal material removal. Each turning pass advances along a cylinder or taper. Each milling station cuts the full circular footprint to increasing depth. The cutter orbit illustrates the approach. MacCad screens the cutter and holder envelopes against the two Y jaws, and external insert width against the grip at the opposite lathe end. A nonpositive margin means the envelopes touch or overlap. Check fixtures, stock support, pilot access and actual machine paths separately. No machine code is generated.
+
+#### Simulate through MCP
+
+Use `maccad_simulate_stock` with the document handle, current revision and a single body ID in either the `turning` or `plate` catalog. Add these fields to examine Proxima at 60% of the estimated cycle.
+
+```json
+{
+  "process": "lathe",
+  "fraction": 0.6,
+  "chuckGripMM": 70
+}
+```
+
+For Chertan use `"process":"mill"` and omit `chuckGripMM`. Optional `latheMachine` or `millMachine` takes the corresponding recognition tool’s machine object. Pass the same `costing` as for the [batch estimate](#estimate-the-cost-of-a-batch). Return the complete `sequence` in a new order to compare setup counts and costs. ID 0 is an automatic facing pass and stays outside the editable sequence.
+
+Inspect `steps` for times, stations, warnings and contacts. `frame` reports elapsed seconds, tool position, stock remaining and excess volume in mm³. For the lathe, tool X starts at the left face and Y is radius. For the mill, X and Y are in the top frame and depth is measured from the entry face. Pass an absolute PNG `path` for an image at that fraction. Replacing a file requires `overwrite:true`. [Run both examples with disposable copies](../Scripts/verify-stock.py) using Python 3 and the path to the app executable.
+
 ### Estimate the cost of a batch
 
 Use **Estimate…** on either setup panel. MacCad suggests tools from the actual diameters, depths and groove widths. Check the steps flagged for travel, approach, interference or flute length. A failed inspection takes priority over the setup screen. A passing screen covers only the modeled conditions.
