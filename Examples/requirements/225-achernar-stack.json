@@ -1,0 +1,63 @@
+{
+  "requirements": [
+    {
+      "name": "Keep the spindle axis clear",
+      "stack": {
+        "expected": [],
+        "fromMM": [
+          -55,
+          0,
+          0
+        ],
+        "toMM": [
+          82,
+          0,
+          0
+        ],
+        "toleranceMM": 0
+      }
+    },
+    {
+      "name": "Hold the journal and liner surfaces",
+      "stack": {
+        "bodyIDs": [
+          "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+          "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3"
+        ],
+        "expected": [
+          {
+            "bodyID": "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3",
+            "entryMM": 5,
+            "exitMM": 10.97
+          },
+          {
+            "bodyID": "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+            "entryMM": 11,
+            "exitMM": 20
+          },
+          {
+            "bodyID": "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+            "entryMM": 42,
+            "exitMM": 51
+          },
+          {
+            "bodyID": "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3",
+            "entryMM": 51.03,
+            "exitMM": 57
+          }
+        ],
+        "fromMM": [
+          0,
+          0,
+          31
+        ],
+        "toMM": [
+          0,
+          0,
+          -31
+        ],
+        "toleranceMM": 0.005
+      }
+    }
+  ]
+}

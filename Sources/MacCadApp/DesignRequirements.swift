@@ -9,12 +9,13 @@ import MacCadCore
 
     let cornerCount: Int
     let travelCount: Int
+    let probeCount: Int
     var names: [String] { groups.map(\.name) }
 
     init(_ args: MacCadMCP.Arguments) throws {
         let entries = try args.array("requirements")
         guard (1...16).contains(entries.count) else { throw MCPFailure("Use 1–16 named requirements.") }
-        var names = Set<String>(), corners = 0, travels = 0, paths = 0
+        var names = Set<String>(), corners = 0, travels = 0, paths = 0, probes = 0
         groups = try entries.map { entry in
             guard let object = entry as? Object else { throw MCPFailure("Supply a named requirement.") }
             let item = MacCadMCP.Arguments(values: object)
@@ -38,10 +39,13 @@ import MacCadCore
                     throw MCPFailure("Use at most four motion ranges and eight motion checks including tolerance corners.")
                 }
             }
+            if object["stack"] != nil { probes += 1 + endpoints }
             return (name, item)
         }
         cornerCount = corners
+        guard probes <= 32 else { throw MCPFailure("Use at most 32 line probes including corners.") }
         travelCount = travels
+        probeCount = probes
     }
 
     func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
@@ -64,8 +68,8 @@ import MacCadCore
             try source.validate()
             var row: Object
             do {
-                if input.values["travel"] != nil || input.values["envelope"] != nil {
-                    row = try await checkMotion(input, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
+                if let key = ["travel", "envelope", "stack"].first(where: { input.values[$0] != nil }) {
+                    row = try await checkPath(input, key: key, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
                     let checks = try DesignChecks(input, in: part)
@@ -128,24 +132,28 @@ import MacCadCore
                     inspection["variation"] = variation
                     corners[i]["inspection"] = inspection
                 }
-                if var envelope = corners[i]["envelopeInspection"] as? Object {
-                    envelope["variation"] = variation
-                    corners[i]["envelopeInspection"] = envelope
+                for key in ["envelopeInspection", "stackInspection"] {
+                    if var replay = corners[i][key] as? Object {
+                        replay["variation"] = variation
+                        corners[i][key] = replay
+                    }
                 }
             }
             row["corners"] = corners
         }
     }
 
-    private func checkMotion(_ input: MacCadMCP.Arguments, source: MacCadMCP.InspectionSource, geometry: GeometryService,
+    private func checkPath(_ input: MacCadMCP.Arguments, key: String, source: MacCadMCP.InspectionSource, geometry: GeometryService,
                              requirePass: Bool, detail: Detail) async throws -> Object {
-        let envelope = input.values["envelope"] != nil
-        let args = MacCadMCP.Arguments(values: try input.object(envelope ? "envelope" : "travel"))
+        let args = MacCadMCP.Arguments(values: try input.object(key))
         func run(_ part: PartEvaluation) async throws -> (Object, [String]) {
             try source.validate()
-            guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking motion.") }
+            guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking the path.") }
             let posed = MacCadMCP.InspectionSource(part: part, details: source.details, validate: source.validate)
-            if envelope {
+            if key == "stack" {
+                return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
+            }
+            if key == "envelope" {
                 let (info, map) = try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
                 guard let fit = map.fit, let data = info["fit"] as? Object else {
                     throw MCPFailure("An envelope check requires the allocated space in inside.")
@@ -231,6 +239,9 @@ extension MacCadMCP {
         }
         let item: Object = ["anyOf": [
             modelingObject(properties, requiring: ["name", "constraints"]),
+            modelingObject(["name": string, "stack": stackRequirement,
+                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 4] as Object],
+                           requiring: ["name", "stack"]),
             motion("travel", travelProperties),
             motion("envelope", envelopeProperties, ["inside"])
         ]]
@@ -248,9 +259,8 @@ extension MacCadMCP {
         // original numerical failure or turn it into a transport error.
         for row in report["results"] as? [Object] ?? [] {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
-                let map = check["envelopeInspection"] != nil
-                let key = map ? "envelopeInspection" : "inspection"
-                guard let inspection = check[key] as? Object else { continue }
+                guard let key = ["inspection", "envelopeInspection", "stackInspection"].first(where: { check[$0] != nil }),
+                      let inspection = check[key] as? Object else { continue }
                 var selected: Object = [key: inspection]
                 selected["requirement"] = row["name"]
                 selected["cornerIndex"] = check["index"]
@@ -259,7 +269,11 @@ extension MacCadMCP {
                     try source.validate()
                     let inputs = source.details.merging(inspection) { old, _ in old }
                     let request = Arguments(values: inputs)
-                    let (detail, frames) = map ? try await motionEnvelope(request, in: doc) : try await inspectClearance(request, in: doc)
+                    let (detail, frames) = switch key {
+                    case "stackInspection": try await probeStack(request, in: doc)
+                    case "envelopeInspection": try await motionEnvelope(request, in: doc)
+                    default: try await inspectClearance(request, in: doc)
+                    }
                     try source.validate()
                     report["imageUnavailable"] = detail["imageUnavailable"]
                     return (report, frames)
@@ -271,12 +285,12 @@ extension MacCadMCP {
                 }
             }
         }
-        report["imageUnavailable"] = "No failed gap or motion envelope was available to illustrate."
+        report["imageUnavailable"] = "No failed gap, line probe or motion envelope was available to illustrate."
         return (report, [])
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, travel for interference or envelope for reserved space. Both motion checks require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a native section of the first measurable gap or a motion map of the first envelope failure. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Both motion checks require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementList, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

@@ -121,6 +121,9 @@ private extension ParameterValue {
         }
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
         requirements = args.values["requirements"] != nil ? try DesignRequirements(args) : nil
+        guard (requirements?.probeCount ?? 0) * grid.count <= 32 else {
+            throw MCPFailure("Use at most 32 line probes across study rows and corners.")
+        }
         guard (requirements?.travelCount ?? 0) * grid.count <= 8 else {
             throw MCPFailure("Use at most eight motion checks across the study. Reduce grid values or motion ranges.")
         }

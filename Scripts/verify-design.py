@@ -91,11 +91,16 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
-        if "fit" in row:
+        if "fit" in row or "stack" in row:
             for check in [row] + row.get("corners", []):
                 label = f"Corner {check['index']}  " if "index" in check else ""
                 if "error" in check:
                     print(f"    {label}{check['error']}")
+                    continue
+                if "stack" in check:
+                    stack = check["stack"]
+                    result = ", ".join(check["problems"]) or f"max shift {stack['maxShiftMM']:.9g} mm"
+                    print(f"    {label}{stack['layerCount']} material spans  {result}")
                     continue
                 fit = check["fit"]
                 print(f"    {label}{fit['status']}  {fit['body']}  {fit['limitingFace']} margin {fit['slackMM']:.9g} mm")
@@ -131,7 +136,7 @@ def main():
     parser.add_argument("checks", type=Path)
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
-    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section or motion map for the first illustrated failure")
+    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, line probe or motion map for the first illustrated failure")
     parser.add_argument("--json", action="store_true", help="Print the complete MCP report")
     args = parser.parse_args()
     try:

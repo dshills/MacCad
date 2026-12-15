@@ -203,6 +203,7 @@ function showRequirement(test) {
  add(line,'b',test.name+limit)
  const status = check => {
   if(check.error) return check.error
+  if(check.stack && check.passed) return check.stack.layerCount+' spans · shift '+number(check.stack.maxShiftMM)+' mm'
   if(check.fit) return check.fit.status+' · '+check.fit.limitingFace+' margin '+number(check.fit.slackMM)+' mm'
   if(check.travelStatus==='observedOverlap') return 'Overlap'
   const gap = check.smallestSampledShortfall

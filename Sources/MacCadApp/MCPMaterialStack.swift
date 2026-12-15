@@ -78,19 +78,134 @@ struct MaterialStack {
 }
 
 extension MacCadMCP {
-    static var probeStackTool: Tool {
+    static var stackFields: Object {
         let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
-        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
-                    ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
-                     "fromMM": xyz, "toMM": xyz, "bodyIDs": strings, "includeImage": boolean, "planId": string,
-                     "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema],
+        let span = modelingObject(["entryMM": number, "exitMM": number, "bodyID": string], requiring: ["entryMM", "exitMM", "bodyID"])
+        return ["fromMM": xyz, "toMM": xyz, "bodyIDs": strings, "toleranceMM": range(0...100_000),
+                "expected": ["type": "array", "items": span, "maxItems": 512] as Object]
+    }
+
+    static var stackRequirement: Object {
+        modelingObject(stackFields, requiring: ["fromMM", "toMM", "toleranceMM", "expected"])
+    }
+
+    static var probeStackTool: Tool {
+        let options: Object = ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
+                               "allBodies": boolean, "includeImage": boolean, "planId": string,
+                               "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema]
+        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
+                    stackFields.merging(options) { _, value in value },
                     requiring: ["revision"], readOnly: true)
+    }
+
+    private static func stackSegment(_ args: Arguments) throws -> (SIMD3<Double>, SIMD3<Double>) {
+        func point(_ key: String) throws -> SIMD3<Double> {
+            let values: [Double] = try args.required(key)
+            guard values.count == 3 else { throw MCPFailure("Use XYZ coordinates in millimetres.") }
+            return SIMD3(values)
+        }
+        return try (point("fromMM"), point("toMM"))
+    }
+
+    private static func stackBodies(_ args: Arguments, in part: PartEvaluation, all: Bool) throws -> [EvaluatedBody] {
+        guard let requested: [CADID] = try args.optional("bodyIDs") else {
+            return all ? part.assembledBodies : part.visibleAssembledBodies
+        }
+        guard args.values["allBodies"] == nil else { throw MCPFailure("Choose allBodies or a bodyIDs list.") }
+        let ids = Set(requested)
+        let bodies = part.assembledBodies.filter { ids.contains($0.id) }
+        guard !bodies.isEmpty, requested.count == bodies.count else { throw MCPFailure("Choose distinct assembled bodies.") }
+        return bodies
+    }
+
+    private static func measureStack(_ a: SIMD3<Double>, _ b: SIMD3<Double>, bodies: [EvaluatedBody],
+                                     source: InspectionSource, geometry: GeometryService) async throws -> MaterialStack {
+        guard !bodies.isEmpty else { throw MCPFailure("Choose a nonempty assembly for the line probe.") }
+        guard simd_distance(a, b) >= 0.001, (0..<3).allSatisfy({ max(abs(a[$0]), abs(b[$0])) <= 1e7 }) else {
+            throw MCPFailure("Use points at least 0.001 mm apart and within ±10 million mm.")
+        }
+        let records = Dictionary(uniqueKeysWithValues: source.part.package.manifest.bodies.map { ($0.id, $0) })
+        var layers = [MaterialStack.Layer]()
+        for body in bodies {
+            let box = body.scene.properties
+            guard MaterialStack.intersects(box.minimum, box.maximum, from: a, to: b) else { continue }
+            try source.validate()
+            let name = records[body.id]?.name ?? body.id.description
+            do {
+                let intervals = try await geometry.lineSpans(of: body.scene.solid, from: a, to: b)
+                guard layers.count + intervals.count <= 512 else { throw MCPFailure("Narrow the probe to at most 512 material intervals.") }
+                layers += intervals.map { .init(body: body.id, name: name, range: $0) }
+            } catch is CancellationError { throw CancellationError() }
+            catch { throw MCPFailure("\(name) — \(error.localizedDescription)") }
+        }
+        try source.validate()
+        return MaterialStack(start: a, end: b, layers: layers)
+    }
+
+    /// Compare the ordered boundary crossings, including repeated walls of
+    /// the same solid. Total thickness alone cannot detect a shifted bore.
+    static func checkStack(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
+                           includeReplay: Bool) async throws -> (Object, [String]) {
+        let (a, b) = try stackSegment(args)
+        let bodies = try stackBodies(args, in: source.part, all: true)
+        let stack = try await measureStack(a, b, bodies: bodies, source: source, geometry: geometry)
+        let (result, issues) = try compareStack(stack, args: args)
+        var row: Object = ["stack": result, "problems": issues]
+        if includeReplay, !issues.isEmpty { row["stackInspection"] = args.values }
+        return (row, issues)
+    }
+
+    private static func compareStack(_ stack: MaterialStack, args: Arguments) throws -> (Object, [String]) {
+        struct Crossing: Decodable { let bodyID: CADID; let entryMM, exitMM: Double }
+        let expected: [Crossing] = try args.required("expected")
+        let tolerance: Double = try args.required("toleranceMM")
+        let length = stack.length
+        guard (0...100_000).contains(tolerance), expected.count <= 512,
+              expected.allSatisfy({ $0.entryMM >= 0 && $0.entryMM < $0.exitMM && $0.exitMM <= length + 1e-7 }),
+              zip(expected, expected.dropFirst()).allSatisfy({ $0.entryMM <= $1.entryMM }) else {
+            throw MCPFailure("Supply ordered entry and exit distances within the probe and a tolerance of 0–100000 mm.")
+        }
+        var result: Object = ["layerCount": stack.layers.count, "expectedCount": expected.count,
+                              "materialMM": stack.material, "toleranceMM": tolerance]
+        var issues = [String]()
+        if stack.layers.count != expected.count {
+            issues.append("Expected \(expected.count) material spans and found \(stack.layers.count).")
+        }
+        var worst = 0.0
+        for (i, pair) in zip(expected, stack.layers).enumerated() {
+            let (ref, layer) = pair
+            if ref.bodyID != layer.body {
+                issues.append("Span \(i+1) crosses \(layer.name) in place of \(ref.bodyID).")
+                break
+            }
+            for (key, nominal, measured) in [("entry", ref.entryMM, layer.range.lowerBound), ("exit", ref.exitMM, layer.range.upperBound)] {
+                let error = abs(measured - nominal)
+                if error > worst {
+                    worst = error
+                    result["largestShift"] = ["span": i+1, "bodyID": layer.body.description, "name": layer.name,
+                                              "boundary": key, "expectedMM": nominal, "measuredMM": measured] as Object
+                }
+            }
+        }
+        if issues.isEmpty {
+            result["maxShiftMM"] = worst
+            if worst > tolerance + 1e-7 {
+                issues.append("A material boundary moved \(StudySheet.number(worst)) mm, beyond \(StudySheet.number(tolerance)) mm.")
+            }
+        }
+        if result["maxShiftMM"] == nil { result["largestShift"] = nil }
+        result["passed"] = issues.isEmpty
+        return (result, issues)
     }
 
     func probeStack(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
         let token: UUID? = try args.optional("frameID")
+        let comparing = args.values["expected"] != nil
+        if comparing && (args.values["allBodies"] != nil || token != nil || args.values["toleranceMM"] == nil) {
+            throw MCPFailure("Compare the original world segment using expected and toleranceMM. Omit allBodies and frameID.")
+        }
         if token != nil {
-            guard ["fromMM", "toMM", "bodyIDs", "planId", "studyID", "index", "cornerIndex", "variation"].allSatisfy({ args.values[$0] == nil }) else {
+            guard ["fromMM", "toMM", "bodyIDs", "allBodies", "planId", "studyID", "index", "cornerIndex", "variation"].allSatisfy({ args.values[$0] == nil }) else {
                 throw MCPFailure("Use frameID with x and y only. Replay fromMM and toMM to probe a proposal.")
             }
         } else if args.values["x"] != nil || args.values["y"] != nil {
@@ -118,18 +233,8 @@ extension MacCadMCP {
             bodies = part.assembledBodies.filter { ids.contains($0.id) }
             guard bodies.count == ids.count else { throw MCPFailure("Capture the current assembly again.") }
         } else {
-            func point(_ key: String) throws -> SIMD3<Double> {
-                let values: [Double] = try args.required(key)
-                guard values.count == 3 else { throw MCPFailure("Use XYZ coordinates in millimetres.") }
-                return SIMD3(values)
-            }
-            a = try point("fromMM")
-            b = try point("toMM")
-            if let requested: [CADID] = try args.optional("bodyIDs") {
-                let ids = Set(requested)
-                bodies = part.assembledBodies.filter { ids.contains($0.id) }
-                guard !bodies.isEmpty, requested.count == bodies.count else { throw MCPFailure("Choose distinct assembled bodies.") }
-            } else { bodies = part.visibleAssembledBodies }
+            (a, b) = try Self.stackSegment(args)
+            bodies = try Self.stackBodies(args, in: part, all: args.optional("allBodies") ?? comparing)
             var pose = Camera()
             pose.angles = doc.camera.angles
             guard let framed = pose.framedForHD(bodies, offsets: [:], section: nil, fill: 0.85) else {
@@ -137,34 +242,38 @@ extension MacCadMCP {
             }
             view = framed
         }
-        guard simd_distance(a, b) >= 0.001, (0..<3).allSatisfy({ max(abs(a[$0]), abs(b[$0])) <= 1e7 }) else {
-            throw MCPFailure("Use points at least 0.001 mm apart and within ±10 million mm.")
-        }
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-        var layers = [MaterialStack.Layer]()
-        for body in bodies {
-            let box = body.scene.properties
-            guard MaterialStack.intersects(box.minimum, box.maximum, from: a, to: b) else { continue }
-            try source.validate()
-            let name = records[body.id]?.name ?? body.id.description
-            do {
-                let intervals = try await doc.geometry.lineSpans(of: body.scene.solid, from: a, to: b)
-                guard layers.count + intervals.count <= 512 else { throw MCPFailure("Narrow the probe to at most 512 material intervals.") }
-                layers += intervals.map { .init(body: body.id, name: name, range: $0) }
-            } catch is CancellationError { throw CancellationError() }
-            catch { throw MCPFailure("\(name) — \(error.localizedDescription)") }
-        }
-        try source.validate()
-        let stack = MaterialStack(start: a, end: b, layers: layers)
+        let stack = try await Self.measureStack(a, b, bodies: bodies, source: source, geometry: doc.geometry)
         var info = source.details.merging(stack.report()) { _, value in value }
         info["bodyCount"] = bodies.count
         info["frameID"] = token?.uuidString
-        if args.values["bodyIDs"] != nil || token != nil { info["bodyIDs"] = bodies.map { $0.id.description } }
+        let scoped = args.values["bodyIDs"] != nil || bodies.count != part.assembledBodies.count
+        let ids = bodies.map { $0.id.description }
+        if scoped || token != nil { info["bodyIDs"] = ids }
+        var message: String?
+        var mark: Double?
+        if comparing {
+            let (result, problems) = try Self.compareStack(stack, args: args)
+            info["comparison"] = result
+            info["problems"] = problems
+            message = problems.first
+            if let shift = result["largestShift"] as? Object, message != nil {
+                mark = shift["measuredMM"] as? Double
+            }
+        } else if let tolerance: Double = try args.optional("toleranceMM") {
+            var check = info.filter { ["fromMM","toMM"].contains($0.key) }
+            if scoped { check["bodyIDs"] = ids }
+            check["toleranceMM"] = tolerance
+            check["expected"] = stack.layers.map { layer -> Object in
+                ["bodyID": layer.body.description, "entryMM": layer.range.lowerBound, "exitMM": layer.range.upperBound]
+            }
+            info["requirement"] = ["name": stack.layers.isEmpty ? "Keep the passage clear" : "Preserve the material stack", "stack": check] as Object
+        }
         guard try args.optional("includeImage") ?? true else { return (info, []) }
         do {
+            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
             let snapshot = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: view)
             let photo = try await ViewportPNG.image(snapshot, resolution: .viewport)
-            let png = try stack.sheet(photo, view: view)
+            let png = try stack.sheet(photo, view: view, issue: message, mark: mark)
             try source.validate()
             return (info, [png])
         } catch is CancellationError { throw CancellationError() }
@@ -177,7 +286,7 @@ extension MacCadMCP {
 }
 
 private extension MaterialStack {
-    @MainActor func sheet(_ photo: CGImage, view: Camera) throws -> Data {
+    @MainActor func sheet(_ photo: CGImage, view: Camera, issue: String?, mark: Double?) throws -> Data {
         guard let c = CGContext(data: nil, width: 1920, height: 1180, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
@@ -258,14 +367,18 @@ private extension MaterialStack {
             }
             c.restoreGState()
         }
-        label(trace == nil ? "Probe outside this view" : "Studio   /   Probe location", 70, 344, 480, 24, muted)
         var shades = [CADID: NSColor]()
         for layer in layers where shades[layer.body] == nil {
             shades[layer.body] = palette[shades.count % palette.count]
         }
         let bodies = shades.count == 1 ? "1 body" : "\(shades.count) bodies"
         let spans = layers.count == 1 ? "1 material span" : "\(layers.count) material spans"
-        label(bodies + "   ·   " + spans, 556, 344, 548, 24, .white, .right)
+        if let issue {
+            label(issue, 70, 343, 1036, 25, coral)
+        } else {
+            label(trace == nil ? "Probe outside this view" : "Studio   /   Probe location", 70, 344, 480, 24, muted)
+            label(bodies + "   ·   " + spans, 556, 344, 548, 24, .white, .right)
+        }
 
         let limit = 11
         let ordered = layers.enumerated().map { (interval: $0.element.range, index: Optional($0.offset)) }
@@ -299,6 +412,16 @@ private extension MaterialStack {
             block(left, 131, max(1, right - left), 56, shades[layer.body] ?? muted)
             if min(last, b) - a > 1e-7 { block(left, 131, max(1, x(min(last, b)) - left), 56, coral) }
             last = max(last, b)
+        }
+        if let mark {
+            let at = x(mark)
+            block(at - 5, 126, 10, 66, page)
+            block(at - 2, 126, 4, 66, coral)
+            c.setFillColor(coral.cgColor)
+            c.move(to: CGPoint(x: at, y: 192))
+            c.addLine(to: CGPoint(x: at - 13, y: 211))
+            c.addLine(to: CGPoint(x: at + 13, y: 211))
+            c.fillPath()
         }
         for n in 0...8 {
             let t = Double(n) / 8, d = (1-t)*low + high*t

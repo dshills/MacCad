@@ -2945,6 +2945,10 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 Open the downloaded [interactive fit study](studies/225-achernar.html) in a browser. Select row **4** to see which combination fails. Switch to row **3** to see the loose corner meet the upper limit.
 
+**Preserve the spindle passage.** Run the [two line checks](requirements/225-achernar-stack.json) on the original and on a preview with a **40.08 mm** bore. The axis stays open. The bronze liner’s measured surfaces move **0.010 mm**, twice the allowed displacement. A **40.07 mm** bore passes. [Repeat the exercise through MCP](../docs/mcp.md#preserve-a-passage-through-an-edit).
+
+[![A red pointer marks the boundary shift on a probe through the bronze liner and hollow spindle](screenshots/225-achernar-stack.png)](screenshots/225-achernar-stack.png)
+
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)

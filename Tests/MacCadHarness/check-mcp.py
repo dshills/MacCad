@@ -382,7 +382,12 @@ def check_visual_pick(client, document, revision, body):
     compact = pick(frameID=token, points=points[:1], includeImage=False)
     assert len(compact["content"]) == 1 and compact["structuredContent"]["picks"] == hits[:1]
     line = dict(document=document, revision=revision, frameID=token, x=.5, y=.5)
-    stack = client.call_with_content("probe_stack", **line)
+    stack = client.call_with_content("probe_stack", **line, toleranceMM=.005)
+    lock = stack["structuredContent"]["requirement"]
+    assert client.call("verify_design", document=document, revision=revision, requirements=[lock])["passed"]
+    shifted = dict(lock["stack"], expected=[dict(lock["stack"]["expected"][0], bodyID=str(uuid4()))])
+    result = client.call("probe_stack", document=document, revision=revision, **shifted, includeImage=False)
+    assert not result["comparison"]["passed"] and "in place" in result["problems"][0]
     layer, = stack["structuredContent"]["layers"]
     assert layer["bodyID"] == body and math.isclose(layer["lengthMM"], 10, abs_tol=1e-6)
     assert math.dist(layer["fromMM"], [15, 10, 10]) < 1e-4
@@ -6415,6 +6420,17 @@ def check_tolerance_study(client, scratch):
     manifest = call("get_model")["manifest"]
     ids = [next(b["id"] for b in manifest["bodies"] if b["name"] == name)
            for name in ("Spindle journal", "Bronze liner")]
+    stack_checks = json.loads((source.parent / "requirements/225-achernar-stack.json").read_text())["requirements"]
+    assert call("verify_design", revision=original["revision"], requirements=stack_checks)["passed"]
+    axis, radial = stack_checks
+    assert not axis["stack"]["expected"]
+    radial["deviations"] = [dict(name="bore", lower=-.01, upper=.02)]
+    report = call("verify_design", revision=original["revision"], requirements=[radial], includeFailureImage=True)
+    low, high = report["results"][0]["corners"]
+    assert low["passed"] and not high["passed"] and math.isclose(high["stack"]["maxShiftMM"], .01)
+    assert report["failureImage"]["cornerIndex"] == 1 and "imageUnavailable" not in report
+    replay = call("probe_stack", revision=original["revision"], **report["failureImage"]["stackInspection"], includeImage=False)
+    assert replay["comparison"] == high["stack"]
     view = next(v for v in call("saved_view", action="list")["views"] if v["name"] == "Headstock")
     call("saved_view", action="recall", viewID=view["id"])
     studio = call("studio", action="status")

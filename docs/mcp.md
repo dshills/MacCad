@@ -130,6 +130,24 @@ Use the actual document revision. The line crosses **11 mm** of spindle, a **36 
 
 For a precise world probe on [Achernar](../Examples/README.md#225-achernar-spindle), select **Bronze liner** and **Spindle journal** with `bodyIDs`. Probe from `[0, 0, 31]` to `[0, 0, -31]`. The gaps are **0.030, 22 and 0.030 mm**. Add `"variation": [{"name": "bore", "value": 40.08}]`. The outer gaps grow to **0.040 mm** while the 22 mm passage stays unchanged.
 
+### Preserve a passage through an edit
+
+> Change the liner, keep the spindle axis clear and reject any change that shifts a measured surface by more than 0.005 mm.
+
+Open [Achernar](../Examples/README.md#225-achernar-spindle). Send the [two line checks](../Examples/requirements/225-achernar-stack.json) to `maccad_verify_design` with the document and revision. The first checks that the entire line down the spindle axis is empty. The second checks the radial entry and exit of each wall, including both sides of the hollow journal.
+
+1. Preview a `bore` of **40.08 mm**. Verify the ready `planId` with the same requirements and `includeFailureImage: true`. The axis remains clear. Each inside surface of the liner moves **0.010 mm**. The arrow marks a largest shift.
+2. Try applying with those requirements. The failed check blocks the change. Cancel the plan and try **40.07 mm**. The surfaces move **0.005 mm**, right at the limit.
+3. For an automatic choice, run `maccad_design_study` on the original with the same requirements, `axes: [{"name":"bore","values":[40.06,40.07,40.08]}]`, `objective: "volumeMM3"`, `direction: "minimize"` and the journal and liner IDs in `bodyIDs`. Only rows **1 and 0** qualify, in that order.
+
+[![A probe through the liner and spindle with the shifted boundary marked in red](../Examples/screenshots/225-achernar-stack.png)](../Examples/screenshots/225-achernar-stack.png)
+
+**Capture a check.** Add `toleranceMM` to a pixel or world probe. Save its returned `requirement` under a distinct name. For a clear passage, probe the empty line with `toleranceMM: 0` and confirm `expected` is empty. This checks the line alone. A larger object can still hit the walls.
+
+**Choose the scope.** A world probe with `allBodies: true` includes hidden solids. A saved stack without `bodyIDs` checks every assembled body, including new ones. With `bodyIDs`, only those bodies count. Keep the same order of crossings along the line and stay within tolerance at every entry and exit. Boundary comparisons allow 0.0000001 mm for numerical precision.
+
+**Replay a failure.** Pass the saved `stack` fields or `failureImage.stackInspection` to `maccad_probe_stack` with the same source. Read `comparison` for the largest shift and `problems` for changes to the number or order of spans. To test manufacturing limits, add `deviations` alongside `stack` for one to four inputs. Keep the combined number of probes across rows and corners at or below 32.
+
 ## Find the dimension that controls a gap
 
 > Find which dimension sets the first roller’s clearance on Spica. Bring the gap to 0.075 mm without changing the shaft fit. Show me both measurements and wait before applying.
@@ -164,7 +182,7 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 2. [Solve for 0.075 mm](#find-the-dimension-that-controls-a-gap). Repeat the verification with the winning `studyID` and `index`, then replace both fields with the ready `planId`. The roller now measures **0.071 and 0.079 mm** at the two specified limits. Both fall inside **0.070–0.080 mm**. The shaft fit stays unchanged.
 3. Send `document`, `planId` and the same `requirements` to `maccad_apply_plan`. MacCad reruns the checks against the preview. The first failure blocks application and identifies the requirement. The plan stays available for inspection. Save the successful edit, reopen the copy and run step 1 again with its new document handle and revision.
 
-Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [space to stay inside](#reserve-space-for-moving-parts), a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
+Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [line to preserve](#preserve-a-passage-through-an-edit), a [space to stay inside](#reserve-space-for-moving-parts), a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
 
 ### Measure the space a mechanism needs
 
@@ -260,7 +278,7 @@ Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both be
 
 [![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.png)](../Examples/screenshots/210-spica-failure.png)
 
-MacCad looks for a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
+MacCad looks for a failed stack, a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
 
 For motion checks, set `includeSamples: false` to keep counts, verdicts, the first violation and the tightest sampled shortfall while omitting the arrays of poses and intervals. This changes only the returned detail. The same adaptive checks run. With [Sextans at its diameter limits](#check-motion-at-manufacturing-limits) the first failed fit is corner **1**, at **6.02 mm**.
 
@@ -280,7 +298,7 @@ python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Ex
 
 Read `failed` to see **Roller running clearance** and open **Spica.png** to see the section. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
 
-The optional `--failure-image` needs a new PNG path outside any model package. The first failed envelope or measurable gap can produce a PNG. A passing design produces none.
+The optional `--failure-image` needs a new PNG path outside any model package. The first failed stack, envelope or measurable gap can produce a PNG. A passing design produces none.
 
 Use `--app /path/to/MacCad.app` for another build. The default is `.build/DerivedData/Build/Products/Debug/MacCad.app`. Exit code **0** means all checks passed, **1** means one or more checks failed, and **2** means the command could not run the checks. With `--json`, read the complete report on standard output and diagnostics on standard error.
 
