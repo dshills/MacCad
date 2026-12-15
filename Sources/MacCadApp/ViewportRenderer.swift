@@ -170,10 +170,65 @@ final class ViewportRenderer {
         let rotation: SIMD4<Float>
         let origin: SIMD4<UInt32>
     }
+    // Preserve document order, including coincident faces and wire depth
+    // ties. Only adjacent occurrences sharing a vertex/index buffer can
+    // share an instanced draw. The pose table still addresses each body.
+    private enum AssemblyDraws {
+        case packed(AssemblyBatch)
+        case instanced([Range<Int>])
+
+        var ready: Bool {
+            if case .packed(let mesh) = self { return mesh.preparation.status == .completed }
+            return true
+        }
+
+        static func instances(_ bodies: [ActiveBody]) -> Self? {
+            var runs = [Range<Int>]()
+            var first = 0
+            for i in 1...bodies.count where i == bodies.count || bodies[i].bufferID != bodies[first].bufferID {
+                guard runs.count < bodies.count / 4, bodies[first].mesh.origins.count <= 65536 else { return nil }
+                runs.append(first..<i)
+                first = i
+            }
+            return .instanced(runs)
+        }
+
+        func encode(_ encoder: MTLRenderCommandEncoder, bodies: [ActiveBody], wires: Bool) {
+            switch self {
+            case .packed(let mesh):
+                encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+                if wires {
+                    if mesh.wireCount > 0 {
+                        encoder.drawPrimitives(type: .line, vertexStart: mesh.wireStart, vertexCount: mesh.wireCount)
+                    }
+                } else {
+                    encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32,
+                                                  indexBuffer: mesh.indices, indexBufferOffset: 0)
+                }
+            case .instanced(let runs):
+                for run in runs {
+                    let mesh = bodies[run.lowerBound].mesh
+                    if wires {
+                        guard let edges = mesh.edges else { continue }
+                        encoder.setVertexBuffer(edges.buffer, offset: 0, index: 0)
+                        encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: edges.count,
+                                               instanceCount: run.count, baseInstance: run.lowerBound)
+                    } else {
+                        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
+                        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32,
+                                                      indexBuffer: mesh.indices, indexBufferOffset: 0,
+                                                      instanceCount: run.count, baseVertex: 0, baseInstance: run.lowerBound)
+                    }
+                }
+            }
+        }
+    }
     private lazy var packPipeline: MTLComputePipelineState? = computePipeline("packAssembly")
-    private var assemblyBatch: AssemblyBatch?
+    private var assemblyBatch: AssemblyDraws?
     private var triedBatch = false
     var allowsAssemblyBatch = true
+    var allowsInstancing = true
+    private(set) var instancedDrawCount = 0
     private(set) var batchDrawCount = 0
 
     private struct GeometryPipelines {
@@ -2050,18 +2105,22 @@ final class ViewportRenderer {
             }
             // Keep the per-body draw order and fall back for partial meshes, translucent
             // sorting, decals, tracing and face-level material changes.
-            var packed: (mesh: AssemblyBatch, poses: MTLBuffer, styles: MTLBuffer, pipeline: MTLRenderPipelineState)?
-            if allowBatch, allowsAssemblyBatch, (64...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count),
+            var packed: (mesh: AssemblyDraws, poses: MTLBuffer, styles: MTLBuffer, pipeline: MTLRenderPipelineState)?
+            if allowBatch, allowsAssemblyBatch, (8...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count),
                drawIndices.count == activeBodies.count, selectedFaces.isEmpty, trace == nil,
                studio?.decal == nil, let pipeline = pipelines.batch,
                !style.presets.values.contains(where: \.translucent) {
-                if !triedBatch, let packPipeline {
-                    assemblyBatch = AssemblyBatch(activeBodies, device: device, queue: queue, pipeline: packPipeline)
+                if !triedBatch {
+                    if allowsInstancing { assemblyBatch = .instances(activeBodies) }
+                    if assemblyBatch == nil, activeBodies.count >= 64, let packPipeline,
+                       let mesh = AssemblyBatch(activeBodies, device: device, queue: queue, pipeline: packPipeline) {
+                        assemblyBatch = .packed(mesh)
+                    }
                     triedBatch = true
                 }
                 // Never block the UI or use an incomplete upload. The original
                 // mesh path also handles a failed preparation command.
-                if let mesh = assemblyBatch, mesh.preparation.status == .completed,
+                if let mesh = assemblyBatch, mesh.ready,
                    let poses = device.makeBuffer(length: activeBodies.count * MemoryLayout<AssemblyTransform>.stride, options: .storageModeShared),
                    let styles = device.makeBuffer(length: activeBodies.count * MemoryLayout<SurfaceStyle>.stride, options: .storageModeShared) {
                     packed = (mesh, poses, styles, pipeline)
@@ -2126,11 +2185,10 @@ final class ViewportRenderer {
             }
             if let packed {
                 encoder.setRenderPipelineState(packed.pipeline)
-                encoder.setVertexBuffer(packed.mesh.vertices, offset: 0, index: 0)
                 encoder.setVertexBuffer(packed.poses, offset: 0, index: 7)
                 encoder.setFragmentBuffer(packed.styles, offset: 0, index: 0)
-                encoder.drawIndexedPrimitives(type: .triangle, indexCount: packed.mesh.count, indexType: .uint32,
-                                              indexBuffer: packed.mesh.indices, indexBufferOffset: 0)
+                packed.mesh.encode(encoder, bodies: activeBodies, wires: false)
+                if case .instanced = packed.mesh { instancedDrawCount += 1 }
                 batchDrawCount += 1
             }
             if blending || trace != nil || packed != nil { encoder.setRenderPipelineState(pipelines.surface) }
@@ -2143,13 +2201,12 @@ final class ViewportRenderer {
                 }
                 let outline = edgeColor.w > 0 ? edgeColor
                     : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))
-                if let packed, let pipeline = pipelines.wires, packed.mesh.wireCount > 0 {
+                if let packed, let pipeline = pipelines.wires {
                     encoder.setDepthStencilState(edgeDepth)
                     encoder.setDepthBias(-0.00008, slopeScale: 0, clamp: 0)
                     encoder.setRenderPipelineState(pipeline)
-                    encoder.setVertexBuffer(packed.mesh.vertices, offset: 0, index: 0)
                     color(outline)
-                    encoder.drawPrimitives(type: .line, vertexStart: packed.mesh.wireStart, vertexCount: packed.mesh.wireCount)
+                    packed.mesh.encode(encoder, bodies: activeBodies, wires: true)
                     encoder.setRenderPipelineState(pipelines.surface)
                 } else { drawBodyLines(\.edges, bias: -0.00008) { _ in outline } }
             }

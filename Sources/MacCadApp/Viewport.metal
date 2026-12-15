@@ -268,9 +268,11 @@ vertex Varying assemblyVertex(const device Vertex *vertices [[buffer(0)]],
                               constant float4x4 &camera [[buffer(1)]],
                               const device float4 *origins [[buffer(2)]],
                               const device AssemblyTransform *transforms [[buffer(7)]],
-                              uint index [[vertex_id]]) {
+                              uint index [[vertex_id]], uint instance [[instance_id]]) {
     const Vertex v = vertices[index];
-    const uint body = v.positionAndOrigin.w >> 16;
+    // Packed meshes use the upper 16 bits and instance zero. Instanced
+    // meshes keep the original local grid index and use baseInstance.
+    const uint body = (v.positionAndOrigin.w >> 16) + instance;
     const AssemblyTransform pose = transforms[body];
     const float3 relative = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), pose.rotation)
         + origins[pose.origin.x + (v.positionAndOrigin.w & 65535u)].xyz;

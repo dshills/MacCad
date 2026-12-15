@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import simd
 import XCTest
+import MacCadSketch
 @testable import MacCad
 @testable import MacCadCore
 
@@ -12,6 +13,11 @@ final class AssemblyGPU: XCTestCase {
     @MainActor func testAssemblyRenderBenchmark() async throws {
         guard let path = ProcessInfo.processInfo.environment["MACCAD_GPU_REPORT"] else {
             throw XCTSkip("Set MACCAD_GPU_REPORT to benchmark the two complete assemblies.")
+        }
+        if let path = ProcessInfo.processInfo.environment["MACCAD_INSTANCE_REPORT"] {
+            let report = try await repeatedRingBenchmark()
+            try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                .write(to: URL(fileURLWithPath: path), options: .atomic)
         }
         var results = [[String: Any]]()
         for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph"] {
@@ -93,6 +99,46 @@ final class AssemblyGPU: XCTestCase {
         Double(time.components.seconds) * 1000 + Double(time.components.attoseconds) / 1e15
     }
 
+    // Compare the same warm capture workload in the same process, alternating
+    // which path goes first. Include Metal completion, transforms and readback.
+    @MainActor private func repeatedRingBenchmark() async throws -> [String: Any] {
+        let service = geometry
+        let profile = SketchDraft(entities: [10.0, 7.0].map { SketchEntity(.circle(center: .zero, radius: $0)) })
+        let stock = try await service.extrude(profile, frame: SketchFrame(.xy), start: 0, distance: 2)
+        let mesh = try await service.scene(for: XCTUnwrap(stock.first?.solid)).mesh
+        let count = GeometryService.maximumAssemblyBodyCount
+        let meshes = Array(repeating: mesh, count: count)
+        var camera = Camera()
+        camera.fit(minimum: SIMD3(-10, -10, -10), maximum: SIMD3(950, 590, 10))
+        let renderers = try [ViewportRenderer(), ViewportRenderer()]
+        for (i, renderer) in renderers.enumerated() {
+            renderer.allowsInstancing = i == 1
+            try renderer.setMeshes(meshes)
+        }
+        var samples = [[Double](), [Double]()]
+        let clock = ContinuousClock()
+        for i in 0..<18 {
+            let amplitude = sin(Double(i))
+            let offsets = meshes.indices.map { index -> SIMD3<Double> in
+                SIMD3(Double(index % 40) * 24, Double(index / 40) * 24, Double(index % 3) * amplitude)
+            }
+            var pixels: Data?
+            for index in i.isMultiple(of: 2) ? [0, 1] : [1, 0] {
+                let start = clock.now
+                let renderer = renderers[index]
+                renderer.setBodyOffsets(offsets)
+                let frame = try await renderer.captureViewport(width: 1920, height: 1080, camera: camera,
+                    framing: nil, blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
+                if i >= 2 { samples[index].append(milliseconds(start.duration(to: clock.now))) }
+                let data = try XCTUnwrap(frame.dataProvider?.data) as Data
+                if let pixels { XCTAssertTrue(data == pixels) } else { pixels = data }
+            }
+        }
+        XCTAssertEqual(renderers[1].instancedDrawCount, 18)
+        return ["assembly": "Repeated rings", "bodies": count, "vertices": mesh.vertices.count * count,
+                "originalMS": samples[0], "instancedMS": samples[1], "packedFrames": renderers[0].batchDrawCount]
+    }
+
     @MainActor func testCapturedImagesOwnTheirPixelsAcrossFramesAndRendererTeardown() async throws {
         func capture(width: Int) async throws -> [CGImage] {
             let renderer = try ViewportRenderer()
@@ -149,7 +195,9 @@ final class AssemblyGPU: XCTestCase {
         let service = geometry
         let mesh = try await service.scene(for: service.box(width: 72, depth: 48, height: 12)).mesh
         let renderer = try ViewportRenderer()
-        let meshes = Array(repeating: mesh, count: 80)
+        let insert = try await service.scene(for: service.box(width: 44, depth: 36, height: 8)).mesh
+        var meshes = Array(repeating: mesh, count: 80)
+        for index in 21...35 { meshes[index] = insert }
         try renderer.setMeshes(meshes)
         var camera = Camera()
         camera.fit(minimum: .zero, maximum: SIMD3(880, 608, 20))
@@ -163,8 +211,9 @@ final class AssemblyGPU: XCTestCase {
             return try XCTUnwrap(image.dataProvider?.data) as Data
         }
         let studio = StudioSettings(lightRig: .gallery, showsGroundShadow: true)
-        // The first frame also submits the packing pass. Once its queue
-        // drains, subsequent frames must draw from the finished batch.
+        // Exercise the pre-existing packed path before using the original
+        // buffers directly for mixed instances with nonzero baseInstance.
+        renderer.allowsInstancing = false
         _ = try await frame(nil)
         let initialDraws = renderer.batchDrawCount
         for settings in [nil, studio] {
@@ -175,12 +224,25 @@ final class AssemblyGPU: XCTestCase {
             XCTAssertTrue(reference == batched)
         }
         XCTAssertEqual(renderer.batchDrawCount, initialDraws + 2)
+        XCTAssertEqual(renderer.instancedDrawCount, 0)
+        renderer.allowsInstancing = true
+        try renderer.setMeshes(meshes)
+        renderer.setBodyTransforms(offsets: offsets, rotations: [12: spin, 27: spin, 77: spin])
+        for settings in [nil, studio] {
+            renderer.allowsAssemblyBatch = false
+            let reference = try await frame(settings)
+            renderer.allowsAssemblyBatch = true
+            let instanced = try await frame(settings)
+            XCTAssertTrue(reference == instanced)
+        }
+        XCTAssertEqual(renderer.instancedDrawCount, 2)
+        let totalDraws = renderer.batchDrawCount
         renderer.bodyAppearance.presets[0] = .glass
         _ = try await frame(studio)
-        XCTAssertEqual(renderer.batchDrawCount, initialDraws + 2)
+        XCTAssertEqual(renderer.batchDrawCount, totalDraws)
         renderer.bodyAppearance.presets = [:]
         try renderer.setMesh(mesh)
         _ = try await frame(nil)
-        XCTAssertEqual(renderer.batchDrawCount, initialDraws + 2)
+        XCTAssertEqual(renderer.batchDrawCount, totalDraws)
     }
 }
