@@ -18,7 +18,7 @@
 
 [Require an MCP plan to meet design limits](mcp.md#require-a-design-check-before-applying-edits). Check dimensions, mass, balance, inertia or clearance after the proposed edits. A missed limit stops the plan before it changes the document.
 
-[Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance.
+[Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance. [Size the tolerances in shop increments](mcp.md#size-the-tolerances) and compare the passing band with the next rejected size.
 
 [Zoom in on a measured clearance](mcp.md#see-a-measured-gap-in-section). A native sheet places the assembly, the cut through both parts and an enlarged view of the gap together.
 

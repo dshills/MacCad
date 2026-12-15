@@ -54,7 +54,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
-| [Choose a size that passes the tolerance checks](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
+| [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
 ## Find parts in a large assembly
@@ -370,6 +370,27 @@ The last input changes fastest. Row 2 combines the largest journal and smallest 
 - MacCad rebuilds the endpoint combinations and checks the nominal model. `corners.effects` gives the smallest and largest change in the objective when just one driver moves from its low limit to its high limit. A negative change means the measurement decreased.
 - `complete` means every corner could be measured. Rejected measurements count toward the range. A failed rebuild omits the range and identifies `failedIndices`. Check `allSamplesPassed` for the nominal and all sampled limits together.
 - Nonlinear models can have extremes between corners. [Sample interior values](#run-a-design-study) where needed. Tolerance cases are diagnostic. Use [a design study](#run-a-design-study) for nominal edits.
+
+## Size the tolerances
+
+> How far can we loosen the journal and bore tolerances together in 0.001 mm increments? Keep the radial gap between 0.015 and 0.045 mm. What happens if we enlarge the bore to 40.08 mm?
+
+1. Open a copy of [Achernar](../Examples/README.md#225-achernar-spindle). Load the [budget inputs](../Examples/requirements/225-achernar-budget.json) into the client. Add `document` and `revision` to the object and send it to `maccad_tolerance_budget`.
+2. Preview the `bore` parameter at **40.08 mm**. Repeat with the ready `planId`. You can also inspect a study row using `studyID` and `index`.
+3. Compare the `passing` and `failing` corners. The bore edit consumes two thirds of the available tolerance on each diameter.
+
+| Bore | Nominal gap | Passing band on each diameter | Gap at limits | Next band that fails |
+| --- | --- | --- | --- | --- |
+| 40.06 mm | 0.030 mm | ±0.015 mm | 0.015–0.045 mm | ±0.016 mm |
+| 40.08 mm | 0.040 mm | ±0.005 mm | 0.035–0.045 mm | ±0.006 mm |
+
+4. Pass the original `requirements` array to [verify_design](#reuse-design-requirements) with the new plan. It should fail. Repeat with the second array to see it pass. Only accept those tighter limits if you can hold them. Cancel the plan to keep the original.
+
+Each `increments` entry gives signed lower and upper deviations for one step, in the driver’s units. MacCad scales them all by the same integer. With one or two drivers `maxMultiple` can be 1–255, with three up to 15, with four up to 3. At most 32 corners are checked across the search.
+
+- `bracketed` gives a passing multiple and its failing neighbor. `atLimit` means the largest requested multiple passed.
+- `nominalFailed`, `firstStepFailed` and `inconclusive` return no requirements. Inspect nominal problems, failed corners or unresolved rebuilds before retrying.
+- The search assumes a wider band stays infeasible once it fails. It skips some multiples and tests endpoints only. For nonlinear behavior, sample intermediate values separately.
 
 ## Choose a bore that passes at the limits
 

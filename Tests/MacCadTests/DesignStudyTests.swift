@@ -5,6 +5,43 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testToleranceBudgetBracketsAsymmetricBandsAndWithholdsUnverifiedResults() async throws {
+        typealias Object = MacCadMCP.Object
+        let h = makeHistory()
+        let thickness = DocumentParameter(name: "thickness", kind: .length, formula: try .init("4 mm", unit: .mm))
+        try await setParameters([thickness], in: h)
+        let sketch = try await add(Feature.rectSketch(.zero, Point2(10, 6)), to: h)
+        var feature = Feature.extrude(sketch.id, distance: 4)
+        feature.expressions = [.init(field: .amount, formula: try .init("thickness", unit: .mm))]
+        try await append(feature, to: h)
+        let before = h.current.evaluationID
+        let source = MacCadMCP.InspectionSource(part: h.current, details: [:], validate: {})
+        let service = geometry
+        func search(_ ceiling: Double, lower: Double = -0.01) async throws -> Object {
+            let budget = try ToleranceBudget(.init(values: [
+                "name": "Stock", "maxMultiple": 7,
+                "increments": [["name": "thickness", "lower": lower, "upper": 0.05] as Object],
+                "constraints": [["metric": "heightMM", "maximum": ceiling] as Object]
+            ]))
+            return try await budget.run(source, geometry: service)
+        }
+        let result = try await search(4.25)
+        XCTAssertEqual(result["passingMultiple"] as? Int, 5)
+        XCTAssertEqual(result["failingMultiple"] as? Int, 6)
+        let test = try DesignRequirements(.init(values: result))
+        let replay = try await test.verify(source, geometry: service, requirePass: true)
+        XCTAssertEqual(replay["passed"] as? Bool, true)
+        let limited = try await search(5)
+        XCTAssertEqual(limited["status"] as? String, "atLimit")
+        XCTAssertNil(limited["failingMultiple"])
+        for (limit, lower, reason) in [(3.9, -0.01, "nominalFailed"), (4.02, -0.01, "firstStepFailed"), (5.0, -1.0, "inconclusive")] {
+            let stopped = try await search(limit, lower: lower)
+            XCTAssertEqual(stopped["status"] as? String, reason)
+            XCTAssertNil(stopped["requirements"])
+        }
+        XCTAssertEqual(h.current.evaluationID, before)
+    }
+
     @MainActor func testRequirementsShareCornerBudgetAndRejectAmbiguousNames() throws {
         typealias Object = MacCadMCP.Object
         let limit: Object = ["metric": "heightMM", "maximum": 12]

@@ -38,10 +38,7 @@ import MacCadCore
             var row: Object
             do {
                 let checks = try DesignChecks(input, in: part)
-                let result = try await checks.assess(in: part, geometry: geometry, requirePass: requirePass) { manifest in
-                    try source.validate()
-                    return try await PartHistory.evaluateParameters(manifest, from: part, geometry: geometry)
-                }
+                let result = try await checks.assess(source, geometry: geometry, requirePass: requirePass)
                 row = result.object
                 if !result.passed { failed.append(name) }
             } catch is CancellationError {
@@ -64,13 +61,27 @@ import MacCadCore
     }
 }
 
+extension DesignChecks {
+    func assess(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool) async throws -> Assessment {
+        let result = try await assess(in: source.part, geometry: geometry, requirePass: requirePass) { manifest in
+            try source.validate()
+            return try await PartHistory.evaluateParameters(manifest, from: source.part, geometry: geometry)
+        }
+        try source.validate()
+        return result
+    }
+}
+
 extension MacCadMCP {
+    static var deviationSchema: Object {
+        modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
+    }
+
     static var checkProperties: Object {
         let interval = modelingObject(["metric": choice(DesignChecks.Metric.allCases.map(\.rawValue)),
                                        "minimum": number, "maximum": number], requiring: ["metric"])
-        let deviation = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         return ["bodyIDs": strings,
-                "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
+                "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                 "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                 "constraints": ["type": "array", "items": interval, "minItems": 1, "maxItems": 6] as Object]
     }

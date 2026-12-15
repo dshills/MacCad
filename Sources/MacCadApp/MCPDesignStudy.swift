@@ -144,7 +144,7 @@ import simd
 
     /// Each bit chooses the low or high input on one axis. The last axis
     /// varies fastest, so XOR of one bit pairs corners differing only there.
-    fileprivate struct Deviation: Decodable {
+    struct Deviation: Decodable {
         let name: String
         let lower: Double
         let upper: Double
@@ -861,7 +861,6 @@ extension MacCadMCP {
         let metric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
         let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,
             "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
-        let deviation = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         let direction = choice(["minimize", "maximize", "target"])
         let tradeoff = modelingObject(["metric": metric, "direction": direction, "target": number], requiring: ["metric", "direction"])
@@ -887,13 +886,13 @@ extension MacCadMCP {
                  requiring: ["revision", "constraints"], readOnly: true),
             tool("tolerance_study", "Rebuild nominal and all 2–32 limit combinations of 1–5 unlocked inputs. Supply signed deviations lower ≤ 0 ≤ upper relative to each current value in mm, degrees or numbers. Poll study_status for corners, measured objective range and effects. Endpoint samples do not bound nonlinear interiors. Diagnostic only.",
                  ["revision": integer, "objective": metric, "bodyIDs": strings,
-                  "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
+                  "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
             tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
-                  "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
+                  "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
                   "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff],

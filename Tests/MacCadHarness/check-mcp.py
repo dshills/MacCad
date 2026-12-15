@@ -6599,6 +6599,12 @@ def check_tolerance_study(client, scratch):
     liner = dict(name="Liner length", bodyIDs=ids[1:], constraints=[dict(metric="widthMM", minimum=83.99, maximum=84.01)])
     tests = [liner, limits]
     assert call("verify_design", revision=original["revision"], requirements=tests)["passed"]
+    recipe = json.loads((source.parent / "requirements" / "225-achernar-budget.json").read_text())
+    budget = call("tolerance_budget", revision=original["revision"], **recipe)
+    assert budget["status"] == "bracketed" and budget["passingMultiple"] == 15 and budget["failingMultiple"] == 16
+    assert budget["passing"]["passed"] and not budget["failing"]["passed"]
+    assert len(budget["trials"]) * budget["cornersPerTrial"] <= 32
+    assert call("verify_design", revision=original["revision"], requirements=budget["requirements"])["passed"]
     proposal = call("edit_parameter", revision=original["revision"], action="set", name="bore",
                     formula=dict(text="40.08 mm", lengthUnit="mm"))
     ready = wait_for_plan(client, original["id"], proposal, "ready")
@@ -6619,9 +6625,13 @@ def check_tolerance_study(client, scratch):
     assert math.isclose(fit_check["corners"][1]["metrics"]["gapMM"], .05)
     issue = call("apply_plan", planId=ready["planId"], requirements=tests, error=True)
     assert "Journal fit" in issue and "corner 1" in issue
+    revised = call("tolerance_budget", **plan, **recipe)
+    assert revised["passingMultiple"] == 5 and revised["failingMultiple"] == 6
+    assert not call("verify_design", **plan, requirements=budget["requirements"])["passed"]
     call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[:1], error=True)
     assert call("plan_status")["status"] == "ready" and call("get_model")["manifest"] == manifest
-    applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:], requirements=[liner, fit])
+    applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:],
+                   requirements=[liner, *revised["requirements"]])
     call("review_changes", **plan, error=True)
     assert math.isclose(call("check_clearances", bodyIDs=ids, revision=applied["revision"])["minimumDistanceMM"], .04)
     call("history", action="undo", revision=applied["revision"])
