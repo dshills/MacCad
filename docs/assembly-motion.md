@@ -226,7 +226,7 @@ Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Its stee
 
 The graph shows measured gaps across the selected travel. Dashed lines mark your limits. Light green shading marks the acceptable range. The line connects the samples for orientation. The strip beneath it marks verified intervals in green, intervals touching failed measurements in red and unresolved intervals in orange. Use **Check first unresolved interval** to spend the selected budget on that portion alone. A result for a smaller range only describes that range.
 
-**Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. Use **Save Check** to keep a full-drive result as a requirement or [set the same limits through MCP](mcp.md#check-clearance-between-motor-positions).
+**Stages → Check for Collisions** offers [sampled and continuous checks](#check-for-collisions) across the assembly. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. Use **Save Check** to keep a full-drive result as a requirement or [set the same limits through MCP](mcp.md#check-clearance-between-motor-positions).
 
 For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and choose **Motion → Edit Motor Drive → Clearance**. The first planet can spin and orbit without moving along Z. Its bottom face stays **4 mm** above the back plate. MacCad uses that separation to verify the **3.9 mm** minimum between the two measured endpoints. The separation sets a lower bound. A maximum gap can still require more measurements.
 
@@ -410,7 +410,17 @@ Track values are offsets from the saved pose. Each cycle spans 0–100% in stric
 
 ### Check for collisions
 
-Choose **2–61 sample positions** and press **Check for Collisions**. The check includes both endpoints, tests solid overlaps and pauses at the first overlap or incomplete check. Close the preview to return to the assembled pose. A clear result applies only at the sampled positions. Closely spaced samples can help find brief contacts. An incomplete check leaves some pairs unresolved.
+Choose **Motion → Edit Motor Drive → Stages** and scroll to the collision controls. Leave **Sampled** selected for a quick overlap check. Choose **2–61 sample positions** and press **Check for Collisions**. The check includes both endpoints, tests solid overlaps and pauses at the first overlap or incomplete check. Close the preview to return to the assembled pose. A clear result applies only at the sampled positions. Closely spaced samples can help find brief contacts. An incomplete check leaves some pairs unresolved.
+
+With **Continuous**, enter a **Running gap (mm)** and press **Check for Collisions**. Leave **Watch** on **All moving bodies** to check moving bodies against each other and the frame, including hidden parts. To investigate one part despite intended contacts elsewhere, choose that body or follower under **Watch**. A pair fixed in the same rigid group may touch internally, but overlapping material still blocks it. For other pairs the gap must exceed your setting by more than 0.0000001 mm. Zero checks for contact.
+
+- **Clear** means the full drive passed. MacCad compares endpoint gaps against bounds on how far the parts can travel between them. It subdivides uncertain intervals in time order, including reversals, orbits and repeated turns.
+- **Blocked** pauses at an observed violation. **Show violation** returns to that pose. The displayed time range brackets the first violation in the selected scope. If refinement stopped early, the pair shown may be a later witness.
+- **Unresolved** means some travel remains unchecked. Increase **Pair probes** if MacCad exhausted the budget. The budget counts individual solid distance measurements, so a complex assembly may require many more probes than a two-body drive.
+
+[![The steel orbit pin reaches its running gap limit at the rounded stop](../Examples/screenshots/91-pyxis-sweep.png)](../Examples/screenshots/91-pyxis-sweep.png)
+
+Try [Pyxis](../Examples/README.md#91-pyxis-corner-gauge) with **Watch → Orbit pin**. A **0.10 mm** running gap clears the full turn. Raise it to **0.13 mm** to catch the first shortfall about **1.635 seconds** into the drive. The pin still has space to turn. The gap is smaller than requested. [Run the continuous check through MCP](mcp.md#check-a-continuous-drive).
 
 ### Repeat the Antikythera motion checks
 

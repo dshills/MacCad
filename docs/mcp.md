@@ -609,6 +609,26 @@ Only the selected poses and pair are checked. Contact and overlap fail. A passin
 
 **Keep the fit through edits.** Reuse the [two gear checks](../Examples/requirements/228-alrescha.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Each named `drive` check can include deviations for up to two parameters alongside `drive`. Allow up to 64 total positions including all rows and tolerance corners. Set `includeSamples` to false in verification for a summary.
 
+### Check a continuous drive
+
+Call `maccad_motor` with the open document ID, current revision and the fields below. Supply an optional `drive` to test an alternative. Omit `bodyID` for the whole assembly or supply one moving body or follower ID to check that part against every other body. Confirm `sweep.scope` is `assembly` or `body` as intended. The saved drive and preview stay unchanged.
+
+```json
+{
+  "action": "sweep",
+  "minimumMM": 0,
+  "probeBudget": 4096
+}
+```
+
+`minimumMM` defaults to 0 and accepts 0–1,000 mm. `probeBudget` defaults to 4,096 and accepts 1–16,384 pair measurements. Read `sweep.status` before proceeding.
+
+- `clear` covers all intervals of the drive, including hidden bodies. [Running gap rules](assembly-motion.md#check-for-collisions) apply.
+- `blocked` reports a measured violation. The first event lies within `interval.startSeconds` and `interval.endSeconds`. The `witness` gives body IDs, fraction, time, distance and overlap. On a saved drive use `action: "show"` with `witness.fraction` to inspect it. If a diagnostic reports incomplete refinement, an earlier violation may involve a different pair.
+- `unresolved` gives the remaining interval and diagnostic. Use a larger budget if necessary. Never accept this result as a pass.
+
+On [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), include `"bodyID": "d532fb79-59e2-42a2-bcda-0054a95ffd22"` for the orbit pin. A `minimumMM` of 0.10 clears the full turn. At 0.13 the pin enters the forbidden gap near 1.635 seconds. Omitting `bodyID` also tests the intended contact at the wheel support, which blocks the assembly check at the initial pose.
+
 ### Check clearance between motor positions
 
 Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.

@@ -399,6 +399,9 @@ final class MotorDriveTests: XCTestCase {
         let suppressed = try await history.prepareOpen(package)
         let stale = try await original.check(at: 0, in: suppressed, using: geometry)
         XCTAssertFalse(stale.isComplete)
+        let invalid = try await original.sweep(in: suppressed, using: geometry)
+        XCTAssertEqual(invalid.status, .unresolved)
+        XCTAssertEqual(invalid.probes, 0)
         let fresh = try await drive.resolve(in: suppressed).check(at: 0, in: suppressed, using: geometry)
         XCTAssertTrue(fresh.isComplete)
     }
@@ -584,6 +587,28 @@ final class MotorDriveTests: XCTestCase {
             if fraction == 0.5 { XCTAssertEqual(try XCTUnwrap(report.overlaps.first).volume, 12, accuracy: 1e-6) }
         }
 
+        // Sixty complete turns alias to the same clear pose at all 61 samples.
+        // A continuous check must still find the very first pass of the arm.
+        var fast = drive
+        fast.turns = 60
+        fast.rpm = 3000
+        let motion = try fast.resolve(in: part)
+        let limited = try await motion.sweep(in: part, budget: 2, using: geometry)
+        XCTAssertEqual(limited.status, .unresolved)
+        XCTAssertNotNil(limited.diagnostic)
+        let sweep = try await motion.sweep(in: part, using: geometry)
+        XCTAssertEqual(sweep.status, .blocked)
+        let witness = try XCTUnwrap(sweep.witness)
+        XCTAssertEqual(Set([witness.first, witness.second]), [id, obstacle])
+        XCTAssertLessThan(witness.fraction, 0.5 / fast.turns)
+        XCTAssertGreaterThan(witness.fraction, 0.25 / fast.turns)
+        let bracket = try XCTUnwrap(sweep.interval)
+        XCTAssertLessThanOrEqual(bracket.upperBound - bracket.lowerBound, 1e-6)
+        fast.turns = 0.25
+        let clear = try await fast.resolve(in: part).sweep(in: part, using: geometry)
+        XCTAssertEqual(clear.status, .clear)
+        XCTAssertNil(clear.interval)
+
         // The end poses are both clear. A sampled drive check must identify the
         // follower, the halfway pose and the actual volume inside the fixed stop.
         XCTAssertTrue(try history.saveMotorDrive(drive))
@@ -625,10 +650,41 @@ final class MotorDriveTests: XCTestCase {
         let conflict = MotorDrive(rpm: 1, turns: 1, stages: [
             .init(body: hub.id, kind: .motor, axis: .z, followers: [bossID], pivot: .zero)
         ])
+        let internalHit = try await conflict.resolve(in: history.current).sweep(in: history.current, using: geometry)
+        XCTAssertEqual(internalHit.status, .blocked)
+        XCTAssertEqual(internalHit.interval, 0...0)
         var repeated = try conflict.resolve(in: history.current).sampler(in: history.current)
         for fraction in [0.0, 0.32] {
             let report = try await repeated.check(at: fraction, using: geometry)
             XCTAssertEqual(report.collidingBodyIDs, [hub.id, bossID])
+        }
+    }
+
+    @MainActor func testContinuousSweepFindsEarliestStopAcrossReturningTracks() async throws {
+        let (history, hub, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1), thickness: 2)
+        let runner = try Feature.rectSketch(Point2(0, 15), Point2(1, 16))
+        let near = try Feature.rectSketch(Point2(11, 15), Point2(12, 16))
+        let far = try Feature.rectSketch(Point2(25, 15), Point2(26, 16))
+        let slider = Feature.extrude(runner.id, distance: 2)
+        let stop = Feature.extrude(near.id, distance: 2)
+        try await append([runner, slider, far, Feature.extrude(far.id, distance: 2), near, stop], to: history)
+        let id = try bodyFor(slider.id, in: history).id
+        let obstacle = try bodyFor(stop.id, in: history).id
+        let track = MotorDrive.Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 0.5, value: 32),
+                                            .init(fraction: 1, value: 0)], cycles: 8, curve: .linear)
+        let drive = MotorDrive(rpm: 60, turns: 1, stages: [
+            .init(body: hub.id, kind: .motor, axis: .z),
+            .init(body: id, kind: .slideTrack, axis: .x, track: track)
+        ])
+        let motion = try drive.resolve(in: history.current)
+        for gap in [0.0, 0.5] {
+            let sweep = try await motion.sweep(in: history.current, minimum: gap, using: geometry)
+            let hit = try XCTUnwrap(sweep.witness)
+            XCTAssertEqual(Set([hit.first, hit.second]), [id, obstacle])
+            let bracket = try XCTUnwrap(sweep.interval)
+            XCTAssertTrue(bracket.contains((10 - gap) / 512))
+            XCTAssertLessThanOrEqual(bracket.upperBound - bracket.lowerBound, 1e-6)
+            XCTAssertNil(sweep.diagnostic)
         }
     }
 

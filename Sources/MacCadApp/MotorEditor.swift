@@ -117,6 +117,11 @@ struct MotorEditor: View {
     @State private var filter = ""
     @State private var scan: Task<Void, Never>?
     @State private var samples = 9
+    @State private var continuous = false
+    @State private var watchedBody: CADID?
+    @State private var minimum = 0.0
+    @State private var budget = 4096
+    @State private var sweep: MotorDrive.Resolved.Sweep?
     enum Tab { case stages, clearance, space }
     @State private var tab: Tab
     @State private var resolved: Result<MotorDrive.Resolved, Error>
@@ -246,7 +251,8 @@ struct MotorEditor: View {
             // A manual edit transfers the preview to the user, including on MCP disconnect.
             document.automatedMotor = false
             resolved = Result { try draft.resolve(in: document.part) }
-            scan?.cancel(); scan = nil; message = nil
+            scan?.cancel(); scan = nil; message = nil; sweep = nil
+            if let watchedBody, !draft.stages.contains(where: { $0.members.contains(watchedBody) }) { self.watchedBody = nil }
             document.pauseMotor(); document.motorPose = [:]; document.motorFraction = 0
         }
         .onChange(of: selected) { _, _ in filter = "" }
@@ -311,18 +317,83 @@ struct MotorEditor: View {
                         }.font(.caption)
                     }
                     Divider()
-                    Stepper("\(samples) sample positions", value: $samples, in: 2...61)
+                    collisionOptions
                     Button(scan == nil ? "Check for Collisions" : "Stop Checking") {
                         if scan != nil { scan?.cancel(); scan = nil; message = nil }
                         else { check(motion) }
                     }
-                    Text("Stops at the first detected overlap. Contact between samples can be missed.")
-                        .foregroundStyle(.secondary).font(.caption)
+                    if let sweep { sweepResult(sweep, motion) }
                 }
                 if let message { Text(message).font(.callout) }
                 if let error = document.error { Text(error).foregroundStyle(.red) }
             }
         }
+    }
+
+    private var collisionOptions: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Picker("Collision check", selection: $continuous) {
+                Text("Sampled").tag(false)
+                Text("Continuous").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            if continuous {
+                Picker("Watch", selection: $watchedBody) {
+                    Text("All moving bodies").tag(CADID?.none)
+                    ForEach(draft.stages.flatMap(\.members), id: \.self) { id in
+                        Text(name(id)).tag(Optional(id))
+                    }
+                }
+                field("Running gap (mm)", $minimum)
+                Picker("Pair probes", selection: $budget) {
+                    ForEach([256, 1024, 4096, 16384], id: \.self) { count in Text(count.formatted()).tag(count) }
+                }
+                Text("Checks between poses, including hidden bodies. Moving contacts block travel. Rigid groups allow internal contact.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Stepper("\(samples) sample positions", value: $samples, in: 2...61)
+                Text("Stops at the first detected overlap. Contact between samples can be missed.")
+                    .foregroundStyle(.secondary).font(.caption)
+            }
+        }
+        .disabled(scan != nil)
+        .onChange(of: continuous) { _, _ in sweep = nil; message = nil }
+        .onChange(of: minimum) { _, _ in sweep = nil; message = nil }
+        .onChange(of: watchedBody) { _, _ in sweep = nil; message = nil }
+        .onChange(of: budget) { _, _ in sweep = nil; message = nil }
+        .onChange(of: samples) { _, _ in message = nil }
+    }
+
+    private func sweepResult(_ result: MotorDrive.Resolved.Sweep, _ motion: MotorDrive.Resolved) -> some View {
+        let tint: Color = result.status == .blocked ? .red : result.status == .clear ? .green : .orange
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label(result.status.rawValue.capitalized, systemImage: result.status == .clear ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .fontWeight(.semibold).foregroundStyle(tint)
+                Spacer()
+                Text("\(result.probes) probes").monospacedDigit().foregroundStyle(.secondary)
+            }
+            if let hit = result.witness {
+                Text("\(name(hit.first)) · \(name(hit.second))")
+                Text(hit.volume > 0 ? "Overlapping solids" : "Gap \(hit.distance.formatted(.number.precision(.fractionLength(0...6)))) mm")
+            }
+            if let interval = result.interval {
+                let start = (interval.lowerBound * motion.duration).formatted(.number.precision(.significantDigits(1...8)))
+                let end = (interval.upperBound * motion.duration).formatted(.number.precision(.significantDigits(1...8)))
+                Text(result.witness == nil ? "Unchecked from \(start) s" : "First violation within \(start)–\(end) s")
+                    .monospacedDigit()
+                if let hit = result.witness {
+                    Button("Show violation", systemImage: "scope") {
+                        document.pauseMotor()
+                        document.positionMotor(motion, at: hit.fraction)
+                    }
+                }
+            } else {
+                Text(watchedBody == nil ? "Full drive cleared between poses." : "Selected body cleared the full drive.")
+            }
+            if let diagnostic = result.diagnostic { Text(diagnostic) }
+        }
+        .font(.caption).fixedSize(horizontal: false, vertical: true)
+        .padding(9).background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func save(_ drive: MotorDrive?) {
@@ -453,9 +524,27 @@ struct MotorEditor: View {
     private func check(_ motion: MotorDrive.Resolved) {
         document.pauseMotor()
         let count = samples, part = document.part
+        sweep = nil
+        message = nil
         scan = Task { @MainActor in
             defer { if !Task.isCancelled { scan = nil } }
             do {
+                if continuous {
+                    message = "Checking continuous travel…"
+                    let result = try await motion.sweep(in: part, watching: watchedBody, minimum: minimum, budget: budget, using: document.geometry)
+                    try Task.checkCancellation()
+                    guard document.part.evaluationID == part.evaluationID,
+                          document.part.package.manifest.revision == part.package.manifest.revision else {
+                        message = "The model changed. Check the drive again."
+                        return
+                    }
+                    message = nil
+                    sweep = result
+                    if let position = result.witness?.fraction ?? result.interval?.lowerBound {
+                        document.positionMotor(motion, at: position)
+                    }
+                    return
+                }
                 var sampler = motion.sampler(in: part)
                 for index in 0..<count {
                     try Task.checkCancellation()

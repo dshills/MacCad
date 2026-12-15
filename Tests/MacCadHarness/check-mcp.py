@@ -12053,6 +12053,27 @@ def check_worm_motor(client, scratch):
 
 
 def check_motor(client, scratch):
+    example = Path(__file__).resolve().parents[2] / "Examples" / "91 Pyxis Corner Gauge.maccad"
+    copied = shutil.copytree(example, scratch / "Continuous.maccad")
+    opened = client.call("open_document", path=str(copied), compact=True)
+    watch = dict(document=opened["id"], revision=opened["revision"], action="sweep")
+    whole = client.call("motor", **watch)["sweep"]
+    assert whole["scope"] == "assembly" and whole["witness"]["fraction"] == 0
+    watch["bodyID"] = "d532fb79-59e2-42a2-bcda-0054a95ffd22"
+    client.call("motor", **watch, samples=2, error=True)
+    limited = client.call("motor", **watch, minimumMM=0.13, probeBudget=1)["sweep"]
+    assert limited["status"] == "unresolved" and limited["diagnostic"]
+    clear = client.call("motor", **watch, minimumMM=0.1)["sweep"]
+    assert clear["scope"] == "body" and clear["status"] == "clear"
+    result = client.call("motor", **watch, minimumMM=0.13)
+    assert result["revision"] == opened["revision"] and not result["shown"]
+    sweep = result["sweep"]
+    assert sweep["status"] == "blocked" and sweep["witness"]["first"] == watch["bodyID"]
+    assert sweep["witness"]["second"] == "b09ec313-e81b-4b6a-a772-fd604308804b"
+    assert 1.6 < sweep["interval"]["startSeconds"] <= sweep["witness"]["seconds"] < 1.64
+    assert sweep["interval"]["endFraction"] - sweep["interval"]["startFraction"] <= 1e-6
+    client.call("close_document", document=opened["id"])
+
     source = Path(__file__).resolve().parents[2] / "Examples" / "205 Monarch Change Gear Train.maccad"
     path = shutil.copytree(source, scratch / "Motor.maccad")
     doc = client.call("open_document", path=str(path))["id"]

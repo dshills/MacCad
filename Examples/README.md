@@ -1265,6 +1265,8 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 Choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
 
+For a [continuous collision check](../docs/assembly-motion.md#check-for-collisions), open **Motion → Edit Motor Drive → Stages**. Select **Continuous** and **Watch → Orbit pin**. Set **Running gap** to **0.10 mm** and click **Check for Collisions**. Raise it to **0.13 mm** and repeat. The pin [falls short at about 1.635 seconds](screenshots/91-pyxis-sweep.png), just before the tightest approach. The scope excludes the intentional contact between the rotor and its support.
+
 [Open the Pyxis clearance PDF](drawings/91-pyxis-clearance.pdf) · [Recreate the 0.13 mm test](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
 
 ### 92 Alhena Control Pod

@@ -652,3 +652,143 @@ extension MotorDrive.Resolved {
         return rows
     }
 }
+
+extension MotorDrive.Resolved {
+    /// The first event is bracketed, never extrapolated from a pair of poses.
+    /// A witness proves a violation even if the budget ran out before refinement.
+    public struct Sweep: Sendable {
+        public enum Status: String, Sendable { case clear, blocked, unresolved }
+        public struct Witness: Sendable {
+            public let first, second: CADID
+            public let fraction, distance, volume: Double
+        }
+        public let probes: Int
+        public let interval: ClosedRange<Double>?
+        public let witness: Witness?
+        public let diagnostic: String?
+        public var status: Status { witness != nil ? .blocked : interval == nil ? .clear : .unresolved }
+    }
+
+    private struct Candidate {
+        let i, j: Int
+        let orbit: EccentricRotation?
+        let left, right: Double
+    }
+
+    /// Certify a strictly positive running gap on every pair with relative motion.
+    /// An internal mounting contact is allowed in a rigid group, but overlap is not.
+    public func sweep(in part: PartEvaluation, watching bodyID: CADID? = nil, minimum: Double = 0, budget: Int = 4096,
+                      using geometry: GeometryService) async throws -> Sweep {
+        try Task.checkCancellation()
+        guard (1...16384).contains(budget), (0...1000).contains(minimum) else {
+            throw SketchError.invalid("Choose a 0–1,000 mm running gap and 1–16,384 pair probes.")
+        }
+        let bodies = part.assembledBodies
+        guard part.evaluationID == evaluationID, part.rebuildIssues.isEmpty,
+              bodies.allSatisfy({ AssemblyInterference.hasUsableBounds($0.scene.properties) }),
+              Set(part.active.keys).isSubset(of: Set(bodies.map(\.id))) else {
+            return Sweep(probes: 0, interval: 0...1, witness: nil,
+                         diagnostic: "Rebuild the assembly and resolve the drive again.")
+        }
+        let groups = rigidGroups()
+        if let bodyID, groups[bodyID] == nil {
+            throw SketchError.invalid("Choose a moving body or follower to check against the assembly.")
+        }
+        let threshold = minimum + 1e-7
+        var probes = 0
+        var hit: Sweep.Witness?
+        var certified = 0.0
+        func stopped(_ reason: String? = nil) -> Sweep {
+            Sweep(probes: probes, interval: certified...(hit?.fraction ?? 1), witness: hit, diagnostic: reason)
+        }
+        func measure(_ i: Int, _ j: Int, at fraction: Double, rigid: Bool = false) async throws -> Double {
+            try Task.checkCancellation()
+            guard probes < budget else { throw SketchError.invalid("Pair probe limit reached. Increase the budget.") }
+            probes += 1
+            let gap = try await geometry.clearance(between: bodies[i], and: bodies[j], in: pose(at: fraction))
+            guard gap.distance >= 0, gap.distance.isFinite, gap.overlapVolume >= 0, gap.overlapVolume.isFinite else {
+                throw SketchError.invalid("Could not measure a running gap.")
+            }
+            if (gap.overlapVolume > 0 || (!rigid && gap.distance <= threshold)),
+               fraction < (hit?.fraction ?? .infinity) {
+                hit = .init(first: bodies[i].id, second: bodies[j].id, fraction: fraction,
+                            distance: gap.distance, volume: gap.overlapVolume)
+            }
+            return gap.distance
+        }
+        func travel(_ i: Int, _ j: Int, _ orbit: EccentricRotation?, _ range: ClosedRange<Double>) -> Double {
+            orbit?.variation(over: range.upperBound - range.lowerBound)
+                ?? gapTravelBound(between: bodies[i], and: bodies[j], in: range)
+        }
+        // A visit to the threshold must spend at least (left - threshold)
+        // getting there and (right - threshold) getting back. This also works
+        // across track reversals, whole turns and orbits of a moving carrier.
+        func needsSplit(_ pair: Candidate, _ range: ClosedRange<Double>) -> Bool {
+            pair.left <= threshold || pair.right <= threshold ||
+                pair.left + pair.right <= 2 * threshold + travel(pair.i, pair.j, pair.orbit, range)
+        }
+        do {
+            var root = [Candidate]()
+            let group = bodies.map { groups[$0.id] }
+            for i in bodies.indices where group[i] != nil && (bodyID == nil || bodies[i].id == bodyID) {
+                try Task.checkCancellation()
+                let a = bodies[i], x = a.scene.properties
+                for j in bodies.indices where bodyID != nil ? i != j : (group[j] == nil || i < j) {
+                    let b = bodies[j], y = b.scene.properties
+                    let rigid = group[i] == group[j]
+                    let lower = simd_reduce_max(simd_max(x.minimum - y.maximum, y.minimum - x.maximum))
+                    if rigid {
+                        if lower > 1e-7 { continue }
+                    } else {
+                        if let fixed = fixedSeparation(between: a, and: b), fixed.distance > threshold { continue }
+                        if lower > threshold + travel(i, j, nil, 0...1) { continue }
+                    }
+                    let left = try await measure(i, j, at: 0, rigid: rigid)
+                    if hit?.fraction == 0 { return stopped() }
+                    if rigid || left > threshold + travel(i, j, nil, 0...1) { continue }
+                    if try await invariantPair(between: a, and: b, using: geometry) != nil { continue }
+                    let orbit = try await eccentricRotation(between: a, and: b, using: geometry)
+                    if let orbit, left > threshold + 2 * orbit.radius + 1e-8 { continue }
+                    let right = try await measure(i, j, at: 1)
+                    let pair = Candidate(i: i, j: j, orbit: orbit, left: left, right: right)
+                    if needsSplit(pair, 0...1) { root.append(pair) }
+                }
+            }
+            // Visit earlier intervals first across ALL pairs. A later observed
+            // collision must not hide an earlier one on a different mechanism.
+            var pending: [(ClosedRange<Double>, [Candidate])] = [(0...1, root)]
+            while let (range, pairs) = pending.popLast() {
+                try Task.checkCancellation()
+                if pairs.isEmpty {
+                    certified = range.upperBound
+                    continue
+                }
+                if let hit, hit.fraction - certified <= 1e-6 { return stopped() }
+                let mid = range.lowerBound + (range.upperBound - range.lowerBound) * 0.5
+                guard mid > range.lowerBound, mid < range.upperBound else {
+                    return stopped("The remaining interval is below time resolution.")
+                }
+                let early = range.lowerBound...mid, late = mid...range.upperBound
+                var first = [Candidate](), second = [Candidate]()
+                for pair in pairs {
+                    let gap = try await measure(pair.i, pair.j, at: mid)
+                    let a = Candidate(i: pair.i, j: pair.j, orbit: pair.orbit, left: pair.left, right: gap)
+                    if needsSplit(a, early) { first.append(a) }
+                    if mid < (hit?.fraction ?? .infinity) {
+                        let b = Candidate(i: pair.i, j: pair.j, orbit: pair.orbit, left: gap, right: pair.right)
+                        if needsSplit(b, late) { second.append(b) }
+                    }
+                }
+                if mid < (hit?.fraction ?? .infinity) { pending.append((late, second)) }
+                pending.append((early, first))
+            }
+            try Task.checkCancellation()
+            return Sweep(probes: probes, interval: nil, witness: nil, diagnostic: nil)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            return stopped(error.localizedDescription)
+        }
+    }
+}

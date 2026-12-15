@@ -16,9 +16,10 @@ extension MacCadMCP {
         let drive = modelingObject(["rpm": number, "turns": number,
             "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
         return [
-            tool("motor", "Start with a motor, then gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. For worm, drive a native external wheel from a native lead screw on an offset perpendicular axis. Starts, wheel teeth and hand set motion only. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. Use lockedCarrier instead of carrier for 1:1 clutch lockup. The same fixedRing field identifies the released ring, which turns with the carrier. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
-                 ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check"]),
-                  "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer], requiring: ["action"]),
+            tool("motor", "Start with a motor, then gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. For worm, drive a native external wheel from a native lead screw on an offset perpendicular axis. Starts, wheel teeth and hand set motion only. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. Use lockedCarrier instead of carrier for 1:1 clutch lockup. The same fixedRing field identifies the released ring, which turns with the carrier. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Sweep checks continuous motion including hidden parts. Optionally limit to one moving bodyID against the rest. Supply minimumMM (0–1000, default 0, contact fails) and probeBudget (1–16384, default 4096). sweep.status is clear, blocked with a witnessed violation and first-event interval, or unresolved. Rigid groups permit internal contact only. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
+                 ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check","sweep"]),
+                  "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer,
+                  "bodyID": string, "minimumMM": number, "probeBudget": integer], requiring: ["action"]),
             tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Cinematic orbits with a moving light and focus pull. Optional ghostBodyIDs makes visible bodies glass for the movie only, except in removal. cinematicCutaway combines camera, focus, lighting and section motion. Cutaway sweeps a section through the assembled model and runs the saved motor if present. Turntable, cinematic, undriven cutaway and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
                  ["path": string, "mode": choice(MotionMovie.Mode.allCases.map(\.rawValue)), "revision": integer,
                   "ghostBodyIDs": strings, "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
@@ -34,8 +35,9 @@ extension MacCadMCP {
         let fraction: Double? = try args.optional("fraction")
         let degrees: Double? = try args.optional("angleDegrees")
         guard (action == "turn" ? degrees?.isFinite == true : degrees == nil),
-              (drive == nil || ["resolve","save","check"].contains(action)),
+              (drive == nil || ["resolve","save","check","sweep"].contains(action)),
               (fraction == nil || action == "show" && (0...1).contains(fraction ?? -1)),
+              (action == "sweep" || (args.values["minimumMM"] == nil && args.values["probeBudget"] == nil && args.values["bodyID"] == nil)),
               (args.values["samples"] == nil || action == "check") else { throw MCPFailure("Check the motor action and arguments.") }
         if let rev: UInt64 = try args.optional("revision"), rev != manifest.revision { throw MCPFailure("Refresh the model revision.") }
         let definition = drive ?? manifest.motorDrive
@@ -62,6 +64,31 @@ extension MacCadMCP {
         case "pause", "close":
             guard doc.automatedMotor else { throw MCPFailure("Start a motor preview first.") }
             if action == "pause" { doc.pauseMotor() } else { doc.closeMotor() }
+        case "sweep":
+            guard let motion = try definition?.resolve(in: part) else { throw MCPFailure("Choose a motor drive.") }
+            let minimum: Double = try args.optional("minimumMM") ?? 0
+            let budget: Int = try args.optional("probeBudget") ?? 4096
+            let bodyID: CADID? = try args.optional("bodyID")
+            let sweep = try await motion.sweep(in: part, watching: bodyID, minimum: minimum, budget: budget, using: doc.geometry)
+            guard doc.part.evaluationID == part.evaluationID, doc.part.package.manifest.revision == manifest.revision else {
+                throw MCPFailure("The model changed during the sweep.")
+            }
+            var report: Object = ["status": sweep.status.rawValue, "probes": sweep.probes,
+                                  "minimumMM": minimum, "probeBudget": budget, "toleranceMM": 1e-7]
+            report["scope"] = bodyID == nil ? "assembly" : "body"
+            report["bodyID"] = bodyID?.description
+            if let interval = sweep.interval {
+                report["interval"] = ["startFraction": interval.lowerBound, "endFraction": interval.upperBound,
+                                      "startSeconds": interval.lowerBound * motion.duration,
+                                      "endSeconds": interval.upperBound * motion.duration]
+            }
+            if let hit = sweep.witness {
+                report["witness"] = ["first": hit.first.description, "second": hit.second.description,
+                                     "fraction": hit.fraction, "seconds": hit.fraction * motion.duration,
+                                     "distanceMM": hit.distance, "overlapMM3": hit.volume] as Object
+            }
+            report["diagnostic"] = sweep.diagnostic
+            result["sweep"] = report
         case "check":
             let samples: Int = try args.optional("samples") ?? 9
             guard (2...61).contains(samples), let motion = try definition?.resolve(in: part) else {

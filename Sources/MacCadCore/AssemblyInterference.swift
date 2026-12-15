@@ -746,7 +746,7 @@ public enum AssemblyInterference {
         return lower...upper
     }
 
-    private static func hasUsableBounds(_ properties: SolidProperties) -> Bool {
+    static func hasUsableBounds(_ properties: SolidProperties) -> Bool {
         properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0 && (0..<3).allSatisfy { axis in
             properties.minimum[axis].isFinite && properties.maximum[axis].isFinite
                 && properties.minimum[axis] < properties.maximum[axis]
