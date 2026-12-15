@@ -13827,6 +13827,35 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
 }
 }
 
+MCGStatus mcg_material_difference(const MCGShape *source, const MCGShape *other, MCGProperties *out, MCGShape **region) {
+    if (out) { *out = {}; }
+    if (region) { *region = nullptr; }
+    if (!out || !region) { return status(MCG_INVALID_INPUT, "Difference geometry and measurements are required."); }
+    if (!source || !other) { return status(MCG_MISSING_INPUT, "Choose two versions of a body."); }
+    return guarded([&] {
+        MCGProperties a{}, b{};
+        if (const auto check = oneValidSolid(*source, a); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(*other, b); check.code != MCG_OK) { return check; }
+        const auto local = localCenterLocation(roundedCenter(a.minimum, a.maximum));
+        const auto left = BRepBuilderAPI_Copy(source->solid.Moved(local), false, false).Shape();
+        const auto right = BRepBuilderAPI_Copy(other->solid.Moved(local), false, false).Shape();
+        BRepAlgoAPI_Cut cut;
+        if (!runBoolean(cut, left, right) || cut.Shape().IsNull()) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not isolate the changed material.");
+        }
+        const auto solids = mapShapes(cut.Shape(), TopAbs_SOLID);
+        if (solids.IsEmpty()) {
+            return cut.HasWarnings() ? status(MCG_KERNEL_ERROR, "OCCT could not confirm an empty difference.") : status();
+        }
+        const auto result = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+        auto handle = std::make_unique<MCGShape>();
+        handle->solid = result.Moved(local.Inverted());
+        if (const auto check = properties(handle->solid, *out); check.code != MCG_OK) { return check; }
+        *region = handle.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGClearance *out, MCGShape **overlap) {
     if (out) { *out = {}; }
     if (overlap) { *overlap = nullptr; }

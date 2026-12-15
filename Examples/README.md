@@ -2917,3 +2917,7 @@ On a copy, use **Model → Parameters…** to change `rim_od` from 184 to **194.
 [![Porrima before and after the paired solve with measured mass and inertia](screenshots/226-porrima-solved.png)](screenshots/226-porrima-solved.png)
 
 Try the [MCP exercise](../docs/mcp.md#solve-for-mass-and-inertia-together) on a fresh copy. Give MacCad the two target measurements and let it find the dimensions. Verify **1,800 g** and **0.011 kg·m²** with the saved body densities. This is a geometric mass study. It does not establish a safe operating speed.
+
+Before applying, [inspect the changed material](../docs/mcp.md#see-what-material-changed). The outer band in blue reaches beyond the original rim. The red rings show where both faces get thinner.
+
+[![MacCad isolates the two face cuts and the new outer band](screenshots/226-porrima-difference.png)](screenshots/226-porrima-difference.png)

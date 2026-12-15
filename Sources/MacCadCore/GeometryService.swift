@@ -75,6 +75,12 @@ public struct SolidProperties: Sendable {
     }
 }
 
+public struct MaterialDifference: Sendable {
+    public let properties: SolidProperties?
+    public let mesh: DisplayMesh?
+    public var volume: Double { properties?.volume ?? 0 }
+}
+
 public struct LaserCapEvidence: Sendable {
     public let thickness: Double
     public let occupiedArea: Double
@@ -2465,6 +2471,23 @@ public final class GeometryService: Sendable {
                     }
                 }
             }
+        }
+    }
+
+    /// One directed difference in assembled coordinates. A failed or oversized
+    /// display mesh must not invalidate a verified volume measurement.
+    public func materialDifference(_ source: Solid, minus other: Solid, includeMesh: Bool) async throws -> MaterialDifference {
+        try await runCancellable { cancellation in
+            var properties = MCGProperties(), region: OpaquePointer?
+            defer { if let region { mcg_release_shape(region) } }
+            try Self.check(mcg_material_difference(source.pointer, other.pointer, &properties, &region))
+            try cancellation()
+            guard let region else { return MaterialDifference(properties: nil, mesh: nil) }
+            let mesh = includeMesh ? try? self.buildDisplayMesh(region, linear: 0.04, angular: 0.15,
+                includesReferences: false, buildPickIndex: false,
+                limit: .init(maximumTriangleCount: 500_000, cancellation: cancellation)) : nil
+            try cancellation()
+            return MaterialDifference(properties: SolidProperties(properties), mesh: mesh)
         }
     }
 

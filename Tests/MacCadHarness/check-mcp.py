@@ -6482,7 +6482,14 @@ def check_tolerance_study(client, scratch):
     proposal = call("preview_study", revision=original["revision"], studyID=pair["studyID"], index=winner)
     ready = wait_for_plan(client, original["id"], proposal, "ready")
     assert abs(ready["results"][0]["metrics"]["volumeMM3"] - expected) <= .001
+    comparison = dict(revision=original["revision"], body=ids[1], planId=ready["planId"])
+    cut = call("material_difference", **comparison, includeImage=False)
+    assert math.isclose(cut["removedMM3"], math.pi * 84 * (bore**2 - 40.06**2) / 4, abs_tol=1e-6)
+    assert cut["addedMM3"] == 0 and cut["removedSolidCount"] == 1 and "addedBoundsMM" not in cut
+    assert math.isclose(cut["retainedMM3"], expected, abs_tol=.001)
+    assert math.isclose(cut["netChangeMM3"], -cut["removedMM3"], abs_tol=1e-6)
     call("cancel_plan", planId=ready["planId"])
+    call("material_difference", **comparison, error=True)
     assert call("get_model")["manifest"] == manifest
     for shaft, bore, passes in [(.02, .02, False), (.01, .01, True)]:
         bands = [dict(name=name, lower=-v, upper=v) for name, v in zip(("journal", "bore"), (shaft, bore))]

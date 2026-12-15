@@ -31,7 +31,7 @@ extension MacCadMCP {
                 return plans.union(["probe_drivers", "design_study", "tolerance_study", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
                                     "edit_parameter", "set_body", "visual_pick", "measure", "check_clearances",
-                                    "inspect_clearance", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
+                                    "inspect_clearance", "material_difference", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect:
                 return common.union(["visual_pick", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
                                      "measure", "check_design", "check_clearances", "inspect_clearance",

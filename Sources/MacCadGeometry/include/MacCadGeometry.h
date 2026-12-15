@@ -578,6 +578,10 @@ typedef struct {
 // are returned in operand order for a gap or contact. Release a returned overlap shape.
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
+// Material present in source and absent from other. Zero, one or many solids.
+// Release the returned region if non-null. No editable topology is produced.
+MCGStatus mcg_material_difference(const MCGShape *source, const MCGShape *other,
+                                  MCGProperties *out, MCGShape **region);
 // A fraction of zero means the closest approach is already covered by an endpoint.
 // A negative fraction indicates an unsupported pair.
 MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint travel, double *fraction);

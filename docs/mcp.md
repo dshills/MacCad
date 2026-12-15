@@ -53,7 +53,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
-| [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) | Porrima’s drilled flywheel rim |
+| [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
 | [Choose a size that passes the tolerance checks](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
@@ -232,6 +232,20 @@ The solver probes both inputs locally, measures a proposed step and reduces it i
 | `singular` | The two drivers do not give independent control near this point. [Probe other dimensions](#find-the-dimension-that-controls-a-gap). |
 | `invalidTrial`, `constraintConflict` | Inspect the failed rebuild or constraint and adjust the inputs or requirements. |
 | `stalled`, `precisionLimit`, `trialLimit` | Check the bounds, starting design and tolerances. Inspect the measured rows before retrying. |
+
+## See what material changed
+
+> Could I machine the proposed rim from the one I have? Show the material I would need to remove and where I would need more stock.
+
+Before applying the [Porrima plan](#solve-for-mass-and-inertia-together), call `maccad_material_difference` with the current document, revision, the ready `planId` and the ID of **Inertia rim** in `body`. Keep **Balance** as the camera.
+
+[![The original and proposed rims above the two removed red rings and the added blue band](../Examples/screenshots/226-porrima-difference.png)](../Examples/screenshots/226-porrima-difference.png)
+
+The extra **42,166 mm³** around the circumference extends past the original stock. The existing rim is too small. The two red rings also show **25,227 mm³** removed from the faces. Reporting only the **16,939 mm³** net increase would hide that second operation.
+
+- Use `studyID` and `index` in place of `planId` to inspect a measured trial. Add `cornerIndex` for a measured tolerance case.
+- The body must exist in both designs. MacCad intersects the two solids to check the retained volume against both cuts. The result includes volumes in mm³, solid counts and bounds in mm for nonempty changes. Set `includeImage: false` for numbers only. If rendering fails, check `imageUnavailable`.
+- The comparison measures occupied space at the assembled positions. Moving a part can produce equal added and removed volumes. For a stock check, align the two versions first. Zero added volume alone does not verify machining access.
 
 ## Trade balance against inertia
 

@@ -5,6 +5,27 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testMaterialDifferenceRetainsDisconnectedRegionsAndEmptyCuts() async throws {
+        let service = geometry
+        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let slab = try await service.box(width: 2, depth: 6, height: 3)
+        let middle = try await service.transform(slab, by: .init(translation: SIMD3(4, 0, 0)))
+        let ends = try await service.materialDifference(block, minus: middle, includeMesh: true)
+        XCTAssertEqual(ends.volume, 144, accuracy: 1e-7)
+        XCTAssertEqual(ends.properties?.solidCount, 2)
+        XCTAssertNotNil(ends.mesh)
+        for shape in [middle, block] {
+            let empty = try await service.materialDifference(shape, minus: block, includeMesh: true)
+            XCTAssertEqual(empty.volume, 0)
+            XCTAssertNil(empty.mesh)
+        }
+        let moved = try await service.transform(block, by: .init(translation: SIMD3(100, 0, 0)))
+        let isolated = try await service.materialDifference(moved, minus: block, includeMesh: false)
+        XCTAssertNil(isolated.mesh)
+        XCTAssertEqual(isolated.volume, 180, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(isolated.properties).minimum.x, 100, accuracy: 1e-5)
+    }
+
     @MainActor func testPairedGoalsRespectIndependentTargetsBoundsAndFailure() async throws {
         let history = makeHistory()
         try await setParameters(["a", "b"].map {
