@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Build a reducer from a target ratio](mcp.md#design-a-gear-train-from-a-ratio). MacCad finds gear counts that fit the shaft spacing, aligns both meshes and checks the starting clearances. Include the motor in the same preview. [Open Alrescha](../Examples/README.md#228-alrescha-reduction-drive) or watch six input turns become one output turn.
+
+[![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)
+
 [Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. [Save the line as a check](mcp.md#preserve-a-passage-through-an-edit) to keep a hidden passage clear and catch shifted walls before applying an edit. [Try a round gauge](mcp.md#check-a-passage-diameter) to measure how much room remains on each side and locate the tightest point. If it misses, [find a better axis](mcp.md#find-a-better-axis) and keep the adjusted position for later checks.
 
 [![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)

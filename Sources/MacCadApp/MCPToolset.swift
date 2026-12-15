@@ -45,7 +45,7 @@ extension MacCadMCP {
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
             case .motion:
-                return plans.union(["motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
+                return plans.union(["design_gear_train", "new_document", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
                                     "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",
                                     "list_screw_drives", "create_screw_drive", "edit_screw_drive", "remove_screw_drive",
                                     "check_travel", "motion_envelope", "get_topology", "measure", "check_clearances", "inspect_clearance"])

@@ -37,9 +37,9 @@ In the [development build](development.md#build-and-test), leave `args` as `["--
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
-| `motion` | Work with joints, drives, motors, travel checks and animation |
+| `motion` | Design gear trains in new documents, work with joints and motors, check travel and export animation |
 
-To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To create a new document or use the full range of CAD operations, reconnect with `["--mcp"]`.
+To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
 These presets control the tools offered to the client. They do not isolate files or restrict native window controls. Some include edits, saves and exports. Use a trusted client and explicit paths.
 
@@ -49,6 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) | Alrescha’s coaxial reducer |
 | [Find parts by name](#find-parts-in-a-large-assembly), [pick from a picture](#pick-a-face-from-a-picture) or [measure hidden walls](#look-through-an-assembly) | Monarch, Denebola or Riverton |
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) and [keep both fits in spec](#reuse-design-requirements) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
@@ -58,6 +59,40 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [test the diameter limits](#check-motion-at-manufacturing-limits) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
+
+## Design a gear train from a ratio
+
+> Build a 6:1 reduction with coaxial input and output, 54 mm between shafts and no gear larger than 84 mm. Show me the alternatives, check the fit, then run it at 60 RPM.
+
+[![Alrescha’s stacked steel and brass gears](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)
+
+**Search.** Send this to `maccad_design_gear_train` in the full or `motion` catalog. No open document is needed.
+
+```json
+{
+  "layout": "reverted", "reduction": 6, "moduleMM": 1.5,
+  "centerDistanceMM": 54, "maxOutsideDiameterMM": 84,
+  "faceWidthMM": 7, "stageGapMM": 1.6, "boreDiameterMM": 8,
+  "motorRPM": 60
+}
+```
+
+**Compare.** Two exact solutions fit. The first puts an **18/54** pair below a **24/48** pair. Their reductions multiply to **3 × 2 = 6**. Set `rank` to **2** to reverse the stage order. The four gear blanks fit within **133.5 × 84 × 15.6 mm**. Try `maxWidthMM: 132` and look for `ratioMiss`. MacCad shows nearby alternatives and withholds construction steps.
+
+**Build.** Call `maccad_new_document`. Give its ID and revision to `maccad_preview_plan` with the returned `steps` from a `matched` result. Review `maccad_plan_status` when ready. The last step checks all six pairs of solids. The smallest initial gap is about **0.07047 mm**. The motor step shows ratios **1, −⅓, ⅙**. Apply the plan with `maccad_apply_plan` for one undoable edit. Call `maccad_motor` with `action: "play"`, then `"close"` to return to the saved pose.
+
+**Customize.** The steps create editable gears and Gear Mesh constraints. [Alrescha](../Examples/README.md#228-alrescha-reduction-drive) adds [spoke windows](#make-a-spoked-gear), shafts, a case and details attached to the rotating stages. Open the [native movie](../Examples/videos/228-alrescha.mp4) or edit the example and [export another](#run-a-motor-and-export-a-movie).
+
+| Setting | How to choose |
+| --- | --- |
+| `layout` | `pair` gives a single reversing stage. `inline` places two stages along +X. `reverted` folds the second stage back onto the input axis. Both two-stage layouts keep the input direction. |
+| `reduction` | Input speed divided by output speed. Each stage uses a wheel at least as large as its pinion. The search validates native external gears at 20° with zero profile shift. |
+| `moduleMM`, `faceWidthMM` | Shared by every gear. Bore defaults to zero and tooth thinning to 5% of the module per gear. Set `toothThinningMM` to adjust. The two-stage axial gap defaults to 1 mm. |
+| Packaging | `centerDistanceMM` fixes each pair’s shaft spacing. `maxOutsideDiameterMM` limits each tip circle. `maxWidthMM` limits the full X span. Candidate `sizeMM` gives X, Y and Z including full tip circles. |
+| `maxErrorPercent`, `rank` | The default asks for an exact ratio. Review signed percentage error before relaxing it. Up to ten options are ranked by absolute error, then smallest maximum diameter and width. Only accepted ranks return steps. |
+| `motorRPM` | Optional signed input speed. The drive runs for one output turn. A second pinion rides with the first wheel and drives the output. Omit this field to leave the motor unchanged. |
+
+For a custom plan, `maccad_motor` accepts `action: "save"` and `drive` as a step, including earlier body aliases. A saved drive replaces any existing drive when the plan is applied. Preview clearances cover the initial pose of the generated gears. Inspect other parts, [sample motion](#run-a-motor-and-export-a-movie) and check the tooth geometry and tolerances separately.
 
 ## Find parts in a large assembly
 

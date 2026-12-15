@@ -331,6 +331,7 @@ def check(client, scratch):
     check_motion_requirements(client, scratch)
     check_independent_motion(client, scratch)
     check_tolerance_study(client, scratch)
+    check_gear_train(client, scratch)
     check_design_history(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
@@ -6407,6 +6408,51 @@ def wait_for_study(call, job):
             return report
         time.sleep(.05)
     raise TimeoutError("Design study did not finish")
+
+
+def check_gear_train(client, scratch):
+    spec = dict(layout="reverted", reduction=6, moduleMM=1.5, faceWidthMM=7,
+                boreDiameterMM=8, centerDistanceMM=54, maxOutsideDiameterMM=84, stageGapMM=1.6, motorRPM=60)
+
+    def search(**options):
+        return client.call("design_gear_train", **{**spec, **options})
+
+    matched = search()
+    assert matched["status"] == "matched" and matched["sameRotation"] and matched["matchingCount"] == 2
+    first = matched["candidates"][0]
+    assert first["sizeMM"] == [133.5, 84, 15.6] and first["errorPercent"] == 0
+    assert [(s["pinionTeeth"], s["wheelTeeth"]) for s in first["stages"]] == [(18, 54), (24, 48)]
+    assert search(rank=2)["steps"][0]["arguments"]["teeth"] == 24
+    assert search(rank=3)["status"] == "rankUnavailable"
+    miss = search(maxWidthMM=132)
+    assert miss["status"] == "ratioMiss" and "steps" not in miss and not miss["candidates"][0]["accepted"]
+    assert search(maxWidthMM=132, maxErrorPercent=12)["status"] == "matched"
+    assert search(boreDiameterMM=80)["status"] == "noLayout"
+    inline = search(layout="inline")
+    assert inline["candidates"][0]["sizeMM"] == [160.5, 84, 15.6]
+    single = client.call("design_gear_train", reduction=3, moduleMM=1.5, faceWidthMM=7)
+    assert not single["sameRotation"] and single["candidates"][0]["sizeMM"] == [111, 84, 7]
+
+    doc = client.call("new_document")
+    invalid = [dict(command="maccad_motor", arguments=dict(action="play"))]
+    preview = client.call("preview_plan", document=doc["id"], revision=doc["revision"], steps=invalid)
+    assert "save" in wait_for_plan(client, doc["id"], preview, "failed")["message"]
+    preview = client.call("preview_plan", document=doc["id"], revision=doc["revision"], steps=matched["steps"])
+    ready = wait_for_plan(client, doc["id"], preview, "ready")
+    report = ready["results"][-1]
+    assert report["passed"] and report["pairCount"] == 6 and .070 < report["minimumDistanceMM"] < .071
+    assert not client.call("get_model", document=doc["id"])["manifest"]["bodies"]
+    assert "drive" not in client.call("motor", document=doc["id"], action="status")
+    assert ready["results"][-2]["ratios"] == [1, -1 / 3, 1 / 6]
+    applied = client.call("apply_plan", document=doc["id"], planId=preview["planId"])
+    assert [j["kind"] for j in client.call("list_joints", document=doc["id"])["joints"]] == ["gearMesh"] * 2
+    motor = client.call("motor", document=doc["id"], action="status")
+    assert motor["durationSeconds"] == 6 and [s["ratio"] for s in motor["stages"]] == [1, -1 / 3, 1 / 6]
+    client.call("history", document=doc["id"], revision=applied["revision"], action="undo")
+    assert not client.call("get_model", document=doc["id"])["manifest"]["bodies"]
+    assert "drive" not in client.call("motor", document=doc["id"], action="status")
+    client.call("save_document", document=doc["id"], path=str(scratch / "Reducer.maccad"))
+    client.call("close_document", document=doc["id"])
 
 
 def check_tolerance_study(client, scratch):

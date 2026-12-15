@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Turn a speed ratio into editable gears | [Alrescha Reduction Drive](#228-alrescha-reduction-drive) | [Design a gear train](../docs/mcp.md#design-a-gear-train-from-a-ratio) |
 | Time an oscillating balance and engrave a dial | [Aurelia Chronograph](#218-aurelia-chronograph) | [Synchronize tracks](../docs/assembly-motion.md#synchronize-independent-tracks) |
 | Adjust several axes independently | [Lacerta Optical Stage](#219-lacerta-optical-stage) | [Move the saddle and lens](../docs/assembly-motion.md#move-independent-axes) |
 | Modify a supplier plate and inspect an open mesh | [Chara Selector Plate](#223-chara-selector-plate) | [Rework a STEP solid](../docs/inspection-and-exchange.md#rework-a-step-solid) |
@@ -2990,3 +2991,15 @@ On a copy, change `clear_opening` from **98 to 96 mm** in **Model → Parameters
 [Probe the gear stack](../docs/mcp.md#look-through-an-assembly) from **Top** at `x = 0.54`, `y = 0.48`. Look for four 4.8 mm pinions separated by 4.2 mm gaps. The bottom pinion sits 3.5 mm above the plinth.
 
 [![Mars, Earth, Venus and Mercury pinions measured through Saros Gallery](screenshots/227-saros-probe.png)](screenshots/227-saros-probe.png)
+
+### 228 Alrescha Reduction Drive
+
+[Editable assembly](228%20Alrescha%20Reduction%20Drive.maccad) · [Watch the six-second movie](videos/228-alrescha.mp4) · [Build the gear train through MCP](../docs/mcp.md#design-a-gear-train-from-a-ratio)
+
+[![Two stacked gear pairs, ruby caps and a cobalt perimeter on Alrescha](screenshots/228-alrescha.png)](screenshots/228-alrescha.png)
+
+Recall **Reduction** and choose **Play Drive**. The input makes **six turns** in six seconds. The steel wheel and its pinion turn twice in reverse. The brass output wheel turns once in the input direction. Recall **Stack** to see the two levels.
+
+On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only the brass output wheel gains spokes. Its volume grows from **15,815 to 17,316 mm³**. Both meshes retain their **54 mm** centers and the drive keeps its **6:1** reduction.
+
+[![The brass output wheel after increasing its spoke count to nine](screenshots/228-alrescha-nine.png)](screenshots/228-alrescha-nine.png)

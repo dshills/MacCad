@@ -417,7 +417,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        checkTravelTool, exportTravelTool, motionEnvelopeTool,
+        checkTravelTool, exportTravelTool, motionEnvelopeTool, gearTrainTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
               requiring: ["diameterMM", "pair"], readOnly: true),
@@ -449,6 +449,7 @@ struct MacCadMCP {
              "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",
              "maccad_apply_library_import", "maccad_cancel_library_import":
             return try await libraryCall(name, args: args)
+        case "maccad_design_gear_train": return try await Self.designGearTrain(args)
         case "maccad_iso_fit":
             let name: String = try args.required("pair")
             guard let pair = ShopShaftFit.Pair(rawValue: name) else { throw MCPFailure("Unknown shaft fit pair.") }
@@ -1842,6 +1843,15 @@ struct MacCadMCP {
                 case .createJoint, .editJoint, .removeJoint:
                     result = try await jointStep(step.command, args: args, history: history, geometry: geometry)
                 case .listMotions: result = motionList(in: part)
+                case .motor:
+                    guard args.values["action"] as? String == "save", Set(args.values.keys) == ["action", "drive"] else {
+                        throw MCPFailure("A modeling plan supports motor action save with a drive definition only.")
+                    }
+                    let drive: MotorDrive = try args.required("drive")
+                    let motion = try drive.resolve(in: part)
+                    guard try history.saveMotorDrive(drive) else { throw MCPFailure("This motor drive is already saved.") }
+                    result = ["durationSeconds": motion.duration, "ratios": motion.steps.map(\.ratio),
+                              "replacedDrive": part.package.manifest.motorDrive != nil]
                 case .setMotion:
                     let move = try Self.motionChange(args, in: part)
                     if try args.optional("stopAtContact") == true {
