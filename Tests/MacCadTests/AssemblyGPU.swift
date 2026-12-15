@@ -1,6 +1,7 @@
 import CoreGraphics
 import CryptoKit
 import Foundation
+import Metal
 import simd
 import XCTest
 import MacCadSketch
@@ -8,9 +9,104 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class AssemblyGPU: XCTestCase {
+    // Run the same ordered Double-precision rejection as the production scan,
+    // excluding OCCT narrow-phase work shared by both routes.
+    private func probes(_ boxes: [AssemblyInterference.Box], mask: [UInt32]?, minimum: Double) -> [Int] {
+        var result = [Int]()
+        for index in boxes.indices {
+            let (low, high) = boxes[index]
+            guard let mask else {
+                // Retain the original CPU range loop as the baseline.
+                for other in (index + 1)..<boxes.count {
+                    let (a, b) = boxes[other]
+                    if AssemblyInterference.needsProbe(low, high, a, b, minimum) {
+                        result.append(index * boxes.count + other)
+                    }
+                }
+                continue
+            }
+            var row = AssemblyInterference.CandidateRow(start: index + 1, count: boxes.count, index: index, mask: mask)
+            while let other = row.next() {
+                let (a, b) = boxes[other]
+                if AssemblyInterference.needsProbe(low, high, a, b, minimum) {
+                    result.append(index * boxes.count + other)
+                }
+            }
+        }
+        return result
+    }
+
+    func testBroadPhasePreservesOrderedPairsAndFallback() async throws {
+        let boxes: [AssemblyInterference.Box] = (0..<399).map { i in
+            // Non-aligned final word, touching and near misses, coordinates
+            // beyond Float precision. The GPU must only add false positives.
+            let origin = SIMD3(Double(i % 7) * 1.01, Double(i / 7 % 8), Double(i / 56) + 1e9)
+            return (origin, origin + SIMD3(1, 1, 1.001))
+        }
+        let small = try await AssemblyInterference.broadPhase(boxes, moving: 1, minimum: 0)
+        XCTAssertNil(small)
+        var invalid = boxes
+        invalid[3].1.x = Double.greatestFiniteMagnitude
+        let fallback = try await AssemblyInterference.broadPhase(invalid, moving: boxes.count, minimum: 1)
+        XCTAssertNil(fallback)
+        try XCTSkipUnless(MTLCreateSystemDefaultDevice()?.supportsFamily(.apple7) == true)
+        for gap in [0.0, 0.02] {
+            let mask = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: gap)
+            XCTAssertNotNil(mask)
+            let reference = probes(boxes, mask: nil, minimum: gap)
+            XCTAssertFalse(reference.isEmpty)
+            XCTAssertEqual(probes(boxes, mask: mask, minimum: gap), reference)
+            var row = AssemblyInterference.CandidateRow(start: 0, count: boxes.count, index: 398, mask: mask)
+            var indices = [Int]()
+            while let index = row.next() { indices.append(index) }
+            XCTAssertEqual(indices, indices.sorted())
+            XCTAssertTrue(indices.contains(398))
+            XCTAssertLessThan(indices.count, boxes.count)
+        }
+    }
+
+    @MainActor private func benchmarkCollision(at path: String) async throws {
+        let file = "245 Imperial Turret.maccad"
+        let url = try temporaryFolder().appendingPathComponent(file)
+        try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples").appendingPathComponent(file), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let boxes = doc.part.visibleBodies.map { ($0.scene.properties.minimum, $0.scene.properties.maximum) }
+        let clock = ContinuousClock()
+        var results = [[String: Any]]()
+        for gap in [0.0, 0.25] {
+            var cpuMS = [Double](), gpuMS = [Double]()
+            var pairs = 0
+            for sample in 0...21 {
+                let cpu = clock.now
+                let reference = probes(boxes, mask: nil, minimum: gap)
+                let gpu = clock.now
+                let mask = try await AssemblyInterference.broadPhase(boxes, moving: boxes.count, minimum: gap)
+                let tested = probes(boxes, mask: mask, minimum: gap)
+                let end = clock.now
+                XCTAssertNotNil(mask)
+                XCTAssertEqual(tested, reference)
+                pairs = tested.count
+                if sample > 0 {
+                    cpuMS.append(milliseconds(cpu.duration(to: gpu)))
+                    gpuMS.append(milliseconds(gpu.duration(to: end)))
+                }
+            }
+            results.append(["bodies": boxes.count, "gapMM": gap, "pairs": pairs, "cpuMS": cpuMS.sorted()[10],
+                            "gpuMS": gpuMS.sorted()[10]])
+        }
+        try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
+            .write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
     // Opt in with TEST_RUNNER_MACCAD_GPU_REPORT set to an absolute output file.
     // Timings include Metal completion and image readback. No displays or PNG encoding.
     @MainActor func testAssemblyRenderBenchmark() async throws {
+        if let path = ProcessInfo.processInfo.environment["MACCAD_COLLISION_REPORT"] {
+            try await benchmarkCollision(at: path)
+            return
+        }
         guard let path = ProcessInfo.processInfo.environment["MACCAD_GPU_REPORT"] else {
             throw XCTSkip("Set MACCAD_GPU_REPORT to benchmark the two complete assemblies.")
         }

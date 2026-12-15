@@ -7,7 +7,9 @@ import simd
 
 struct StudioSettings: Equatable, Sendable {
     enum Preset: String, CaseIterable, Sendable {
-        case showcase, gallery, cinema, interactive, illustration, precision, workshop, classic
+        case showcase, gallery, cinema, interactive, pathTrace, illustration, precision, workshop, classic
+
+        var title: String { self == .pathTrace ? "Path Trace" : rawValue.capitalized }
 
         var settings: StudioSettings {
             switch self {
@@ -39,6 +41,12 @@ struct StudioSettings: Equatable, Sendable {
                 photo.fillIntensity = 55
                 photo.rimIntensity = 150
                 photo.focalLengthMM = 75
+                return photo
+            case .pathTrace:
+                var photo = Self.interactive.settings
+                photo.pathSamples = 16
+                photo.shadowQuality = .fast
+                photo.reflectionQuality = .mirror
                 return photo
             case .interactive:
                 var photo = Self.cinema.settings
@@ -179,6 +187,7 @@ struct StudioSettings: Equatable, Sendable {
         explodedPercent = saved.explodedPercent
         framesForHD = saved.framesForHD
         rayTracing = saved.rayTracing
+        pathSamples = saved.pathSamples ?? 0
         reflectionDepth = saved.reflectionDepth
         reflectionShadows = saved.reflectionShadows
         shadowSoftness = saved.shadowSoftness
@@ -209,7 +218,8 @@ struct StudioSettings: Equatable, Sendable {
         try .init(lightRig: lightRig, finish: finish, backdrop: backdrop, lightRotation: lightRotation,
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
-                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
+                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing,
+                  pathSamples: pathSamples, reflectionDepth: reflectionDepth,
                   reflectionShadows: reflectionShadows,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality,
                   softboxShape: softboxShape, softboxSize: softboxSize, softboxLift: softboxLift,
@@ -310,6 +320,9 @@ struct StudioSettings: Equatable, Sendable {
         didSet { zebraCount = min(Self.zebraCountRange.upperBound, max(Self.zebraCountRange.lowerBound, zebraCount)) }
     }
     var rayTracing = false
+    var pathSamples = 0
+    // Only a still capture sets this one-based pass index. Keep previews interactive.
+    var pathPass = 0
     var reflectionDepth = 1
     var reflectionShadows = false
     var softboxShape: SoftboxShape = .tall
@@ -328,7 +341,7 @@ struct StudioSettings: Equatable, Sendable {
     var colorBounce = 0.0 {
         didSet { colorBounce = Self.bounded(colorBounce, to: Self.colorBounceRange) }
     }
-    var tracesOcclusion: Bool { !inspectingSurface && rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
+    var tracesOcclusion: Bool { !inspectingSurface && rayTracing && showsAmbientOcclusion && (pathPass > 0 || occlusionRadiusMM > 0) }
     var shadowSoftness = 100.0 {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
@@ -469,14 +482,14 @@ struct StudioSettings: Equatable, Sendable {
         let dome = SIMD4(cos(angle), sin(angle), Float(environmentIntensity / 100 * (environment == .imported && matchEnvironment ? exposureGain : 1)),
                          Float(Environment.allCases.firstIndex(of: environment) ?? 0))
         let printResponse = SIMD4<Float>(Float(filmStrength / 100), Float((decal?.opacity ?? 100) / 100),
-            Float(StudioDecal.Finish.allCases.firstIndex(of: decal?.finish ?? .inherit) ?? 0), 0)
+            Float(StudioDecal.Finish.allCases.firstIndex(of: decal?.finish ?? .inherit) ?? 0), Float(pathPass))
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),
                         rimTint: tint(rim, rimIntensity, rimFilter),
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: lightRig == .illustration ? 2 : 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
-                        occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
+                        occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : (pathPass > 0 ? -1 : 0),
                         colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0,
                         reflectedShadowSamples: reflectionShadows ? (shadowSoftness == 0 ? 1 : max(1, samples / reflectionSamples)) : 0,
                         softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card, environment: dome,
@@ -580,6 +593,10 @@ extension BodyAppearancePreset {
         case .groundSteel: "Ground Steel"
         case .amberGrease: "Amber Grease"
         case .frostedGlass: "Frosted Glass"
+        case .oilFilm: "Oil Film"
+        case .wornSteel: "Worn Steel"
+        case .flyCutAluminum: "Fly-Cut Aluminum"
+        case .engravedBrass: "Engraved Brass"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -603,6 +620,10 @@ extension BodyAppearancePreset {
         case .groundSteel: (SIMD3(0.64, 0.68, 0.71), 0.96, 0.25)
         case .amberGrease: (SIMD3(0.94, 0.51, 0.09), 0, 0.11)
         case .frostedGlass: (SIMD3(0.80, 0.91, 0.95), 0, 0.69)
+        case .oilFilm: (SIMD3(0.54, 0.57, 0.61), 0.94, 0.14)
+        case .wornSteel: (SIMD3(0.48, 0.49, 0.50), 0.87, 0.44)
+        case .flyCutAluminum: (SIMD3(0.85, 0.87, 0.89), 0.93, 0.25)
+        case .engravedBrass: (SIMD3(0.92, 0.65, 0.27), 0.91, 0.31)
         case .glass: (SIMD3(0.70, 0.90, 0.85), 0, 0.08)
         case .acrylic: (SIMD3(0.28, 0.64, 0.91), 0, 0.18)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)

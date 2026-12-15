@@ -3048,6 +3048,7 @@ enum BodyFinishPalette {
         Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .groundSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
         Family(id: "Warm Metals", presets: [.brass, .copper, .satinBronze, .polishedGold]),
         Family(id: "Turned Metals", presets: [.turnedAluminum, .turnedSteel, .turnedBrass]),
+        Family(id: "Machining & Wear", presets: [.flyCutAluminum, .engravedBrass, .oilFilm, .wornSteel]),
         Family(id: "Knurled Metals", presets: [.knurledSteel, .knurledBrass]),
         Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),

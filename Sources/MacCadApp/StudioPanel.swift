@@ -6,10 +6,11 @@ struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
     let export: () -> Void
     @State private var shots = false
+    @State private var proof = false
     private var inspecting: Bool { document.studioSettings.inspectingSurface }
 
     private var presetName: String {
-        StudioSettings.Preset.allCases.first { document.studioSettings.applying($0) == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+        StudioSettings.Preset.allCases.first { document.studioSettings.applying($0) == document.studioSettings }?.title ?? "Custom"
     }
 
     private var surfacePicker: some View {
@@ -44,9 +45,9 @@ struct StudioPanel: View {
                     ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
                         Button { document.studioSettings = document.studioSettings.applying(preset) } label: {
                             if document.studioSettings == document.studioSettings.applying(preset) {
-                                Label(preset.rawValue.capitalized, systemImage: "checkmark")
-                            } else { Text(preset.rawValue.capitalized) }
-                        }
+                                Label(preset.title, systemImage: "checkmark")
+                            } else { Text(preset.title) }
+                        }.disabled(preset == .pathTrace && !StudioSettings.rayTracingSupported)
                     }
                 } label: { Label("Preset · " + presetName, systemImage: "slider.horizontal.3") }
             }
@@ -355,6 +356,16 @@ struct StudioPanel: View {
             .disabled(!StudioSettings.rayTracingSupported)
             .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
         if document.studioSettings.rayTracing {
+            Stepper(value: $document.studioSettings.pathSamples, in: 0...64) {
+                let count = document.studioSettings.pathSamples
+                Text(count > 0 ? "Path samples · \(count)" : "Path samples · Off")
+            }
+            .help("Accumulate multi-bounce lighting in still exports. More samples reduce grain. Use 0 for preview lighting.")
+            if document.studioSettings.pathSamples > 0 {
+                Button("Preview Path Trace…", systemImage: "camera.aperture") { proof = true }
+                    .disabled(!document.canExportImage(.studio))
+                    .sheet(isPresented: $proof) { StudioPathProof(document: document) }
+            }
             slider("Shadow Softness", value: $document.studioSettings.shadowSoftness,
                    in: StudioSettings.shadowSoftnessRange, step: 5, suffix: "%", fractionalDigits: 0)
                 .help("Adjust the spread of cast shadows. Choose 0% for crisp edges or 100% for the original lights.")
@@ -630,5 +641,59 @@ final class StudioPresentation: NSWindow, NSWindowDelegate {
         drawTask?.cancel()
         hideTask?.cancel()
         if Self.active === self { Self.active = nil }
+    }
+}
+
+
+private struct StudioPathProof: View {
+    let document: SceneDocument
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: CGImage?
+    @State private var completed = 0
+    @State private var errorText: String?
+
+    var body: some View {
+        let samples = document.studioSettings.pathSamples
+        VStack(spacing: 12) {
+            ZStack {
+                Color.black
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                } else if let errorText {
+                    Text(errorText).foregroundStyle(.white).padding()
+                } else {
+                    ProgressView().controlSize(.large).colorScheme(.dark)
+                }
+            }
+            .aspectRatio(16.0 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Label("Path Trace", systemImage: "camera.aperture").font(.headline)
+                Text("HD · \(completed) of \(samples) passes").monospacedDigit().foregroundStyle(.secondary)
+                ProgressView(value: Double(completed), total: Double(max(1, samples)))
+                Button(completed == samples || errorText != nil ? "Done" : "Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(16)
+        .frame(width: 760)
+        .task {
+            do {
+                guard case .solid(let snapshot) = try document.imageExportRequest(for: .studio).content else {
+                    throw ViewportRenderer.Failure.viewportImage
+                }
+                let final = try await ViewportPNG.image(snapshot, resolution: .hd) { pass, frame in
+                    image = frame
+                    completed = pass
+                }
+                image = final
+                completed = samples
+            } catch is CancellationError {
+                return
+            } catch {
+                image = nil
+                errorText = error.localizedDescription
+            }
+        }
     }
 }

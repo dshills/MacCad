@@ -50,7 +50,7 @@ struct StudioLighting {
     float4 draft;
     float4 gallery;
     float4 environment; // azimuth cosine/sine, radiance multiplier, dome
-    float4 printResponse; // film curve, decal density, ink finish, reserved
+    float4 printResponse; // film curve, decal density, ink finish, progressive sample index (0 = preview)
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -573,6 +573,42 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         const float frost = volumeGrain(grainPoint * 9.2);
         normal = relief(v.color.rgb, normal, 0.007 * frost);
         color *= 1 + 0.08 * frost;
+    } else if (style.response.w == 20.0) {
+        // Thin-film interference on steel. Refract through n=1.47 oil and
+        // vary optical thickness in nanometres with the local pooling.
+        const float3 view = normalize(eye.xyz - v.cameraRelative * eye.w);
+        const float wave = volumeGrain(grainPoint * 0.095) + 0.22 * volumeGrain(grainPoint * 0.4);
+        const float facing = saturate(dot(normal, view));
+        const float optical = 2 * (380 + 154 * wave) * sqrt(1.47 * 1.47 - 1 + facing * facing);
+        color *= 1.0 + 0.18 * cos((2 * M_PI_F * optical) / float3(650, 530, 460));
+        normal = relief(v.color.rgb, normal, 0.024 * wave);
+    } else if (style.response.w == 21.0) {
+        const float patina = volumeGrain(grainPoint * 0.38);
+        const float pitting = smoothstep(0.25, 0.78, volumeGrain(grainPoint * 3.6) + patina * 0.6);
+        const float t = v.grainCoordinate * 8 + patina * 0.8;
+        const float wear = smoothstep(-0.27, 0.48, patina + 0.68 * brushedGrain(t, fwidth(t)));
+        color *= mix(float3(0.83, 0.77, 0.71), float3(1.37, 1.41, 1.45), wear) * (1 - 0.39 * pitting);
+        surface.y = 0.6 - 0.36 * wear + 0.2 * pitting;
+        normal = relief(v.color.rgb, normal, -0.014 * pitting + 0.005 * wear);
+    } else if (style.response.w == 22.0 || style.response.w == 23.0) {
+        // Project onto the dominant local face, including the side walls.
+        const float3 axis = abs(cross(dfdx(grainPoint), dfdy(grainPoint)));
+        const float2 p = axis.z >= max(axis.x, axis.y) ? grainPoint.xy
+                       : axis.x >= axis.y ? grainPoint.yz : grainPoint.xz;
+        if (style.response.w == 22.0) {
+            const float sweep = (p.x + 0.014 * p.y * p.y) / 0.58;
+            const float cut = cos(sweep * (2 * M_PI_F)) * (1 - smoothstep(0.24, 0.55, fwidth(sweep)));
+            surface.y += 0.042 * cut;
+            normal = relief(v.color.rgb, normal, 0.007 * cut);
+        } else {
+            const float2 lines = float2(p.x + p.y, p.x - p.y) / 2.35;
+            const float2 aa = max(fwidth(lines) * 0.5, 0.012);
+            const float2 grooves = smoothstep(0.06 - aa, 0.06 + aa, abs(fract(lines) - 0.5));
+            const float etched = (1 - grooves.x * grooves.y) * (1 - smoothstep(0.2, 0.48, max(aa.x, aa.y)));
+            color *= 1.0 - 0.58 * etched;
+            surface.y += 0.18 * etched;
+            normal = relief(v.color.rgb, normal, -0.052 * etched);
+        }
     }
     if (style.response.w != 0 && style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
     if (style.response.w == 8.0) {
@@ -735,7 +771,8 @@ static float4 studioLightVisibility(raytracing::primitive_acceleration_structure
         float blocked = 0, total = 0;
         for (uint j = 0; j < samples; ++j) {
             const float angle = phase + float(j) * 2.3999632;
-            const float radius = 0.58 * lighting.shadowSpread * lights[i].w * sqrt((float(j) + 0.5) / float(samples));
+            const float offset = lighting.printResponse.w > 0 ? fract(phase * 0.15915494 + lighting.printResponse.w * 0.137) : 0.5;
+            const float radius = 0.58 * lighting.shadowSpread * lights[i].w * sqrt((float(j) + offset) / float(samples));
             const float3 sample = normalize(light + radius * (cos(angle) * horizontal + sin(angle) * vertical));
             // At grazing angles part of the source can fall below the horizon.
             // Those rays would intersect the receiver itself.
@@ -770,12 +807,64 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     // temporal accumulation. Its angular radius follows each Studio source.
     const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
-    const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
+    const float pass = lighting.printResponse.w;
+    const float noise = fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
+    const float phase = 6.2831853 * fract(noise + pass * 0.61803399);
     float4 visibility = studioLightVisibility(scene, lighting, n, origin, plane, epsilon, phase, lighting.shadowSamples);
     // Cosine-weighted hemisphere samples also integrate diffuse transfer:
     // the sampling density cancels the receiver's cosine and 1/pi.
     float3 indirect = 0;
-    if (lighting.occlusionRadius > epsilon) {
+    if (pass > 0) {
+        // One cosine-weighted path per pass. Combine explicit area-light
+        // visibility at each vertex with the next diffuse bounce. Update
+        // both the clip plane and bias in each new ray's coordinate frame.
+        float3 throughput = 1;
+        float3 start = origin, normal = n;
+        float4 clip = plane;
+        float bias = epsilon;
+        float2 random = fract(v.position.xy * float2(0.75487766, 0.56984029) + noise);
+        tracer.accept_any_intersection(false);
+        for (uint depth = 0; depth < 3; ++depth) {
+            const float2 step = depth == 0 ? float2(0.75487766, 0.56984029)
+                              : depth == 1 ? float2(0.41421356, 0.73205081) : float2(0.23606798, 0.64575131);
+            random = fract(random.yx + step * pass);
+            const float3 u = normalize(cross(normal, abs(normal.z) < 0.95 ? float3(0,0,1) : float3(0,1,0)));
+            const float angle = random.x * (2 * M_PI_F);
+            const float3 direction = sqrt(random.y) * (cos(angle) * u + sin(angle) * cross(normal, u))
+                                   + sqrt(1.0 - random.y) * normal;
+            const auto hit = tracer.intersect(studioRay(start, direction, clip, bias), scene);
+            if (hit.type != raytracing::intersection_type::triangle) {
+                // The primary miss already receives the analytic environment.
+                if (depth > 0) {
+                    float3 incoming = lighting.ambient;
+                    if (lighting.environment.w > 0) {
+                        incoming += 0.26 * lighting.environment.z * incidentLight(direction, 0.84, lighting.environment, probe);
+                    }
+                    indirect += throughput * incoming;
+                }
+                break;
+            }
+            if (depth == 0 && lighting.occlusionRadius >= 0) {
+                visibility.w = lighting.occlusionRadius > epsilon ? smoothstep(0.0, lighting.occlusionRadius, hit.distance) : 0;
+            }
+            const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
+            normal = studioHitNormal(tri, hit.triangle_barycentric_coord);
+            if (dot(normal, direction) >= 0) { break; }
+            const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
+            throughput *= linearFromSRGB(saturate(other.tint.rgb)) * (1 - 0.78 * other.response.x);
+            if (max3(throughput.r, throughput.g, throughput.b) < 0.002) { break; }
+            const float3 point2 = start + hit.distance * direction;
+            bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
+            const float3 next = point2 + normal * bias;
+            clip.w += dot(clip.xyz, next - start);
+            start = next;
+            const float4 visible = studioLightVisibility(scene, lighting, normal, start, clip, bias, phase + angle, 1);
+            for (uint k = 0; k < 3; ++k) {
+                indirect += throughput * tints[k] * visible[k] * saturate(dot(lights[k].xyz, normal));
+            }
+        }
+        if (lighting.occlusionRadius > 0) { indirect *= lighting.colorBounce; }
+    } else if (lighting.occlusionRadius > epsilon) {
         tracer.accept_any_intersection(false);
         const float3 u = normalize(cross(n, abs(n.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
         const float3 w = cross(n, u);
@@ -830,9 +919,10 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         float valid = 0;
         for (uint j = 0; j < count; ++j) {
             float3 direction = axis;
-            if (count > 1) {
+            if (count > 1 || pass > 0) {
                 const float angle = phase + float(j) * 2.3999632;
-                const float radius = spread * sqrt((float(j) + 0.5) / float(count));
+                const float offset = pass > 0 ? fract(noise + pass * 0.41421356) : 0.5;
+                const float radius = spread * sqrt((float(j) + offset) / float(count));
                 direction = normalize(axis + radius * (cos(angle) * u + sin(angle) * w));
                 if (dot(direction, n) <= 0) { continue; }
             }
@@ -1242,4 +1332,36 @@ kernel void presentationAnchors(texture2d<float, access::read> owners [[texture(
     const uint rank = 2u * abs(dy) - uint(dy < 0);
     const uint key = (1u << 25) | (uint(inside) << 24) | (p.x << 12) | (4095u - rank);
     atomic_fetch_max_explicit(&winners[id - 1], key, memory_order_relaxed);
+}
+
+
+// Maintain a linear-light running mean of complete composited passes.
+// Keep alpha separate so a transparent PNG has the same matte as the preview.
+kernel void accumulateStudioPass(texture2d<float, access::read> source [[texture(0)]],
+                                 texture2d<half, access::read_write> average [[texture(1)]],
+                                 texture2d<float, access::write> destination [[texture(2)]],
+                                 constant uint2 &progress [[buffer(0)]],
+                                 uint2 pixel [[thread_position_in_grid]]) {
+    const float4 sample = source.read(pixel);
+    const float4 value = float4(linearFromSRGB(sample.rgb), sample.a);
+    const float4 previous = progress.x == 1 ? value : float4(average.read(pixel));
+    const float4 mean = mix(previous, value, 1.0 / float(progress.x));
+    average.write(half4(mean), pixel);
+    if (progress.x == progress.y) {
+        destination.write(float4(srgbFromLinear(mean.rgb), mean.a), pixel);
+    }
+}
+
+// Exactly one 32-wide SIMD group per word, including the padded last word.
+kernel void assemblyBroadPhase(const device float4 *bounds [[buffer(0)]],
+                               device uint *candidates [[buffer(1)]],
+                               uint2 index [[thread_position_in_grid]],
+                               uint2 groups [[threadgroups_per_grid]],
+                               uint lane [[thread_index_in_simdgroup]]) {
+    const uint a = index.y, b = min(index.x, groups.y - 1);
+    const bool intersects = index.x < groups.y
+        && all(bounds[a * 2].xyz <= bounds[b * 2 + 1].xyz)
+        && all(bounds[b * 2].xyz <= bounds[a * 2 + 1].xyz);
+    const uint word = simd_sum(intersects ? (1u << lane) : 0u);
+    if (lane == 0) { candidates[groups.x * a + index.x / 32] = word; }
 }

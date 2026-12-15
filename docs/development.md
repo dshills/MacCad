@@ -89,6 +89,21 @@ On December 15, 2026, one run on an M4 Pro in Debug took **49.27 s at `8ef81f8` 
 
 ## Assembly viewport performance
 
+### Compare Imperial collision screening
+
+To benchmark broad-phase pair selection, use the Metal rendering command below with `TEST_RUNNER_MACCAD_COLLISION_REPORT="$PWD/.build/imperial-collision.json"` in place of `TEST_RUNNER_MACCAD_GPU_REPORT`. The test opens a copy of [Imperial Turret](../Examples/245%20Imperial%20Turret.maccad), checks both overlap and a 0.25 mm gap, then compares the exact pair sequence against the CPU scan. The report gives the median of 21 warm runs including Metal upload, synchronization, readback and CPU rechecks. Loading the assembly and running OCCT are outside this timer.
+
+For large scans the Metal kernel packs possible neighbors into one bit per pair. It rounds each bound outward and conservatively includes contacts. MacCad evaluates the original double-precision predicate, joint exceptions and per-body clearances in the original survey order. This keeps the same probe budget and exact geometry tests. Small scans or unavailable Metal resources use the CPU scan.
+
+The December 15, 2026 M4 Pro run used the focused Debug build. These are broad-phase timings only. Repeat with the Release command below before comparing optimized builds.
+
+| Imperial, 399 bodies | CPU | Metal with CPU rechecks | Matching ordered pairs |
+| --- | ---: | ---: | ---: |
+| Overlap | 8.377 ms | 0.811 ms | 1,847 |
+| 0.25 mm gap | 38.917 ms | 2.431 ms | 3,267 |
+
+GPU load matters. A concurrent HD path trace pushed the overlap scan to 13.99 ms against 9.53 ms on the CPU. Run throughput comparisons separately from Studio renders.
+
 ### Benchmark Metal rendering
 
 The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) and [Aurelia chronograph](../Examples/README.md#218-aurelia-chronograph). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.

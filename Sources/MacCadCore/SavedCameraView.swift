@@ -102,6 +102,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let showsGroundShadow: Bool
         public let showsAmbientOcclusion: Bool
         public let rayTracing: Bool
+        public let pathSamples: Int?
         public let reflectionShadows: Bool
         public let reflectionDepth: Int
         public let occlusionRadiusMM: Double
@@ -129,7 +130,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
-                    rayTracing: Bool = false, reflectionDepth: Int = 1, reflectionShadows: Bool = false,
+                    rayTracing: Bool = false, pathSamples: Int? = nil, reflectionDepth: Int = 1, reflectionShadows: Bool = false,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
                     softboxShape: SoftboxShape = .tall, softboxSize: Double = 100, softboxLift: Double = 0,
                     reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
@@ -216,6 +217,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.showsModelEdges = showsModelEdges
             self.showsGroundShadow = showsGroundShadow
             self.showsAmbientOcclusion = showsAmbientOcclusion
+            guard (0...64).contains(pathSamples ?? 0) else {
+                throw SketchError.invalid("Choose 0 to 64 Studio path samples.")
+            }
+            self.pathSamples = pathSamples == 0 ? nil : pathSamples
             self.rayTracing = rayTracing
             self.reflectionShadows = reflectionShadows
             self.reflectionDepth = reflectionDepth
@@ -233,7 +238,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
 
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
-                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
+                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "pathSamples", "reflectionDepth", "reflectionShadows",
                 "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle",
                 "zebraStripes", "zebraAngle", "zebraCount", "draftAnalysis", "draftDirection", "draftAngle",
@@ -245,7 +250,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           showsGroundShadow: object.get("showsGroundShadow"),
                           showsAmbientOcclusion: object.get("showsAmbientOcclusion"), transparentPNG: object.get("transparentPNG"),
                           framesForHD: object.getPresent("framesForHD") ?? false, rayTracing: object.getPresent("rayTracing") ?? false,
-                          reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
+                          pathSamples: object.getPresent("pathSamples"), reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
                           reflectionShadows: object.getPresent("reflectionShadows") ?? false,
                           shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,

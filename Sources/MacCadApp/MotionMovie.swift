@@ -262,6 +262,8 @@ struct MotionMovie {
         var view = poseOnPath?.0 ?? camera
         var lighting = poseOnPath?.1 ?? studio
         if mode == .cinematic || mode == .cinematicCutaway { (view, lighting) = cinematicPose(position) }
+        // The progressive still budget belongs to PNG exports, not every movie frame.
+        lighting?.pathSamples = 0
         let plane = mode.sections ? sweepPlane(position) : nil
         if let plane {
             try renderer.setSection(try await caps(plane, motions: motions))

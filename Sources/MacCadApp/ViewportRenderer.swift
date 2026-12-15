@@ -294,6 +294,10 @@ final class ViewportRenderer {
             case .groundSteel: 17
             case .amberGrease: 18
             case .frostedGlass: 19
+            case .oilFilm: 20
+            case .wornSteel: 21
+            case .flyCutAluminum: 22
+            case .engravedBrass: 23
             case .custom(let finish):
                 switch finish.texture {
                 case .brushed: 2
@@ -671,34 +675,82 @@ final class ViewportRenderer {
         return PresentationImage(image: image, bounds: bounds, visibleAnchors: anchors)
     }
 
+    typealias PathPreview = @MainActor (Int, CGImage) -> Void
+    private lazy var integratePipeline = computePipeline("accumulateStudioPass")
+
     func captureViewport(width: Int, height: Int, camera: Camera, framing: CaptureFraming?,
                          blueprintSplit: Double?, section: ViewportSection?, clearColor: MTLClearColor,
-                         contourWidth: Int, studio: StudioSettings? = nil) async throws -> CGImage {
+                         contourWidth: Int, studio: StudioSettings? = nil, preview: PathPreview? = nil) async throws -> CGImage {
         try Task.checkCancellation()
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
                                                                    height: height, mipmapped: false)
-        descriptor.storageMode = .shared; descriptor.usage = .renderTarget
-        guard let color = captureTarget(descriptor) else { throw Failure.allocation }
-        descriptor.pixelFormat = .depth32Float
-        descriptor.storageMode = .private; descriptor.usage = [.renderTarget, .shaderRead]
-        guard let depth = device.makeTexture(descriptor: descriptor), let command = queue.makeCommandBuffer() else {
+        let samples = studio?.rayTracing == true && studio?.inspectingSurface == false && blueprintSplit == nil
+            ? studio?.pathSamples ?? 0 : 0
+        descriptor.storageMode = .shared
+        descriptor.usage = samples > 1 ? .shaderWrite : .renderTarget
+        // Progress images must outlive subsequent writes to this target.
+        // A non-buffer-backed texture forces an independent copy per proof.
+        guard let color = preview == nil ? captureTarget(descriptor) : device.makeTexture(descriptor: descriptor) else {
             throw Failure.allocation
         }
-        let pass = Self.presentationPass(color: color, depth: depth)
-        pass.colorAttachments[0].clearColor = clearColor
-        // Large PNGs use the production single-sample fallback to bound GPU attachment memory.
-        guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
-                     blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
-                     contourWidth: contourWidth, framing: framing,
-                     allowsBlueprintMultisampling: width * height <= 5_000_000, studio: studio) else {
-            throw studio?.rayTracing == true && studio?.inspectingSurface != true ? Failure.rayTracing : Failure.viewportImage
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        let target: MTLTexture
+        let average: MTLTexture?
+        if samples > 1 {
+            guard let scratch = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+            target = scratch
+            descriptor.pixelFormat = .rgba16Float
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            guard let mean = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+            average = mean
+        } else {
+            target = color
+            average = nil
         }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            command.addCompletedHandler { _ in continuation.resume() }
-            command.commit()
+        descriptor.pixelFormat = .depth32Float
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let depth = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+        // Submit one bounded pass at a time. Reuse geometry and attachments
+        // while letting the user cancel between passes, even on a large still.
+        for index in 1...max(1, samples) {
+            guard let command = queue.makeCommandBuffer() else { throw Failure.allocation }
+            let pass = Self.presentationPass(color: target, depth: depth)
+            pass.colorAttachments[0].clearColor = clearColor
+            var settings = studio
+            settings?.pathPass = samples > 0 ? index : 0
+            guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
+                         blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
+                         contourWidth: contourWidth, framing: framing,
+                         allowsBlueprintMultisampling: width * height <= 5_000_000, studio: settings) else {
+                throw settings?.rayTracing == true && settings?.inspectingSurface != true ? Failure.rayTracing : Failure.viewportImage
+            }
+            let showProof = preview != nil && index < samples && (index == 1 || index.isMultiple(of: 4))
+            if let average {
+                guard let pipeline = integratePipeline, let compute = command.makeComputeCommandEncoder() else {
+                    throw Failure.rayTracing
+                }
+                var progress = SIMD2(UInt32(index), UInt32(showProof ? index : samples))
+                compute.setComputePipelineState(pipeline)
+                compute.setTexture(target, index: 0)
+                compute.setTexture(average, index: 1)
+                compute.setTexture(color, index: 2)
+                compute.setBytes(&progress, length: MemoryLayout.size(ofValue: progress), index: 0)
+                let w = pipeline.threadExecutionWidth
+                compute.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
+                    threadsPerThreadgroup: MTLSize(width: w, height: min(8, pipeline.maxTotalThreadsPerThreadgroup / w), depth: 1))
+                compute.endEncoding()
+            }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                command.addCompletedHandler { _ in continuation.resume() }
+                command.commit()
+            }
+            try Task.checkCancellation()
+            guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
+            if showProof, let preview {
+                preview(index, try Self.rasterImage(from: color, failure: .viewportImage))
+            }
         }
-        try Task.checkCancellation()
-        guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
         if color.buffer != nil { return try Self.rasterImage(from: color, failure: .viewportImage) }
         let capture = CompletedCapture(color)
         let readback = Task.detached(priority: .userInitiated) {

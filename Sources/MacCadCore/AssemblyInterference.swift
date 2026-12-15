@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import MacCadSketch
 import simd
 
@@ -172,6 +173,8 @@ public enum AssemblyInterference {
         let allActive = active.allSatisfy { $0 }
         let stages = eligible.map { verifiedStages[$0.id] }
         let boxes = eligible.map { ($0.properties.minimum, $0.properties.maximum) }
+        let activeCount = active.count(where: { $0 })
+        let mask = try await broadPhase(boxes, moving: activeCount, minimum: gapRule.minimum)
         let useRadial = eligible.count * (eligible.count - 1) / 2 > maximumPairProbes
         var pairs = [(first: Int, second: Int, minimum: Double)]()
         var truncated = false
@@ -180,10 +183,11 @@ public enum AssemblyInterference {
             let movingBody = eligible[index]
             let (low, high) = boxes[index]
             let start = allActive ? index + 1 : 0
-            for otherIndex in start..<boxes.count {
+            var row = CandidateRow(start: start, count: boxes.count, index: index, mask: mask)
+            while let otherIndex = row.next() {
                 if otherIndex <= index && active[otherIndex] { continue }
                 let (a, b) = boxes[otherIndex]
-                // Reject distant boxes before touching identifiers or native geometry.
+                // Recheck every candidate in Double, preserving the original survey and probe budget.
                 guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
                 if let stage = stages[index], stages[otherIndex] == stage { continue }
                 let otherBody = eligible[otherIndex]
@@ -760,7 +764,101 @@ public enum AssemblyInterference {
     }
 
     /// Distance between enclosing boxes is a lower bound for every contained pose.
-    private static func needsProbe(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>,
+    typealias Box = (SIMD3<Double>, SIMD3<Double>)
+
+    // One 32-bit word per block of neighbors. A nil mask means the CPU
+    // must examine every pair. Both paths visit the same indices in order.
+    struct CandidateRow {
+        private let mask: [UInt32]?
+        private let row: Int, count: Int
+        private var cursor: Int
+        private var bits: UInt32 = 0
+
+        init(start: Int, count: Int, index: Int, mask: [UInt32]?) {
+            self.mask = mask
+            self.count = count
+            row = index * ((count + 31) / 32)
+            cursor = start
+            if let mask, start < count {
+                bits = mask[row + start / 32] & (UInt32.max << (start % 32))
+                cursor = (start / 32 + 1) * 32
+            }
+        }
+
+        mutating func next() -> Int? {
+            guard let mask else {
+                guard cursor < count else { return nil }
+                defer { cursor += 1 }
+                return cursor
+            }
+            while bits == 0 {
+                guard cursor < count else { return nil }
+                bits = mask[row + cursor / 32]
+                cursor += 32
+            }
+            let index = cursor - 32 + bits.trailingZeroBitCount
+            bits &= bits - 1
+            return index < count ? index : nil
+        }
+    }
+
+    // The app ships the kernel. Headless core clients without the app's
+    // Metal library transparently retain the exact CPU implementation.
+    private final class Screening: Sendable {
+        static let shared = Screening()
+        let pipeline: MTLComputePipelineState
+        let queue: MTLCommandQueue
+
+        private init?() {
+            guard let device = MTLCreateSystemDefaultDevice(),
+                  let library = try? device.makeDefaultLibrary(bundle: .main),
+                  let kernel = library.makeFunction(name: "assemblyBroadPhase"),
+                  let pipeline = try? device.makeComputePipelineState(function: kernel),
+                  pipeline.threadExecutionWidth == 32,
+                  let queue = device.makeCommandQueue() else { return nil }
+            self.pipeline = pipeline
+            self.queue = queue
+        }
+    }
+
+    static func broadPhase(_ boxes: [Box], moving: Int, minimum: Double) async throws -> [UInt32]? {
+        try Task.checkCancellation()
+        let count = boxes.count
+        guard count <= 4096, moving * (2 * count - moving - 1) / 2 >= 65_536,
+              let screening = Screening.shared else { return nil }
+        let width = (count + 31) / 32
+        let device = screening.queue.device
+        guard let input = device.makeBuffer(length: count * 2 * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared),
+              let output = device.makeBuffer(length: count * width * MemoryLayout<UInt32>.stride, options: .storageModeShared),
+              let command = screening.queue.makeCommandBuffer() else { return nil }
+        let bounds = input.contents().bindMemory(to: SIMD4<Float>.self, capacity: 2 * count)
+        for (index, box) in boxes.enumerated() {
+            // Outward rounding plus a small absolute guard for subnormals.
+            // Expand only the upper bound, as both directions are compared.
+            let low = box.0 - 1e-6, high = box.1 + minimum + 1e-6
+            let a = SIMD4(Float(low.x).nextDown, Float(low.y).nextDown, Float(low.z).nextDown, 0)
+            let b = SIMD4(Float(high.x).nextUp, Float(high.y).nextUp, Float(high.z).nextUp, 0)
+            guard a.x.isFinite, a.y.isFinite, a.z.isFinite, b.x.isFinite, b.y.isFinite, b.z.isFinite else { return nil }
+            bounds[2 * index] = a
+            bounds[2 * index + 1] = b
+        }
+        guard let encoder = command.makeComputeCommandEncoder() else { return nil }
+        encoder.setComputePipelineState(screening.pipeline)
+        encoder.setBuffer(input, offset: 0, index: 0)
+        encoder.setBuffer(output, offset: 0, index: 1)
+        encoder.dispatchThreadgroups(MTLSize(width: width, height: count, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+        encoder.endEncoding()
+        let success = await withCheckedContinuation { continuation in
+            command.addCompletedHandler { continuation.resume(returning: $0.status == .completed) }
+            command.commit()
+        }
+        try Task.checkCancellation()
+        guard success else { return nil }
+        return Array(UnsafeBufferPointer(start: output.contents().assumingMemoryBound(to: UInt32.self), count: count * width))
+    }
+
+    static func needsProbe(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>,
                                    _ minimum: Double) -> Bool {
         if minimum == 0 { return a.x < d.x && c.x < b.x && a.y < d.y && c.y < b.y && a.z < d.z && c.z < b.z }
         let distance = simd_length(simd_max(.zero, simd_max(a - d, c - b)))

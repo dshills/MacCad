@@ -163,7 +163,8 @@ enum ViewportPNG {
     }
 
     @MainActor
-    static func image(_ snapshot: Snapshot, resolution: Resolution) async throws -> CGImage {
+    static func image(_ snapshot: Snapshot, resolution: Resolution,
+                      preview: ViewportRenderer.PathPreview? = nil) async throws -> CGImage {
         try Task.checkCancellation()
         let camera = snapshot.camera
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(snapshot.bodies.count), camera.scale.isFinite, camera.scale > 0,
@@ -206,7 +207,8 @@ enum ViewportPNG {
         let image = try await renderer.captureViewport(width: dimensions.width, height: dimensions.height,
                                                        camera: camera, framing: framing, blueprintSplit: split,
                                                        section: snapshot.section, clearColor: background,
-                                                       contourWidth: min(4, max(1, snapshot.backingScale)), studio: snapshot.studio)
+                                                       contourWidth: min(4, max(1, snapshot.backingScale)), studio: snapshot.studio,
+                                                       preview: preview)
         try Task.checkCancellation()
         guard let marker = snapshot.centroidMarker ?? snapshot.principalMarker?.center, snapshot.section != nil, snapshot.studio == nil else { return image }
         let size = CGSize(width: image.width, height: image.height)

@@ -191,6 +191,31 @@ Use **Softbox**, **Gallery**, **Rim Highlights**, or **Warm Workshop** and adjus
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Trace a machined cartridge
+
+Open a duplicate of [Imperial Cartridge](../Examples/246%20Imperial%20Cartridge.maccad). In each body's **Appearance** menu, open **Machining & Wear** and try these finishes. They travel with the part and leave its dimensions and toolpaths unchanged.
+
+| Cartridge body | Finish | What to look for |
+| --- | --- | --- |
+| Tool bar | Oil Film | A thin interference tint that shifts as you orbit |
+| Grip collar | Engraved Brass | Dark intersecting cuts across polished shoulders |
+| Saddle | Fly-Cut Aluminum | Closely spaced arcs catching the key light |
+| Radial slide | Worn Steel | Wiped highlights against pitted, oxidized steel |
+
+On a Mac that supports ray tracing from render shaders, choose **Studio → Preset → Path Trace**. Set Perspective, rotate the dome to 65°, set exposure to +0.33 EV and use **Fill HD Frame**. Choose **Preview Path Trace** to watch the HD image refine. Export a Studio PNG at HD. For a comparison, turn **Path samples** down to **Off** and export again. Look where the bar meets the saddle for changes in shadow softness and reflected color.
+
+**Path Trace** starts at 16 passes. Raise **Path samples** to 32 or 64 to smooth grain, or use a few passes for a quick proof. Each pass samples the light sources, traces rough reflections and follows up to three diffuse bounces. The exported still combines the passes on the GPU. The live viewport and movie frames use a single preview pass. A saved Studio view remembers the sample count. Zebra and draft inspection keep their diagnostic colors.
+
+For automation, set the four body appearances with `maccad_set_body` using `oilFilm`, `engravedBrass`, `flyCutAluminum` and `wornSteel`. Pass this to `maccad_studio`, then export with `maccad_export_image` using subject `studio` and resolution `hd`.
+
+```json
+{
+  "action": "show", "preset": "pathTrace", "projection": "Perspective",
+  "cameraAngles": { "azimuth": -63, "elevation": 36 }, "frameFill": 0.93,
+  "settings": { "environmentRotation": 65, "exposure": 0.33, "pathSamples": 16 }
+}
+```
+
 ### Photograph an exploded assembly
 
 Open [Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.maccad) and recall **Unpacked** in **Saved Views**. Drag **Exploded View** to 0% to seat the races, then raise it to 100% to pull them apart. Choose **Fill HD Frame** after changing separation. This slider follows the [saved explosion](#exploded-views) and leaves the assembly and its drawing layout unchanged. The section cut pauses while the parts are apart.

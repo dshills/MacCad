@@ -29,6 +29,48 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertTrue(plate.showsModelEdges)
     }
 
+    @MainActor func testProgressivePathExportUsesSavedSampleBudgetAndResetsBetweenShots() async throws {
+        var studio = StudioSettings.Preset.pathTrace.settings
+        let saved = try studio.snapshot()
+        XCTAssertEqual(saved.pathSamples, 16)
+        XCTAssertEqual(StudioSettings(saved: saved), studio)
+        studio.pathSamples = 65
+        XCTAssertThrowsError(try studio.snapshot())
+        studio.pathSamples = 0
+        XCTAssertNil(try studio.snapshot().pathSamples)
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box(), renderer = try ViewportRenderer()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        try renderer.setMeshes([scene.mesh, scene.mesh])
+        renderer.setBodyOffsets([.zero, SIMD3(14, 0, 9)])
+        studio.transparentPNG = true
+        var progress: [Int] = []
+        var firstProof: CGImage?
+        func render(_ count: Int, preview: ViewportRenderer.PathPreview? = nil) async throws -> Raster {
+            studio.pathSamples = count
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false, forPNG: true)
+            return try await Raster(renderer.captureViewport(width: 160, height: 128, camera: camera, framing: nil,
+                blueprintSplit: nil, section: nil, clearColor: clear, contourWidth: 1, studio: studio, preview: preview))
+        }
+        let preview = try await render(0)
+        let first = try await render(1)
+        let progressive = try await render(8) { index, frame in
+            progress.append(index)
+            if index == 1 { firstProof = frame }
+        }
+        let repeatShot = try await render(8)
+        XCTAssertEqual(progress, [1, 4])
+        XCTAssertTrue(try Raster(XCTUnwrap(firstProof)).bytes == first.bytes)
+        XCTAssertNotEqual(first.bytes, preview.bytes)
+        XCTAssertNotEqual(progressive.bytes, first.bytes)
+        XCTAssertTrue(progressive.bytes == repeatShot.bytes)
+        XCTAssertEqual(progressive.pixel(atX: 0, y: 0).w, 0)
+        XCTAssertEqual(progressive.center.w, 255)
+        XCTAssertEqual(renderer.traceBuildCount, 1)
+    }
+
     @MainActor func testStudioPathInterpolatesCameraLensAndExplosionWithoutChangingDocument() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
@@ -778,6 +820,10 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(red.x, red.z)
         XCTAssertNotEqual(pixels[crimson], pixels[gloss])
         XCTAssertNotEqual(pixels[oxide], pixels[gloss])
+        XCTAssertNotEqual(pixels[.oilFilm], pixels[.polishedSteel])
+        XCTAssertNotEqual(pixels[.wornSteel], pixels[.groundSteel])
+        XCTAssertNotEqual(pixels[.flyCutAluminum], pixels[.brushedAluminum])
+        XCTAssertNotEqual(pixels[.engravedBrass], pixels[.brass])
         XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
         XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
         let gold = try XCTUnwrap(pixels[.polishedGold]), bronze = try XCTUnwrap(pixels[.satinBronze])
