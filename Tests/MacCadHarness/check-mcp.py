@@ -381,7 +381,41 @@ def check_plate_recovery(client, scratch):
     check_match_plate(client, scratch)
 
 
+def check_assembly_parents(client, scratch):
+    source = client.call("new_document")["id"]
+    sketch = client.call("create_sketch", document=source, revision=0, plane="XY", shape="circle", radius=6)
+    stock = client.call("extrude", document=source, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
+    ref = dict(document=source, revision=stock["revision"])
+    parents = [client.call("new_document")["id"] for _ in range(2)]
+    for parent in parents:
+        plan = client.call("edit_assembly_link", document=parent, revision=0, action="insert", source=ref, name="Pin")
+        wait_for_plan(client, parent, plan, "ready")
+        client.call("apply_plan", document=parent, planId=plan["planId"])
+    assert len(client.call("list_assembly_links", document=source)["parents"]) == 2
+    for size in (10, 12):
+        ref["revision"] = client.call("set_extrusion_depth", **ref, featureID=stock["feature"]["id"],
+                                      distance=size)["revision"]
+        if size == 10:
+            plans = client.call("edit_assembly_link", action="refreshParents", **ref)["plans"]
+            assert {p["document"] for p in plans} == set(parents)
+            for plan in plans:
+                result = wait_for_plan(client, plan["document"], plan, "ready")
+                assert result["results"][0]["clearancePassed"]
+            client.call("apply_plan", document=plans[0]["document"], planId=plans[0]["planId"])
+    stale = plans[1]
+    assert "source" in client.call("apply_plan", document=stale["document"], planId=stale["planId"], error=True).lower()
+    for i, parent in enumerate(parents):
+        link, = client.call("list_assembly_links", document=parent)["items"]
+        assert link["status"] == "changed"
+        assert link["sourceRevision"] == (stock["revision"] if parent == stale["document"] else stock["revision"] + 1)
+        client.call("save_document", document=parent, path=str(scratch / f"Parent-{i}.maccad"))
+        client.call("close_document", document=parent)
+    client.call("save_document", document=source, path=str(scratch / "Pin.maccad"))
+    client.call("close_document", document=source)
+
+
 def check_links_and_lens(client, scratch):
+    check_assembly_parents(client, scratch)
     check_linked_dimensions(client, scratch)
     check_assembly_lens(client, scratch)
     check_engineering(client)

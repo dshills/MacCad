@@ -97,6 +97,16 @@ import UniformTypeIdentifiers
             }
             Divider()
             HStack {
+                let parents = client.assemblyParents(of: manifest, changedOnly: true)
+                if !parents.isEmpty {
+                    Button("Preview in Open Assemblies (\(parents.count))") {
+                        do {
+                            let args: MacCadMCP.Object = ["action": "refreshParents", "revision": manifest.revision, "minimumMM": gap]
+                            _ = try client.editAssemblyLink(.init(values: args), in: document)
+                            close()
+                        } catch { self.error = error.localizedDescription }
+                    }.help("Review and apply each open assembly separately. Keep this source open.")
+                }
                 if entry != nil { Button("Detach…") { preview("detach") } }
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)

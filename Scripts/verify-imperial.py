@@ -73,6 +73,7 @@ def verify(client, examples, temp):
     check(result["status"] == "ready", result.get("message", result["status"]))
     impact = result["results"][0]
     check(len(impact["featureIDs"]) == 6 and impact["clearancePassed"], impact)
+    check(set(impact["reviewManufacturing"]) == set(caps), "Expected only the six changed caps in machining review")
     target["revision"] = call("apply_plan", planId=plan["planId"])["revision"]
     accepted = links()
     check(all(row["status"] == "current" for row in accepted), "Refresh missed a station")

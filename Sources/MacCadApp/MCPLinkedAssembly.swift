@@ -9,8 +9,8 @@ extension MacCadMCP {
         let peer = modelingObject(["document": string, "revision": integer], requiring: ["document", "revision"])
         return [
             tool("list_assembly_links", "Inspect accepted placements, source revisions, open source handles and upstream document IDs. Never opens files.", readOnly: true),
-            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. replace needs featureID and a compatible source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying.",
-                 ["action": choice(["insert", "refresh", "replace", "detach"]), "source": peer, "revision": integer,
+            tool("edit_assembly_link", "Preview a linked assembly. insert needs an open source and unique name. refresh needs the original open source and updates all its occurrences unless featureID is supplied. refreshParents runs on the source with no featureID or source argument and starts a separate review in each changed open parent. Inspect and apply each returned plan independently. replace needs featureID and a compatible source. detach needs featureID only and retains accepted solids. Use plan_status, review_changes, apply_plan or cancel_plan. Keep source open until Apply. Check impacts and clearance before applying.",
+                 ["action": choice(["insert", "refresh", "refreshParents", "replace", "detach"]), "source": peer, "revision": integer,
                   "featureID": string, "name": string, "translationMM": xyz, "rotationDegrees": xyz, "minimumMM": number],
                  requiring: ["action", "revision"]),
             tool("export_assembly_project", "Write a ZIP of the accepted native assembly and every linked open design, recursively. All source revisions must match. Use an absolute .zip path.",
@@ -38,7 +38,48 @@ extension MacCadMCP {
             }
             return row
         }
-        return ["revision": manifest.revision, "items": rows, "upstream": manifest.upstreamDocuments.map(\.description)]
+        let parents: [Object] = assemblyParents(of: manifest).map { parent in
+            let model = parent.sceneDocument.part.package.manifest
+            let refs = model.features.compactMap(\.assemblySource).filter { $0.documentID == manifest.documentId }
+            return ["document": parent.automationID, "revision": model.revision, "occurrences": refs.count,
+                    "changed": refs.contains { $0.revision != manifest.revision }]
+        }
+        return ["revision": manifest.revision, "items": rows, "upstream": manifest.upstreamDocuments.map(\.description),
+                "parents": parents]
+    }
+
+    func assemblyParents(of model: PartManifest, changedOnly: Bool = false) -> [DocumentWindow] {
+        application.mcpWindows.filter { parent in
+            parent.sceneDocument.part.package.manifest.features.contains { feature in
+                guard let ref = feature.assemblySource, ref.documentID == model.documentId else { return false }
+                return !changedOnly || ref.revision != model.revision
+            }
+        }
+    }
+
+    private func previewParents(of source: SceneDocument, gap: Double) throws -> Object {
+        let model = source.part.package.manifest
+        guard let window = application.mcpWindows.first(where: { $0.sceneDocument === source }) else {
+            throw MCPFailure("Open the linked source before refreshing its parents.")
+        }
+        let ref: Object = ["document": window.automationID, "revision": model.revision]
+        var started: [(SceneDocument, UUID)] = []
+        var plans = [Object]()
+        do {
+            for parent in assemblyParents(of: model, changedOnly: true) {
+                let doc = parent.sceneDocument
+                let values: Object = ["action": "refresh", "source": ref, "minimumMM": gap,
+                                      "revision": doc.part.package.manifest.revision]
+                var plan = try editAssemblyLink(Arguments(values: values), in: doc)
+                if let id = doc.modelingPlan?.id { started.append((doc, id)) }
+                plan["document"] = parent.automationID
+                plans.append(plan)
+            }
+        } catch {
+            for (doc, id) in started { try? doc.cancelModelingPlan(id: id) }
+            throw error
+        }
+        return ["revision": model.revision, "plans": plans]
     }
 
     func editAssemblyLink(_ args: Arguments, in doc: SceneDocument) throws -> Object {
@@ -53,6 +94,12 @@ extension MacCadMCP {
         var validate: (@MainActor () throws -> Void)?
         if action != "insert", ["name","translationMM","rotationDegrees"].contains(where: { args.values[$0] != nil }) {
             throw MCPFailure("Set the placement on insert or use Place Component afterwards.")
+        }
+        if action == "refreshParents" {
+            guard id == nil, args.values["source"] == nil else {
+                throw MCPFailure("Run refreshParents on the open source without a feature ID or a second source.")
+            }
+            return try previewParents(of: doc, gap: gap)
         }
         if action == "detach" {
             guard let id, args.values["source"] == nil else { throw MCPFailure("Detach accepts a linked feature ID without a source.") }
@@ -90,7 +137,8 @@ extension MacCadMCP {
 
         let geometry = doc.geometry
         try doc.beginModelingReview(label: "\(action.capitalized) Linked Assembly", commands: [], revision: revision, sourceCheck: validate) { history, progress in
-            let before = history.current.package
+            let prior = history.current
+            let before = prior.package
             let package = try await before.updatingAssembly(edit, source: source, using: geometry)
             guard package.manifest != before.manifest else { throw MCPFailure("The accepted source is already current.") }
             let previous = Dictionary(uniqueKeysWithValues: before.manifest.features.map { ($0.id,$0) })
@@ -100,19 +148,29 @@ extension MacCadMCP {
             let after = history.current
             guard after.rebuildIssues.isEmpty else { throw MCPFailure("Resolve assembly references before applying this change.") }
             var impacted = Set(changed.map(\.id))
-            var ids = Set(changed.flatMap { $0.outputs.map(\.bodyId) })
+            // Reused, identically placed solids need no new machining or
+            // clearance review. Include dependents moved by the joint solver.
+            let oldRecords = Dictionary(uniqueKeysWithValues: before.manifest.bodies.map { ($0.id, $0) })
+            var ids = Set<CADID>()
+            for record in package.manifest.bodies {
+                guard let version = after.active[record.id] else { continue }
+                if prior.active[record.id] != version || oldRecords[record.id] != record ||
+                    prior.assembledBody(version)?.scene.solid !== after.assembledBody(version)?.scene.solid {
+                    ids.insert(record.id)
+                    impacted.insert(version.featureId)
+                }
+            }
             for feature in package.manifest.features where feature.inputs.contains(where: { $0.producer.map(impacted.contains) == true }) {
                 impacted.insert(feature.id)
-                ids.formUnion(feature.outputs.map(\.bodyId))
             }
-            let checked = ids.intersection(after.active.keys)
+            let checked = ids
             let report = try await AssemblyInterference.check(bodies: after.assembledBodies, moving: checked,
                                                               minimumClearance: gap, using: geometry)
             progress(1)
             return [["action": action, "featureIDs": changed.map { $0.id.description },
                      "affectedFeatures": impacted.sorted().map(\.description), "affectedBodies": ids.sorted().map(\.description),
                      "shopSheets": package.manifest.shopDrawings.filter { ids.contains($0.bodyID) }.map { $0.bodyID.description },
-                     "reviewAssemblyDrawing": package.manifest.assemblyDrawing != nil,
+                     "reviewAssemblyDrawing": !ids.isEmpty && package.manifest.assemblyDrawing != nil,
                      "reviewManufacturing": checked.sorted().map(\.description), "minimumMM": gap,
                      "clearanceComplete": report.issues.isEmpty, "clearancePassed": !report.hasViolation && report.issues.isEmpty,
                      "overlaps": report.overlaps.map { ["a": $0.firstBodyID.description, "b": $0.secondBodyID.description, "volumeMM3": $0.volume] as Object },
