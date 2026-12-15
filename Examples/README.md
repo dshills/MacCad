@@ -3083,4 +3083,4 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 
 Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_diameter_1` from **78 mm** to **84 mm**. The twelve countersinks move 3 mm outward. Change `phase_1` from **15°** to **12°** to rotate them around the bore. Widen `blank_width` from **180 mm** to **200 mm**. The circle stays centered and the four corner holes keep their 14 mm margins. Switch to **Underside** to see the other six recesses.
 
-[Ask MacCad to find the best angle](../docs/mcp.md#find-a-bolt-circle-that-clears-both-faces) for an **88 mm** circle with a **2 mm** web. At 0° the projections overlap. At **15°** the closest gap is **2.659 mm** against a countersink on the underside.
+[Try the interactive layout](studies/233-chertan.html) in a browser. Drag the gold holes and choose **Best clearance**. [Ask MacCad to find the best angle](../docs/mcp.md#find-a-bolt-circle-that-clears-both-faces) for an **88 mm** circle with a **2 mm** web. At 0° the projections overlap. At **15°** the closest gap is **2.659 mm** against a countersink on the underside.

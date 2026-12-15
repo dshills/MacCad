@@ -6068,6 +6068,12 @@ def check_recover_plate(client, scratch):
     low, high = fit["windowsDegrees"][0]
     assert 13.96 < low < 13.97 and 16.03 < high < 16.04 and fit["best"]["phaseDegrees"] == 15
     assert fit["best"]["limiting"]["otherDiameterMM"] == 18
+    destination = scratch / "Clocking.html"
+    exported = client.call("export_bolt_circle", **sizing, minimumWebMM=2, path=str(destination),
+                           title="</title><script>unsafe()</script>")
+    assert exported["windowsDegrees"] == fit["windowsDegrees"]
+    html = destination.read_text()
+    assert "unsafe()" not in html and "__STUDY_DATA__" not in html and "__NONCE__" not in html
     proposal = client.call("preview_plan", document=doc, revision=rev, steps=fit["bestStepsForRecoveredCopy"])
     ready = wait_for_plan(client, doc, proposal, "ready")
     checked = client.call("fit_bolt_circle", document=doc, revision=rev, body=body, planId=ready["planId"], minimumWebMM=4)

@@ -221,6 +221,7 @@
 		969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 259118934C62401E8DFE8F39 /* StudyExplorer.html */; };
 		4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */; };
 		76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = A518E719DBEB4E49A9BC161B /* TurningExplorer.html */; };
+		0CB1082A9CC34F9F8D96ADB1 /* BoltCircleExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
 		AE44CDB105EA5B0371D7D089 /* SketchDirectTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8BB20636F4188CAB7E5D08 /* SketchDirectTransform.swift */; };
@@ -510,6 +511,7 @@
 		259118934C62401E8DFE8F39 /* StudyExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StudyExplorer.html; sourceTree = "<group>"; };
 		73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TravelExplorer.html; sourceTree = "<group>"; };
 		A518E719DBEB4E49A9BC161B /* TurningExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TurningExplorer.html; sourceTree = "<group>"; };
+		E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = BoltCircleExplorer.html; sourceTree = "<group>"; };
 		26C482F17841222BDC3BC358 /* PartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartModel.swift; sourceTree = "<group>"; };
 		292CDD2234504673DAD8EA49 /* ViewportSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportSection.swift; sourceTree = "<group>"; };
 		37DC00F51F7019A57E341757 /* CommandSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandSearch.swift; sourceTree = "<group>"; };
@@ -1012,6 +1014,7 @@
 				259118934C62401E8DFE8F39 /* StudyExplorer.html */,
 				73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */,
 				A518E719DBEB4E49A9BC161B /* TurningExplorer.html */,
+				E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */,
 				14D1EB0EE6871FF2222D6595 /* BlueprintDimensions.swift */,
 				15EBFE741B6BC72B225F4610 /* Camera.swift */,
 				37DC00F51F7019A57E341757 /* CommandSearch.swift */,
@@ -1382,6 +1385,7 @@
 				969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */,
 				4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */,
 				76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */,
+				0CB1082A9CC34F9F8D96ADB1 /* BoltCircleExplorer.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

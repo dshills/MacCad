@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<title>MacCad · Bolt circle</title>
+<style>
+:root{color-scheme:dark;--ink:#eaf4fc;--sub:#a3b6ce;--cyan:#65e7d1;--gold:#ffc574;--rose:#ff9184;--rim:#2b3a50;--paper:#101b2b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 30% 0,#132439,transparent 65%),#080e19;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1290px,95%);margin:0 auto;padding:25px 0 35px}
+header,.row,nav,.legend,.scale{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin:0 0 22px;flex-wrap:wrap}
+small,.label{font:600 11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.12em;color:var(--sub)}
+small b{color:var(--cyan)}
+h1{font-size:clamp(25px,3vw,39px);letter-spacing:-.03em;margin:4px 0 0;line-height:1.25;overflow-wrap:anywhere}
+#metadata{color:var(--sub);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,30%);gap:18px}
+section,aside{border:1px solid var(--rim);border-radius:18px;background:#0d1624;overflow:hidden;min-width:0}
+section{display:flex;flex-direction:column}
+nav{flex-wrap:wrap;padding:15px 20px;border-bottom:1px solid var(--rim)}
+nav div{display:flex;gap:4px}
+button,input,textarea{font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+button{font-size:14px;border:1px solid var(--rim);background:#192a40;border-radius:9px;cursor:pointer;padding:9px 14px;font-weight:600}
+button:hover{background:#243c55}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button[aria-pressed=true],#best{background:#163f42;color:#a1f5e3;border-color:#347c77}
+nav button{padding:6px 12px;border-color:transparent;background:none;color:var(--sub)}
+#stage{position:relative;display:grid;place-items:center;flex:1;min-height:290px;background:radial-gradient(ellipse,#12243a,transparent 80%),linear-gradient(#23364b52 1px,transparent 1px),linear-gradient(90deg,#23364b52 1px,transparent 1px);background-size:auto,26px 26px,26px 26px}
+svg{width:100%;max-height:63vh;min-height:260px;cursor:grab;touch-action:none;user-select:none}
+svg:active{cursor:grabbing}
+img{max-width:100%;max-height:63vh}
+[hidden]{display:none!important}
+.legend{color:var(--sub);font-size:13px;justify-content:center;flex-wrap:wrap;gap:10px 24px;padding:13px;border-top:1px solid var(--rim)}
+i{display:inline-block;width:10px;height:10px;background:var(--gold);border-radius:100%;margin-right:6px}
+aside{padding:22px;background:linear-gradient(155deg,#142238,#101927)}
+#grade{font-weight:650;padding:5px 10px;border-radius:20px;color:var(--flag);background:color-mix(in srgb,var(--flag) 10%,transparent);font-size:13px}
+strong{font-size:clamp(30px,3vw,42px);line-height:1.28;letter-spacing:-.03em;font-weight:550}
+#web{color:var(--flag)}
+#why{min-height:44px;margin:7px 0 12px;font-size:14px}
+p{color:var(--sub)}
+hr{border:0;border-top:1px solid var(--rim);margin:18px 0}
+#angle{width:106px;max-width:45%;background:#0a1421;border:1px solid #405574;border-radius:8px;padding:6px 10px;text-align:right}
+#slider{display:block;appearance:none;box-sizing:border-box;width:100%;margin:21px 0 7px;cursor:ew-resize;height:12px;border-radius:8px}
+#slider::-webkit-slider-thumb{appearance:none;border:2px solid white;background:#142033;width:18px;height:25px;border-radius:5px;box-shadow:0 1px 6px #0008}
+#slider::-moz-range-thumb{border:2px solid white;background:#142033;width:15px;height:22px;border-radius:5px}
+.scale{font:12px ui-monospace,monospace;color:var(--sub)}
+#ranges{font-weight:600;color:var(--cyan);margin:14px 0 6px;overflow-wrap:anywhere}
+#target{color:var(--sub);font-size:13px}
+.actions{display:flex;gap:9px;margin-top:15px;flex-wrap:wrap}
+.actions button{flex:1;padding:9px 6px}
+#copy{width:100%;background:var(--ink);color:#101b2b;padding:12px}
+#copy:hover{background:#bae9fc}
+#message{font-size:13px;margin:9px 0 0;color:var(--sub)}
+textarea{width:100%;background:#09111e;border:1px solid #43526c;padding:9px;border-radius:6px;margin-top:12px;font-size:13px}
+footer{font-size:13px;color:var(--sub);padding:18px 4px;max-width:1000px}
+@media(max-width:875px){.grid{grid-template-columns:1fr}main{max-width:720px;padding-top:14px}header{margin-bottom:14px}aside{padding:18px}#why{min-height:auto}nav{padding:12px 14px}svg{min-height:180px}#stage{min-height:200px}}
+</style>
+<main>
+<header><div><small><b>MacCad</b> &nbsp; / &nbsp; Bolt circle study</small><h1 id="title"></h1></div><div id="metadata"></div></header>
+<div class="grid">
+<section aria-label="Plate view">
+<nav><b id="pattern"></b><div><button id="plan" aria-pressed="true">Layout</button><button id="model" aria-pressed="false">Original 3D</button></div></nav>
+<div id="stage">
+<svg id="plate" role="img" aria-label="Projected holes on the plate. Drag around the center to change the rotation.">
+<defs>
+<linearGradient id="stock" x2="0.25" y2="1"><stop stop-color="#2a435e"/><stop offset="1" stop-color="#152c41"/></linearGradient>
+<radialGradient id="bore"><stop offset=".72" stop-color="#0a1423"/><stop offset="1" stop-color="#060e19"/></radialGradient>
+</defs>
+<g id="base"></g><g id="active"></g>
+</svg>
+<img id="original" alt="Original solid rendered in MacCad" hidden>
+</div>
+<div class="legend" id="legend"><span><i></i>Moving holes</span><span><i style="background:#a9c4df"></i>Fixed cuts</span><span><i id="mark"></i>Closest gap</span></div>
+<div class="legend" id="caption" hidden></div>
+</section>
+<aside>
+<div class="row"><span class="label">Minimum web</span><span id="grade"></span></div>
+<div aria-live="polite"><strong id="web"></strong><span> mm</span><p id="why"></p></div>
+<hr>
+<div class="row"><label for="angle"><b>Rotation</b> (°)</label><input type="number" id="angle" min="0" step="any"></div>
+<input type="range" id="slider" min="0" step="any" aria-label="Rotation in degrees">
+<div class="scale"><span>0°</span><span>One repeat</span><span id="repeat"></span></div>
+<div id="ranges"></div>
+<div id="target"></div>
+<div class="actions"><button id="reset">Requested</button><button id="best">Best clearance</button></div>
+<hr>
+<button id="copy">Copy request</button>
+<p id="message" role="status">Ask an MCP client to verify this angle in MacCad.</p>
+<textarea id="manual" rows="6" readonly hidden aria-label="Request for a MacCad MCP client"></textarea>
+</aside>
+</div>
+<footer>Drag around the center or use the rotation control. The layout projects the widest part of each cut from both faces, even when the recesses are at different depths. Only the moving pattern is checked. This offline study leaves your file unchanged.</footer>
+</main>
+<script nonce="__NONCE__">
+"use strict"
+const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("__STUDY_DATA__"), c=>c.charCodeAt(0))))
+const $=id=>document.getElementById(id), fmt=(n,d=3)=>Number(n.toFixed(d)).toString()
+const [W,H,T]=data.stock, X=W/2,Y=H/2,N=data.count,R=data.requested.diameterMM/2,r=data.projectedDiameterMM/2
+const pitch=data.pitchDegrees, holes=data.cuts.filter(c=>c.circle!==data.circle), min=data.minimumWebMM
+const svg=$('plate'),unit=Math.max(W,H,2*(R+r))/180, pad=unit*15
+const gap=Math.max(R+r-X,0), extra=Math.max(R+r-Y,0)
+const ns='http://www.w3.org/2000/svg'
+const draw=(parent,type,attrs)=>{const el=document.createElementNS(ns,type);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);parent.append(el);return el}
+const line=(g,a,b,c,w,dash='none')=>draw(g,'line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],stroke:c,'stroke-width':unit*w,'stroke-dasharray':dash})
+const circle=(g,[cx,cy],radius,color,fill,w=.35)=>draw(g,'circle',{cx,cy,r:radius,stroke:color,fill,'stroke-width':unit*w})
+const label=(g,x,y,text)=>{const n=draw(g,'text',{x,y,'font-size':3.4*unit,'text-anchor':'middle','font-family':'ui-monospace,monospace',fill:'#adc9e3'});n.textContent=text}
+document.title='MacCad · '+data.title
+$('title').textContent=data.title
+$('metadata').textContent=[W,H,T].map(n=>fmt(n)).join(' × ')+' mm   ·   '+data.cuts.length+' holes'
+$('pattern').textContent=N+' holes on Ø'+fmt(R*2)+' mm'
+$('original').src='data:image/jpeg;base64,'+data.panels[0].jpeg
+$('caption').textContent='Original model · Ø'+fmt(data.actual.diameterMM)+' mm at '+fmt(data.actual.phaseDegrees)+'°'
+svg.setAttribute('viewBox',[-gap-pad,-extra-pad,W+2*(gap+pad),H+2*(extra+pad)].join(' '))
+const base=$('base')
+draw(base,'rect',{x:0,y:0,width:W,height:H,fill:'url(#stock)',stroke:'#95b9d8','stroke-width':.48*unit})
+for(const h of holes)circle(base,[h.x,H-h.y],h.radius,'#9bbbd8','url(#bore)')
+const dash=unit*2+' '+unit*1.4
+line(base,[-unit*5,Y],[W+unit*5,Y],'#8eabc680',.22,dash)
+line(base,[X,-unit*5],[X,H+unit*5],'#8eabc680',.22,dash)
+circle(base,[X,Y],R,'#edb767','none',.28).setAttribute('stroke-dasharray',dash)
+label(base,X,-unit*6,fmt(W)+' mm')
+label(base,-unit*7,Y,fmt(H)+' mm')
+base.lastChild.setAttribute('transform','rotate(-90 '+(-unit*7)+' '+Y+')')
+const slider=$('slider'),angle=$('angle'),ranges=data.windowsDegrees
+angle.max=slider.max=pitch
+$('repeat').textContent=fmt(pitch)+'°'
+$('target').textContent='Required web ≥ '+fmt(min,6)+' mm'
+$('ranges').textContent=ranges.length?'Fits at '+ranges.map(([a,b])=>fmt(a,5)+'° – '+fmt(b,5)+'°').join(' or '):'No angle meets the minimum'
+const stops=['#ab5259 0%']
+for(const [a,b] of ranges)stops.push('#ab5259 '+100*a/pitch+'%','#55dac1 '+100*a/pitch+'%','#55dac1 '+100*b/pitch+'%','#ab5259 '+100*b/pitch+'%')
+slider.style.background='linear-gradient(to right,'+stops.concat('#ab5259 100%').join(',')+')'
+function show(layout){
+ svg.hidden=!layout;svg.style.display=layout?'block':'none'
+ $('original').hidden=layout;$('legend').hidden=!layout;$('caption').hidden=layout
+ $('plan').setAttribute('aria-pressed',String(layout));$('model').setAttribute('aria-pressed',String(!layout))
+}
+$('plan').onclick=()=>show(true)
+$('model').onclick=()=>show(false)
+let rotation=0, request=''
+function update(value,typed=false){
+ rotation=Math.max(0,Math.min(pitch,value))
+ show(true)
+ slider.value=rotation
+ if(!typed)angle.value=fmt(rotation,10)
+ const next=$('active');next.replaceChildren()
+ const points=Array.from({length:N},(_,i)=>{const a=(rotation+i*pitch)*Math.PI/180;return [X+R*Math.cos(a),Y-R*Math.sin(a)]})
+ const hits=new Set()
+ let web=Infinity, pair, why
+ function test(a,b,r2,info){
+  const d=Math.hypot(a[0]-b[0],a[1]-b[1]), v=d-r-r2
+  if(v<min-1e-9)hits.add(a)
+  if(v<web-1e-9){pair=[a,b,r2];why=info;web=v}
+ }
+ for(const [i,p] of points.entries()){
+  const [x,y]=p
+  test(p,points[(i+1)%N],r,'Between adjacent holes.')
+  for(const h of holes)test(p,[h.x,H-h.y],h.radius,'Against Ø'+fmt(2*h.radius)+' mm at X '+fmt(h.x)+', Y '+fmt(h.y)+' mm.')
+  for(const [side,d,b] of [['left',x,[0,y]],['right',W-x,[W,y]],['top',y,[x,0]],['bottom',H-y,[x,H]]]){
+   if(d-r<min-1e-9)hits.add(p)
+   if(d-r<web-1e-9){web=d-r;pair=[p,b,0];why='Against the '+side+' edge of the plate.'}
+  }
+ }
+ const ok=web>=min-1e-9, flag=ok?'#65e7d1':'#ff9184'
+ document.documentElement.style.setProperty('--flag',flag)
+ $('grade').textContent=ok?'Fits':web<0?'Overlap':'Below limit'
+ $('web').textContent=web.toFixed(3)
+ $('mark').style.background=flag
+ $('why').textContent=why
+ line(next,[X,Y],points[0],'#ffc574',.5)
+ for(const p of points) {
+  const trouble=hits.has(p)
+  circle(next,p,r,trouble?'#ff9184':'#ffc574',trouble?'#9b383ba3':'#5d432d',.57)
+  circle(next,p,.56*unit,'none','#ffe5b0')
+ }
+ const [a,b,r2]=pair, dist=Math.hypot(a[0]-b[0],a[1]-b[1])||1
+ const at=t=>a.map((x,i)=>x+(b[i]-x)*t/dist)
+ circle(next,a,r,flag,'none',.92)
+ if(r2)circle(next,b,r2,flag,'none',.92)
+ line(next,at(r),at(dist-r2),flag,1.35)
+ for(const p of [at(r),at(dist-r2)])circle(next,p,.94*unit,flag,'#101927',.42)
+ request='Check circle '+data.circle+' on the open plate with maccad_fit_bolt_circle. Use diameterMM '+(R*2)+', phaseDegrees '+fmt(rotation,12)+' and minimumWebMM '+min+'. Verify the pattern has '+N+' holes. If the requested angle passes, preview those dimensions on an editable copy and check the ready plan again. Otherwise explain which cuts or edges limit it. Leave the original unchanged.'
+ $('manual').hidden=true;$('message').textContent='Ask an MCP client to verify this angle in MacCad.'
+}
+slider.oninput=()=>update(+slider.value)
+slider.onkeydown=e=>{
+ if(['ArrowLeft','ArrowDown','ArrowRight','ArrowUp'].includes(e.key)){
+  e.preventDefault()
+  update(rotation+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1)*(e.shiftKey?1:.1))
+ }
+}
+angle.oninput=()=>{if(angle.value!==''&&angle.validity.valid)update(+angle.value,true)}
+angle.onchange=()=>update(rotation)
+$('best').onclick=()=>update(data.best.phaseDegrees)
+$('reset').onclick=()=>update(data.requested.phaseDegrees)
+function rotate(e){
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+ if(Math.hypot(p.x-X,p.y-Y)<unit*3)return
+ const deg=Math.atan2(Y-p.y,p.x-X)*180/Math.PI
+ update(((deg%pitch)+pitch)%pitch)
+}
+svg.onpointerdown=e=>{if(e.button===0){svg.setPointerCapture(e.pointerId);rotate(e)}}
+svg.onpointermove=e=>{if(svg.hasPointerCapture(e.pointerId))rotate(e)}
+$('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(request);$('message').textContent='Request copied.'}
+ catch{$('manual').hidden=false;$('manual').value=request;$('manual').select();$('message').textContent='Copy the selected text below.'}
+}
+update(data.requested.phaseDegrees)
+</script>
+</html>

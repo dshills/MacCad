@@ -1,4 +1,5 @@
 import Foundation
+import MacCadPersistence
 import simd
 
 /// A centered ring repeats after one pitch. Each fixed circular obstruction
@@ -128,7 +129,51 @@ extension MacCadMCP {
               "diameterMM": number, "phaseDegrees": number], requiring: ["revision", "body", "minimumWebMM"], readOnly: true)
     }
 
+    static var exportBoltCircleTool: Tool {
+        tool("export_bolt_circle", "Export a verified plate’s bolt circle fit as a self-contained HTML report. Drag the pattern, inspect the limiting hole or edge and copy a request for an MCP client. Same projected clearance calculation as fit_bolt_circle. Exports the live model only.",
+             ["revision": integer, "body": string, "circle": integer, "minimumWebMM": number,
+              "diameterMM": number, "phaseDegrees": number, "title": string, "path": string, "overwrite": boolean],
+             requiring: ["revision", "body", "minimumWebMM", "path"])
+    }
+
+    func exportBoltCircle(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let url = try args.path(extensions: ["html"])
+        let overwrite = try args.optional("overwrite") ?? false
+        let doc = window.sceneDocument, camera = doc.camera
+        let (verified, report) = try await boltCircleReport(args, in: doc)
+        let part = verified.source.part, plate = verified.plate
+        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let title = try args.optional("title") ?? records[verified.id]?.name ?? "Bolt circle"
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
+            throw MCPFailure("Use a nonempty title up to 240 UTF-8 bytes.")
+        }
+        var summary = report
+        summary["title"] = title
+        summary["stock"] = vector(plate.size)
+        summary["cuts"] = plate.cuts.map { cut -> Object in
+            var item: Object = ["x": cut.center.x, "y": cut.center.y, "radius": cut.radius]
+            item["circle"] = cut.ring
+            return item
+        }
+        let frame = ViewportPNG.comparisonBodies(part.assembledBodies.filter { $0.id == verified.id }, records)
+        try await withModelExportTicket(in: window) { ticket in
+            let html = try await StudySheet.offlineReport("BoltCircleExplorer", frames: [frame], entries: [[:]],
+                                                         summary: summary, view: camera, preset: .gallery)
+            try verified.source.validate()
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                try html.write(to: staged)
+            }
+        }
+        var receipt = report
+        receipt["path"] = url.path
+        return receipt
+    }
+
     func fitBoltCircle(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try await boltCircleReport(args, in: doc).1
+    }
+
+    private func boltCircleReport(_ args: Arguments, in doc: SceneDocument) async throws -> (VerifiedPlate, Object) {
         let web: Double = try args.required("minimumWebMM")
         let diameter: Double? = try args.optional("diameterMM")
         let phase: Double? = try args.optional("phaseDegrees")
@@ -187,6 +232,6 @@ extension MacCadMCP {
             result["bestStepsForRecoveredCopy"] = [edit(ring.pitchName, "\(literal(fit.radius * 2)) mm"),
                                                    edit(ring.phaseName, "\(literal(degrees(bestValid))) deg")]
         }
-        return result
+        return (verified, result)
     }
 }
