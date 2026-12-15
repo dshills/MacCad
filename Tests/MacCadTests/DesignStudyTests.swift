@@ -25,6 +25,18 @@ final class DesignStudyTests: XCTestCase {
             ]))
             return try await budget.run(source, geometry: service)
         }
+        let sweep: Object = ["motionID": "wheel", "unit": "rad", "start": 0, "target": 1]
+        var study: Object = ["axes": [["name": "thickness", "values": Array(1...9)] as Object],
+                             "objective": "volumeMM3", "requirements": [["name": "Arc", "travel": sweep] as Object]]
+        XCTAssertThrowsError(try DesignStudy(.init(values: study), part: h.current))
+        let band: Object = ["name": "thickness", "lower": -0.01, "upper": 0.01]
+        let check: Object = ["name": "Stock", "constraints": [["metric": "heightMM", "maximum": 12] as Object],
+                             "deviations": [band]]
+        study["requirements"] = [check]
+        _ = try DesignStudy(.init(values: study), part: h.current)
+        study["constraints"] = check["constraints"]
+        study["deviations"] = [band]
+        XCTAssertThrowsError(try DesignStudy(.init(values: study), part: h.current))
         let result = try await search(4.25)
         XCTAssertEqual(result["passingMultiple"] as? Int, 5)
         XCTAssertEqual(result["failingMultiple"] as? Int, 6)

@@ -54,6 +54,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
+| [Size a pin for a full turn](#rank-designs-through-a-full-turn) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
@@ -200,6 +201,32 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 - Choose `minimize` (default), `maximize` or `target` with a numeric `target` for the smallest absolute difference. The winner is best among the tested values. A discrete grid does not establish an optimum between samples.
 - Use `widthMM`, `depthMM` and `heightMM` for world X, Y and Z spans. `volumeMM3` sums assembled bodies, including any overlap. `massGrams` requires a saved physical density on each measured body. Supply `bodyIDs` for a specific group or leave it out for all visible bodies. Use one inclusive minimum and/or maximum per constrained metric.
 - Supply `clearancePair` with two distinct body IDs to measure `gapMM` between those solids at their assembled pose, independently of the measurement group. Contact and overlap disqualify a row. Other pairs and travel paths need [separate checks](#check-clearances-between-groups).
+
+## Rank designs through a full turn
+
+> Which of the four pin diameters keeps the most steel and clears the ground stop by at least 0.130 mm all the way around? Show the best passing choice and the next size up.
+
+1. On [Sextans](../Examples/README.md#83-sextans-limit-gauge), find **Orbit pin** with `maccad_design_brief`. Load [the full-turn check](../Examples/requirements/83-sextans.json) and increase its minimum to **0.130 mm** for this exercise.
+2. Send `maccad_design_study` the following fields plus `document`, `revision` and the edited `requirements` array. The pin’s length is fixed, so maximizing its volume favors larger diameters.
+
+```json
+{
+  "axes": [{"name": "pin_diameter", "values": [5.9, 5.95, 6, 6.05]}],
+  "bodyIDs": ["<orbit-pin-id>"],
+  "objective": "volumeMM3",
+  "direction": "maximize"
+}
+```
+
+3. Read `maccad_study_status`. Expect `rankedIndices: [1, 0]`. Row 1 has a **5.95 mm** pin. Both larger pins miss the requirement. Inspect `rows[2].requirements[0].smallestSampledShortfall`.
+4. [Inspect the gap](#require-a-clear-motion-path) using the same `pose` and `bodyIDs` from that shortfall on both study rows. Pass the study ID, each index, the 0.130 mm minimum and `detailWidthMM: 0.75` to match the scale. Expect **0.150 mm** on row 1 and **0.125 mm** on row 2 at 123.37°.
+5. Preview row 1. The preview rechecks every requirement before it becomes ready. Apply with `allowedBodyIDs` limited to the orbit pin. Undo restores the original **6.00 mm** diameter.
+
+| Original 6.00 mm pin | Selected 5.95 mm pin |
+| --- | --- |
+| [![Original pin with 0.125 mm clearance](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png) | [![Selected pin with 0.150 mm clearance](../Examples/screenshots/83-sextans-ranked.png)](../Examples/screenshots/83-sextans-ranked.png) |
+
+Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight travel checks and 32 tolerance corners across the grid. A travel check tests the candidate’s nominal geometry. Separate tolerance entries check their own corners. To verify travel at an individual tolerance corner, pass its `cornerIndex` with the study row to `maccad_check_travel`.
 
 ## Compare designs in Photo Studio
 

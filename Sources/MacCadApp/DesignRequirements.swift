@@ -7,6 +7,10 @@ import MacCadCore
     typealias Object = MacCadMCP.Object
     private let groups: [(name: String, args: MacCadMCP.Arguments)]
 
+    let cornerCount: Int
+    let travelCount: Int
+    var names: [String] { groups.map(\.name) }
+
     init(_ args: MacCadMCP.Arguments) throws {
         let entries = try args.array("requirements")
         guard (1...16).contains(entries.count) else { throw MCPFailure("Use 1–16 named requirements.") }
@@ -31,11 +35,22 @@ import MacCadCore
             }
             return (name, item)
         }
+        cornerCount = corners
+        travelCount = travels
     }
 
     func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool) async throws -> Object {
-        let part = source.part
+        let checks = try await evaluate(source, geometry: geometry, requirePass: requirePass)
         var report = source.details
+        report["passed"] = checks.failed.isEmpty
+        report["failed"] = checks.failed
+        report["results"] = checks.rows
+        return report
+    }
+
+    func evaluate(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
+                  compact: Bool = false) async throws -> (rows: [Object], failed: [String]) {
+        let part = source.part
         var results = [Object](), failed = [String]()
         for (name, input) in groups {
             try source.validate()
@@ -50,12 +65,25 @@ import MacCadCore
                         let at = (travel["firstSampledViolation"] as? Double).map { " at " + StudySheet.number($0) } ?? ""
                         throw MCPFailure("Travel " + status + at + ". Inspect the path with check_travel.")
                     }
-                    row = ["passed": passed, "travel": travel]
+                    if compact {
+                        row = ["passed": passed, "travelStatus": status]
+                        row["firstSampledViolation"] = travel["firstSampledViolation"]
+                        row["smallestSampledShortfall"] = travel["smallestSampledShortfall"]
+                    } else {
+                        row = ["passed": passed, "travel": travel]
+                    }
                     if !passed { failed.append(name) }
                 } else {
                     let checks = try DesignChecks(input, in: part)
                     let result = try await checks.assess(source, geometry: geometry, requirePass: requirePass)
-                    row = result.object
+                    if compact {
+                        row = ["passed": result.passed, "problems": result.nominal.problems]
+                        if !result.corners.isEmpty {
+                            row["failedCorners"] = result.corners.indices.filter { result.corners[$0]["passed"] as? Bool != true }
+                        }
+                    } else {
+                        row = result.object
+                    }
                     if !result.passed { failed.append(name) }
                 }
             } catch is CancellationError {
@@ -71,10 +99,7 @@ import MacCadCore
             results.append(row)
         }
         try source.validate()
-        report["passed"] = failed.isEmpty
-        report["failed"] = failed
-        report["results"] = results
-        return report
+        return (results, failed)
     }
 }
 

@@ -11228,7 +11228,24 @@ def check_motion_requirements(client, scratch):
     failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[tight], error=True)
     assert tight["name"] in failure and "belowMinimum" in failure
     result = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[requirement])
-    client.call("history", document=opened["id"], action="undo", revision=result["revision"])
+    undone = client.call("history", document=opened["id"], action="undo", revision=result["revision"])
+    model["revision"] = undone["revision"]
+    pin, = [body for body in detail["bodyIDs"] if body != sweep["clearanceBodyID"]]
+    study = client.call("design_study", **model, axes=[dict(name="pin_diameter", values=[5.95, 6])],
+                        objective="volumeMM3", direction="maximize", bodyIDs=[pin], requirements=[tight])
+
+    def call(tool, **args):
+        return client.call(tool, document=opened["id"], **args)
+
+    ranked = wait_for_study(call, study)
+    assert ranked["rankedIndices"] == [0] and ranked["rows"][1]["status"] == "rejected"
+    assert ranked["rows"][1]["requirements"][0]["travelStatus"] == "belowMinimum"
+    run = dict(**model, studyID=study["studyID"])
+    client.call("preview_study", **run, index=1, error=True)
+    proposal = client.call("preview_study", **run, index=0)
+    ready = wait_for_plan(client, opened["id"], proposal, "ready")
+    assert ready["results"][0]["requirements"][0]["travelStatus"] == "clear"
+    call("cancel_plan", planId=ready["planId"])
     client.call("save_document", document=opened["id"])
     client.call("close_document", document=opened["id"])
 

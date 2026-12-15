@@ -58,6 +58,7 @@ import simd
     private let paired: PairedGoal?
     private var termination: String?
     private let checks: DesignChecks
+    private let requirements: DesignRequirements?
     private let objective: DesignChecks.Metric
     private let direction: Direction
     private let target: Double?
@@ -111,7 +112,11 @@ import simd
             }
         }
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
-        guard checks.cornerCount * grid.count <= 32 else {
+        requirements = args.values["requirements"] != nil ? try DesignRequirements(args) : nil
+        guard (requirements?.travelCount ?? 0) * grid.count <= 8 else {
+            throw MCPFailure("Use at most eight travel checks across the study. Reduce grid values or travel ranges.")
+        }
+        guard (checks.cornerCount + (requirements?.cornerCount ?? 0)) * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
         }
         direction = goal || paired != nil ? .target : try args.optional("direction") ?? .minimize
@@ -316,7 +321,13 @@ import simd
                 return try await doc.prepareParameterCandidate(manifest).result
             }
             try check(doc)
-            let reading = outcome.nominal
+            var reading = outcome.nominal
+            if let requirements {
+                let source = MacCadMCP.InspectionSource(part: part, details: [:]) { try self.check(doc) }
+                let verification = try await requirements.evaluate(source, geometry: doc.geometry, requirePass: false, compact: true)
+                row["requirements"] = verification.rows
+                reading.problems += verification.failed.map { "Failed requirement — " + $0 }
+            }
             guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
             let score = try Self.cost(value, direction: direction, target: target)
             let second = try tradeoff.map { goal in
@@ -338,7 +349,7 @@ import simd
             row["metrics"] = reading.object
             if target != nil { row["absoluteError"] = score }
             if checks.cornerCount > 0 { row["corners"] = outcome.corners }
-            if !outcome.passed { row["status"] = "rejected" }
+            if !outcome.passed || !reading.problems.isEmpty { row["status"] = "rejected" }
             else if !meetsTarget { row["status"] = "outsideTolerance" }
             else {
                 if !isCornerStudy, probes == nil { ranking.append(Score(index: index, score: score, secondary: second)) }
@@ -402,6 +413,7 @@ import simd
             if task != nil { result.removeValue(forKey: "total") }
         }
         result["baseline"] = baseline
+        result["requirementNames"] = requirements?.names
         if checks.cornerCount > 0 {
             result["cornerAxes"] = checks.cornerNames
             result["cornersPerRow"] = checks.cornerCount
@@ -453,7 +465,13 @@ import simd
                 sample = try await Sample(part, checks.measure(part, geometry: doc.geometry))
                 try check(doc)
             }
-            let bodies = sample.bodies, reading = sample.reading
+            let bodies = sample.bodies
+            var reading = sample.reading
+            // A sheet may rebuild a row after the display mesh budget was
+            // exhausted. Keep the verdict from its actual verification.
+            if let index, let saved = rows[index]["metrics"] as? Object, let problems = saved["problems"] as? [String] {
+                reading.problems = problems
+            }
             vertices += bodies.reduce(0) { $0 + $1.mesh.vertices.count }
             guard vertices <= 6_000_000, !bodies.isEmpty, let measured = reading.values[objective] else {
                 throw MCPFailure("The sheet needs visible geometry and at most six million displayed vertices. Try fewer panels or hide parts.")
@@ -492,11 +510,27 @@ import simd
                     info["cornersTested"] = corners.count
                     dimensions.append("\(passes)/\(corners.count) corners pass")
                 }
+                if let tests = rows[index]["requirements"] as? [Object] {
+                    let passed = tests.filter { $0["passed"] as? Bool == true }.count
+                    info["requirements"] = tests
+                    if tests.count == 1, let travel = tests[0]["travelStatus"] as? String {
+                        switch travel {
+                        case "clear": dimensions.append("Travel clear")
+                        case "belowMinimum": dimensions.append("Gap below minimum")
+                        case "observedOverlap": dimensions.append("Overlap during travel")
+                        default: dimensions.append("Travel unresolved")
+                        }
+                    } else {
+                        dimensions.append("\(passed)/\(tests.count) checks pass")
+                    }
+                }
                 if flagged { label += status == "outsideTolerance" ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
                 else if tradeoff != nil {
                     info["onFrontier"] = leaders.contains(index)
                     label += leaders.contains(index) ? "   /   FRONTIER" : "   /   DOMINATED"
                 } else if index == best { label += "   /   FIRST RANKED" }
+            } else if requirements != nil {
+                label += "   /   REFERENCE ONLY"
             } else if checks.cornerCount > 0 {
                 label += "   /   NOMINAL ONLY"
             }
@@ -557,6 +591,7 @@ import simd
             goals.append(goal(other.metric, .target, other.target) + " Target tolerance ±\(StudySheet.number(other.tolerance)).")
         }
         goals += checks.limitLabels
+        if let requirements { goals.append("Required checks on each row — " + requirements.names.joined(separator: ", ")) }
         var data: Object = ["title": title, "revision": revision, "objective": objective.rawValue,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
                             "constraints": [paired?.secondary.metric.rawValue].compactMap { $0 } + checks.constraintKeys]
@@ -623,8 +658,13 @@ import simd
                     throw MCPFailure("The rebuilt candidate no longer meets both targets. Run the study again.")
                 }
             }
-            progress(1)
             var report = result.object
+            if let requirements = self.requirements {
+                let source = MacCadMCP.InspectionSource(part: history.current, details: [:]) { try Task.checkCancellation() }
+                let verification = try await requirements.evaluate(source, geometry: geometry, requirePass: true, compact: true)
+                report["requirements"] = verification.rows
+            }
+            progress(1)
             report["index"] = index
             return [report]
         }
@@ -890,12 +930,12 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
+            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Optional verify_design requirements must pass on each ranked row and again in preview. At most 8 travel checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
-                  "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff],
+                  "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff, "requirements": requirementList],
                  requiring: ["revision", "axes", "objective"]),
             tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",
                  ["revision": integer, "parameter": string, "lower": number, "upper": number, "objective": metric,

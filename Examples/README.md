@@ -1154,6 +1154,10 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 [![Sextans inspection at 123.37 degrees with a magnified pin and stop section](screenshots/83-sextans-clearance.png)](screenshots/83-sextans-clearance.png)
 
+**Pick the largest pin that clears.** [Rank four diameters over a full turn](../docs/mcp.md#rank-designs-through-a-full-turn). With **0.130 mm** required, the best of the four is **5.95 mm**. Change `pin_diameter` from 6 to **5.95 mm** on a copy and compare the gap at the same position. It should grow from **0.125 mm** to **0.150 mm**.
+
+[![The winning pin clears the ground stop by 0.15 mm at the same angle and magnification](screenshots/83-sextans-ranked.png)](screenshots/83-sextans-ranked.png)
+
 ### 84 Sextans Drilled Bezel
 
 [Editable assembly](84%20Sextans%20Drilled%20Bezel.maccad) · [Radial clearance](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
