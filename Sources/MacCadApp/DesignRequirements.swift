@@ -360,13 +360,22 @@ extension MacCadMCP {
     /// Always check the candidate itself, even if none of the saved sizes
     /// describes its current values. Keep at most one extra rebuild alive.
     static func verifySizes(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
-                            requirePass: Bool) async throws -> Object {
+                            requirePass: Bool, scopeBase: PartEvaluation? = nil, repair: CADID? = nil) async throws -> Object {
         let manifest = source.part.package.manifest
-        let tests = try requirements(args, in: manifest)
+        let tests: DesignRequirements?
+        if requirePass, args.values["requirements"] == nil {
+            guard scopeBase != nil, args.values["configurations"] == nil else {
+                throw MCPFailure("Supply requirements to check saved configurations.")
+            }
+            tests = nil
+        } else {
+            tests = try requirements(args, in: manifest)
+        }
         let samples = try args.optional("includeSamples") ?? true
-        let selected: [ModelConfiguration]
+        var selected = [ModelConfiguration]()
         if args.values["configurations"] as? String == "all" {
             selected = manifest.configurations
+            guard !selected.isEmpty else { throw MCPFailure("The candidate has no saved product configurations.") }
         } else if args.values["configurations"] != nil {
             let ids: [CADID] = try args.required("configurations")
             guard !ids.isEmpty, Set(ids).count == ids.count else { throw MCPFailure("Choose distinct configuration IDs.") }
@@ -376,11 +385,16 @@ extension MacCadMCP {
                 }
                 return size
             }
-        } else {
-            return try await tests.verify(source, geometry: geometry, requirePass: requirePass, includeSamples: samples)
         }
-        guard !selected.isEmpty else { throw MCPFailure("The candidate has no saved product configurations.") }
-        var report = try await tests.verify(source, geometry: geometry, requirePass: requirePass, includeSamples: samples)
+        if let repair, !selected.contains(where: { $0.id == repair }) {
+            guard let target = manifest.configurations.first(where: { $0.id == repair }) else {
+                throw MCPFailure("Missing repaired configuration.")
+            }
+            selected.append(target)
+        }
+        if let scopeBase { try await verifyPlanScope(args, before: scopeBase, source: source, geometry: geometry) }
+        var report = try await tests?.verify(source, geometry: geometry, requirePass: requirePass, includeSamples: samples) ?? [:]
+        guard !selected.isEmpty else { return report }
         var failures = report["failed"] as? [String] ?? []
         report["primaryPassed"] = failures.isEmpty
         var sizes = [Object]()
@@ -389,6 +403,12 @@ extension MacCadMCP {
             var row: Object = ["configurationID": size.id.description, "name": size.name]
             do {
                 let sample = try await inspecting(size, from: source, geometry: geometry)
+                if let scopeBase {
+                    let original = try await PartHistory.evaluateConfiguration(size.id, from: scopeBase, geometry: geometry)
+                    try source.validate()
+                    try await verifyPlanScope(args, before: original, source: sample, geometry: geometry)
+                }
+                guard let tests else { continue }
                 let result = try await tests.evaluate(sample, geometry: geometry, requirePass: requirePass, detail: .summary)
                 row["passed"] = result.failed.isEmpty
                 row["failed"] = result.failed
@@ -419,7 +439,8 @@ extension MacCadMCP {
     func verifyDesign(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
         let source = try await inspectionSource(args, in: doc)
         let image = try args.optional("includeFailureImage") ?? false
-        var report = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: false)
+        let repair = args.values["planId"] == nil ? nil : doc.modelingPlan?.repairConfigurationID
+        var report = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: false, repair: repair)
         guard image, report["passed"] as? Bool == false else { return (report, []) }
         // Inspect in input order. An unavailable section must not hide the
         // original numerical failure or turn it into a transport error.
@@ -467,7 +488,7 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementSource, "configurations": configurationSelection, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

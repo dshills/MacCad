@@ -524,16 +524,49 @@ extension MacCadMCP {
         return review.report.changes.filter { !permitted.contains($0.id) }
     }
 
-    func verifyPlanScope(_ id: UUID, args: Arguments, in doc: SceneDocument) async throws {
-        let source = try inspectedPlan(id, in: doc)
+    /// Compare a repair to the same saved size. A measured study row
+    /// already contains the trial geometry. Reapplying the original
+    /// configuration there would silently erase the trial.
+    func comparisonPair(_ args: Arguments, in doc: SceneDocument) async throws -> (PartEvaluation, InspectionSource) {
+        let source = try await inspectionSource(args, in: doc)
         let before = doc.part
-        let review = try await DesignComparison.build(before, source.part, false)
+        let study = args.values["studyID"] == nil ? nil : doc.designStudy?.configuration
+        let inferred = study?.id ?? (args.values["planId"] == nil ? nil : doc.modelingPlan?.repairConfigurationID)
+        let requested: CADID? = try args.optional("configurationID")
+        if let inferred, let requested, requested != inferred {
+            throw MCPFailure("Compare this repair with its original configuration.")
+        }
+        guard let id = inferred ?? requested else { return (before, source) }
+        guard let size = source.part.package.manifest.configurations.first(where: { $0.id == id }) else {
+            throw MCPFailure("Choose a configuration present before and after the edit.")
+        }
+        let original = try await PartHistory.evaluateConfiguration(id, from: before, geometry: doc.geometry)
         try source.validate()
-        let extra = try Self.unexpected(review, allowed: args.required("allowedBodyIDs"), before: before, after: source.part)
-        guard extra.isEmpty else {
-            let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
-            let count = extra.count == 1 ? "one body" : "\(extra.count) bodies"
-            throw MCPFailure("This plan would change \(count) outside allowedBodyIDs (\(names)). Check review_changes before applying.")
+        if study != nil {
+            var details = source.details
+            details["configurationID"] = id.description
+            details["configurationName"] = size.name
+            return (original, InspectionSource(part: source.part, details: details, validate: source.validate))
+        }
+        let proposed = try await Self.inspecting(size, from: source, geometry: doc.geometry)
+        return (original, proposed)
+    }
+
+    static func verifyPlanScope(_ args: Arguments, before: PartEvaluation, source: InspectionSource,
+                                geometry: GeometryService) async throws {
+        if let allowed: [CADID] = try args.optional("allowedBodyIDs") {
+            let review = try await DesignComparison.build(before, source.part, false)
+            try source.validate()
+            let extra = try unexpected(review, allowed: allowed, before: before, after: source.part)
+            guard extra.isEmpty else {
+                let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
+                let count = extra.count == 1 ? "one body" : "\(extra.count) bodies"
+                throw MCPFailure("This plan would change \(count) outside allowedBodyIDs (\(names)). Check review_changes before applying.")
+            }
+        }
+        if let limits = try MaterialLimits(args) {
+            _ = try await limits.verify(from: before, to: source, geometry: geometry, requirePass: true)
+            try source.validate()
         }
     }
 
@@ -541,8 +574,7 @@ extension MacCadMCP {
         guard args.values["planId"] != nil || args.values["studyID"] != nil else {
             throw MCPFailure("Choose a planId or a studyID with a row index to compare.")
         }
-        let source = try await inspectionSource(args, in: doc)
-        let before = doc.part
+        let (before, source) = try await comparisonPair(args, in: doc)
         let review = try await DesignComparison.build(before, source.part, args.optional("includeImages") ?? false)
         try source.validate()
         let report = review.report

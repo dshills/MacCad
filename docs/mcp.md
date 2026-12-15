@@ -145,7 +145,7 @@ Use a copy of [Shaula](../Examples/README.md#232-shaula-mandrel-family) and the 
 
 [![MacCad probe through Extended with the failed rear surface marked](../Examples/screenshots/232-shaula-seat.png)](../Examples/screenshots/232-shaula-seat.png)
 
-`primaryPassed` covers the current model, plan or study row. `passed` also requires all requested saved sizes to pass. Each entry in `configurations` identifies a size and any failed checks or rebuild error. Use `requirements: "saved"` for checks stored with the document. Omit `configurations` for the primary model alone. The selection `"all"` uses the candidate’s saved sizes. To require particular configurations to still exist, supply their IDs as an array instead. Missing IDs, duplicates and empty selections fail.
+`primaryPassed` covers the current model, plan or study row. `passed` also requires all requested saved sizes to pass. Each entry in `configurations` identifies a size and any failed checks or rebuild error. Use `requirements: "saved"` for checks stored with the document. Omit `configurations` for the primary model alone. A plan that repairs a particular size always includes that size as well. The selection `"all"` uses the candidate’s saved sizes. To require particular configurations to still exist, supply their IDs as an array instead. Missing IDs, duplicates and empty selections fail.
 
 To replay a failed inspection, include its `configurationID` along with the original document, revision and any plan or study reference. A single `configurationID` also works with world-coordinate probes, clearance inspections, assembly and drive checks, motion ranges, motion envelopes, travel reports and removal checks. MacCad rebuilds the chosen size privately before applying any temporary variation.
 
@@ -176,6 +176,12 @@ Use the same [fixture checks](../Examples/requirements/232-shaula-fixture.json) 
 2. Inspect the first `rankedIndices` entry with `maccad_render_study` or [open the offline comparison](../Examples/studies/232-shaula-repair.html). Choose **Compare with baseline**. The tail retracts 4 mm and the end chamfer follows the seat. `allowedBodyIDs` and `materialLimits` compare edits to the original Extended solid.
 3. Use `maccad_preview_study` with the chosen index. The plan changes two saved overrides. The active viewport still shows Standard. Read `maccad_plan_status` for the configuration name, edits and verified measurements. Check the plan ID with `maccad_verify_design` and `configurations: "all"`. Repeat those requirements and the configuration selection on `maccad_apply_plan`.
 4. Save a copy and compare the three configurations. Only Extended changes. The active dimensions, Standard and Heavy stay intact.
+
+**Inspect the stock change.** Use `maccad_review_changes` or `maccad_material_difference` on either the study row or the ready plan. A repair automatically compares the selected configuration before and after. Shaula adds **3,073.525 mm³** and removes **1,132.021 mm³** in three regions each. The net increase alone hides the cuts.
+
+[![MacCad comparison of Extended, with removed material in red and added material in blue](../Examples/screenshots/232-shaula-material.png)](../Examples/screenshots/232-shaula-material.png)
+
+For an ordinary plan that edits a saved configuration, pass its `configurationID` on the two comparison tools. At Apply, repeat the requirements and include that ID in `configurations`. Body and material limits then cover the active design and each requested size. A configuration repair always includes its target in these checks. Comparing stock requires the same configuration to exist on both sides.
 
 Start from a size that rebuilds. Each driver must be captured in the selected configuration, unlocked and independent. A search that reaches its trial limit only describes the rows it checked.
 

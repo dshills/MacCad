@@ -65,7 +65,7 @@ extension ParameterValue {
     private let materialLimits: MaterialLimits?
     private let allowedBodyIDs: [CADID]?
     private let repair: RepairSearch?
-    private let configuration: ModelConfiguration?
+    let configuration: ModelConfiguration?
     private var objectiveName: String { repair == nil ? objective.rawValue : "editSteps" }
     private let probes: DesignProbes?
     private let paired: PairedGoal?
@@ -811,7 +811,7 @@ extension ParameterValue {
                             "arguments": ["configurationID": size.id.description, "overrides": overrides] as Object]
         let plan = try MacCadModelingPlan(label: "Repair Configuration", objects: [step])
         let geometry = doc.geometry
-        try doc.beginModelingPlan(plan, revision: revision) { history, progress in
+        try doc.beginModelingPlan(plan, revision: revision, repairConfigurationID: size.id) { history, progress in
             let original = try await PartHistory.evaluateConfiguration(size.id, from: history.current, geometry: geometry)
             let change = try await history.prepareParameterEdit(package)
             try history.acceptModelingPlanStep(change)

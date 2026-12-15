@@ -6089,6 +6089,11 @@ def check_recover_family(client, scratch):
     preview = call("preview_study", revision=rev, studyID=task["studyID"], index=2)
     ready = wait_for_plan(client, doc, preview, "ready")
     assert ready["results"][0]["configurationID"] == target
+    change = call("review_changes", revision=rev, planId=preview["planId"], allowedBodyIDs=[])
+    assert change["configurationID"] == target and not change["withinBodyScope"]
+    call("apply_plan", planId=preview["planId"], allowedBodyIDs=[], error=True)
+    tighter = [dict(name="Fixture", constraints=[dict(metric="widthMM", maximum=108)])]
+    call("apply_plan", planId=preview["planId"], requirements=tighter, error=True)
     guard = dict(planId=preview["planId"], requirements=limits, configurations="all")
     assert call("verify_design", revision=rev, **guard)["passed"]
     call("apply_plan", **guard)

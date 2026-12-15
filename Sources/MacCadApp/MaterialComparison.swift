@@ -4,9 +4,9 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var materialDifferenceTool: Tool {
-        tool("material_difference", "Compare a body in the current revision with a ready planId or a measured studyID and index (optional cornerIndex). Measure added, removed and retained volumes in assembled coordinates, including placement changes. removedRegions and addedRegions give XYZ bounds per solid, grouped into one box above 64 solids. includeImage defaults to true for a matched Studio sheet. No changes.",
+        tool("material_difference", "Compare a body in the current revision with a ready planId or a measured studyID and index (optional cornerIndex). Repairs compare the saved size automatically. For another plan pass configurationID to compare the same size on both sides. Measure added, removed and retained volumes in assembled coordinates, including placement changes. removedRegions and addedRegions give XYZ bounds per solid, grouped into one box above 64 solids. includeImage defaults to true for a matched Studio sheet. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "body": string, "includeImage": boolean], requiring: ["revision", "body"], readOnly: true)
+              "configurationID": string, "body": string, "includeImage": boolean], requiring: ["revision", "body"], readOnly: true)
     }
 
     func materialDifference(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
@@ -15,8 +15,8 @@ extension MacCadMCP {
         }
         let id: CADID = try args.required("body")
         let image: Bool = try args.optional("includeImage") ?? true
-        let before = doc.part, camera = doc.camera
-        let source = try await inspectionSource(args, in: doc)
+        let camera = doc.camera
+        let (before, source) = try await comparisonPair(args, in: doc)
         let delta = try await Self.compareMaterial(id, from: before, to: source, geometry: doc.geometry, image: image)
         var result = source.details.merging(delta.report) { _, new in new }
         let (old, new, removed, added) = (delta.old, delta.new, delta.removed, delta.added)
@@ -27,7 +27,7 @@ extension MacCadMCP {
                          dimensions: records[id]?.name ?? "Body", measurement: "\(StudySheet.number(body.scene.properties.volume)) mm³",
                          flagged: false)
         }
-        var panels = [panel("Current", old, before), panel("Proposed", new, source.part)]
+        var panels = [panel(source.details["configurationName"] as? String ?? "Current", old, before), panel("Proposed", new, source.part)]
         for (change, cut) in [(removed, true), (added, false)] {
             guard let p = change.properties else { continue }
             guard let mesh = change.mesh else {

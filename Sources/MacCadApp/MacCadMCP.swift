@@ -327,11 +327,11 @@ struct MacCadMCP {
              requiring: ["revision", "unit"]),
         previewPlanTool(),
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results. Use compact to omit bodies and results when polling.", ["compact": boolean], readOnly: true),
-        tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. materialLimits checks 1–8 existing bodies individually. Limit removed or added mm³ or give 1–8 XYZ boxes per body. Each changed solid must fit one zone in assembled coordinates. Other bodies remain unrestricted unless allowedBodyIDs is supplied. includeImages adds matched Studio PNGs. No changes.",
-             ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,
+        tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Repairs compare the saved size automatically. For another plan pass configurationID for a matching size. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. materialLimits checks 1–8 existing bodies individually. Limit removed or added mm³ or give 1–8 XYZ boxes per body. Each changed solid must fit one zone in assembled coordinates. Other bodies remain unrestricted unless allowedBodyIDs is supplied. includeImages adds matched Studio PNGs. No changes.",
+             ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "configurationID": string, "includeImages": boolean,
               "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema], requiring: ["revision"], readOnly: true),
         verifyDesignTool, getRequirementsTool, setRequirementsTool, toleranceBudgetTool,
-        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Repeat materialLimits from review_changes to enforce stock limits and permitted zones per body. Supply requirements from verify_design or the string saved to block the edit if any named check fails. With requirements, add configurations as all or a list of IDs to guard saved sizes too.",
+        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Repeat materialLimits from review_changes to enforce stock limits and permitted zones per body. Supply requirements from verify_design or the string saved to block the edit if any named check fails. With requirements, add configurations as all or a list of IDs to guard saved sizes too. Scope and material limits cover the active geometry, a repaired size and all requested sizes.",
              ["planId": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema, "requirements": requirementSource, "configurations": configurationSelection], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
@@ -721,18 +721,11 @@ struct MacCadMCP {
             return report
         case "maccad_apply_plan":
             let id: UUID = try args.required("planId")
-            if args.values["allowedBodyIDs"] != nil {
-                try await verifyPlanScope(id, args: args, in: doc)
-            }
-            if let limits = try MaterialLimits(args) {
+            let scope = args.values["allowedBodyIDs"] != nil || args.values["materialLimits"] != nil
+            if scope || args.values["requirements"] != nil || args.values["configurations"] != nil {
                 let source = try inspectedPlan(id, in: doc)
-                _ = try await limits.verify(from: doc.part, to: source, geometry: doc.geometry, requirePass: true)
-                try source.validate()
-            }
-            if args.values["requirements"] != nil || args.values["configurations"] != nil {
-                guard args.values["requirements"] != nil else { throw MCPFailure("Supply requirements to check saved configurations.") }
-                let source = try inspectedPlan(id, in: doc)
-                _ = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: true)
+                _ = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: true,
+                                               scopeBase: scope ? doc.part : nil, repair: doc.modelingPlan?.repairConfigurationID)
                 try source.validate()
             }
             try doc.applyModelingPlan(id: id)

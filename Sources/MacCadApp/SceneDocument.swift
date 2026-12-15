@@ -478,6 +478,7 @@ final class SceneDocument: ObservableObject {
         let label: String
         let revision: UInt64
         let commands: [MacCadModelingPlan.Command]
+        let repairConfigurationID: CADID?
         var stepCount: Int { commands.count }
         var completedSteps = 0
         var phase = Phase.preparing
@@ -14690,7 +14691,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginModelingPlan(
-        _ plan: MacCadModelingPlan, revision: UInt64,
+        _ plan: MacCadModelingPlan, revision: UInt64, repairConfigurationID: CADID? = nil,
         execute: @escaping @MainActor (PartHistory, (Int) -> Void) async throws -> [MCPServer.Object]
     ) throws {
         guard revision == part.package.manifest.revision, !editing, !saving, !openingNativeFile,
@@ -14699,7 +14700,8 @@ final class SceneDocument: ObservableObject {
             throw MCPFailure("Read the current revision and finish any active operation before previewing a plan.")
         }
         guard workflowRecording == nil else { throw MCPFailure("Stop recording before previewing a modeling plan.") }
-        let status = ModelingPlanStatus(label: plan.label, revision: revision, commands: plan.steps.map(\.command))
+        let status = ModelingPlanStatus(label: plan.label, revision: revision, commands: plan.steps.map(\.command),
+                                        repairConfigurationID: repairConfigurationID)
         error = nil
         modelingPlan = status
         let changes = [
