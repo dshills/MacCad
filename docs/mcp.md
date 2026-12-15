@@ -23,6 +23,24 @@ Reconnect the client and ask it to list the open MacCad documents using `maccad_
 
 MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server runs locally and requires no port or account. Use a client you trust with your designs. It can read model data and request edits, saves and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
 
+## Find parts in a large assembly
+
+> Open Monarch. Find the three largest spindle-related parts by volume, show their component names and tell me which ones have an assigned density. Leave the lathe unchanged.
+
+Pass `compact: true` to `maccad_open_document` with the absolute path of [204 Monarch Toolroom Lathe](../Examples/README.md#204-monarch-toolroom-lathe). You get a document handle, revision, counts and rebuild warnings. Use the same option with `maccad_list_documents` to find an already open model.
+
+Call `maccad_design_brief` with the returned `id` as `document`.
+
+```json
+{"document":"DOCUMENT_ID","query":"spindle","order":"largest","limit":3}
+```
+
+Search matches a substring of a body name, component name, generating feature name, their IDs or the appearance preset. Keep the search and order fixed across pages. Send `nextOffset` as `offset` with the same `revision`. The default page holds eight matches and the maximum is 50. Omit `order` to use document order.
+
+- `counts` describes the whole design. `scope` covers all matching assembled bodies, including hidden ones unless you set `visibleOnly: true`. No matches means no scope.
+- Bounds use assembled millimeters. Summed volumes count overlaps twice. Mass in grams requires saved densities for every match. Inspect `rebuildIssues` before relying on totals.
+- Pass an item’s `id` to [check clearances](#check-clearances-between-groups) or [trace dependencies](#trace-dependencies). Use `maccad_get_model` for the complete native manifest.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

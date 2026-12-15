@@ -204,6 +204,14 @@ def check(client, scratch):
     model_path = scratch / "MCP Enclosure.maccad"
     client.call("save_document", document=document, path=str(model_path))
     client.call("close_document", document=document)
+    receipt = client.call("open_document", path=str(model_path), compact=True)
+    assert receipt["activeBodyCount"] == 1 and "bodies" not in receipt
+    assert receipt in client.call("list_documents", compact=True)["documents"]
+    brief = client.call("design_brief", document=receipt["id"], query=body_id)
+    assert brief["matches"] == 1 and brief["items"][0]["id"] == body_id
+    assert math.isclose(brief["scope"]["volumeMM3"], shell["bodies"][0]["volumeMM3"])
+    client.call("design_brief", document=receipt["id"], revision=receipt["revision"]+1, error=True)
+    client.call("close_document", document=receipt["id"])
     reopened = client.call("open_document", path=str(model_path))
     assert math.isclose(reopened["bodies"][0]["volumeMM3"], shell["bodies"][0]["volumeMM3"])
     step = scratch / "MCP Enclosure.step"

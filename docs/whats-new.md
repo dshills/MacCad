@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Compact MCP inspection · local preview
+
+[Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.
+
 ## MacCad 0.10.0
 
 [Download MacCad 0.10.0](https://github.com/dshills/MacCad/releases/download/v0.10.0/MacCad.zip) · [Get the 224 matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.10.0.zip)

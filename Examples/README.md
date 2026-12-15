@@ -2606,6 +2606,10 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 5. Close the exploded view and open **Model → Motor Drive…**. Press **Play**. The spindle turns three times while the carriage advances **24 mm**. Close the preview to restore the starting position.
 6. In **Views → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](drawings/monarch-parts-list.pdf).
 
+**Find parts through MCP**
+
+[Open the lathe in compact mode](../docs/mcp.md#find-parts-in-a-large-assembly) and search for `spindle` in volume order. Five matches include the headstock casting through its feature name. Change the search to `Feed spindle` to narrow the results. Check the body ID before measuring.
+
 **Send the complete lathe as STEP**
 
 Open **File → Export STEP…**. Switch from **Choose Bodies** with just one part checked to **All Visible**. The planned ZIP shows three files with **256, 256 and 55 bodies**. Choose **Verify STEP Set → Save STEP ZIP…**. [Import the three files](../docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set) into one blank document to see all 567 bodies line up again. [Try the MCP workflow](../docs/mcp.md#export-a-verified-step-set).

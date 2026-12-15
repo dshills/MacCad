@@ -168,10 +168,10 @@ struct MacCadMCP {
     }()
 
     static let tools: [Tool] = [
-        .init("maccad_list_documents", "List live MacCad windows and their document handles.", readOnly: true),
+        .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
-        .init("maccad_open_document", "Open a native .maccad package in a visible MacCad window.", ["path": string], requiring: ["path"]),
+        .init("maccad_open_document", "Open a native .maccad package. Use compact:true for a short receipt and design_brief to find bodies.", ["path": string, "compact": boolean], requiring: ["path"]),
         tool("focus_document", "Bring a specific document window to the front."),
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
@@ -188,6 +188,7 @@ struct MacCadMCP {
         tool("compare_feature", "Compare authored geometry immediately before and after one valid feature. Returns counts, body IDs and volume in cubic mm. Direct calls can request includeImages for matching native PNG thumbnails. Use numeric comparisons in plans.",
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
+        briefTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
@@ -468,7 +469,9 @@ struct MacCadMCP {
             let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
             return fitReport(fit)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
-        case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
+        case "maccad_list_documents":
+            let compact: Bool = try args.optional("compact") ?? false
+            return ["documents": application.mcpWindows.map { compact ? compactSummary($0) : summary($0) }]
         case "maccad_new_document":
             let template: PartTemplate? = try args.optional("template")
             let window = try application.mcpNewWindow(template: template)
@@ -480,7 +483,10 @@ struct MacCadMCP {
                 }
             }
             return summary(window)
-        case "maccad_open_document": return summary(try await application.mcpOpen(args.path(extensions: ["maccad"])))
+        case "maccad_open_document":
+            let compact: Bool = try args.optional("compact") ?? false
+            let opened = try await application.mcpOpen(args.path(extensions: ["maccad"]))
+            return compact ? compactSummary(opened) : summary(opened)
         case "maccad_list_workflows": return ["workflows": application.modelingWorkflows.workflows.map(\.object),
                                               "storageIssue": application.modelingWorkflows.storageIssue.map { $0 as Any } ?? NSNull()]
         case "maccad_save_workflow":
@@ -532,6 +538,7 @@ struct MacCadMCP {
             let review = try await designHistory(name, args, in: window)
             pngs = review.pngs
             return review.value
+        case "maccad_design_brief": return try Self.designBrief(args, part: doc.part)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in
                 let state = doc.part.states[feature.id]
