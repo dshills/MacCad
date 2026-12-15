@@ -38,7 +38,7 @@ printf '%s  %s\n' "$OCCT_SHA256" .build/occt/source.tar.gz | shasum -a 256 -c -
 output="$(mktemp -d "$PWD/.build/release-candidate.XXXXXX")"
 derived="$PWD/.build/ReleaseData"
 xcodebuild -project MacCad.xcodeproj -scheme MacCad -configuration Release \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" build > "$output/build.log" 2>&1 || {
+    -destination 'platform=macOS,arch=arm64' -derivedDataPath "$derived" COMPILER_INDEX_STORE_ENABLE=NO build > "$output/build.log" 2>&1 || {
     tail -40 "$output/build.log" >&2
     exit 1
 }

@@ -18,6 +18,8 @@ The first build downloads the pinned OCCT 8.0.2 source archive from GitHub and v
 
 After a native walkthrough, quit the MacCad instance opened for that test with **Command-Q**. Resolve any save prompt for the test document and verify the instance exited before starting another walkthrough.
 
+The OCCT surface adaptor regression runs every time. The script reuses its compiled probe when the compiler, preprocessed source (including OCCT and SDK headers), build inventory, test script and checkout path match. Focused background tests and release candidates skip generating Xcode editor indexes in their dedicated build directories.
+
 The test script reuses one DerivedData directory and prunes disposable build artifacts older than seven days or above a 2 GiB cache budget. The cleanup preserves current builds, Dock pins, running apps, saved models, and installed OCCT files. Run `python3 Scripts/prune-build-cache.py --dry-run` to preview cleanup, or omit `--dry-run` to run it on its own.
 
 A full run schedules each hosted test once. Xcode gives each worker its own MacCad process and assigns entire test classes to workers. Several windows can therefore show similar fixtures. The script runs the full suite offscreen by default. Use `MACCAD_BACKGROUND_TESTS=0` to see the hosted windows. The default worker count depends on the Mac.

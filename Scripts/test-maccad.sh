@@ -9,11 +9,25 @@ python3 Scripts/prune-build-cache.py || printf 'MacCad cache cleanup could not r
 Scripts/build-occt.sh --ensure
 (
     occt="$PWD/.build/occt/install"
-    probe="$MACCAD_TEST_SCRATCH/occt-surface-adaptor"
-    xcrun clang++ -std=c++17 -arch arm64 -mmacosx-version-min=15.0 \
-        -isystem "$occt/include" -L"$occt/lib" \
-        -Xlinker -rpath -Xlinker "$occt/lib" \
-        Tests/MacCadHarness/OCCTSurfaceAdaptor.cpp -lTKG3d -lTKMath -lTKernel -o "$probe"
+    source_file=Tests/MacCadHarness/OCCTSurfaceAdaptor.cpp
+    flags=(-std=c++17 -arch arm64 -mmacosx-version-min=15.0 -isystem "$occt/include")
+    # Include transitive SDK and OCCT headers, compiler, checkout and link
+    # options in the key. Always run the binary against today's dynamic libraries.
+    key="$({
+        xcrun clang++ --version &&
+        xcrun clang++ "${flags[@]}" -E "$source_file" &&
+        cat "$occt/build-inventory.txt" Scripts/test-maccad.sh &&
+        printf '%s\n' "$occt"
+    } | shasum -a 256 | cut -d ' ' -f 1)"
+    directory="$PWD/.build/occt-tests"
+    probe="$directory/surface-adaptor-$key"
+    if [[ ! -x "$probe" ]]; then
+        mkdir -p "$directory"
+        temporary="$MACCAD_TEST_SCRATCH/occt-surface-adaptor"
+        xcrun clang++ "${flags[@]}" -L"$occt/lib" -Xlinker -rpath -Xlinker "$occt/lib" \
+            "$source_file" -lTKG3d -lTKMath -lTKernel -o "$temporary"
+        mv -f "$temporary" "$probe"
+    fi
     "$probe"
 )
 
@@ -59,6 +73,8 @@ if $focused && [[ "${MACCAD_BACKGROUND_TESTS:-}" == 1 ]]; then
     # Xcode temporarily removes the bundle signature while relinking. Keep
     # background test hosts away from the app a developer can open in the Dock.
     derived="$PWD/.build/DerivedData-Background"
+    # This isolated command-line host is never indexed by the Xcode editor.
+    set -- COMPILER_INDEX_STORE_ENABLE=NO "$@"
 fi
 
 exec xcodebuild test -project MacCad.xcodeproj -scheme MacCad -configuration Debug \
