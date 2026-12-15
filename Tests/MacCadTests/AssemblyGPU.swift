@@ -139,6 +139,21 @@ final class AssemblyGPU: XCTestCase {
                 "originalMS": samples[0], "instancedMS": samples[1], "packedFrames": renderers[0].batchDrawCount]
     }
 
+    @MainActor func testRotatedLightingExtentsMatchSurfaceAcrossVectorBlocks() async throws {
+        let service = geometry
+        let mesh = try await service.scene(for: service.box(width: 72, depth: 48, height: 12)).mesh
+        let rotation = simd_double3x3(simd_quatd(angle: 0.58, axis: simd_normalize(SIMD3<Double>(0.9, -0.2, 0.4))))
+        for count in [95, 96, 2048, 4099] {
+            // Keep two full blocks identical and place the extrema in the tail.
+            var vertices = Array(repeating: mesh.vertices[0], count: count)
+            vertices[count - 1] = try XCTUnwrap(mesh.vertices.first { $0.position != vertices[0].position })
+            let bounds = ViewportRenderer.rotatedExtents(vertices, matrix: rotation)
+            let a = rotation * vertices[0].position, b = rotation * vertices[count - 1].position
+            XCTAssertLessThan(simd_distance(bounds.minimum, simd_min(a, b)), 1e-10)
+            XCTAssertLessThan(simd_distance(bounds.maximum, simd_max(a, b)), 1e-10)
+        }
+    }
+
     @MainActor func testCapturedImagesOwnTheirPixelsAcrossFramesAndRendererTeardown() async throws {
         func capture(width: Int) async throws -> [CGImage] {
             let renderer = try ViewportRenderer()

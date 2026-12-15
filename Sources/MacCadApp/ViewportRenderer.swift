@@ -1,3 +1,6 @@
+#if DEBUG
+import Accelerate
+#endif
 import CoreGraphics
 import Foundation
 import MacCadCore
@@ -1360,6 +1363,49 @@ final class ViewportRenderer {
         [(fills, MTLPrimitiveType.triangle), (outlines, .line)].compactMap { try? makeOverlay($0, primitive: $1) }
     }
 
+    // Project one axis at a time into bounded scratch space. Use the real
+    // stride and field offset so normals and SIMD padding are never sampled.
+    // Small parts avoid the setup cost and also serve as the layout fallback.
+    static func rotatedExtents(_ vertices: [DisplayMesh.Vertex], matrix: simd_double3x3) -> StudioGroundShadow.Bounds {
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        // With optimizations enabled Swift vectorizes this loop faster than
+        // separate strided passes. Keep the single-pass SIMD path in Release.
+        #if DEBUG
+        let bytes = MemoryLayout<DisplayMesh.Vertex>.stride, scalar = MemoryLayout<Double>.stride
+        if vertices.count >= 96, let field = MemoryLayout<DisplayMesh.Vertex>.offset(of: \.position),
+           field.isMultiple(of: scalar), bytes.isMultiple(of: scalar) {
+            let stride = bytes / scalar, capacity = min(vertices.count, 2048)
+            withUnsafeTemporaryAllocation(of: Double.self, capacity: capacity) { buffer in
+                let values = buffer.baseAddress!
+                vertices.withUnsafeBytes { raw in
+                    for start in Swift.stride(from: 0, to: vertices.count, by: capacity) {
+                        let count = vDSP_Length(min(capacity, vertices.count - start))
+                        let x = raw.baseAddress!.advanced(by: start * bytes + field).assumingMemoryBound(to: Double.self)
+                        for axis in 0..<3 {
+                            var a = matrix.columns.0[axis], b = matrix.columns.1[axis], c = matrix.columns.2[axis]
+                            vDSP_vsmulD(x, stride, &a, values, 1, count)
+                            vDSP_vsmaD(x + 1, stride, &b, values, 1, values, 1, count)
+                            vDSP_vsmaD(x + 2, stride, &c, values, 1, values, 1, count)
+                            var minimum = 0.0, maximum = 0.0
+                            vDSP_minvD(values, 1, &minimum, count)
+                            vDSP_maxvD(values, 1, &maximum, count)
+                            low[axis] = min(low[axis], minimum)
+                            high[axis] = max(high[axis], maximum)
+                        }
+                    }
+                }
+            }
+            return .init(minimum: low, maximum: high)
+        }
+        #endif
+        for vertex in vertices {
+            let p = matrix * vertex.position
+            low = simd_min(low, p)
+            high = simd_max(high, p)
+        }
+        return .init(minimum: low, maximum: high)
+    }
+
     // Rotate the actual surface instead of the bounding box. Otherwise a
     // spinning cylinder pumps the floor height and gallery lights twice a turn.
     private func studioBounds(_ index: Int) -> StudioGroundShadow.Bounds? {
@@ -1371,13 +1417,7 @@ final class ViewportRenderer {
         if let bounds = rotatedBounds[index] { return bounds }
         let matrix = simd_double3x3(rotation.quaternion)
         let origin = rotation.pivot + matrix * (surface.origin - rotation.pivot) + offset
-        var low = SIMD3<Double>(repeating: .infinity), high = -low
-        for vertex in surface.vertices {
-            let p = matrix * vertex.position
-            low = simd_min(low, p)
-            high = simd_max(high, p)
-        }
-        let bounds = StudioGroundShadow.Bounds(minimum: low + origin, maximum: high + origin)
+        let bounds = Self.rotatedExtents(surface.vertices, matrix: matrix).translated(by: origin)
         rotatedBounds[index] = bounds
         return bounds
     }
