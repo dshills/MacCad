@@ -99,7 +99,11 @@ Call `maccad_fit_bolt_circle` on the [Chertan example](../Examples/README.md#233
 
 On the recovered copy, send `bestStepsForRecoveredCopy` to `maccad_preview_plan`. These steps use the generated parameter names. Check the names before reusing them on a different document. Call the fit tool again with the live revision, the ready `planId`, the body and `minimumWebMM`. Omit diameter and phase to measure the preview itself in `actual`. Try **4 mm** on that preview. No angle works and the tool returns no edit steps. Cancel or apply the preview after review.
 
-[Open the interactive Chertan study](../Examples/studies/233-chertan.html) locally in a browser. Drag the pattern, use the arrow keys on the slider or choose **Best clearance**. **Original 3D** shows the model before the edit. **Copy request** asks a client to verify the selected rotation. To make your own study, call `maccad_export_bolt_circle` on the live body with the same inputs as the fit tool and a new absolute `.html` path. The file contains the layout and a MacCad render. It works offline.
+**Include variation in the fit.** On the 88 mm proposal, set `diameterToleranceMM` to **0.5** and `phaseToleranceDegrees` to **0.5**. These are symmetric ± bounds on the whole pattern. At 15°, `best.nominalWebMM` is **2.659 mm**. The smallest gap anywhere in the band, `best.webMM`, is **2.200 mm**. The usable nominal rotations narrow to about **14.6892°–15.3108°**. Increase the angular tolerance to **±1°** and even the best rotation leaves only **1.879 mm**.
+
+The fit tool considers the continuous diameter and rotation ranges, including intermediate diameters. Look for `atDiameterMM` and `phaseDriftDegrees` in `limiting`. The `actual` result always measures the current nominal geometry. The tolerance calculation keeps the cut diameters, stock and fixed positions unchanged. Independent positional errors on individual holes are outside this check.
+
+[Open the interactive Chertan study](../Examples/studies/233-chertan.html) locally in a browser. Drag the pattern, use the arrow keys on the slider or choose **Best clearance**. **Original 3D** shows the model before the edit. **Copy request** asks a client to verify the selected rotation. To make your own study, call `maccad_export_bolt_circle` on the live body with the nominal diameter, phase, minimum web and a new absolute `.html` path. The file contains the layout and a MacCad render. It works offline.
 
 [![Interactive plate study with the closest pair highlighted](screenshots/chertan-fit.png)](../Examples/studies/233-chertan.html)
 

@@ -6068,6 +6068,13 @@ def check_recover_plate(client, scratch):
     low, high = fit["windowsDegrees"][0]
     assert 13.96 < low < 13.97 and 16.03 < high < 16.04 and fit["best"]["phaseDegrees"] == 15
     assert fit["best"]["limiting"]["otherDiameterMM"] == 18
+    robust = client.call("fit_bolt_circle", **sizing, minimumWebMM=2, diameterToleranceMM=0.5, phaseToleranceDegrees=0.5)
+    assert robust["feasible"] and math.isclose(robust["best"]["webMM"], 2.2000414, abs_tol=1e-6)
+    assert math.isclose(robust["best"]["nominalWebMM"], fit["best"]["webMM"])
+    assert robust["best"]["limiting"]["atDiameterMM"] == 88.5
+    blocked = client.call("fit_bolt_circle", **sizing, minimumWebMM=2, diameterToleranceMM=0.5, phaseToleranceDegrees=1)
+    assert not blocked["feasible"] and math.isclose(blocked["best"]["webMM"], 1.8791058, abs_tol=1e-6)
+    client.call("fit_bolt_circle", **sizing, minimumWebMM=2, diameterToleranceMM=88, error=True)
     destination = scratch / "Clocking.html"
     exported = client.call("export_bolt_circle", **sizing, minimumWebMM=2, path=str(destination),
                            title="</title><script>unsafe()</script>")

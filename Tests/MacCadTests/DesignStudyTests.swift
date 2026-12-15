@@ -5,6 +5,26 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testBoltCircleToleranceCatchesAnInteriorMinimumAndClosesTheLastWindow() throws {
+        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 15, cutRadius: 4, pitchName: "pitch", phaseName: "angle")
+        let fixed = [PlateRecipe.Cut(center: SIMD2(106, 65), radius: 3, ring: nil)]
+        let phase = Double.pi / 12
+        var fit = PlateClocking(center: SIMD2(65, 65), ring: ring, fixed: fixed, radius: 40)
+        for radius in [36.0, 44.0] {
+            let endpoint = PlateClocking(center: fit.center, ring: ring, fixed: fixed, radius: radius)
+            XCTAssertGreaterThan(endpoint.measure(phase).web, 4)
+        }
+        fit.radiusTolerance = 4
+        let worst = fit.measure(phase)
+        XCTAssertEqual(worst.web, 41 * sin(phase) - 7, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(worst.witness["atDiameterMM"] as? Double), 82 * cos(phase), accuracy: 1e-9)
+        XCTAssertTrue(fit.windows(web: 4).isEmpty)
+        XCTAssertFalse(fit.windows(web: 3.5).isEmpty)
+        fit.phaseTolerance = Double.pi / 180
+        XCTAssertTrue(fit.windows(web: 3.5).isEmpty)
+        XCTAssertEqual(fit.measure(phase).web, 41 * sin(phase - fit.phaseTolerance) - 7, accuracy: 1e-9)
+    }
+
     func testClockingFindsNarrowWindowsAndExplainsBlockedRotations() throws {
         let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 0, cutRadius: 4, pitchName: "pitch", phaseName: "angle")
         let edge = PlateClocking(center: SIMD2(80, 45), ring: ring, fixed: [], radius: 40)

@@ -14,8 +14,12 @@ struct PlateClocking {
     let ring: PlateRecipe.Ring
     let fixed: [PlateRecipe.Cut]
     let radius: Double
+    var radiusTolerance = 0.0
+    var phaseTolerance = 0.0
+    var inner: Double { radius - radiusTolerance }
+    var outer: Double { radius + radiusTolerance }
     var pitch: Double { 2 * .pi / Double(ring.count) }
-    var neighborWeb: Double { 2 * (radius * sin(pitch / 2) - ring.cutRadius) }
+    var neighborWeb: Double { 2 * (inner * sin(pitch / 2) - ring.cutRadius) }
     var edges: [(String, Double, Double)] {
         [("right", center.x, 0), ("top", center.y, .pi / 2),
          ("left", center.x, .pi), ("bottom", center.y, -.pi / 2)]
@@ -32,7 +36,7 @@ struct PlateClocking {
         var result: [Span] = [0...pitch]
         func exclude(_ bearing: Double, _ cosine: Double) {
             guard cosine < 1, !result.isEmpty else { return }
-            let half = acos(max(-1, cosine))
+            let half = acos(max(-1, cosine)) + phaseTolerance
             guard half <= pitch / 2 else { result = []; return }
             let middle = normalized(bearing)
             for p in [middle - pitch, middle, middle + pitch] {
@@ -51,14 +55,18 @@ struct PlateClocking {
             }
         }
         for (_, distance, normal) in edges {
-            exclude(normal, (distance - clearance) / radius)
+            exclude(normal, (distance - clearance) / outer)
         }
         for cut in fixed {
             let delta = cut.center - center, d = simd_length(delta)
             let limit = clearance + cut.radius
-            if limit <= abs(d - radius) { continue }
+            if limit <= max(0, inner - d, d - outer) { continue }
             if d == 0 { return [] }
-            let cosine = (d * d + radius * radius - limit * limit) / (2 * d * radius)
+            // Minimize the cosine threshold over the entire pitch radius band.
+            // The widest exclusion can be tangent at an interior radius.
+            let critical = sqrt(max(0, (d - limit) * (d + limit)))
+            let at = min(outer, max(inner, critical))
+            let cosine = (d * d + at * at - limit * limit) / (2 * d * at)
             exclude(atan2(delta.y, delta.x), cosine)
             if result.isEmpty { break }
         }
@@ -98,24 +106,38 @@ struct PlateClocking {
     }
 
     func measure(_ phase: Double) -> (web: Double, witness: Object) {
-        func point(_ a: Double) -> V { center + radius * V(cos(a), sin(a)) }
+        func direction(_ a: Double) -> V { V(cos(a), sin(a)) }
         func xy(_ p: V) -> [Double] { [p.x, p.y] }
+        func closest(_ bearing: Double) -> (angle: Double, drift: Double) {
+            let base = phase + ((bearing - phase) / pitch).rounded() * pitch
+            let drift = min(phaseTolerance, max(-phaseTolerance, bearing - base))
+            return (base + drift, drift)
+        }
         var web = neighborWeb
-        var witness: Object = ["kind": "neighbor", "movingMM": xy(point(phase)), "otherMM": xy(point(phase + pitch))]
-        for i in 0..<ring.count {
-            let p = point(phase + Double(i) * pitch)
-            for (edge, gap) in [("left", p.x), ("right", 2 * center.x - p.x), ("bottom", p.y), ("top", 2 * center.y - p.y)] {
-                if gap - ring.cutRadius < web {
-                    web = gap - ring.cutRadius
-                    witness = ["kind": "edge", "edge": edge, "movingMM": xy(p)]
-                }
+        var witness: Object = ["kind": "neighbor", "movingMM": xy(center + inner * direction(phase)),
+                               "otherMM": xy(center + inner * direction(phase + pitch)),
+                               "atDiameterMM": inner * 2, "phaseDriftDegrees": 0]
+        for (edge, distance, normal) in edges {
+            let (angle, drift) = closest(normal)
+            let gap = distance - outer * cos(angle - normal) - ring.cutRadius
+            if gap < web {
+                web = gap
+                witness = ["kind": "edge", "edge": edge, "movingMM": xy(center + outer * direction(angle)),
+                           "atDiameterMM": outer * 2, "phaseDriftDegrees": drift * 180 / Double.pi]
             }
-            for cut in fixed {
-                let gap = simd_distance(p, cut.center) - cut.radius - ring.cutRadius
-                if gap < web {
-                    web = gap
-                    witness = ["kind": "hole", "movingMM": xy(p), "otherMM": xy(cut.center), "otherDiameterMM": cut.radius * 2]
-                }
+        }
+        for cut in fixed {
+            let delta = cut.center - center
+            let (angle, drift) = closest(atan2(delta.y, delta.x))
+            let ray = direction(angle)
+            // Project the fixed center onto the closest permitted radial segment.
+            let at = min(outer, max(inner, simd_dot(delta, ray)))
+            let p = center + at * ray
+            let gap = simd_distance(p, cut.center) - cut.radius - ring.cutRadius
+            if gap < web {
+                web = gap
+                witness = ["kind": "hole", "movingMM": xy(p), "otherMM": xy(cut.center), "otherDiameterMM": cut.radius * 2,
+                           "atDiameterMM": at * 2, "phaseDriftDegrees": drift * 180 / Double.pi]
             }
         }
         return (web, witness)
@@ -124,9 +146,9 @@ struct PlateClocking {
 
 extension MacCadMCP {
     static var fitBoltCircleTool: Tool {
-        tool("fit_bolt_circle", "Find every allowed phase over one repeat pitch of a centered bolt circle on a verified rectangular plate. Optional circle is the 1-based index in recognize_plate. Omit diameterMM or phaseDegrees for measured values. minimumWebMM must be positive. Uses maximum projected cut diameters on both sides, including recesses. Reports actual, requested, nearest feasible, and maximum-web orientations, plus limiting edge or hole. Edit steps for the best feasible orientation target a recovered copy only. Read only. Pass planId to inspect a ready preview.",
+        tool("fit_bolt_circle", "Find every allowed phase over one repeat pitch of a centered bolt circle on a verified rectangular plate. Optional circle is the 1-based index in recognize_plate. Omit diameterMM or phaseDegrees for measured values. minimumWebMM must be positive. Uses maximum projected cut diameters on both sides, including recesses. Reports actual, requested, nearest feasible, and maximum-web orientations, plus limiting edge or hole. Optional diameterToleranceMM and phaseToleranceDegrees cover continuous ± changes to the proposed pitch diameter and whole-pattern angle. actual stays nominal. Edit steps for the best feasible orientation target a recovered copy only. Read only. Pass planId to inspect a ready preview.",
              ["revision": integer, "body": string, "planId": string, "circle": integer, "minimumWebMM": number,
-              "diameterMM": number, "phaseDegrees": number], requiring: ["revision", "body", "minimumWebMM"], readOnly: true)
+              "diameterMM": number, "phaseDegrees": number, "diameterToleranceMM": number, "phaseToleranceDegrees": number], requiring: ["revision", "body", "minimumWebMM"], readOnly: true)
     }
 
     static var exportBoltCircleTool: Tool {
@@ -177,6 +199,11 @@ extension MacCadMCP {
         let web: Double = try args.required("minimumWebMM")
         let diameter: Double? = try args.optional("diameterMM")
         let phase: Double? = try args.optional("phaseDegrees")
+        let diameterTolerance: Double = try args.optional("diameterToleranceMM") ?? 0
+        let phaseTolerance: Double = try args.optional("phaseToleranceDegrees") ?? 0
+        guard diameterTolerance >= 0, (0...360).contains(phaseTolerance) else {
+            throw MCPFailure("Use nonnegative ± tolerances and at most 360° of phase variation.")
+        }
         let selected: Int? = try args.optional("circle")
         guard web.isFinite, web > 0, diameter.map({ (1e-6...1e7).contains($0) }) ?? true,
               phase.map({ abs($0) <= 360_000 }) ?? true else {
@@ -193,7 +220,12 @@ extension MacCadMCP {
         func layout(_ d: Double) -> PlateClocking {
             PlateClocking(center: SIMD2(plate.size.x, plate.size.y) / 2, ring: ring, fixed: fixed, radius: d / 2)
         }
-        let fit = layout(diameter ?? ring.diameter)
+        var fit = layout(diameter ?? ring.diameter)
+        guard diameterTolerance < 2 * fit.radius else {
+            throw MCPFailure("The minimum pitch diameter must stay positive throughout the tolerance range.")
+        }
+        fit.radiusTolerance = diameterTolerance / 2
+        fit.phaseTolerance = phaseTolerance * .pi / 180
         let requested = fit.normalized((phase ?? ring.phase) * .pi / 180)
         func degrees(_ a: Double) -> Double {
             let value = a * 180 / .pi, nominal = (value * 1e8).rounded() / 1e8
@@ -201,8 +233,15 @@ extension MacCadMCP {
         }
         func describe(_ layout: PlateClocking, _ angle: Double) -> Object {
             let result = layout.measure(angle)
-            return ["phaseDegrees": degrees(angle), "diameterMM": 2 * layout.radius, "webMM": result.web,
-                    "meetsMinimum": result.web >= web - 1e-9, "limiting": result.witness]
+            var item: Object = ["phaseDegrees": degrees(angle), "diameterMM": 2 * layout.radius, "webMM": result.web,
+                                "meetsMinimum": result.web >= web - 1e-9, "limiting": result.witness]
+            if layout.radiusTolerance > 0 || layout.phaseTolerance > 0 {
+                var nominal = layout
+                nominal.radiusTolerance = 0
+                nominal.phaseTolerance = 0
+                item["nominalWebMM"] = nominal.measure(angle).web
+            }
+            return item
         }
         var result = verified.source.details
         result["body"] = verified.id.description
@@ -211,6 +250,8 @@ extension MacCadMCP {
         result["pitchDegrees"] = degrees(fit.pitch)
         result["projectedDiameterMM"] = ring.cutRadius * 2
         result["minimumWebMM"] = web
+        result["diameterToleranceMM"] = diameterTolerance
+        result["phaseToleranceDegrees"] = phaseTolerance
         result["actual"] = describe(layout(ring.diameter), ring.phase * .pi / 180)
         result["requested"] = describe(fit, requested)
         let spans = fit.windows(web: web)
