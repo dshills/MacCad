@@ -2,6 +2,18 @@
 
 [MacCad README](../README.md) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Development build
+
+[![Antikythera with its brass ring and three helical planets](../Examples/screenshots/241-antikythera.png)](../Examples/videos/241-antikythera.mp4)
+
+**[Shift Antikythera through four ratios](../Examples/README.md#241-antikythera-precision-gearbox)**. Its 75 bodies include a two-stage reducer designed through MCP. Set the input to 90 rpm, watch the output turn once in eight seconds, then lock both stages for direct drive. Use a current build from source for the new clutch settings. The 0.12.0 download predates these changes.
+
+- [Generate several reducers](mcp.md#generate-a-two-stage-helical-reducer) for the same shaft. Compare outside diameter, stock and finished volume, then open the editable design you prefer.
+- [Find a repair](assembly-motion.md#review-design-checks) when a saved check fails. Widen the Janus key to 14.4 mm and preview the smallest passing change in 0.1 mm steps.
+- [Save an alternative](getting-started.md#compare-and-restore-designs) with a note explaining the decision. Recover selected dimensions or [capture a pending MCP preview](mcp.md#compare-and-restore-design-snapshots) before applying it.
+- [Estimate an operating fit, rotor response or gear contact](mechanical-design.md#estimate-a-mechanism). Then [check lathe stock and tool reach](solid-modeling.md#plan-a-lathe-setup) for the Proxima spindle and record inspection readings.
+- [Export a cinematic orbit or moving section](assembly-motion.md#export-a-movie). Movie progress now displays whole percentages.
+
 ## MacCad 0.12.0
 
 [Download MacCad 0.12.0](https://github.com/dshills/MacCad/releases/download/v0.12.0/MacCad.zip) · [Get all 240 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)

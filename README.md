@@ -10,7 +10,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">240&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">241&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0120">What’s&nbsp;new</a>
 </p>
 
@@ -29,6 +29,8 @@ MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the 
 **The motor slides straight out.** MacCad verified a **106.8 mm** removal path on a copy of Atlas. Both radial gaps in the coupling held at **0.03 mm**, and none of the 111,156 body pairs overlapped in the assembled position. The same MCP session applied the change and exported **28 updated drawing sheets**.
 
 [Original PDF](Examples/drawings/238-atlas-assembly.pdf) · [Revised PDF](Examples/drawings/238-atlas-servo-change.pdf) · [Follow the redesign](docs/mechanical-design.md#resize-the-atlas-servo) · [Run the MCP script](Scripts/atlas-servo.py)
+
+**[In development](docs/whats-new.md#development-build)** · Give MacCad a shaft size and a target ratio. [Compare three gear trains](docs/mcp.md#generate-a-two-stage-helical-reducer), then [watch the winning design drive Antikythera](Examples/videos/241-antikythera.mp4).
 
 ## From a sketch to a toolroom lathe
 
