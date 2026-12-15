@@ -39,7 +39,49 @@ def verify(client, example, process, temp, target):
                     raise
             else:
                 raise AssertionError("Invalid sequence accepted")
+        settings = dict(autoSequence=True, stockPitchMM=5)
         if process == "lathe":
+            settings["noseRadiusMM"] = 0.6
+        suggested = snapshot(1, **settings)
+        proposal = suggested["plan"]
+        assert suggested["sequence"] == proposal["suggestedSequence"]
+        assert proposal["features"] and proposal["inspection"]
+        assert 0 < proposal["utilizationPercent"] <= 100
+        assert math.isclose(suggested["frame"]["remainingMM3"], final["frame"]["remainingMM3"])
+        assert math.isclose(proposal["utilizationPercent"], 100 * suggested["frame"]["remainingMM3"] / suggested["frame"]["stockMM3"])
+        machine = suggested["latheMachine" if process == "lathe" else "millMachine"]
+        stock_keys = ("stockDiameterMM", "stockLengthMM") if process == "lathe" else ("stockXMM", "stockYMM", "stockZMM")
+        assert all(machine[key] % 5 == 0 for key in stock_keys)
+        opened = set()
+        for feature in proposal["features"]:
+            if process == "mill":
+                if feature["kind"] in ("Counterbore", "Countersink"):
+                    assert feature["group"] in opened
+                else:
+                    opened.add(feature["group"])
+            assert math.isclose(feature["requiredReachMM"] + feature["reachMarginMM"], machine["reachMM"])
+        first = proposal["inspection"][0]
+        reading = dict(dimension=first["dimension"], actualMM=first["nominalMM"] + 0.1, lowerMM=-0.02, upperMM=0.02)
+        pdf = target.with_suffix(".pdf")
+        packet = snapshot(1, **settings, path=str(pdf))
+        assert pdf.read_bytes().startswith(b"%PDF") and packet["pages"] >= 3
+        failed = snapshot(1, **settings, readings=[reading], path=str(temp / "out-of-tolerance.pdf"), overwrite=True)
+        assert failed["plan"]["inspection"][0]["results"][0]["passed"] is False
+        assert failed["estimate"]["screening"] == "inspectionFailed"
+        assert failed["pages"] == packet["pages"]
+        print(example.stem, proposal["stock"], f"{proposal['utilizationPercent']:.1f}% yield",
+              len(proposal["features"]), "features", len(proposal["inspection"]), "checks",
+              failed["pages"], "sheets", first["dimension"], first["nominalMM"])
+        for bad in [dict(sequence=suggested["sequence"], autoSequence=True), dict(stockPitchMM=0)]:
+            try:
+                snapshot(1, **bad)
+            except RuntimeError as e:
+                if "autoSequence" not in str(e) and "stock increment" not in str(e):
+                    raise
+            else:
+                raise AssertionError("Invalid automated setup accepted")
+        if process == "lathe":
+            assert suggested["noseRadiusMM"] == 0.6
             checked = snapshot(0.6, chuckGripMM=70)
             assert any(c["obstacle"] == "Chuck jaws" for op in checked["steps"] for c in op["contacts"])
             selected = min((op for op in final["steps"] if op["operation"].startswith("Turn") and op["side"] != "Review"),
@@ -68,7 +110,7 @@ def verify(client, example, process, temp, target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--frames", type=Path, help="New directory for PNG frames")
+    parser.add_argument("--frames", type=Path, help="New directory for PNG frames and setup PDFs")
     options = parser.parse_args()
     examples = Path(__file__).resolve().parents[1] / "Examples"
     with tempfile.TemporaryDirectory() as path:

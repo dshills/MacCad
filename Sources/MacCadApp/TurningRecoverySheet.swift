@@ -96,6 +96,7 @@ struct SolidRecoverySheet: View {
                 }.disabled(verified == nil || !document.canRecoverSolid).keyboardShortcut(.defaultAction)
             }.padding(16)
         }
+        .environment(\.machiningSource, (bodies.first { $0.id == selection }?.name ?? "Part") + "   /   Rev \(document.part.package.manifest.revision)")
         .frame(minWidth: 760, minHeight: 510)
         .background(Color(nsColor: .windowBackgroundColor))
         .task(id: request) {
@@ -350,17 +351,21 @@ struct TurningSetupSheet: View {
                     field("Centers",$tooling.betweenCentersMM)
                     field("Stock Ø",$tooling.stockDiameterMM)
                     field("Stock length",$tooling.stockLengthMM)
+                    SelectBlank { pitch in
+                        if let chosen = try? BlankSelection.lathe(tooling,for:profile,pitch:pitch) { tooling = chosen }
+                    }
                     Divider()
                     field("Insert width",$tooling.toolWidthMM)
                     field("Bar Ø",$tooling.barDiameterMM)
                     field("Reach",$tooling.reachMM)
                     Divider()
-                    Text("Inspect a diameter").font(.headline)
-                    Picker("Diameter",selection:$dimension) {
-                        ForEach(profile.diameters.keys.sorted(),id:\.self) { key in
+                    Text("Inspect a dimension").font(.headline)
+                    let targets = profile.diameters.merging(profile.stations) { first,_ in first }
+                    Picker("Dimension",selection:$dimension) {
+                        ForEach(targets.keys.sorted(),id:\.self) { key in
                             Text(key).tag(key)
                         }
-                    }.labelsHidden().onChange(of:dimension) { _,key in actual = profile.diameters[key] ?? 0 }
+                    }.labelsHidden().onChange(of:dimension) { _,key in actual = targets[key] ?? 0 }
                     field("Actual",$actual)
                     field("Limit ±",$tolerance)
                     HStack {

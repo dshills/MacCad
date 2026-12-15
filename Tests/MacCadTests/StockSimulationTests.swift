@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import MacCadSketch
 import XCTest
 @testable import MacCad
@@ -64,5 +65,55 @@ final class StockSimulationTests: XCTestCase {
         XCTAssertThrowsError(try StockSimulation(.mill(raw),sequence:[2,1,3]))
         XCTAssertThrowsError(try StockSimulation(.mill(raw),sequence:[1,1,3]))
         XCTAssertThrowsError(try StockSimulation(.mill(raw),grip:0))
+        XCTAssertThrowsError(try StockSimulation(.mill(raw),noseRadiusMM:0))
+        let plan = ManufacturingPlan(flip)
+        XCTAssertEqual(plan.suggestedSequence,[1,2,3])
+        XCTAssertEqual(plan.features.map(\.id),[1,3,2])
+        let recess = try XCTUnwrap(plan.features.last)
+        XCTAssertEqual(recess.requiredReachMM,5,accuracy:1e-9)
+        XCTAssertEqual(recess.reachMarginMM,10,accuracy:1e-9)
+        let actualTip = try XCTUnwrap(flip.state(at:1).tool?.tipDepthMM)
+        XCTAssertEqual(actualTip,5,accuracy:1e-9)
+        // At y=6 and depth 2, the rim of an Ø16, 90° sink is outside
+        // the plate. A cylindrical envelope would falsely flag this jaw.
+        var clamped = m
+        clamped.jawHeightMM = 10
+        let sinkTool = MillCutter(machine:clamped,sink:true,diameter:10,pilot:6)
+        XCTAssertEqual(sinkTool.margins(offset:6,thickness:10,depth:2).cutter,1,accuracy:1e-9)
+        XCTAssertLessThan(sinkTool.margins(offset:4,thickness:10,depth:2).cutter,0)
+        XCTAssertEqual(plan.inspection.first?.instrument,"Bore gauge")
+    }
+
+    @MainActor func testAutoSizedSpindleReportsInspectionAndExportsDimensionedPacket() throws {
+        let shape = TurningProfile([Point2(0,10),Point2(7,10),Point2(7,8),Point2(11,8),Point2(11,10),Point2(25,10),Point2(25,0),Point2(0,0)])
+        let volume = Double.pi * (21*100+4*64)
+        let sample = TurningSetup.sample(shape)
+        let tools = try BlankSelection.lathe(sample,for:shape,pitch:5)
+        XCTAssertEqual(tools.stockDiameterMM,25)
+        XCTAssertEqual(tools.stockLengthMM,30)
+        XCTAssertThrowsError(try BlankSelection.lathe(sample,for:shape,pitch:0))
+        let reading = TurningSetup.Reading(dimension:"station_1",actualMM:7.1,lowerMM:-0.02,upperMM:0.02)
+        let report = try TurningSetup.plan(shape,volume:volume,tooling:tools,readings:[reading])
+        let setup = StockSimulation.Setup.lathe(report)
+        XCTAssertThrowsError(try StockSimulation(setup,noseRadiusMM:2))
+        let sim = try StockSimulation(setup,sequence:setup.suggestedSequence,noseRadiusMM:0.6)
+        let plan = ManufacturingPlan(sim)
+        XCTAssertEqual(plan.utilizationPercent,volume/(Double.pi*12.5*12.5*30)*100,accuracy:1e-9)
+        let residual = try XCTUnwrap(sim.steps.first { $0.operation == "Groove" }?.grooveResidualMM3)
+        XCTAssertGreaterThan(residual,0)
+        let sharp = try StockSimulation(setup,noseRadiusMM:0)
+        XCTAssertNil(sharp.steps.first { $0.operation == "Groove" }?.grooveResidualMM3)
+        let station = try XCTUnwrap(plan.inspection.first { $0.dimension == "station_1" })
+        XCTAssertEqual(station.results.first?.passed,false)
+        XCTAssertEqual(station.nominalMM,7)
+        let packet = SetupPacket(sim,plan:plan)
+        let pdf = try XCTUnwrap(PDFDocument(data:packet.pdf()))
+        XCTAssertEqual(pdf.pageCount,packet.pages.count)
+        let text = try XCTUnwrap(pdf.string)
+        XCTAssertTrue(text.contains("Setup drawing"))
+        XCTAssertTrue(text.contains("Groove"))
+        // PDFKit can put underscores and monospaced numbers on separate lines.
+        XCTAssertTrue(text.filter { !$0.isWhitespace }.contains("station_1"))
+        XCTAssertTrue(text.contains("Fail"))
     }
 }

@@ -27,6 +27,7 @@ struct StockSimulation {
         var warnings: [String] = []
         var contacts: [Contact] = []
         var stations = 1
+        var grooveResidualMM3: Double?
     }
 
     struct Contact: Encodable {
@@ -48,17 +49,19 @@ struct StockSimulation {
     struct Tool: Encodable {
         let kind: String
         let xMM, yMM, depthMM, diameterMM, holderDiameterMM, projectionMM: Double
+        var noseRadiusMM, fluteMM, tipDepthMM, coneMM: Double?
+        var edgeCenterXMM, edgeCenterYMM: Double?
     }
 
     let setup: Setup
     let steps: [Step]
     let estimate: ShopEstimate
-    let stock, removal, grip, length: Double
+    let stock, removal, grip, length, noseRadiusMM: Double
     let warnings: [String]
     var cycleSeconds: Double { steps.last?.endSeconds ?? 0 }
     var sequence: [Int] { steps.map(\.id).filter { $0 != 0 } }
 
-    init(_ setup: Setup, sequence: [Int]? = nil, grip: Double? = nil) throws {
+    init(_ setup: Setup, sequence: [Int]? = nil, grip: Double? = nil, noseRadiusMM: Double? = nil) throws {
         self.setup = setup
         let original = setup.originalIDs
         let ids = sequence ?? original
@@ -71,6 +74,11 @@ struct StockSimulation {
         switch setup {
         case .lathe(let r):
             let machine = r.machine
+            let nose = noseRadiusMM ?? min(0.4,machine.toolWidthMM/2,machine.barDiameterMM/2)
+            guard (0...min(machine.toolWidthMM,machine.barDiameterMM)/2).contains(nose) else {
+                throw MCPFailure("Insert nose radius must fit the insert width and boring bar.")
+            }
+            self.noseRadiusMM = nose
             stock = r.stockVolumeMM3
             removal = r.removalMM3
             let width = r.operations.map(\.endMM).max() ?? 0
@@ -96,6 +104,22 @@ struct StockSimulation {
                 let profile = Self.frustum(op.firstDiameterMM,op.lastDiameterMM,op.endMM-op.startMM)
                 var step = Step(id:id,operation:op.operation,side:op.side,removedMM3:max(0,bore ? profile : full-profile))
                 if let issue = op.issue { step.warnings.append(issue) }
+                if op.operation == "Groove", nose > 0 {
+                    let before = r.operations.first { !$0.operation.hasPrefix("Bore") && $0.endMM == op.startMM }
+                    let after = r.operations.first { !$0.operation.hasPrefix("Bore") && $0.startMM == op.endMM }
+                    let root = op.firstDiameterMM
+                    if let before, let after, machine.toolWidthMM <= op.endMM-op.startMM,
+                       min(before.lastDiameterMM,after.firstDiameterMM) >= root+2*nose {
+                        // Revolve both uncut quarter-circle corners about X.
+                        let first = nose*nose*(1-Double.pi/4)
+                        let second = nose*nose*nose*(5.0/3-Double.pi/2)
+                        let residual = 2*Double.pi*(root*first+second)
+                        step.grooveResidualMM3 = residual
+                        step.warnings.append("R\(nose.formatted()) insert leaves \(residual.formatted(.number.precision(.fractionLength(3)))) mm³ at both square groove roots combined.")
+                    } else {
+                        step.warnings.append("Review insert width and nose radius at square groove corners.")
+                    }
+                }
                 if op.side != "Review" {
                     let left = op.side == "Left"
                     let reach = left ? op.endMM : width-op.startMM
@@ -122,6 +146,8 @@ struct StockSimulation {
             }
         case .mill(let r):
             guard grip == nil else { throw MCPFailure("Chuck grip applies only to turning.") }
+            guard noseRadiusMM == nil else { throw MCPFailure("Insert nose radius applies only to turning.") }
+            self.noseRadiusMM = 0
             self.grip = 0
             stock = r.stockVolumeMM3
             removal = r.removalMM3
@@ -175,15 +201,12 @@ struct StockSimulation {
     private static func contacts(_ op: MillSetup.Operation, in r: MillSetup.Report) -> [Contact] {
         let m = r.machine
         guard m.jawHeightMM > 0, m.jawWidthMM > 0 else { return [] }
-        let sink = op.kind == "Countersink"
-        let tool = sink ? m.sinkMM : m.cutterMM
-        let orbit = sink ? 0 : max(0,(op.diameterMM-tool)/2)
+        let cutter = r.cutter(for:op)
         var contacts = [Contact]()
         for (i,station) in op.centers.enumerated() {
             for (side,offset) in [("−Y jaw",station.y),("+Y jaw",r.heightMM-station.y)] {
-                let entry = r.thicknessMM-op.depthMM-m.jawHeightMM
-                for (part,diameter,z) in [("Cutter",tool,entry),("Holder",m.holderMM,entry+m.reachMM)] {
-                    let margin = max(offset-orbit-diameter/2,z)
+                let margins = cutter.margins(offset:offset,thickness:r.thicknessMM,depth:op.depthMM)
+                for (part,margin) in [("Cutter",margins.cutter),("Holder",margins.holder)] {
                     if margin <= 0 { contacts.append(.init(station:i+1,object:part,obstacle:side,clearanceMM:margin)) }
                 }
             }
@@ -252,28 +275,40 @@ struct StockSimulation {
             let t = Self.advance(op,blank:r.machine.stockDiameterMM,fraction:fraction)
             let f = op.side == "Right" ? 1-t : t
             let bore = op.operation.hasPrefix("Bore")
-            return .init(kind:bore ? "Boring bar" : "Insert",xMM:op.startMM + (op.endMM-op.startMM)*f,
-                         yMM:(op.firstDiameterMM+(op.lastDiameterMM-op.firstDiameterMM)*f)/2,
+            let x = op.startMM + (op.endMM-op.startMM)*f
+            let radius = (op.firstDiameterMM+(op.lastDiameterMM-op.firstDiameterMM)*f)/2
+            let slope = (op.lastDiameterMM-op.firstDiameterMM)/(2*(op.endMM-op.startMM))
+            let shift = (bore ? -1 : 1)*noseRadiusMM/sqrt(1+slope*slope)
+            var centerX = x-slope*shift
+            if op.operation == "Groove" {
+                let half = min(r.machine.toolWidthMM,op.endMM-op.startMM)/2
+                centerX = min(op.endMM-half,max(op.startMM+half,centerX))
+            }
+            return .init(kind:bore ? "Boring bar" : "Insert",xMM:x,yMM:radius,
                          depthMM:0,diameterMM:bore ? r.machine.barDiameterMM : r.machine.toolWidthMM,
-                         holderDiameterMM:r.machine.barDiameterMM,projectionMM:r.machine.reachMM)
+                         holderDiameterMM:r.machine.barDiameterMM,projectionMM:r.machine.reachMM,noseRadiusMM:noseRadiusMM,
+                         edgeCenterXMM:centerX,edgeCenterYMM:radius+shift)
         case .mill(let r):
             guard let op = r.operations.first(where: { $0.id == step.id }), !op.centers.isEmpty else { return nil }
             let center = op.centers[station], sink = op.kind == "Countersink"
             let f = depthFraction(op,in:r,fraction:fraction)
-            let orbit = sink ? 0 : max(0,(op.diameterMM-r.machine.cutterMM)/2)
+            let cutter = r.cutter(for:op)
+            let orbit = cutter.orbit
             let angle = 4 * Double.pi * f
             return .init(kind:sink ? "Countersink" : "End mill", xMM:center.x+orbit*cos(angle), yMM:center.y+orbit*sin(angle),
                          depthMM:op.depthMM*f,diameterMM:sink ? r.machine.sinkMM : r.machine.cutterMM,
-                         holderDiameterMM:r.machine.holderMM,projectionMM:r.machine.reachMM)
+                         holderDiameterMM:r.machine.holderMM,projectionMM:r.machine.reachMM,fluteMM:r.machine.fluteMM,
+                         tipDepthMM:op.depthMM*f+cutter.tip,coneMM:cutter.cone)
         }
     }
 }
 
 extension MacCadMCP {
     static var simulateStockTool: Tool {
-        tool("simulate_stock", "Simulate nominal removal on a verified turned body or drilled plate. Use fraction 0…1 of cycle time (default 1), optional sequence of all operation IDs from recognize_turning or recognize_plate, and costing as in those tools. Lathe end facing is prepended automatically. latheMachine and millMachine use their respective machine schemas. chuckGripMM applies to lathe only. Returns the active tool, remaining stock, step times, warnings, fixture contacts and estimate. Optionally export a PNG frame to an absolute path. No machine code or cutter path verification.",
+        tool("simulate_stock", "Simulate nominal removal on a verified turned body or drilled plate. Use fraction 0…1 of cycle time (default 1), optional sequence of all operation IDs from recognize_turning or recognize_plate, and costing as in those tools. Lathe end facing is prepended automatically. latheMachine and millMachine use their respective machine schemas. chuckGripMM applies to lathe only. Returns the active tool, remaining stock, step times, warnings, fixture contacts and estimate. Includes plan features, reach, stock utilization and inspection checks. Use autoSequence instead of sequence to group cuts by approach and tool. stockPitchMM rounds stock up with machining allowance, replacing supplied stock dimensions. noseRadiusMM applies to lathe only. readings use recognition keys. Export PNG frame or dimensioned PDF setup and inspection sheets to an absolute path. No machine code or cutter path verification.",
              ["revision":integer,"body":string,"process":choice(["lathe","mill"]),"fraction":range(0...1),
               "sequence":["type":"array","items":integer],"costing":costingInput,
+              "autoSequence":boolean,"stockPitchMM":number,"noseRadiusMM":number,"readings":readingInput,
               "chuckGripMM":number,"latheMachine":machineInput,"millMachine":millMachine,
               "path":string,"overwrite":boolean], requiring:["revision","body","process"])
     }
@@ -285,29 +320,38 @@ extension MacCadMCP {
         let rates: ShopEstimate.Rates = try args.optional("costing") ?? .init()
         let order: [Int]? = try args.optional("sequence")
         let grip: Double? = try args.optional("chuckGripMM")
+        let auto = try args.optional("autoSequence") ?? false
+        guard order == nil || !auto else { throw MCPFailure("Choose autoSequence or supply sequence, not both.") }
+        let pitch: Double? = try args.optional("stockPitchMM")
+        let nose: Double? = try args.optional("noseRadiusMM")
+        let readings: [TurningSetup.Reading] = try args.optional("readings") ?? []
         let setup: StockSimulation.Setup, source: InspectionSource
-        guard args.values["path"] != nil || args.values["overwrite"] == nil else { throw MCPFailure("Specify a PNG path to use overwrite.") }
+        guard args.values["path"] != nil || args.values["overwrite"] == nil else { throw MCPFailure("Specify a PNG or PDF path to use overwrite.") }
         switch process {
         case "mill" where args.values["latheMachine"] == nil && grip == nil:
             let verified = try await verifiedPlate(args,in:window.sceneDocument)
             source = verified.source
-            let machine = try args.optional("millMachine") ?? MillSetup.sample(verified.plate)
-            setup = .mill(try MillSetup.plan(verified.plate,volume:verified.volume,machine:machine).quoted(rates))
+            var machine = try args.optional("millMachine") ?? MillSetup.sample(verified.plate)
+            if let pitch { machine = try BlankSelection.mill(machine,for:verified.plate,pitch:pitch) }
+            setup = .mill(try MillSetup.plan(verified.plate,volume:verified.volume,machine:machine,readings:readings).quoted(rates))
         case "lathe" where args.values["millMachine"] == nil:
             let inspected = try await inspectTurning(args,in:window.sceneDocument)
             source = inspected.source
             let profile = inspected.profile(linked:true)
-            let tooling = try args.optional("latheMachine") ?? TurningSetup.sample(profile)
-            setup = .lathe(try TurningSetup.plan(profile,volume:inspected.turning.volume,tooling:tooling).quoted(rates))
+            var tooling = try args.optional("latheMachine") ?? TurningSetup.sample(profile)
+            if let pitch { tooling = try BlankSelection.lathe(tooling,for:profile,pitch:pitch) }
+            setup = .lathe(try TurningSetup.plan(profile,volume:inspected.turning.volume,tooling:tooling,readings:readings).quoted(rates))
         default:
             throw MCPFailure("Choose lathe or mill with only the matching machine settings.")
         }
-        let simulation = try StockSimulation(setup,sequence:order,grip:grip)
+        let simulation = try StockSimulation(setup,sequence:auto ? setup.suggestedSequence : order,grip:grip,noseRadiusMM:nose)
+        let plan = ManufacturingPlan(simulation)
         let state = try simulation.state(at:fraction)
         var result = source.details
         result["body"] = body
         result["process"] = process
         result["sequence"] = simulation.sequence
+        result["plan"] = try json(plan)
         result["steps"] = try json(simulation.steps)
         result["estimate"] = try json(simulation.estimate)
         result["frame"] = try json(state)
@@ -315,14 +359,24 @@ extension MacCadMCP {
         switch setup {
         case .lathe(let r):
             result["chuckGripMM"] = simulation.grip
+            result["noseRadiusMM"] = simulation.noseRadiusMM
             result["latheMachine"] = try json(r.machine)
         case .mill(let r):
             result["millMachine"] = try json(r.machine)
         }
         if args.values["path"] != nil {
-            let url = try args.path(extensions:["png"])
+            let url = try args.path(extensions:["png","pdf"])
             let overwrite = try args.optional("overwrite") ?? false
-            let data = try StockSimulationFrame(simulation:simulation,state:state).png()
+            let data: Data
+            if url.pathExtension.lowercased() == "pdf" {
+                let manifest = source.part.package.manifest
+                let name = manifest.bodies.first { $0.id.description == body }?.name ?? body
+                let packet = SetupPacket(simulation,plan:plan,source:"\(name)   /   Rev \(manifest.revision)")
+                data = try packet.pdf()
+                result["pages"] = packet.pages.count
+            } else {
+                data = try StockSimulationFrame(simulation:simulation,state:state).png()
+            }
             try await withModelExportTicket(in:window) { ticket in
                 try source.validate()
                 try await STEPDestination.write(to:url,replacingExisting:overwrite,beforeReplacement:{ try ticket.validate() }) { staged in

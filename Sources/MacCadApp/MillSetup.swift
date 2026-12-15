@@ -94,21 +94,24 @@ enum MillSetup {
                 func cut(_ kind: String, _ dia: Double, _ z: Double, _ removed: Double, sink: Bool = false) {
                     var issues = [String]()
                     let tool = sink ? m.sinkMM : m.cutterMM
-                    let orbit = sink ? 0 : max(0,(dia-tool)/2)
+                    let cutter = MillCutter(machine:m,sink:sink,diameter:dia,pilot:d.diameter)
+                    let reach = z+cutter.tip
                     if sink {
                         if tool < dia { issues.append("Countersink too small.") }
+                        if let depth = d.blind, reach > depth + 1e-7 { issues.append("Countersink point reaches the blind floor.") }
+                        if cutter.cone > m.reachMM { issues.append("Countersink cone exceeds projection.") }
                         if abs(m.angleDegrees - (d.angle ?? 0)) > 0.01 { issues.append("Countersink angle mismatch.") }
                     } else if tool > dia + 1e-7 { issues.append("Cutter wider than feature.") }
-                    if z > m.fluteMM { issues.append("Cut exceeds flute length.") }
-                    if z > m.reachMM { issues.append("Holder reaches the stock.") }
+                    if reach > m.fluteMM { issues.append("Cut exceeds flute length.") }
+                    if reach > m.reachMM { issues.append("Holder reaches the stock.") }
                     if z > 4*tool { issues.append("Deep cut over 4× tool diameter. Review deflection and chip removal.") }
                     if kind == "Through bore" { issues.append("Allow breakthrough over a sacrificial support.") }
                     if m.jawWidthMM > 0 && m.jawHeightMM > 0 {
-                        let radius = max(tool/2, dia/2)
-                        let cutter = centers.contains { min($0.y,h-$0.y) <= radius && thick-z <= m.jawHeightMM }
-                        let holder = centers.contains { min($0.y,h-$0.y) <= m.holderMM/2 + orbit && thick-z+m.reachMM <= m.jawHeightMM }
-                        if cutter { issues.append("Cutter intersects a Y jaw envelope.") }
-                        if holder { issues.append("Holder intersects a Y jaw envelope.") }
+                        if let offset = centers.map({ min($0.y,h-$0.y) }).min() {
+                            let clearance = cutter.margins(offset:offset,thickness:thick,depth:z)
+                            if clearance.cutter <= 0 { issues.append("Cutter intersects a Y jaw envelope.") }
+                            if clearance.holder <= 0 { issues.append("Holder intersects a Y jaw envelope.") }
+                        }
                     }
                     ops.append(.init(id:ops.count+1,group:i+1,side:top ? "Top" : "Bottom",kind:kind,
                                      diameterMM:dia, depthMM:z, removedMM3:removed * Double(centers.count),
@@ -321,6 +324,9 @@ struct MillPanel: View {
                 field("Stock X",$machine.stockXMM)
                 field("Stock Y",$machine.stockYMM)
                 field("Stock Z",$machine.stockZMM)
+                SelectBlank { pitch in
+                    if let chosen = try? BlankSelection.mill(machine,for:plate,pitch:pitch) { machine = chosen }
+                }
                 Divider()
                 Text("Tooling and workholding").font(.headline)
                 field("End mill Ø",$machine.cutterMM)

@@ -681,6 +681,21 @@ Change **Estimate…** in the setup panel to use your own rates. The simulation 
 
 The displayed profiles model nominal material removal. Each turning pass advances along a cylinder or taper. Each milling station cuts the full circular footprint to increasing depth. The cutter orbit illustrates the approach. MacCad screens the cutter and holder envelopes against the two Y jaws, and external insert width against the grip at the opposite lathe end. A nonpositive margin means the envelopes touch or overlap. Check fixtures, stock support, pilot access and actual machine paths separately. No machine code is generated.
 
+### Plan machining and inspection
+
+Turn [Proxima](../Examples/README.md#231-proxima-spindle) into a setup packet. Select the spindle and choose **Model → Recover Turning… → Plan Lathe Setup…**. For [Chertan](../Examples/README.md#233-chertan-fixture-plate), use **Model → Recover Plate… → Plan Mill Setup…**.
+
+1. Choose **Size stock to fit… → Round up to 5 mm**. The lathe adds 2 mm to diameter and 4 mm to length before rounding. The mill adds 2 mm to each edge dimension and 1 mm to thickness. Each dimension rounds independently. You can still type the exact blank on hand.
+2. Record any measurements against the recovered dimensions. **Limit ±** applies a symmetric tolerance. Use the approved drawing for limits. Unmeasured checks stay blank on the inspection plan.
+3. Choose **Simulate… → Auto sequence**. The planner groups cuts by entry side. It turns lands before grooves and orders bores from each entry. On a mill, it opens pilots before counterbores and finishes each face with countersinks. Review the warnings and adjust the sequence with the arrows.
+4. Use **Setup & inspection…** to compare the dimensioned section or top view, actual operation order, remaining tool reach, flagged conditions and gauge suggestions. Match each mill group to the inspection table. G2 uses the `group_2_…` inspection keys. Choose **Save PDF…** to print all sheets. Utilization is the finished volume divided by purchased stock volume.
+
+Compare your result with the [Proxima spindle setup](../Examples/drawings/231-proxima-setup.pdf) or [Chertan plate setup](../Examples/drawings/233-chertan-setup.pdf). At a 5 mm stock increment, the spindle uses 26.4% of its blank and the plate uses 62.2%.
+
+For a lathe, try **Nose R** of **0.6 mm**. The simulation offsets the nose from the contact point along the profile normal. Where a square groove admits the selected insert, the review reports the material a round nose leaves in both corners. Returning to **0** models an ideal sharp tool. On a mill, the side view shows the active flute and shank. Countersink reach includes the point projecting into the pilot. The jaw check uses the cone at the jaw height. A positive reach margin only covers the modeled approach.
+
+These sheets cover verified straight-sided turnings and rectangular plates with circular features. Stock totals and estimates use the nominal finished geometry, including when an insert leaves corner stock. Verify workholding, machine travel, clearances, tolerances and cutting paths separately. MacCad does not generate machine code.
+
 #### Simulate through MCP
 
 Use `maccad_simulate_stock` with the document handle, current revision and a single body ID in either the `turning` or `plate` catalog. Add these fields to examine Proxima at 60% of the estimated cycle.
@@ -696,6 +711,22 @@ Use `maccad_simulate_stock` with the document handle, current revision and a sin
 For Chertan use `"process":"mill"` and omit `chuckGripMM`. Optional `latheMachine` or `millMachine` takes the corresponding recognition tool’s machine object. Pass the same `costing` as for the [batch estimate](#estimate-the-cost-of-a-batch). Return the complete `sequence` in a new order to compare setup counts and costs. ID 0 is an automatic facing pass and stays outside the editable sequence.
 
 Inspect `steps` for times, stations, warnings and contacts. `frame` reports elapsed seconds, tool position, stock remaining and excess volume in mm³. For the lathe, tool X starts at the left face and Y is radius. For the mill, X and Y are in the top frame and depth is measured from the entry face. Pass an absolute PNG `path` for an image at that fraction. Replacing a file requires `overwrite:true`. [Run both examples with disposable copies](../Scripts/verify-stock.py) using Python 3 and the path to the app executable.
+
+To export a complete setup packet, use these additional arguments on Proxima. Supply an absolute output path in a writable directory.
+
+```json
+{
+  "process": "lathe",
+  "autoSequence": true,
+  "stockPitchMM": 5,
+  "noseRadiusMM": 0.6,
+  "path": "/tmp/Proxima-setup.pdf"
+}
+```
+
+`autoSequence` and a manual `sequence` are mutually exclusive. `stockPitchMM` replaces the supplied machine's stock sizes and retains its other settings. Omit `noseRadiusMM` and use `"process":"mill"` for Chertan. Inspect `plan.suggestedSequence`, `plan.utilizationPercent` and `plan.features` for the proposed order, yield and tool reach at each cut. Check `steps[].grooveResidualMM3` for modeled groove corner stock. On countersinks, `frame.tool.depthMM` measures depth to the pilot rim and `tipDepthMM` reaches the cone point.
+
+Use `plan.inspection` to obtain dimension keys, nominal values, datums and suggested instruments. Repeat the request with `readings` containing `dimension`, `actualMM`, `lowerMM` and `upperMM` for each measurement. Limits are signed offsets from nominal. The PDF and the returned checks include each recorded result.
 
 ### Estimate the cost of a batch
 

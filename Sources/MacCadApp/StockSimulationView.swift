@@ -185,17 +185,24 @@ private struct StockDiagram {
             caption("CHUCK",x:min(size.width-30,max(30,jawX+grip/2)),y:cy+gripRadius+30)
         }
         if let tool = state.tool {
-            let x = start + scale*tool.xMM, y = cy-scale*tool.yMM
+            let x = start + scale*(tool.edgeCenterXMM ?? tool.xMM)
+            let y = cy-scale*(tool.edgeCenterYMM ?? tool.yMM)
+            let corner = scale*simulation.noseRadiusMM
             let width = max(3,scale*tool.diameterMM)
             if tool.kind == "Insert" {
-                stripe(Path(CGRect(x:x-width/2,y:10,width:width,height:max(0,y-14))),contact ? .red : bronze,vertical:true)
-                context.fill(polygon([.init(x:x-width/2,y:y-6),.init(x:x,y:y),.init(x:x+width/2,y:y-6)]),with:.color(.yellow))
+                let edge = min(y-8,max(8,width))
+                stripe(Path(CGRect(x:x-width/2,y:6,width:width,height:max(0,y-edge))),contact ? .red : bronze,vertical:true)
+                let insert = CGRect(x:x-width/2,y:y+corner-edge,width:width,height:edge)
+                stripe(Path(roundedRect:insert,cornerRadius:corner),.yellow,vertical:true)
             } else {
                 let left = active.side == "Left"
-                let rect = CGRect(x:left ? 4 : x,y:y,width:left ? x-4 : size.width-4-x,height:width)
+                let span = min(tool.projectionMM*scale,left ? x : size.width-x)
+                let rect = CGRect(x:left ? x-span : x,y:cy-width/2,width:span,height:width)
                 stripe(Path(rect),bronze)
+                let shank = CGRect(x:x-width/6,y:y,width:width/3,height:max(0,cy-y))
+                stripe(Path(shank),bronze,vertical:true)
             }
-            let tip = CGRect(x:x-4,y:y-4,width:8,height:8)
+            let tip = CGRect(x:x-corner,y:y-corner,width:2*corner,height:2*corner)
             context.fill(Path(ellipseIn:tip),with:.color(.yellow))
             caption(String(format:"X %.2f    Ø %.2f mm", tool.xMM, tool.yMM*2),x:cx,y:size.height-8)
         }
@@ -294,19 +301,32 @@ private struct StockDiagram {
         let x = cx+offset*scale
         let toolWidth = tool.diameterMM*scale
         let holder = tool.holderDiameterMM*scale
-        let neck = bottom-tool.projectionMM*scale
+        let cutter = r.cutter(for:op)
+        let apex = bottom+cutter.tip*scale
+        let neck = apex-tool.projectionMM*scale
+        let shoulder = max(neck,apex-cutter.cone*scale)
+        let flute = max(neck,apex-m.fluteMM*scale)
+        if shoulder > neck {
+            stripe(Path(CGRect(x:x-toolWidth/2,y:neck,width:toolWidth,height:shoulder-neck)),.gray,vertical:true)
+        }
         if sink {
-            let taper = (toolWidth/2 - pilot) / tan(m.angleDegrees * .pi/360)
-            let shoulder = max(neck,bottom-max(0,taper))
-            stripe(polygon([.init(x:x-toolWidth/2,y:neck),.init(x:x+toolWidth/2,y:neck),
-                            .init(x:x+toolWidth/2,y:shoulder),.init(x:x+pilot,y:bottom),
-                            .init(x:x-pilot,y:bottom),.init(x:x-toolWidth/2,y:shoulder)]),bronze,vertical:true)
+            stripe(polygon([.init(x:x-toolWidth/2,y:shoulder),.init(x:x+toolWidth/2,y:shoulder),
+                            .init(x:x,y:apex)]),bronze,vertical:true)
         } else {
-            stripe(Path(CGRect(x:x-toolWidth/2,y:neck,width:toolWidth,height:bottom-neck)),bronze,vertical:true)
+            stripe(Path(CGRect(x:x-toolWidth/2,y:flute,width:toolWidth,height:bottom-flute)),bronze,vertical:true)
+            for tick in stride(from:flute,to:bottom-5,by:7) {
+                var edge = Path()
+                edge.addLines([.init(x:x-toolWidth/2,y:tick),.init(x:x+toolWidth/2,y:tick+5)])
+                line(edge,.yellow)
+            }
         }
         stripe(Path(CGRect(x:x-holder/2,y:neck-24,width:holder,height:24)),contact ? .red : .gray,vertical:true)
         caption(op.side.uppercased() + String(format:"    Z −%.2f mm",tool.depthMM),x:cx,y:size.height-14)
     }
+}
+
+extension EnvironmentValues {
+    @Entry var machiningSource = ""
 }
 
 struct SimulateStockButton: View {
@@ -324,6 +344,9 @@ private struct StockSimulationPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var order: [Int]
     @State private var grip: Double?
+    @State private var nose: Double?
+    @State private var showingPacket = false
+    @Environment(\.machiningSource) private var source
     @State private var fraction = 0.0
     @State private var playing = false
     @State private var speed = 1.0
@@ -339,19 +362,28 @@ private struct StockSimulationPanel: View {
             HStack {
                 Label("Stock removal",systemImage:"cube.transparent").font(.title2.bold())
                 Spacer()
+                Button("Auto sequence",systemImage:"arrow.up.arrow.down") {
+                    playing = false
+                    fraction = 0
+                    order = setup.suggestedSequence
+                }.help("Group cuts by entry side and tool. Open pilots and accessible bores first.")
                 Button("Reset sequence") {
                     order = setup.originalIDs
                     fraction = 0
                     grip = nil
+                    nose = nil
                     playing = false
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            switch Result(catching:{ try StockSimulation(setup,sequence:order,grip:grip) }) {
+            switch Result(catching:{ try StockSimulation(setup,sequence:order,grip:grip,noseRadiusMM:nose) }) {
             case .failure(let error):
                 Text(error.localizedDescription).foregroundStyle(.orange)
             case .success(let simulation):
                 preview(simulation)
+                    .sheet(isPresented:$showingPacket) {
+                        SetupPacketPreview(packet:SetupPacket(simulation,plan:ManufacturingPlan(simulation),source:source))
+                    }
             }
             Text("Nominal cuts assume every pass succeeds, even at contact. Check trajectories, approach, feeds and workholding separately.")
                 .foregroundStyle(.secondary).font(.caption)
@@ -393,6 +425,9 @@ private struct StockSimulationPanel: View {
                             .monospacedDigit()
                         Spacer()
                         if case .lathe = setup {
+                            TextField("Nose radius",value:Binding(get:{ sim.noseRadiusMM },set:{ nose = $0; playing = false }),format:.number)
+                                .frame(width:54).textFieldStyle(.roundedBorder)
+                            Text("Nose R")
                             TextField("Grip mm",value:Binding(get:{ sim.grip },set:{ grip = $0; playing = false }),format:.number)
                                 .frame(width:70).textFieldStyle(.roundedBorder)
                             Text("Grip mm")
@@ -413,6 +448,11 @@ private struct StockSimulationPanel: View {
                     }
                 }.frame(maxWidth:.infinity)
                 VStack(alignment:.leading,spacing:6) {
+                    Button("Setup & inspection…",systemImage:"doc.text.magnifyingglass") {
+                        playing = false
+                        showingPacket = true
+                    }
+                    Text("\(100*(sim.stock-sim.removal)/sim.stock,specifier:"%.1f")% stock utilization").font(.caption).foregroundStyle(.secondary)
                     Text("Operation sequence").font(.headline)
                     Text("Select a cut to inspect it halfway through.").font(.caption).foregroundStyle(.secondary)
                     ScrollViewReader { proxy in
@@ -463,7 +503,7 @@ private struct StockSimulationPanel: View {
         proposed.swapAt(index,to)
         playing = false
         do {
-            let revised = try StockSimulation(setup,sequence:proposed,grip:grip)
+            let revised = try StockSimulation(setup,sequence:proposed,grip:grip,noseRadiusMM:nose)
             order = proposed
             if let step = revised.steps.first(where:{ $0.id == proposed[to] }), revised.cycleSeconds > 0 {
                 fraction = (step.startSeconds+step.endSeconds)/(2*revised.cycleSeconds)

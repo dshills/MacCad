@@ -525,6 +525,7 @@ struct TurningSetup {
         let stockVolumeMM3, removalMM3: Double
         let warnings: [String]
         let operations: [Operation]
+        var dimensions: [String:Double] = [:]
         let inspection: [Inspection]
         let scope: String
     }
@@ -581,9 +582,10 @@ struct TurningSetup {
             operations.append(op)
             if let issue { warnings.append("Edge \(i+1) · " + issue) }
         }
-        let inspection = try inspect(readings, dimensions: profile.diameters.merging(profile.stations) { value, _ in value })
+        let dimensions = profile.diameters.merging(profile.stations) { value, _ in value }
+        let inspection = try inspect(readings, dimensions: dimensions)
         return Report(machine:t,stockVolumeMM3:stock,removalMM3:max(0,stock-volume),warnings:warnings,
-                      operations:operations,inspection:inspection,
+                      operations:operations,dimensions:dimensions,inspection:inspection,
                       scope:"Round stock and axial reach only. Review facing, chuck grip, holder collisions, tool clearance and setups separately. No machine code.")
     }
     static func inspect(_ readings: [Reading], dimensions: [String:Double]) throws -> [Inspection] {
