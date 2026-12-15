@@ -2,6 +2,7 @@ import Foundation
 
 enum MechanicalCalculation: String, CaseIterable {
     case gears, bearing, shaft, spring, beltLength, beltCenters, fastener, expansion
+    case runningFit, rotor, toothContact
 
     struct Field {
         let key, label: String
@@ -21,6 +22,9 @@ enum MechanicalCalculation: String, CaseIterable {
         case .beltCenters: "Pulley spacing"
         case .fastener: "Fastener tension"
         case .expansion: "Thermal growth"
+        case .runningFit: "Operating fit"
+        case .rotor: "Loaded rotor"
+        case .toothContact: "Gear contact"
         }
     }
 
@@ -46,6 +50,24 @@ enum MechanicalCalculation: String, CaseIterable {
         case .fastener: [
             .init("loadN","Total axial force · N",12000), .init("bolts","Bolt count",4),
             .init("areaMM2","Stress area per bolt · mm²",20), .init("allowableMPa","Allowable axial stress · MPa",200)]
+        case .runningFit: [
+            .init("diameterMM","Shaft · mm",40), .init("boreMM","Bore · mm",40.06),
+            .init("shaftSigmaMM","Shaft standard deviation · mm",0.004),
+            .init("boreSigmaMM","Bore standard deviation · mm",0.003),
+            .init("shaftPPM","Shaft expansion · µm/(m·K)",12),
+            .init("borePPM","Bore expansion · µm/(m·K)",18),
+            .init("shaftDeltaC","Shaft temperature change · °C",50),
+            .init("boreDeltaC","Bore temperature change · °C",0)]
+        case .rotor: [
+            .init("diameterMM","Shaft · mm",30), .init("boreMM","Bore · mm",0),
+            .init("spanMM","Bearing span · mm",240), .init("positionMM","Load from left · mm",80),
+            .init("loadN","Transverse force · N",900), .init("torqueNm","Torque · N·m",25),
+            .init("modulusGPa","Young’s modulus · GPa",200), .init("massKg","Point mass · kg",4)]
+        case .toothContact: [
+            .init("driverTeeth","Pinion teeth",20), .init("drivenTeeth","Wheel teeth",40),
+            .init("moduleMM","Module · mm",2), .init("faceWidthMM","Contact length · mm",10),
+            .init("pressureDegrees","Pressure angle · °",20), .init("torqueNm","Pinion torque · N·m",10),
+            .init("effectiveGPa","Reduced contact modulus · GPa",110)]
         case .expansion: [
             .init("lengthMM","Initial length · mm",120), .init("coefficientPPM","Expansion · µm/(m·K)",12),
             .init("deltaC","Temperature change · °C",50)]
@@ -134,6 +156,48 @@ enum MechanicalCalculation: String, CaseIterable {
             return try Result(["loadPerBoltN":load, "tensionMPa":stress, "requiredAreaMM2":load/allowable,"utilization":stress/allowable],
                               "Fᵦ = F / N   ·   σ = Fᵦ / Aₜ   ·   A required = Fᵦ / σ allowable",
                               "Equal pure tension only. Supply the total bolt force and design allowable. Omits preload calculation, prying, fatigue, shear and thread stripping.")
+        case .runningFit:
+            let d = try number("diameterMM"), b = try number("boreMM")
+            let shaft = 1 + (try number("shaftPPM", signed:true)) * (try number("shaftDeltaC", signed:true)) * 1e-6
+            let bore = 1 + (try number("borePPM", signed:true)) * (try number("boreDeltaC", signed:true)) * 1e-6
+            guard shaft > 0, bore > 0 else { throw MCPFailure("Thermal growth must leave positive diameters.") }
+            let gap = (b*bore - d*shaft)/2
+            let sigma = try hypot(number("shaftSigmaMM",zero:true)*shaft, number("boreSigmaMM",zero:true)*bore)/2
+            let risk = sigma == 0 ? (gap < 0 ? 1.0 : 0.0) : erfc(gap/(sqrt(2)*sigma))/2
+            return try Result(["radialGapMM":gap,"sigmaMM":sigma,"lower3SigmaMM":gap-3*sigma,
+                               "upper3SigmaMM":gap+3*sigma,"interferencePercent":100*risk],
+                              "g = (Dhot − dhot) / 2   ·   σg = √(σD² + σd²) / 2",
+                              "Independent normally distributed diameters with uniform free thermal expansion. Statistical interval only. Excludes distortion, ovality, lubricant and load.")
+        case .rotor:
+            let d = try number("diameterMM"), bore = try number("boreMM",zero:true)
+            let l = try number("spanMM"), a = try number("positionMM"), b = l-a
+            guard bore < d, b > 0 else { throw MCPFailure("Keep the bore inside the shaft and load between bearings.") }
+            let f = try number("loadN"), e = try number("modulusGPa")*1000, m = try number("massKg")
+            let inertia = Double.pi * (pow(d,4) - pow(bore,4))/64
+            let k = 3*e*inertia*l/(a*a*b*b)
+            let bending = f*a*b/l*d/(2*inertia)
+            let shear = try number("torqueNm",zero:true)*1000*d/(4*inertia)
+            let hz = sqrt(k*1000/m)/(2*Double.pi)
+            return try Result(["leftN":f*b/l,"rightN":f*a/l,"loadDeflectionMM":f/k,
+                               "bendingMPa":bending,"torsionMPa":shear,"vonMisesMPa":hypot(bending,sqrt(3)*shear),
+                               "naturalHz":hz,"criticalRPM":60*hz],
+                              "k = 3EIL / (a²b²)   ·   f₁ = √(k / m) / 2π   ·   σeq = √(σ² + 3τ²)",
+                              "Simply supported uniform shaft. Small deflection, steady torque and a single point mass at the load. Excludes shaft mass, gyroscopic effects, fatigue and bearing compliance.")
+        case .toothContact:
+            let r = try number("moduleMM")*number("driverTeeth",integer:true)/2
+            let other = try number("moduleMM")*number("drivenTeeth",integer:true)/2
+            let angle = try number("pressureDegrees")
+            guard angle < 90 else { throw MCPFailure("Pressure angle must be below 90 degrees.") }
+            let alpha = angle * .pi/180
+            let radius = r*other/(r+other)*sin(alpha)
+            let force = try number("torqueNm")*1000/r
+            let normal = force/cos(alpha)
+            let width = try number("faceWidthMM"), modulus = try number("effectiveGPa")*1000
+            let half = sqrt(4*normal*radius/(Double.pi*width*modulus))
+            return try Result(["tangentialN":force,"radialN":force*tan(alpha),"normalN":normal,
+                               "halfWidthMM":half,"peakContactMPa":2*normal/(Double.pi*half*width)],
+                              "Ft = T / r   ·   Fn = Ft / cos α   ·   p₀ = 2Fn / (π a w)",
+                              "Hertz line contact at the pitch point of external involute spur gears. Single pair carries full load. Supply reduced modulus. Excludes dynamic load, edge effects and fatigue.")
         case .expansion:
             let length = try number("lengthMM"), coefficient = try number("coefficientPPM",signed:true)
             let growth = try length * coefficient * 1e-6 * number("deltaC",signed:true)

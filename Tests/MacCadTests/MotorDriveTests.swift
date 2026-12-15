@@ -7,6 +7,26 @@ import XCTest
 @testable import MacCadCore
 
 final class MotorDriveTests: XCTestCase {
+    func testRotorAndThermalAndContactLimits() throws {
+        func sample(_ kind: MechanicalCalculation, _ edits: [String:Double] = [:]) throws -> [String: Double] {
+            let values = Dictionary(uniqueKeysWithValues: kind.fields.map { ($0.key,$0.sample) })
+            return try kind.evaluate(values.merging(edits) { _,new in new }).values
+        }
+        let mid = try sample(.rotor, ["positionMM":120, "torqueNm":0])
+        let beam = try sample(.shaft, ["spanMM":240, "diameterMM":30, "boreMM":0, "loadN":900])
+        XCTAssertEqual(mid["leftN"],450)
+        XCTAssertEqual(mid["rightN"],450)
+        XCTAssertEqual(try XCTUnwrap(mid["loadDeflectionMM"]),try XCTUnwrap(beam["midspanMM"]),accuracy:1e-10)
+        XCTAssertEqual(mid["vonMisesMPa"],mid["bendingMPa"])
+        XCTAssertThrowsError(try sample(.rotor, ["positionMM":240]))
+        XCTAssertEqual(try sample(.runningFit, ["shaftDeltaC":0,"boreMM":40])["interferencePercent"],50)
+        XCTAssertEqual(try sample(.runningFit, ["shaftSigmaMM":0,"boreSigmaMM":0,"boreMM":40])["interferencePercent"],100)
+        let narrow = try XCTUnwrap(sample(.toothContact)["peakContactMPa"])
+        let wide = try XCTUnwrap(sample(.toothContact, ["faceWidthMM":20])["peakContactMPa"])
+        XCTAssertEqual(narrow/wide,sqrt(2.0),accuracy:1e-10)
+        XCTAssertThrowsError(try sample(.toothContact, ["pressureDegrees":90]))
+    }
+
     @MainActor func testIndependentTracksShareMotorClockAndRetainTheirExtremaAfterReopen() async throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }

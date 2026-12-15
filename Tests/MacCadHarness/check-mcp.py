@@ -6082,7 +6082,8 @@ def check_engineering(client):
     expected = dict(gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
                     shaft=("midspanMM", 0.00875927561923), spring=("rateNPerMM", 2.46875),
                     beltLength=("lengthMM", 300), beltCenters=("centersMM", 100),
-                    fastener=("requiredAreaMM2", 15), expansion=("growthMM", 0.072))
+                    fastener=("requiredAreaMM2", 15), expansion=("growthMM", 0.072),
+                    runningFit=("radialGapMM", 0.018), rotor=("rightN", 300), toothContact=("tangentialN", 500))
     assert {r["calculation"] for r in records} == set(expected)
     for record in records:
         kind = record["calculation"]

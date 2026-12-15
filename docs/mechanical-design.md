@@ -152,6 +152,9 @@ Call `maccad_engineering` without arguments to get each input name, unit and exa
 | `beltLength`, `beltCenters` | [Open belt](https://sitams.ac.in/wp-content/uploads/2026/02/23MEC242T-KOM-Notes-226.pdf#page=121) with straight tangent spans and circular wraps. The inverse solves numerically. |
 | `fastener` | [Axial stress](https://ntrs.nasa.gov/api/citations/20210024657/downloads/TM-20210024657.pdf#page=13) and minimum stress area with equal bolt forces and a supplied allowable. Excludes joint stiffness and fatigue. |
 | `expansion` | [Free linear expansion](https://sibor.physics.tamu.edu/wp-content/uploads/sites/15/2022/03/chapter14HASversion4.pdf#page=17). Negative temperature changes model cooling. |
+| `runningFit` | **Operating fit** estimates the radial gap and probability of interference for independent normal diameters. In the sample, take the shaft temperature rise from 50 to 0 °C. The mean gap grows from 0.018 to 0.030 mm. |
+| `rotor` | **Loaded rotor** reports bearing reactions, combined stress and the first critical speed of a point mass on a massless shaft. Move the 900 N load to midspan at 120 mm to balance both reactions at 450 N. |
+| `toothContact` | **Gear contact** estimates pressure at the pitch point for an external spur pair. Supply the combined reduced elastic modulus. Double the face width and the modeled peak pressure falls by a factor of √2. |
 
 For fit and stack-up calculations use `maccad_iso_fit`, `maccad_shaft_fit` and `maccad_tolerance_stack`. Follow up with a geometry check on the actual model.
 
