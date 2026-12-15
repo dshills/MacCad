@@ -5,7 +5,8 @@ import simd
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
 public struct MotorDrive: Codable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case motor, gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack, slideTrack
+        case motor, gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, lockedCarrier, planet, rotateTrack, slideTrack
+        public var isCarrier: Bool { self == .carrier || self == .lockedCarrier }
         public var keyed: Bool { self == .rotateTrack || self == .slideTrack }
         public var linear: Bool { self == .rack || self == .feed || self == .slideTrack }
         public var canDrive: Bool { !linear && self != .orbit && self != .planet && !keyed }
@@ -84,7 +85,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var kind: Kind
         public var axis: Axis
         public var driver: CADID?
-        /// Stationary internal gear for a sun-driven planet carrier.
+        /// Internal ring, fixed in reduction or clutched to the sun in direct drive.
         public var fixedRing: CADID?
         public var followers: [CADID]?
         public var pivot: SIMD3<Double>?
@@ -103,7 +104,11 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             self.spinTurns = spinTurns
             self.track = track
         }
-        public var members: [CADID] { [body] + (followers ?? []) }
+        public var members: [CADID] {
+            var result = [body] + (followers ?? [])
+            if kind == .lockedCarrier, let fixedRing { result.append(fixedRing) }
+            return result
+        }
     }
 
     public var rpm: Double
@@ -127,10 +132,10 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 throw SketchError.invalid("Supply keys only for rotation or slide tracks.")
             }
             try stage.track?.validate(linear: stage.kind.linear)
-            guard (stage.kind == .carrier) == (stage.fixedRing != nil) else {
+            guard (stage.kind.isCarrier) == (stage.fixedRing != nil) else {
                 throw SketchError.invalid("Choose a fixed internal ring only for a planet carrier.")
             }
-            if stage.kind == .carrier || stage.kind == .planet {
+            if stage.kind.isCarrier || stage.kind == .planet {
                 guard stage.pivot == nil, stage.reverse != true else {
                     throw SketchError.invalid("The sun sets the carrier center and direction. Reverse the sun to reverse the drive.")
                 }
@@ -152,7 +157,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 throw SketchError.invalid("Supply a positive distance per revolution only for a feed.")
             }
         }
-        guard used.isDisjoint(with: stages.compactMap(\.fixedRing)) else {
+        guard used.isDisjoint(with: stages.filter { $0.kind == .carrier }.compactMap(\.fixedRing)) else {
             throw SketchError.invalid("Keep the fixed ring out of all moving stages and follower lists.")
         }
         guard used.count <= GeometryService.maximumAssemblyBodyCount else { throw SketchError.invalid("Too many moving bodies.") }
@@ -465,11 +470,11 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                     }
                     let sign = (sense > 0) == (screw.hand == .right) ? -1.0 : 1.0
                     ratio = sign * source.ratio * Double(screw.starts) / Double(gear.teeth)
-                } else if stage.kind == .carrier || stage.kind == .planet {
-                    guard stage.kind == .carrier || (source.stage.kind == .carrier && source.stage.body == driver) else {
+                } else if stage.kind.isCarrier || stage.kind == .planet {
+                    guard stage.kind.isCarrier || (source.stage.kind.isCarrier && source.stage.body == driver) else {
                         throw SketchError.invalid("Choose an earlier planet carrier to drive the planet.")
                     }
-                    let arm = stage.kind == .carrier ? stage : source.stage
+                    let arm = stage.kind.isCarrier ? stage : source.stage
                     let sun = try wheel(arm.driver, axis: axis, internalGear: false)
                     let ring = try wheel(arm.fixedRing, axis: axis, internalGear: true)
                     func radius(_ point: SIMD3<Double>) -> Double {
@@ -485,9 +490,10 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                           radius(ring.center) < 1e-6, radius(source.pivot) < 1e-6 else {
                         throw SketchError.invalid("Center the sun and fixed ring on the same shaft. Match module and pressure angle, use opposite sun and ring helices and choose a positive even tooth-count difference.")
                     }
-                    if stage.kind == .carrier {
+                    if stage.kind.isCarrier {
                         center = sun.center
-                        ratio = source.ratio * Double(sun.gear.teeth) / Double(sun.gear.teeth + ring.gear.teeth)
+                        ratio = stage.kind == .lockedCarrier ? source.ratio :
+                            source.ratio * Double(sun.gear.teeth) / Double(sun.gear.teeth + ring.gear.teeth)
                     } else {
                         let planet = try wheel(stage.body, axis: axis, internalGear: false)
                         let orbit = (sun.gear.pitchDiameter + planet.gear.pitchDiameter) / 2
@@ -505,7 +511,8 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                         carrier = index
                         // Relative to the carrier, the ring runs backwards.
                         // The renderer needs absolute spin in the fixed frame.
-                        ratio = source.ratio * (1 - Double(ring.gear.teeth) / Double(planet.gear.teeth))
+                        ratio = arm.kind == .lockedCarrier ? source.ratio :
+                            source.ratio * (1 - Double(ring.gear.teeth) / Double(planet.gear.teeth))
                     }
                 } else if stage.kind == .orbit {
                     carrier = index

@@ -4,6 +4,8 @@
 
 [Download the 240 models for 0.12.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development build** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. Use a current build for the new clutch settings.
+
 **New in 0.12.0** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). [Meet the six new models](../docs/whats-new.md#maccad-0120).
 
 **New in 0.11.0** · [Spin five planet gears](#229-hyperion-planetary-drive), [find the key that traps a slide](#230-janus-captive-slide) or [recover a spindle from STEP](#231-proxima-spindle). Models 225–234 also include a [mandrel family](#232-shaula-mandrel-family) and [an adapter for two bolt circles](#234-kraz-adapter). [Try the ten new examples](../docs/whats-new.md#maccad-0110).
@@ -3204,3 +3206,15 @@ Open a copy, recall **Opposed racks** and choose **Play Drive**. The two racks m
 To test the case without changing geometry, choose [Motion → Edit Motor Drive → Space](../docs/assembly-motion.md#check-how-much-space-the-drive-needs). Change **Gap** to **2.5 mm** and click **Measure**. The two X margins and the top turn negative. Close to discard the experiment.
 
 On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. Run **Model → Design Checks…** to see [both ends miss by 0.1814 mm](screenshots/240-mintaka-width.png). Change the width to **165.4 mm** and the check passes. Undo both edits to restore the original fit of the separate trim.
+
+### 241 Antikythera Precision Gearbox
+
+[Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf)
+
+[![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.png)](videos/241-antikythera.mp4)
+
+**Two stages, four ratios.** The [compound search](../docs/mcp.md#generate-a-two-stage-helical-reducer) selected 18/15/48 and 22/14/50 teeth for a 12:1 drive. Follow the input quill through the window to the first sun. The first carrier drives the second sun through the intermediate sleeve. The 75 editable bodies include oil passages, two sets of rollers, a clutch collar and removable covers.
+
+On a copy, choose **Motion → Edit Motor Drive**. Select **Output Carrier**, then change **Link** from **Planet carrier** to **Carrier · Direct drive**. At 90 rpm input, the output changes from **7.5** to **24.55 rpm**. Lock the input carrier too for **90 rpm**. Restore both to **Planet carrier** before playing the original eight-second cycle. [See the four settings](../docs/assembly-motion.md#shift-a-planetary-drive).
+
+Choose **Model → Design Checks** to inspect the assembled position. For a moving cutaway use [Section sweep](../docs/assembly-motion.md#export-a-movie). This is a kinematic concept model. The clutch states assume perfect engagement. The assembly drawing illustrates the design and omits machining tolerances, preload and lubrication specifications.

@@ -363,6 +363,19 @@ To set up your own assembly, use [the MCP generator](mcp.md#design-a-planetary-r
 
 The links derive motion from the gear sizes and positions. They leave the starting tooth phase as modeled. Inspect the initial fit and check for collisions before relying on the motion.
 
+### Shift a planetary drive
+
+Try [Antikythera](../Examples/README.md#241-antikythera-precision-gearbox) in **Motion → Edit Motor Drive**. Select a carrier and change **Link**. In **Planet carrier** the ring is fixed. In **Carrier · Direct drive** the ring brake is released and the ring, carrier and sun rotate together. The planets keep their angular orientation relative to the carrier. Only the kinematic state changes. Save to keep the selection, or use Undo to reverse it.
+
+| Input carrier | Output carrier | Output at 90 rpm input |
+| --- | --- | ---: |
+| Reduction | Reduction | 7.50 rpm |
+| Reduction | Direct | 24.55 rpm |
+| Direct | Reduction | 27.50 rpm |
+| Direct | Direct | 90.00 rpm |
+
+Through MCP, use `maccad_motor` with `action: "status"`. Change the selected carrier stage’s `kind` from `carrier` to `lockedCarrier` in the returned drive. Retain its `fixedRing` ID. Resolve the modified drive before saving it at the current revision. The returned stage ratios multiply input speed. A locked ring belongs to that moving stage, so omit it from other stages. Use the current app to reopen a saved direct-drive design.
+
 ### Synchronize independent tracks
 
 [![Aurelia’s balance rim and pallet fork under the seconds hand](../Examples/screenshots/218-aurelia-escapement.png)](../Examples/videos/218-aurelia.mp4)

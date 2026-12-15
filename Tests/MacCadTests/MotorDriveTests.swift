@@ -458,6 +458,13 @@ final class MotorDriveTests: XCTestCase {
             .init(body: CADID(), kind: .planet, axis: .z, driver: arm)
         ])
         try drive.validate()
+        drive.stages[1].kind = .lockedCarrier
+        try drive.validate()
+        XCTAssertTrue(drive.stages[1].members.contains(ring))
+        drive.stages[1].followers = [ring]
+        XCTAssertThrowsError(try drive.validate())
+        drive.stages[1].followers = nil
+        drive.stages[1].kind = .carrier
         drive.stages[1].fixedRing = nil
         XCTAssertThrowsError(try drive.validate())
         drive.stages[1].fixedRing = sun
