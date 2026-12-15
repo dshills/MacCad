@@ -616,6 +616,14 @@ Choose a single solid with a closed half section of 3–64 straight edges. Steps
 
 Have several sizes of one part? [Recover a family through MCP](mcp.md#recover-a-family-from-step-samples) and use [Product Configurations](#compare-product-configurations) to move between them.
 
+### Review a proposed change to one configuration
+
+Open [Shaula](../Examples/README.md#232-shaula-mandrel-family) and [ask your MCP client to fit Extended to the fixture](mcp.md#repair-one-saved-size). Keep the proposal open. The active model stays on Standard.
+
+When **Review Modeling Plan** lists the proposed changes, choose **Compare Size…**. Drag the divider over the two rear seats or switch to **Side by Side**. Check the length, rear diameter and total volume change. Choose **Done** to return to the plan. **Cancel** discards the proposal. **Apply Plan** changes only the saved size. If the MCP client is enforcing additional checks at Apply, have it apply the plan with those checks.
+
+[![Saved and proposed Extended mandrels with the two changed dimensions](screenshots/shaula-review.png)](screenshots/shaula-review.png)
+
 ## Choose an axis for Revolve
 
 1. Finish a closed profile or a [thin wall path](#revolve-a-thin-wall) and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.

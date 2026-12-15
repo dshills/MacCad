@@ -1704,6 +1704,8 @@ struct WorkspaceView: View {
                     Text(plan.completedSteps == plan.stepCount
                          ? "Preparing review" : "Checking step \(plan.completedSteps + 1) of \(plan.stepCount)")
                 }.font(.caption)
+            } else if plan.repairConfigurationID != nil {
+                ConfigurationRepairSummary(document: document, plan: plan)
             } else {
                 ReviewGeometryPicker(title: "Review geometry", document: document)
                 LabeledContent("Visible bodies", value: document.visibleGeometry.count.formatted()).font(.caption)

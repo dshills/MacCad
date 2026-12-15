@@ -3070,6 +3070,6 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 
 [Check the family against a fixture](../docs/mcp.md#check-every-saved-configuration-before-applying). The **110 mm** length limit and rear seat check pass on Standard. See [where Extended misses the fixture](screenshots/232-shaula-seat.png) and correct that size without changing the others.
 
-[Ask MacCad to repair only Extended](../docs/mcp.md#repair-one-saved-size). Allow **2 mm steps** in length and rear diameter. The shortest passing sequence keeps **110 mm** of length and restores **Ø24** seats. [Open the interactive comparison](studies/232-shaula-repair.html) and move the divider across the tail.
+[Ask MacCad to repair only Extended](../docs/mcp.md#repair-one-saved-size). Allow **2 mm steps** in length and rear diameter. The shortest passing sequence keeps **110 mm** of length and restores **Ø24** seats. Choose [Compare Size…](../docs/solid-modeling.md#review-a-proposed-change-to-one-configuration) before applying. [Open the interactive comparison](studies/232-shaula-repair.html) and move the divider across the tail.
 
 [![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)

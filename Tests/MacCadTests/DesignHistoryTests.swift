@@ -229,6 +229,44 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(try infer(shaft(4, 12, 7.5, 9)), ["station_3": "station_4 - 1.25 mm"])
     }
 
+    @MainActor func testShaulaRepairShowsSavedGeometryWithoutReplacingTheCurrentSize() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "232 Shaula Mandrel Family.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let manifest = doc.part.package.manifest
+        let size = try XCTUnwrap(manifest.configurations.first { $0.name == "Extended" })
+        let recipe = try Data(contentsOf: root.appendingPathComponent("Examples/requirements/232-shaula-fixture.json"))
+        var args = try XCTUnwrap(JSONSerialization.jsonObject(with: recipe) as? MacCadMCP.Object)
+        args["configurationID"] = size.id.description
+        args["drivers"] = [["name": "station_35", "step": 4, "decrease": 1, "increase": 0] as MacCadMCP.Object,
+                           ["name": "land_diameter_8", "step": 4, "decrease": 0, "increase": 1]]
+        let study = try DesignStudy(.init(values: args), part: doc.part, repairing: true)
+        doc.designStudy = study
+        study.start(in: doc)
+        await study.task?.value
+        let row = try XCTUnwrap((study.receipt(in: doc.part)["rankedIndices"] as? [Int])?.first)
+        try study.preview(row, in: doc)
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
+        let plan = try XCTUnwrap(doc.modelingPlan)
+        XCTAssertEqual(ConfigurationRepairReview.size(plan, in: doc)?.id, size.id)
+        let tools = MacCadMCP(application: Application())
+        let pair = try await tools.comparisonPair(.init(values: ["revision": manifest.revision, "planId": plan.id.uuidString]), in: doc)
+        let old = try XCTUnwrap(pair.0.assembledBodies.first)
+        let new = try XCTUnwrap(pair.1.part.assembledBodies.first)
+        XCTAssertEqual(old.scene.properties.maximum.x, 114, accuracy: 1e-6)
+        XCTAssertEqual(new.scene.properties.maximum.x, 110, accuracy: 1e-6)
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_SIZE_SHOT"] {
+            let view = ConfigurationRepairReview(document: doc, plan: plan, size: size)
+            try await captureSheet(view, size: NSSize(width: 850, height: 690), path: shot)
+        }
+        doc.cancelEditing()
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+    }
+
     @MainActor private func captureSheet(_ view: some View, size: NSSize, path shot: String) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)

@@ -198,6 +198,42 @@ extension MacCadMCP {
     }
 }
 
+struct MatchedImages: View {
+    let images: [CGImage]
+    let wipe: Bool
+    @Binding var split: Double
+    let sliderLabel: String
+
+    var body: some View {
+        if images.count == 2 && !wipe {
+            HStack(spacing: 8) {
+                ForEach(0..<2) { index in
+                    Image(decorative: images[index], scale: 1).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        } else if images.count == 2 {
+            GeometryReader { proxy in
+                let x = proxy.size.width * split
+                ZStack(alignment: .leading) {
+                    Image(decorative: images[1], scale: 1).resizable()
+                    Image(decorative: images[0], scale: 1).resizable()
+                        .mask(alignment: .leading) { Rectangle().frame(width: x) }
+                    Rectangle().fill(.white).frame(width: 1).offset(x: x)
+                    Image(systemName: "arrow.left.and.right").font(.caption.bold())
+                        .foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
+                        .shadow(radius: 3).offset(x: x - 13)
+                }.clipShape(RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged {
+                        split = min(1, max(0, $0.location.x / max(1, proxy.size.width)))
+                    })
+            }.aspectRatio(16.0 / 9, contentMode: .fit).layoutPriority(1)
+            Slider(value: $split, in: 0...1) { Text(sliderLabel) }
+                .labelsHidden().controlSize(.small)
+        }
+    }
+}
+
 struct DesignHistorySheet: View {
     typealias Entry = DesignHistoryStore.Entry
     @ObservedObject var document: SceneDocument
@@ -307,31 +343,8 @@ struct DesignHistorySheet: View {
             Text("Current · Rev \(document.part.package.manifest.revision)")
         }.font(.headline)
         if let report {
-            if images.count == 2 && !wipe {
-                HStack(spacing: 8) {
-                    ForEach(0..<2) { index in
-                        Image(decorative: images[index], scale: 1).resizable().scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-            } else if images.count == 2 {
-                GeometryReader { proxy in
-                    let x = proxy.size.width * split
-                    ZStack(alignment: .leading) {
-                        Image(decorative: images[1], scale: 1).resizable()
-                        Image(decorative: images[0], scale: 1).resizable()
-                            .mask(alignment: .leading) { Rectangle().frame(width: x) }
-                        Rectangle().fill(.white).frame(width: 1).offset(x: x)
-                        Image(systemName: "arrow.left.and.right").font(.caption.bold())
-                            .foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
-                            .shadow(radius: 3).offset(x: x - 13)
-                    }.clipShape(RoundedRectangle(cornerRadius: 10))
-                        .contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged {
-                            split = min(1, max(0, $0.location.x / max(1, proxy.size.width)))
-                        })
-                }.aspectRatio(16.0 / 9, contentMode: .fit).layoutPriority(1)
-                Slider(value: $split, in: 0...1) { Text("Snapshot on the left, current on the right") }
-                    .labelsHidden().controlSize(.small)
+            if images.count == 2 {
+                MatchedImages(images: images, wipe: wipe, split: $split, sliderLabel: "Snapshot on the left, current on the right")
             } else if !loading {
                 Text("A visual comparison needs visible solids in both designs.").foregroundStyle(.secondary)
             }
