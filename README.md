@@ -11,7 +11,7 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">244&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0130">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0140">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -24,7 +24,7 @@
 | :--- | :--- |
 | [![Overhead Cinema view of the four wheels around the Tourbillon cage](Examples/screenshots/244-dial.png)](Examples/screenshots/244-dial.png) | [![Low Cinema view across the raised bridge, ruby pivots and balance spring](Examples/screenshots/244-flight.png)](Examples/screenshots/244-flight.png) |
 
-**Development preview** · The [Tourbillon](Examples/README.md#244-tourbillon) and Cinema require a [source build](docs/development.md#build-and-test) newer than v0.13.0. Recall [Midnight](Examples/screenshots/244-tourbillon.png) for a ray-traced still or [measure the 0.07 mm gap](docs/assembly-motion.md#check-the-hand-gap) beneath the minute hand.
+**[Try it in MacCad 0.14.0](docs/whats-new.md#maccad-0140)** · Open [Tourbillon](Examples/README.md#244-tourbillon) and choose **Motion → Play Drive**. Recall [Midnight](Examples/screenshots/244-tourbillon.png) for a ray-traced still or [measure the 0.07 mm gap](docs/assembly-motion.md#check-the-hand-gap) beneath the minute hand.
 
 <a name="ai-automation-with-mcp"></a>
 
@@ -102,7 +102,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Download all 243 examples for v0.13.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip)** · Unzip the repository and open **Examples**. Start with [Atlas](docs/mechanical-design.md#try-the-mechanism) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
+**[Download all 244 examples for v0.14.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip)** · Unzip the repository and open **Examples**. Start with [Atlas](docs/mechanical-design.md#try-the-mechanism) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
 
 ## Guides
 

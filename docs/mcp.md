@@ -47,7 +47,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Design experiments
 
-Use [MacCad 0.13.0](https://github.com/dshills/MacCad/releases/download/v0.13.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
@@ -428,7 +428,7 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.13.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.14.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
 
 To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
 
@@ -449,7 +449,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.13.0 and a fresh destination.
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.14.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -610,6 +610,12 @@ Only the selected poses and pair are checked. Contact and overlap fail. A passin
 **Keep the fit through edits.** Reuse the [two gear checks](../Examples/requirements/228-alrescha.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Each named `drive` check can include deviations for up to two parameters alongside `drive`. Allow up to 64 total positions including all rows and tolerance corners. Set `includeSamples` to false in verification for a summary.
 
 ### Check a continuous drive
+
+Try the [Tourbillon hand clearance](assembly-motion.md#check-the-hand-gap) on a copy of example 244. Ask your client to run this check with the [motion catalog](#load-a-smaller-tool-catalog).
+
+> Watch Minutes · lancet over the entire drive. Check a minimum gap of 0.03 mm, then 0.15 mm, using 512 pair probes for each sweep. Report the scope and status of each check. For a blocked interval, identify the other part and its measured gap. Leave the model unchanged.
+
+The first sweep clears. The second reports **Hours · roundel** at **0.07 mm**. The hands have space between them, but less than you requested. If a sweep returns **unresolved**, increase the probe budget before drawing a conclusion.
 
 Call `maccad_motor` with the open document ID, current revision and the fields below. Supply an optional `drive` to test an alternative. Omit `bodyID` for the whole assembly or supply one moving body or follower ID to check that part against every other body. Confirm `sweep.scope` is `assembly` or `body` as intended. The saved drive and preview stay unchanged.
 
@@ -1019,7 +1025,7 @@ For motion checks, set `includeSamples: false` to keep counts, verdicts, the fir
 
 ### Run saved checks from Terminal
 
-Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
 
 ```sh
 python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
@@ -5311,7 +5317,7 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 ## Verify a build
 
-Use the command below for an interactive run. For [offscreen checks](development.md#build-and-test) on a current source build, prefix it with `MACCAD_BACKGROUND_TESTS=1`. The harness schedules each group once and prints its elapsed time. Append `--workers 1` to keep all modeling steps in one host or choose two to four background workers. The benchmark always uses one host.
+Use the command below for an interactive run. For [offscreen checks](development.md#build-and-test) with MacCad 0.14.0 or later, prefix it with `MACCAD_BACKGROUND_TESTS=1`. The harness schedules each group once and prints its elapsed time. Append `--workers 1` to keep all modeling steps in one host or choose two to four background workers. The benchmark always uses one host.
 
 The harness checks native sketch, isolated body, viewport and Studio PNGs, selection preservation, overwrite protection and saved view recall after reopening. To also check adaptive screw travel, position previews, Undo and persistence on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
 

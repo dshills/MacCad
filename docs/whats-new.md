@@ -1,6 +1,29 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.14.0
+
+**The Tourbillon** · [Download MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip) · [Get all 244 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
+
+[![The Tourbillon’s gold cage and blue balance spring under the bridge](../Examples/screenshots/244-flight.png)](../Examples/videos/244-tourbillon.mp4)
+
+[Watch the ten-second film](../Examples/videos/244-tourbillon.mp4), then open a copy of [244 Tourbillon](../Examples/README.md#244-tourbillon). Recall **Playback** and choose **Motion → Play Drive**. Pause at five seconds. The cage has turned halfway around the dial and the escape pinion has already spun once. [Follow the movement](assembly-motion.md#run-the-tourbillon) or [film it in Cinema](assembly-motion.md#film-the-movement).
+
+### How much clearance is enough?
+
+[Check the minute hand](assembly-motion.md#check-the-hand-gap) through a full revolution. It clears a **0.03 mm** requirement. Ask for **0.15 mm** and MacCad shows where the hands come too close. The gap at the start is **0.07 mm**.
+
+A continuous check can narrow down a violation between sampled poses. Its result applies to the selected scope. An unresolved interval still needs investigation. [Run the same check through MCP](mcp.md#check-a-continuous-drive).
+
+### Four more things to try
+
+- [Drive Mirzam’s cam follower](assembly-motion.md#drive-a-cam-follower). Watch the spring force change with the lift. Then [start Porrima’s flywheel](mechanical-design.md#simulate-a-motor-start) and see how load affects the motor’s speed.
+- [Search up to 512 design variations](mcp.md#optimize-hundreds-of-variations). Minimize the volume of First Plate while keeping it at least 6.25 mm thick. Preview the winning dimensions before applying them.
+- [Estimate a batch of Chertan plates](solid-modeling.md#estimate-the-cost-of-a-batch). Compare tooling and per-part costs for one plate and ten. Review tool access and actual shop rates before quoting the job.
+- [Light Capella in Cinema](inspection-and-exchange.md#shoot-capella-in-cinema). Compare the reflection on the metal with the finish on its printed decal, then adjust the lighting on your own model.
+
+Keep a copy before saving a project you need to reopen in an earlier version. The Tourbillon demonstrates kinematic motion. It does not simulate spring flexure or predict timekeeping accuracy.
 
 ## MacCad 0.13.0
 

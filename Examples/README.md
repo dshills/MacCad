@@ -1,10 +1,10 @@
 # MacCad examples
 
-[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.13.0](https://github.com/dshills/MacCad/releases/download/v0.13.0/MacCad.zip)
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip)
 
-[Download the 243 models for 0.13.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 244 models for 0.14.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In the development build** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
+**New in 0.14.0** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
 
 **New in 0.13.0** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass. [Talos](#243-talos-reverted-drive) uses two gear patterns for a four-gear reduction.
 
@@ -3281,7 +3281,7 @@ On a copy choose **Motion → Edit Motor Drive** and reduce input from 90 to **4
 
 [![Tourbillon in Midnight with a gold cage, blue balance spring, open bridges and ruby pivots](screenshots/244-tourbillon.png)](videos/244-tourbillon.mp4)
 
-Open a copy in the current development build. Recall **Playback** and choose **Motion → Play Drive**. Switch to **Midnight** for a ray-traced still. The carriage makes one turn while the escape pinion spins twice. Look through the wheel from **Dial** or lower the camera with **Flight**. **Openwork** reveals the back.
+Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion → Play Drive**. Switch to **Midnight** for a ray-traced still. The carriage makes one turn while the escape pinion spins twice. Look through the wheel from **Dial** or lower the camera with **Flight**. **Openwork** reveals the back.
 
 | Dial | Flight |
 | --- | --- |
