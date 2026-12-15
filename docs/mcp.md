@@ -233,6 +233,24 @@ Use `maccad_render_study` with `indices: [0, 3, 4]` to compare. The baseline sho
 
 Deviations need at least one constraint. Each row is ranked by its nominal objective only if the nominal and every sampled corner pass. A failed corner rebuild also disqualifies a row. Allow at most 32 corners in total, counting each row once per endpoint combination. Check interior values separately for nonlinear behavior.
 
+### Inspect a rejected corner
+
+Before previewing an edit, recall **Headstock** and send the following arguments to `maccad_inspect_clearance` using the completed study ID.
+
+```json
+{
+  "document": "<document>", "revision": 17,
+  "studyID": "<study>", "index": 4, "cornerIndex": 1,
+  "bodyIDs": ["<journal>", "<liner>"],
+  "minimumClearanceMM": 0.015, "maximumClearanceMM": 0.045,
+  "detailWidthMM": 0.18
+}
+```
+
+The upper and lower bounds apply to the **nearest gap** between the two bodies. Row 4, corner 1 should return `aboveMaximum`. Keep the corner and switch to row 3. At the inclusive upper limit of 0.045 mm the status should be `clear`.
+
+Omit `cornerIndex` to inspect the nominal row. You can use the same study, row and corner in `maccad_review_changes` to see both changed bodies. Only measured corners are available. A corner can be inspected even when it fails a constraint. Preview and apply always use the nominal candidate.
+
 ## See a measured gap in section
 
 On [Achernar](../Examples/README.md#225-achernar-spindle), recall **Headstock**. Find the body IDs for **Spindle journal** and **Bronze liner** with `maccad_design_brief`. Call `maccad_inspect_clearance` with those IDs in that order and a deliberately tight minimum.

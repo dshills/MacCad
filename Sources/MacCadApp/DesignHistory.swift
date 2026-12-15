@@ -477,10 +477,11 @@ extension MacCadMCP {
         let plan: UUID? = try args.optional("planId")
         let study: UUID? = try args.optional("studyID")
         let index: Int? = try args.optional("index")
+        let corner: Int? = try args.optional("cornerIndex")
         let revision: UInt64 = try args.required("revision")
         let live = doc.part.evaluationID
         guard doc.part.package.manifest.revision == revision else { throw MCPFailure("Read the latest document revision.") }
-        guard (study == nil) == (index == nil), study == nil || plan == nil else {
+        guard (study == nil) == (index == nil), study == nil || plan == nil, corner == nil || study != nil else {
             throw MCPFailure("Choose a planId or a studyID with a row index.")
         }
         if let plan { return try inspectedPlan(plan, in: doc) }
@@ -489,9 +490,10 @@ extension MacCadMCP {
         var details: Object = ["revision": revision]
         if let study, let index {
             guard let job = doc.designStudy, job.id == study else { throw MCPFailure("Unknown study.") }
-            part = try await job.inspectedPart(index, in: doc)
+            part = try await job.inspectedPart(index, corner: corner, in: doc)
             details["studyID"] = study.uuidString
             details["index"] = index
+            details["cornerIndex"] = corner
         }
         let source = InspectionSource(part: part, details: details) {
             try Task.checkCancellation()

@@ -394,13 +394,20 @@ import simd
 
     /// Inspection may include rejected rows. Rebuild privately without creating
     /// a pending edit or weakening the separate eligibility check for preview.
-    func inspectedPart(_ index: Int, in doc: SceneDocument) async throws -> PartEvaluation {
+    func inspectedPart(_ index: Int, corner: Int?, in doc: SceneDocument) async throws -> PartEvaluation {
         try check(doc)
         guard state == "completed", rows.indices.contains(index), rows[index]["metrics"] != nil else {
             throw MCPFailure("Choose a measured row in the completed study.")
         }
         let base = doc.part.package.manifest
-        let candidate = try parameters(base, at: index)
+        var candidate = try parameters(base, at: index)
+        if let corner {
+            guard let cases = rows[index]["corners"] as? [Object], cases.indices.contains(corner),
+                  cases[corner]["metrics"] != nil, let values = cases[corner]["values"] as? [Double] else {
+                throw MCPFailure("Choose a measured cornerIndex from this row’s corners in study_status.")
+            }
+            candidate = try checks.cornerManifest(candidate, values: values)
+        }
         let part = candidate == base ? doc.part : try await doc.prepareParameterCandidate(candidate).result
         try check(doc)
         return part
@@ -465,6 +472,10 @@ import simd
     private let deviations: [DesignStudy.Deviation]
     var cornerNames: [String] { deviations.map(\.name) }
     var cornerCount: Int { deviations.isEmpty ? 0 : 1 << deviations.count }
+
+    func cornerManifest(_ nominal: PartManifest, values: [Double]) throws -> PartManifest {
+        try DesignStudy.adjusted(nominal, axes: DesignStudy.cornerAxes(deviations, in: nominal), values: values)
+    }
 
     init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil) throws {
         if (objective == nil || args.values["axes"] != nil), args.values["deviations"] != nil {

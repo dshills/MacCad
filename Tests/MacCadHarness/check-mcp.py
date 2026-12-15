@@ -6508,6 +6508,17 @@ def check_tolerance_study(client, scratch):
     assert [panel["cornersPassed"] for panel in sheet["panels"]] == [4, 3]
     assert sheet["panels"][1]["status"] == "rejected"
     call("preview_study", **selection, index=1, error=True)
+    bounds = dict(bodyIDs=ids, minimumClearanceMM=.015, maximumClearanceMM=.045, detailWidthMM=.18)
+    limit = call("inspect_clearance", **selection, **bounds, index=0, cornerIndex=1)
+    assert limit["status"] == "clear" and math.isclose(limit["distanceMM"], .045)
+    inspection = call("inspect_clearance", **selection, **bounds, index=1, cornerIndex=1)
+    assert inspection["status"] == "aboveMaximum" and math.isclose(inspection["distanceMM"], .05)
+    assert inspection["cornerIndex"] == 1 and inspection["maximumClearanceMM"] == .045
+    changes = call("review_changes", **selection, index=1, cornerIndex=1, allowedBodyIDs=ids[1:])
+    assert changes["unexpectedBodyIDs"] == ids[:1] and changes["cornerIndex"] == 1
+    call("review_changes", revision=original["revision"], cornerIndex=1, error=True)
+    call("inspect_clearance", **selection, **bounds, index=1, cornerIndex=4, error=True)
+    call("inspect_clearance", **selection, index=1, **dict(bounds, maximumClearanceMM=.01), error=True)
     assert call("get_model")["manifest"] == manifest
 
     def guarded_bore(diameter, tolerance, expected):

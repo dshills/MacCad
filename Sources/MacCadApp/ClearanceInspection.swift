@@ -5,17 +5,23 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure two assembled bodies by ID and return a native PNG locating the minimum positive gap in section with a magnified detail. Optional minimumClearanceMM is a lower limit. For matching scales set detailWidthMM between 3 and 20 times the gap. Contact, overlap or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index. No view or model changes.",
-             ["revision": integer, "planId": string, "studyID": string, "index": integer, "minimumClearanceMM": number, "detailWidthMM": number,
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. No changes.",
+             ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
+              "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
              requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
     func inspectClearance(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+        let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
+        let maximum: Double? = try args.optional("maximumClearanceMM")
+        if let maximum, !maximum.isFinite || maximum < minimum {
+            throw MCPFailure("Choose a finite maximum clearance at least as large as the minimum.")
+        }
         let source = try await inspectionSource(args, in: doc)
         let part = source.part, camera = doc.camera
         let ids: [CADID] = try args.required("bodyIDs")
-        let report = try await ClearanceReport.check(ids, against: nil, minimum: args.optional("minimumClearanceMM") ?? 0,
+        let report = try await ClearanceReport.check(ids, against: nil, minimum: minimum,
                                                       part: part, geometry: doc.geometry)
         try source.validate()
         guard let pair = report.pairs.first, ids.count == 2 else { throw MCPFailure("Choose two bodies.") }
@@ -25,6 +31,10 @@ extension MacCadMCP {
                               "status": pair.status.rawValue, "distanceMM": reading.distance,
                               "minimumClearanceMM": report.minimum, "overlapMM3": reading.overlapVolume]
         result.merge(source.details) { _, value in value }
+        if let maximum {
+            result["maximumClearanceMM"] = maximum
+            if pair.status == .clear, reading.exceeds(maximum) { result["status"] = "aboveMaximum" }
+        }
         if reading.overlapVolume == 0 {
             result["firstPointMM"] = vector(reading.firstPoint)
             result["secondPointMM"] = vector(reading.secondPoint)
@@ -54,10 +64,13 @@ extension MacCadMCP {
         let photo = try await ViewportPNG.image(frame, resolution: .viewport)
         let names = ids.map { records[$0]?.name ?? $0.description }
         let subject: String
-        if let index = source.details["index"] as? Int { subject = "STUDY ROW \(index)" }
+        if let index = source.details["index"] as? Int {
+            let corner = (source.details["cornerIndex"] as? Int).map { "    /    CORNER \($0)" } ?? ""
+            subject = "STUDY ROW \(index)" + corner
+        }
         else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
         else { subject = "MACCAD" }
-        let png = try section.sheet(photo: photo, names: names, minimum: report.minimum, subject: subject)
+        let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject)
         try source.validate()
         result["sectionOriginMM"] = vector(section.center)
         result["sectionNormal"] = vector(section.normal)
@@ -128,7 +141,7 @@ extension ClearanceInspection {
         SIMD2(simd_dot(point - center, right), simd_dot(point - center, up))
     }
 
-    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, subject: String) throws -> Data {
+    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, maximum: Double?, subject: String) throws -> Data {
         let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
         let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
         let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
@@ -168,11 +181,18 @@ extension ClearanceInspection {
         context.draw(photo, in: CGRect(x: 32, y: 486, width: 832, height: 468))
         let distance = StudySheet.number(reading.distance) + " mm"
         let below = reading.fallsBelow(minimum)
-        let limit = minimum > 0 ? (below ? "Below" : "Meets") + " minimum of " + StudySheet.number(minimum) + " mm" : "Positive clearance"
+        let above = maximum.map { reading.exceeds($0) } ?? false
+        let limit: String
+        if let maximum {
+            let state = below ? "Below" : above ? "Above" : "Within"
+            limit = "\(state) range of \(StudySheet.number(minimum))–\(StudySheet.number(maximum)) mm"
+        } else {
+            limit = minimum > 0 ? (below ? "Below" : "Meets") + " minimum of " + StudySheet.number(minimum) + " mm" : "Positive clearance"
+        }
         label(subject + "    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 760, height: 40), 20, aqua)
         label(names.joined(separator: "   ×   "), CGRect(x: 32, y: 964, width: 1100, height: 64), 40, .white)
         label(distance, CGRect(x: 1140, y: 999, width: 506, height: 80), 52, .white, align: .right)
-        label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below ? amber : aqua, align: .right)
+        label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below || above ? amber : aqua, align: .right)
         var low = SIMD2<Double>(repeating: .infinity), high = -low
         for mesh in meshes {
             for v in mesh.vertices {
