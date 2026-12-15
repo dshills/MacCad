@@ -482,6 +482,22 @@ The first passing edit gives `verifiedEdit`. If the current model passes, expect
 
 `maxTrials` includes the baseline and defaults to 16 (range 2–32). The study budgets can lower it. Janus uses three removal checks per row, so the eight-check limit allows two rows. The same tool accepts an explicit [requirements list](#reuse-design-requirements) instead of `"saved"`.
 
+### Repair a fit while protecting one component
+
+> The bronze liner is finished. Give the spindle 0.040 mm nominal radial clearance, within 0.001 mm. Try a 0.02 mm change to either diameter. Only the spindle journal may be machined.
+
+Open [Achernar](../Examples/README.md#225-achernar-spindle) and pass the [repair request](../Examples/limits/225-achernar-repair.json) to `maccad_repair_design` with the document and revision. [Open the offline comparison](../Examples/studies/225-achernar-repair.html) to inspect the same results.
+
+| Row | Bore | Journal | Radial gap | Result |
+| --- | ---: | ---: | ---: | --- |
+| 0 | 40.06 mm | 40 mm | 0.030 mm | Too tight for this exercise |
+| 1 | 40.08 mm | 40 mm | 0.040 mm | Removes 105.74 mm³ from the protected liner |
+| 2 | 40.06 mm | 39.98 mm | 0.040 mm | Removes 131.91 mm³ from the journal only |
+
+Inspect row 1 in `maccad_study_status`. Its gap check passes, but `withinBodyScope` and `withinMaterialLimits` are both false. Row 2 is the first permitted repair. Preview that row and inspect `materialChecks`. To accept the edit, repeat the request’s `allowedBodyIDs`, `materialLimits` and `requirements` on `maccad_apply_plan`. Omit `drivers` on apply.
+
+Both repair searches and `maccad_design_study` recheck [body scope](#review-a-proposal-and-limit-its-scope) and [material limits](#restrict-cuts-to-permitted-zones) on the nominal preview. Up to 32 body comparisons are available across the rows. The example targets nominal clearance. Use a separate [manufacturing limits check](#test-manufacturing-limits-on-the-assembled-model) for dimensional variation.
+
 ### Measure the space a mechanism needs
 
 > Follow the Saros crank through a half turn and allow 3 mm on each side. Show me where the handle goes beyond its end positions.

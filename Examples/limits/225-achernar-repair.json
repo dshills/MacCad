@@ -1,0 +1,46 @@
+{
+  "drivers": [
+    {
+      "name": "bore",
+      "step": 0.02,
+      "increase": 1,
+      "decrease": 0
+    },
+    {
+      "name": "journal",
+      "step": 0.02,
+      "decrease": 1,
+      "increase": 0
+    }
+  ],
+  "requirements": [
+    {
+      "name": "Achernar radial clearance",
+      "clearancePair": [
+        "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+        "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3"
+      ],
+      "constraints": [
+        {
+          "metric": "gapMM",
+          "minimum": 0.039,
+          "maximum": 0.041
+        }
+      ]
+    }
+  ],
+  "allowedBodyIDs": [
+    "565ef4ce-1084-4451-a9b5-d8c41f688f24"
+  ],
+  "materialLimits": [
+    {
+      "body": "fc2f1cdd-0a39-4105-b8dc-ba40d275eec3",
+      "maximumRemovedMM3": 0,
+      "maximumAddedMM3": 0
+    },
+    {
+      "body": "565ef4ce-1084-4451-a9b5-d8c41f688f24",
+      "maximumAddedMM3": 0
+    }
+  ]
+}

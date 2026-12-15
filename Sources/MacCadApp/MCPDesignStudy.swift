@@ -62,6 +62,8 @@ extension ParameterValue {
     private let tolerance: Double?
     private let trialLimit: Int
     private let isCornerStudy: Bool
+    private let materialLimits: MaterialLimits?
+    private let allowedBodyIDs: [CADID]?
     private let repair: RepairSearch?
     private var objectiveName: String { repair == nil ? objective.rawValue : "editSteps" }
     private let probes: DesignProbes?
@@ -88,8 +90,20 @@ extension ParameterValue {
         probes = probing ? try DesignProbes(args, in: m) : nil
         paired = args.values["targets"] == nil ? nil : try PairedGoal(args, in: m)
         requirements = repairing || args.values["requirements"] != nil ? try MacCadMCP.requirements(args, in: m) : nil
+        materialLimits = try MaterialLimits(args)
+        allowedBodyIDs = try args.optional("allowedBodyIDs")
+        if let allowedBodyIDs {
+            guard Set(allowedBodyIDs).count == allowedBodyIDs.count, Set(allowedBodyIDs).isSubset(of: part.active.keys) else {
+                throw MCPFailure("Use distinct current body IDs for allowedBodyIDs.")
+            }
+        }
+        if let materialLimits {
+            guard materialLimits.rules.allSatisfy({ part.active[$0.body] != nil }) else {
+                throw MCPFailure("Use current body IDs for material limits.")
+            }
+        }
         if repairing, let requirements {
-            repair = try RepairSearch(args, in: m, checks: requirements)
+            repair = try RepairSearch(args, in: m, checks: requirements, materialBodies: materialLimits?.rules.count ?? 0)
         } else { repair = nil }
         if let repair {
             axes = zip(repair.drivers, repair.candidates[0].values).map { Axis(name: $0.name, values: [$1]) }
@@ -132,6 +146,9 @@ extension ParameterValue {
             }
         }
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
+        guard (materialLimits?.rules.count ?? 0) * grid.count <= 32 else {
+            throw MCPFailure("Use up to 32 material comparisons across the study.")
+        }
         guard (requirements?.probeCount ?? 0) * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 line probes across study rows and corners.")
         }
@@ -355,6 +372,33 @@ extension ParameterValue {
     private var samples = [Int: Sample]()
     private var budget = ConfigurationMeshBudget()
 
+    /// The constraints describe a change from the live revision, not a
+    /// property of a manufactured tolerance corner. Check nominal rows only.
+    private func checkEdits(from base: PartEvaluation, to source: MacCadMCP.InspectionSource,
+                            geometry: GeometryService, requirePass: Bool) async throws -> (Object, [String]) {
+        var report = Object(), issues = [String]()
+        if let allowedBodyIDs {
+            let comparison = try await DesignComparison.build(base, source.part, false)
+            try source.validate()
+            let extra = try MacCadMCP.unexpected(comparison, allowed: allowedBodyIDs, before: base, after: source.part)
+            report["withinBodyScope"] = extra.isEmpty
+            report["unexpectedBodyIDs"] = extra.map { $0.id.description }
+            if !extra.isEmpty {
+                let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
+                let problem = "Body changes outside allowedBodyIDs (\(names))."
+                if requirePass { throw MCPFailure(problem) }
+                issues.append(problem)
+            }
+        }
+        if let materialLimits {
+            let material = try await materialLimits.verify(from: base, to: source, geometry: geometry, requirePass: requirePass)
+            report["materialChecks"] = material.rows
+            report["withinMaterialLimits"] = material.problems.isEmpty
+            issues += material.problems
+        }
+        return (report, issues)
+    }
+
     private func trial(_ index: Int, in doc: SceneDocument) async throws -> DesignChecks.Reading? {
         var row: Object = ["index": index, "values": grid[index]]
         if let repair {
@@ -371,8 +415,11 @@ extension ParameterValue {
             }
             try check(doc)
             var reading = outcome.nominal
+            let source = MacCadMCP.InspectionSource(part: part, details: [:]) { try self.check(doc) }
+            let (scope, issues) = try await checkEdits(from: doc.part, to: source, geometry: doc.geometry, requirePass: false)
+            row.merge(scope) { old, _ in old }
+            reading.problems += issues
             if let requirements {
-                let source = MacCadMCP.InspectionSource(part: part, details: [:]) { try self.check(doc) }
                 let verification = try await requirements.evaluate(source, geometry: doc.geometry, requirePass: false, detail: .study)
                 row["requirements"] = verification.rows
                 reading.problems += verification.failed.map { "Failed requirement — " + $0 }
@@ -474,6 +521,8 @@ extension ParameterValue {
         }
         result["baseline"] = baseline
         result["requirementNames"] = requirements?.names
+        result["allowedBodyIDs"] = allowedBodyIDs?.map(\.description)
+        result["materialBodyIDs"] = materialLimits?.rules.map { $0.body.description }
         if checks.cornerCount > 0 {
             result["cornerAxes"] = checks.cornerNames
             result["cornersPerRow"] = checks.cornerCount
@@ -578,6 +627,10 @@ extension ParameterValue {
                     info["cornersTested"] = corners.count
                     dimensions.append("\(passes)/\(corners.count) corners pass")
                 }
+                info["materialChecks"] = rows[index]["materialChecks"]
+                info["withinBodyScope"] = rows[index]["withinBodyScope"]
+                if rows[index]["withinBodyScope"] as? Bool == false { dimensions.append("Other parts change") }
+                if rows[index]["withinMaterialLimits"] as? Bool == false { dimensions.append("Outside material limits") }
                 if let tests = rows[index]["requirements"] as? [Object] {
                     let passed = tests.filter { $0["passed"] as? Bool == true }.count
                     info["requirements"] = tests
@@ -664,9 +717,11 @@ extension ParameterValue {
         if let other = paired?.secondary {
             goals.append(goal(other.metric, .target, other.target) + " Target tolerance ±\(StudySheet.number(other.tolerance)).")
         }
-        goals += checks.limitLabels
         if repair != nil { goals = ["Find the first passing design in order of total permitted steps. Check the baseline and each edit."] }
         else if requirements != nil { goals.append("Required checks apply to the alternatives. The baseline is for comparison only.") }
+        if allowedBodyIDs != nil { goals.append("Keep changes within the permitted bodies.") }
+        if materialLimits != nil { goals.append("Check material limits against the original design.") }
+        goals += checks.limitLabels
         var data: Object = ["title": title, "revision": revision, "objective": objectiveName,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
                             "constraints": [paired?.secondary.metric.rawValue].compactMap { $0 } + checks.constraintKeys]
@@ -715,7 +770,8 @@ extension ParameterValue {
         let plan = try MacCadModelingPlan(label: label, objects: [step])
         let geometry = doc.geometry
         try doc.beginModelingPlan(plan, revision: revision) { history, progress in
-            var package = history.current.package
+            let original = history.current
+            var package = original.package
             package.manifest = m
             let candidate = try await history.prepareParameterEdit(package)
             try history.acceptModelingPlanStep(candidate)
@@ -735,8 +791,10 @@ extension ParameterValue {
                 }
             }
             var report = result.object
+            let source = MacCadMCP.InspectionSource(part: history.current, details: [:]) { try Task.checkCancellation() }
+            let (scope, _) = try await self.checkEdits(from: original, to: source, geometry: geometry, requirePass: true)
+            report.merge(scope) { old, _ in old }
             if let requirements = self.requirements {
-                let source = MacCadMCP.InspectionSource(part: history.current, details: [:]) { try Task.checkCancellation() }
                 let verification = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
                 report["requirements"] = verification.rows
             }
@@ -1037,8 +1095,8 @@ extension MacCadMCP {
         let change = modelingObject(["name": string, "step": number, "decrease": count, "increase": count], requiring: ["name", "step"])
         let goal = modelingObject(["metric": metric, "target": number, "tolerance": number], requiring: ["metric", "target", "tolerance"])
         return [
-            tool("repair_design", "Find the first verified edit for saved or supplied requirements. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. No document changes. Use preview_study before applying.",
-                 ["revision": integer, "requirements": requirementSource,
+            tool("repair_design", "Find the first verified edit for saved or supplied requirements. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. No document changes. Use preview_study before applying.",
+                 ["revision": integer, "requirements": requirementSource, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
                   "drivers": ["type": "array", "items": change, "minItems": 1, "maxItems": 3] as Object,
                   "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object],
                  requiring: ["revision", "drivers", "requirements"]),
@@ -1064,11 +1122,12 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
+            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
+                  "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
                   "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff, "requirements": requirementSource],
                  requiring: ["revision", "axes", "objective"]),
             tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",

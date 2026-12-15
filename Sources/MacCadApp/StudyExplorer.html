@@ -274,6 +274,15 @@ function select(i) {
   if(el('metrics').childElementCount===5) break
  }
  el('limits').replaceChildren()
+ if(p.materialChecks){
+  add(el('limits'),'h2','Material changes')
+  for(const check of p.materialChecks){
+   const line=add(el('limits'),'div','','limit')
+   add(line,'b',check.name)
+   const summary=number(check.removedMM3)+' mm³ removed · '+number(check.addedMM3)+' mm³ added'
+   add(line,'span',summary+' · '+(check.passed?'Pass':'Fail'),check.passed?'good':'warn')
+  }
+ }
  if(p.requirements) {
   add(el('limits'),'h2','Required checks')
   p.requirements.forEach(showRequirement)

@@ -2934,6 +2934,8 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 [![Studio, longitudinal section and magnified journal clearance in one inspection sheet](screenshots/225-achernar-clearance.png)](screenshots/225-achernar-clearance.png)
 
+**Protect a finished liner.** [Ask MCP to repair the fit](../docs/mcp.md#repair-a-fit-while-protecting-one-component) using the [repair request](limits/225-achernar-repair.json). The [side-by-side results](studies/225-achernar-repair.html) show why the solver chooses a **39.98 mm journal** even though opening the bore also reaches the target.
+
 **Review a proposed fix.** [Preview a 40.08 mm bore](../docs/mcp.md#review-a-proposal-and-limit-its-scope). Only **Bronze liner** should change. Inspect the proposed clearance at **0.040 mm** and cancel the plan to keep the original design.
 
 **Guard the edit.** [Add a tolerance check to the plan](../docs/mcp.md#check-tolerance-corners-inside-a-plan). A **40.08 mm** bore with ±0.020 mm on both diameters fails at the loose corner. A **40.07 mm** bore with ±0.010 mm on both diameters passes all four corners.

@@ -6650,6 +6650,20 @@ def check_tolerance_study(client, scratch):
     call("preview_study", revision=original["revision"], studyID=scan["studyID"], index=0, error=True)
     call("probe_drivers", **probe, stepMM=.01, probes=[dict(name="journal", step=.01)], error=True)
     assert call("get_model")["manifest"] == manifest
+    # Both edits meet the nominal gap. Reject the first solution if it cuts a protected liner.
+    fixed_liner = [dict(body=ids[1], maximumAddedMM3=0, maximumRemovedMM3=0)]
+    fit_target = [dict(name="Running gap", clearancePair=ids, constraints=[dict(metric="gapMM", minimum=.039, maximum=.041)])]
+    repair = call("repair_design", revision=original["revision"], requirements=fit_target, materialLimits=fixed_liner,
+                  drivers=[dict(name="bore", step=.02, decrease=0), dict(name="journal", step=.02, increase=0)])
+    result = wait_for_study(call, repair)
+    assert result["rankedIndices"] == [2] and result["edits"][0]["to"] == 39.98
+    assert result["rows"][1]["requirements"][0]["passed"] and not result["rows"][1]["withinMaterialLimits"]
+    preview = call("preview_study", revision=original["revision"], studyID=repair["studyID"], index=2)
+    protected = wait_for_plan(client, original["id"], preview, "ready")
+    assert protected["results"][0]["withinMaterialLimits"]
+    call("cancel_plan", planId=protected["planId"])
+    assert call("get_model")["manifest"] == manifest
+
     # A prescribed liner volume fixes the bore. Both diameters affect the gap.
     expected = math.pi * 84 * (26**2 - (40.07 / 2)**2)
     pair = call("solve_pair", revision=original["revision"], bodyIDs=ids[1:], clearancePair=ids,

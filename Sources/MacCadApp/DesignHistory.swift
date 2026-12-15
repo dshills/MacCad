@@ -509,7 +509,7 @@ extension MacCadMCP {
         return source
     }
 
-    private func unexpected(_ review: DesignComparison, allowed: [CADID], before: PartEvaluation,
+    static func unexpected(_ review: DesignComparison, allowed: [CADID], before: PartEvaluation,
                             after: PartEvaluation) throws -> [DesignComparison.Change] {
         let permitted = Set(allowed)
         let known = Set(before.active.keys).union(after.active.keys)
@@ -524,7 +524,7 @@ extension MacCadMCP {
         let before = doc.part
         let review = try await DesignComparison.build(before, source.part, false)
         try source.validate()
-        let extra = try unexpected(review, allowed: args.required("allowedBodyIDs"), before: before, after: source.part)
+        let extra = try Self.unexpected(review, allowed: args.required("allowedBodyIDs"), before: before, after: source.part)
         guard extra.isEmpty else {
             let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
             let count = extra.count == 1 ? "one body" : "\(extra.count) bodies"
@@ -548,7 +548,7 @@ extension MacCadMCP {
         info["sections"] = report.sections
         info["diagnostics"] = report.diagnostics
         if let allowed: [CADID] = try args.optional("allowedBodyIDs") {
-            let extra = try unexpected(review, allowed: allowed, before: before, after: source.part)
+            let extra = try Self.unexpected(review, allowed: allowed, before: before, after: source.part)
             info["unexpectedBodyIDs"] = extra.map { $0.id.description }
             info["withinBodyScope"] = extra.isEmpty
         }
