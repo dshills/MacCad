@@ -1,6 +1,7 @@
 import XCTest
 import MacCadSketch
 @testable import MacCadCore
+@testable import MacCad
 
 final class RemovalPlannerTests: XCTestCase {
     func testAnIntermediateObstacleRequiresASeparatePullAndTouchingIsAllowed() async throws {
@@ -49,5 +50,29 @@ final class RemovalPlannerTests: XCTestCase {
         let options = [[pull(a, [b]), pull(a, unknown: [CADID()])], [pull(b, [c])], [pull(c)]]
         let route = RemovalPlanner.search(options, [b, c], allowUnknown: false)
         XCTAssertEqual(route?.map(\.bodies), [[c], [b], [a]])
+    }
+
+    func testInstallationReversesEachPullAndRestoresSetAsideParts() {
+        let a = CADID(), b = CADID(), c = CADID()
+        let steps: [RemovalPlanner.Pull] = [
+            .init(bodies: [a], direction: .up, translation: [0, 0, 10]),
+            .init(bodies: [b, c], direction: .left, translation: [-40, 0, 0])
+        ]
+        let movie = RemovalMovie(steps: steps, sequence: .roundTrip, records: [:])
+        XCTAssertEqual(movie.frame(at: 0).travel, .zero)
+        XCTAssertEqual(movie.frame(at: 0.25).absent, [a])
+        XCTAssertEqual(movie.frame(at: 0.5).moving, [b, c])
+        XCTAssertEqual(movie.frame(at: 0.5).travel, [-40, 0, 0])
+        XCTAssertTrue(movie.frame(at: 0.5).installing)
+        XCTAssertEqual(movie.frame(at: 1).travel, .zero)
+        XCTAssertTrue(movie.frame(at: 1).absent.isEmpty)
+        let installing = RemovalMovie(steps: steps, sequence: .install, records: [:])
+        for time in [0.125, 0.375] {
+            let outward = movie.frame(at: time)
+            let inward = installing.frame(at: 1 - time * 2)
+            XCTAssertEqual(outward.absent, inward.absent)
+            XCTAssertEqual(outward.moving, inward.moving)
+            XCTAssertEqual(outward.travel, inward.travel)
+        }
     }
 }

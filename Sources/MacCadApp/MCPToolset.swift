@@ -39,7 +39,7 @@ extension MacCadMCP {
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "motion_envelope"])
             case .studio:
                 return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "probe_stack", "exploded_view",
-                                       "motor", "export_animation", "list_motions", "list_joints", "joint_playback"])
+                                       "motor", "export_animation", "plan_removal", "list_motions", "list_joints", "joint_playback"])
             case .drawings:
                 return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",

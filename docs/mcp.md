@@ -185,6 +185,26 @@ Set `fixedBodyIDs` to the IDs of parts that must stay. Specify the exit directio
 
 Discovery accepts **1–8** prerequisites. It explores at most **32** individual candidates and **256** combinations per search. Read `candidatesTested`, `searchLimited` and `probeLimitReached`. A returned sequence passes its own checks even when a limit prevents ruling out a better sequence. With no verified route, a search cutoff gives `unresolved`. To investigate further, supply explicit candidates or narrow the directions. On success, `initialPaths` includes the selected prerequisites. On failure it shows up to eight tested candidates.
 
+### Make an assembly or removal movie
+
+[Watch Janus come apart and go back together](../Examples/videos/230-janus.mp4). Open a copy, recall **Cross key** and send these fields with the document, revision and an absolute output path ending in `.mp4` to `maccad_export_animation`.
+
+```json
+{
+  "mode": "removal",
+  "sequence": "roundTrip",
+  "removal": {
+    "bodyIDs": ["28b76a5d-cb9d-47ec-8e60-16db4d9ad7c5"],
+    "directions": ["+x"],
+    "discoverUpTo": 2
+  }
+}
+```
+
+MacCad computes a fresh sequence on the current model, including hidden parts, and uses the same camera for every step. The orthographic view uses the current Studio settings or Gallery lighting. The lower strip shows the step, part, world direction and distance. Each extracted part leaves the scene before the next pull. A blocked or unresolved route stops the export.
+
+Choose `remove` for just the pulls (default) or `install` to reverse their order and direction. The 1080p movie defaults to 24 fps and two seconds per step. For Janus the round trip takes 12 seconds. Set `seconds` to change the total time, allowing at least half a second per move and up to 60 seconds overall. This export leaves saved drives, layouts and visibility unchanged.
+
 ### Keep a part removable after an edit
 
 Add `includeImage: true` to the removal request. For the sheet below, use `cameraAngles: {"azimuth":-58,"elevation":43}`. MacCad shows the start and up to three verified pulls per page. Each part disappears after its step. Request `page` 2 or 3 for longer sequences. A blocked or unverified route has no sequence image.

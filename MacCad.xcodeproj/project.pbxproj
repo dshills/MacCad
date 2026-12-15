@@ -143,6 +143,7 @@
 		CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */; };
 		48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD075BBF0F4353A2A04676AD /* MCPMotor.swift */; };
 		C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */; };
+		BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */; };
 		9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369F4985D38A4C2880E3157D /* JointPlayback.swift */; };
 		CD9FAB106C6AE4F584C16118 /* MotorEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A23D80EDF902D53678A417C /* MotorEditor.swift */; };
 		518CF07D87AB7462F96B4A11 /* MCPScrewDrives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */; };
@@ -560,6 +561,7 @@
 		CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssemblyMotion.swift; sourceTree = "<group>"; };
 		CD075BBF0F4353A2A04676AD /* MCPMotor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMotor.swift; sourceTree = "<group>"; };
 		7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMovie.swift; sourceTree = "<group>"; };
+		FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalMovie.swift; sourceTree = "<group>"; };
 		369F4985D38A4C2880E3157D /* JointPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JointPlayback.swift; sourceTree = "<group>"; };
 		6A23D80EDF902D53678A417C /* MotorEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorEditor.swift; sourceTree = "<group>"; };
 		518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPScrewDrives.swift; sourceTree = "<group>"; };
@@ -1056,6 +1058,7 @@
 				CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */,
 				CD075BBF0F4353A2A04676AD /* MCPMotor.swift */,
 				7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */,
+				FF5CDCA6ACF54225928013CE /* RemovalMovie.swift */,
 				369F4985D38A4C2880E3157D /* JointPlayback.swift */,
 				6A23D80EDF902D53678A417C /* MotorEditor.swift */,
 				518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */,
@@ -1533,6 +1536,7 @@
 				CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */,
 				48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */,
 				C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */,
+				BB486FD028A54ED199F51823 /* RemovalMovie.swift in Sources */,
 				9A9B9DC6C2454953859DC4FD /* JointPlayback.swift in Sources */,
 				CD9FAB106C6AE4F584C16118 /* MotorEditor.swift in Sources */,
 				518CF07D87AB7462F96B4A11 /* MCPScrewDrives.swift in Sources */,

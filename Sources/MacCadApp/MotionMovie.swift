@@ -10,12 +10,13 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case motor, turntable, exploded
+        case motor, turntable, exploded, removal
         var title: String {
             switch self {
             case .motor: "Motor drive"
             case .turntable: "Turntable"
             case .exploded: "Explode and assemble"
+            case .removal: "Removal sequence"
             }
         }
     }
@@ -30,27 +31,39 @@ struct MotionMovie {
     let studio: StudioSettings?
     let drive: MotorDrive.Resolved?
     let light: Bool
+    let removal: RemovalMovie?
 
-    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int) throws {
+    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil) throws {
+        guard (mode == .removal) == (removal != nil), removal?.steps.isEmpty != true else {
+            throw SketchError.invalid("Provide a verified removal sequence.")
+        }
+        self.removal = removal
         guard document.canExportMovie else { throw SketchError.invalid("Show a solid without a section or Blueprint and finish editing.") }
         self.mode = mode
         let manifest = document.part.package.manifest
         let motor = mode == .motor ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
-        let duration = seconds ?? motor?.duration ?? 6
+        let duration = seconds ?? motor?.duration ?? removal.map { Double($0.segmentCount) * 2 } ?? 6
+        if let removal, duration < 0.5 * Double(removal.segmentCount) {
+            throw SketchError.invalid("Allow at least half a second for each pull or installation.")
+        }
         guard (0.25...60).contains(duration), [12,24,30].contains(fps) else {
             throw SketchError.invalid("Choose 0.25–60 seconds at 12, 24 or 30 fps. Adjust motor speed or turns if needed.")
         }
         self.fps = fps
         frameCount = Int((duration * Double(fps)).rounded())
-        bodies = document.visibleGeometry
+        bodies = removal == nil ? document.visibleGeometry : document.part.assembledBodies
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
         var settings = document.effectiveStudioSettings
+        if removal != nil, settings == nil { settings = StudioSettings.Preset.gallery.settings }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
-        if mode == .exploded {
+        if let removal {
+            offsets = [:]
+            camera = try removal.fitted(lens, bodies: bodies)
+        } else if mode == .exploded {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
             offsets = layout.offsets
             camera = lens.framedForExplosion(bodies, offsets: offsets, viewport: CGSize(width: 1920, height: 1080)) ?? lens
@@ -67,25 +80,37 @@ struct MotionMovie {
         }
         let viewport = try ViewportRenderer()
         light = WorkspaceTheme.systemIsLight
+        renderer = viewport
+        try load(bodies, presets: document.viewportAppearancePresets, tangents: document.viewportShowsTangentEdges)
+    }
+
+    private func load(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset], tangents: Bool) throws {
         let colors = bodies.map { body -> SIMD3<Float>? in
             guard let c = body.rgba, c.count >= 3 else { return nil }
             return SIMD3(Float(c[0]), Float(c[1]), Float(c[2]))
         }
-        try viewport.setMeshes(bodies.map(\.scene.mesh), colors: colors, light: light)
-        let presets = document.viewportAppearancePresets
-        viewport.bodyAppearance = .init(increasedContrast: false, light: light, showsTangentEdges: document.viewportShowsTangentEdges,
+        try renderer.setMeshes(bodies.map(\.scene.mesh), colors: colors, light: light)
+        renderer.bodyAppearance = .init(increasedContrast: false, light: light, showsTangentEdges: tangents,
             presets: Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.offset, presets[$0.element.id] ?? .default) }),
             sources: bodies.map { ($0.id, $0.scene.mesh) })
-        renderer = viewport
     }
 
     func image(at frame: Int) async throws -> CGImage {
         let position = Double(frame) / Double(frameCount - 1)
+        let step = removal?.frame(at: position)
+        let visible = step.map { current in bodies.filter { !current.absent.contains($0.id) } } ?? bodies
+        if let removal, renderer.bodyAppearance.sources.count != visible.count {
+            try load(visible, presets: removal.records.mapValues(\.appearance), tangents: false)
+        }
         let motions = drive?.pose(at: position) ?? [:]
         let spread = mode == .exploded ? 0.5 - 0.5 * cos(position * 2 * .pi) : 1.0
         var rotations: [Int: ViewportRenderer.BodyRotation] = [:]
         var translations = [SIMD3<Double>]()
-        for (index, body) in bodies.enumerated() {
+        for (index, body) in visible.enumerated() {
+            if let step {
+                translations.append(step.moving.contains(body.id) ? step.travel : .zero)
+                continue
+            }
             let pose = motions[body.id]
             translations.append((offsets[body.id] ?? .zero) * spread + (pose?.translation ?? .zero))
             if let pose, pose.angle != 0 { rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle) }
@@ -94,8 +119,10 @@ struct MotionMovie {
         if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
         renderer.setBodyTransforms(offsets: translations, rotations: rotations)
         let background = StudioSettings.clearColor(studio, light: light, increasedContrast: false, forPNG: false)
-        return try await renderer.captureViewport(width: 1920, height: 1080, camera: view, framing: nil,
+        let image = try await renderer.captureViewport(width: 1920, height: 1080, camera: view, framing: nil,
             blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1, studio: studio)
+        if let removal, let step { return try removal.caption(image, frame: step) }
+        return image
     }
 
     // Codec discovery, AVAssetWriter setup and pixel conversion can all block.
@@ -182,6 +209,7 @@ extension SceneDocument {
             switch $0 {
             case .motor: manifest.motorDrive != nil
             case .turntable: true
+            case .removal: false // Requires a planned route supplied by MCP.
             case .exploded: manifest.explodedView != nil
             }
         }

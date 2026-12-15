@@ -19,9 +19,10 @@ extension MacCadMCP {
             tool("motor", "Start with a motor, then gear, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
                  ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check"]),
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer], requiring: ["action"]),
-            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds.",
-                 ["path": string, "mode": choice(["motor","turntable","exploded"]), "revision": integer,
-                  "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision","mode","path"])
+            tool("export_animation", "Write a native 1920×1080 H.264 MP4 of the current model or Studio. Motor uses the saved drive speed unless seconds override it. Turntable and exploded default to six seconds. Use 0.25–60 seconds. Use mode removal with a removal request as in plan_removal. Rechecks the current assembly including hidden parts, frames an orthographic Studio movie and captions each verified pull. Sequence remove, install or roundTrip. Default two seconds per step, minimum 0.5.",
+                 ["path": string, "mode": choice(MotionMovie.Mode.allCases.map(\.rawValue)), "revision": integer,
+                  "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
+                  "sequence": choice(RemovalMovie.Sequence.allCases.map(\.rawValue)), "fps": integer, "seconds": number, "overwrite": boolean], requiring: ["revision","mode","path"])
         ]
     }()
 
@@ -122,12 +123,34 @@ extension MacCadMCP {
         let doc = window.sceneDocument
         try requireRevision(args, in: doc)
         let url = try args.path(extensions: ["mp4"])
-        let movie = try MotionMovie(document: doc, mode: args.required("mode"), seconds: args.optional("seconds"),
-                                    fps: args.optional("fps") ?? 24)
+        let mode: MotionMovie.Mode = try args.required("mode")
+        var removal: RemovalMovie?
+        var report: Object = [:]
+        if mode == .removal {
+            let input = try Arguments(values: args.object("removal"))
+            let source = try await inspectionSource(args, in: doc)
+            let plan = try await Self.removalPlan(input, source: source, geometry: doc.geometry)
+            guard plan.status == .clear else {
+                throw MCPFailure("Removal is " + plan.status.rawValue + ". Use plan_removal to inspect the obstacles.")
+            }
+            let sequence: RemovalMovie.Sequence = try args.optional("sequence") ?? .remove
+            let records = Dictionary(uniqueKeysWithValues: source.part.package.manifest.bodies.map { ($0.id, $0) })
+            removal = RemovalMovie(steps: plan.steps, sequence: sequence, records: records)
+            report["sequence"] = sequence.rawValue
+            report["removal"] = Self.removalReport(plan, in: source.part, detailed: false)
+        } else if args.values["removal"] != nil || args.values["sequence"] != nil {
+            throw MCPFailure("Choose mode removal to use a removal request or sequence.")
+        }
+        let movie = try MotionMovie(document: doc, mode: mode, seconds: args.optional("seconds"),
+                                    fps: args.optional("fps") ?? 24, removal: removal)
         let overwrite: Bool = try args.optional("overwrite") ?? false
         try await withModelExportTicket(in: window) { ticket in
             try await doc.writeMovie(movie, to: url, overwrite: overwrite, ticket: ticket)
         }
-        return ["path":url.path, "frames":movie.frameCount, "fps":movie.fps, "mode":movie.mode.rawValue]
+        report["path"] = url.path
+        report["frames"] = movie.frameCount
+        report["fps"] = movie.fps
+        report["mode"] = movie.mode.rawValue
+        return report
     }
 }

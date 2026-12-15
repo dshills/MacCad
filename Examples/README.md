@@ -3028,7 +3028,7 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 ### 230 Janus Captive Slide
 
-[Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [Removal sheet](screenshots/230-janus-sequence.png) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
+[Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [12-second movie](videos/230-janus.mp4) · [Removal sheet](screenshots/230-janus-sequence.png) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
 
 [![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)
 
