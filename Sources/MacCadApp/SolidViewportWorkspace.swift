@@ -282,6 +282,11 @@ struct SolidViewportWorkspace: View {
                     .padding(.leading, 12)
                 }
             }
+            .overlay {
+                if let drive = document.simulationDrive, let id = document.simulationTrail {
+                    MotionTrailOverlay(document: document, camera: viewportCamera, drive: drive, bodyID: id)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if let playback = document.jointPlayback {
                     JointPlaybackOverlay(document: document, camera: viewportCamera, playback: playback)
