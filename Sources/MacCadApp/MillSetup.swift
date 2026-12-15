@@ -29,6 +29,7 @@ enum MillSetup {
         let warnings: [String]
     }
     struct Report: Codable {
+        var estimate: ShopEstimate?
         let machine: Machine
         let widthMM, heightMM, thicknessMM, stockVolumeMM3, removalMM3: Double
         let setups: [String]
@@ -152,13 +153,13 @@ extension MacCadMCP {
     }
     static var exportMillTool: Tool {
         tool("export_mill", "Export a printable offline mill, stock-removal and inspection sheet for a verified rectangular plate. Use machine and readings as in recognize_plate. Omitting machine uses illustrative tooling. Coordinates in mm in the top view, including bottom operations. No machine code.",
-             ["revision":integer,"body":string,"machine":millMachine,"readings":readingInput,"path":string,"overwrite":boolean],
+             ["revision":integer,"body":string,"costing":costingInput,"machine":millMachine,"readings":readingInput,"path":string,"overwrite":boolean],
              requiring:["revision","body","path"])
     }
     func millReport(_ args: Arguments, _ verified: VerifiedPlate) throws -> MillSetup.Report {
         try MillSetup.plan(verified.plate,volume:verified.volume,
                            machine:args.optional("machine") ?? MillSetup.sample(verified.plate),
-                           readings:args.optional("readings") ?? [])
+                           readings:args.optional("readings") ?? []).quoted(args.optional("costing") ?? .init())
     }
     func exportMill(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let url = try args.path(extensions:["html"])
@@ -282,6 +283,7 @@ struct StockPlayback: View {
 }
 
 struct MillPanel: View {
+    @State private var rates = ShopEstimate.Rates()
     let plate: PlateRecipe
     let volume: Double
     @Environment(\.dismiss) private var dismiss
@@ -375,13 +377,15 @@ struct MillPanel: View {
         .accessibilityLabel("Top projection. Dashed cuts enter from below. Orange marks the current operation.")
     }
 
-    private func review(_ r: MillSetup.Report) -> some View {
-        VStack(alignment:.leading,spacing:8) {
+    private func review(_ raw: MillSetup.Report) -> some View {
+        let r = (try? raw.quoted(rates)) ?? raw
+        return VStack(alignment:.leading,spacing:8) {
             HStack {
                 Label(r.setups.joined(separator:" → "),systemImage:"square.3.layers.3d").font(.headline)
                 Spacer()
                 Text("Remove \(r.removalMM3/1000, specifier:"%.2f") cm³")
-                ShopSave(report:r,title:"Plate milling")
+                ShopCostButton(rates:$rates,estimate:r.estimate)
+                ShopSave(report:r,title:"Plate milling").disabled(r.estimate == nil)
             }
             drawing(r).frame(minHeight:165,maxHeight:245).layoutPriority(1)
             StockPlayback(progress:$progress,count:r.operations.count).id(r.operations.count)
@@ -440,5 +444,156 @@ struct MillPanel: View {
                 }
             }
         }.padding(16).frame(width:940,height:680).background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+
+/// A dimensional screen and a transparent time/cost model for verified stock.
+/// Prices are in the user's chosen single currency throughout a batch.
+struct ShopEstimate: Codable {
+    struct Rates: Codable {
+        var quantity = 1
+        var stockPerCM3 = 0.04
+        var hourly = 90.0
+        var setupMinutes = 15.0
+        var removalCM3PerMinute = 12.0
+        var secondsPerStation = 8.0
+        var toolingPerBatch = 0.0
+    }
+    let rates: Rates
+    let setupCount, stationCount: Int
+    let setupMinutes, cycleMinutes, materialPerPart, machiningPerPart, costPerPart, batchCost: Double
+    let review: [String]
+    let tooling: [String]
+    let screening: String
+    let assumptions: String
+
+    init(stock: Double, removal: Double, setups: Int, stations: Int,
+         rates: Rates, review: [String], tooling: [String], inspectionFailed: Bool) throws {
+        guard (1...1_000_000).contains(rates.quantity),
+              [rates.stockPerCM3,rates.hourly,rates.setupMinutes,rates.secondsPerStation,rates.toolingPerBatch]
+                .allSatisfy({ (0...1e8).contains($0) }),
+              (0.000001...1e8).contains(rates.removalCM3PerMinute),
+              stock.isFinite, stock > 0, removal.isFinite, removal >= -1e-5, removal <= stock else {
+            throw MCPFailure("Use positive stock, 1–1,000,000 parts, a positive removal rate and nonnegative costs and times.")
+        }
+        self.rates = rates
+        self.review = review
+        self.tooling = tooling
+        screening = inspectionFailed ? "inspectionFailed" : review.isEmpty ? "withinScreen" : "review"
+        setupCount = max(1,setups)
+        stationCount = stations
+        setupMinutes = Double(setupCount) * rates.setupMinutes
+        cycleMinutes = max(0,removal) / 1000 / rates.removalCM3PerMinute + Double(stations) * rates.secondsPerStation / 60
+        materialPerPart = stock / 1000 * rates.stockPerCM3
+        machiningPerPart = cycleMinutes / 60 * rates.hourly
+        let count = Double(rates.quantity)
+        batchCost = count * (materialPerPart + machiningPerPart) + setupMinutes / 60 * rates.hourly + rates.toolingPerBatch
+        costPerPart = batchCost / count
+        assumptions = "Illustrative rates in one currency. Full blank per part. One setup per listed side or prep, shared across the batch. Constant removal rate plus station overhead. Review fixtures, approach, feeds, scrap and finishing before quoting."
+    }
+}
+
+extension MillSetup.Report {
+    func quoted(_ rates: ShopEstimate.Rates) throws -> Self {
+        var copy = self
+        let features = operations.filter { $0.group != 0 }
+        let drills = features.filter { $0.kind != "Countersink" }
+        var tools = [String]()
+        if let maxDiameter = drills.map(\.diameterMM).min() {
+            let depth = drills.map(\.depthMM).max() ?? 0
+            tools.append("Center-cutting end mill up to Ø\(StudySheet.number(maxDiameter)) mm. Allow at least \(StudySheet.number(depth)) mm flute and additional holder clearance.")
+        }
+        if let sink = features.filter({ $0.kind == "Countersink" }).map(\.diameterMM).max() {
+            tools.append("Countersink capacity ≥ Ø\(StudySheet.number(sink)) mm. Match each specified included angle.")
+        }
+        if operations.contains(where:{ $0.group == 0 }) { tools.append("Face and square the blank before cutting pockets.") }
+        let concerns = warnings + operations.flatMap { op in op.warnings.map { "Step \(op.id) · " + $0 } }
+        let stations = operations.reduce(0) { $0 + max(1,$1.centers.count) }
+        copy.estimate = try ShopEstimate(stock:stockVolumeMM3,removal:removalMM3,setups:setups.count,stations:stations,
+                                         rates:rates,review:concerns,tooling:tools,inspectionFailed:inspection.contains{ !$0.passed })
+        return copy
+    }
+}
+
+extension TurningSetup.Report {
+    func quoted(_ rates: ShopEstimate.Rates) throws -> Self {
+        var copy = self
+        var tools = [String]()
+        if operations.contains(where:{ $0.operation.hasPrefix("Turn") }) { tools.append("External turning tool for lands and tapers.") }
+        if let groove = operations.filter({ $0.operation == "Groove" }).map({ $0.endMM - $0.startMM }).min() {
+            tools.append("Grooving insert no wider than \(StudySheet.number(groove)) mm.")
+        }
+        let bores = operations.filter { $0.operation.hasPrefix("Bore") }
+        if let diameter = bores.map({ min($0.firstDiameterMM,$0.lastDiameterMM) }).min() {
+            tools.append("Boring bar smaller than Ø\(StudySheet.number(diameter)) mm. Check entry through narrower lands.")
+        }
+        let length = operations.map(\.endMM).max() ?? 0
+        let approach = operations.map { op -> Double in
+            switch op.side {
+            case "Left": return op.endMM
+            case "Right": return length - op.startMM
+            default: return min(op.endMM, length - op.startMM)
+            }
+        }.max() ?? 0
+        tools.append("Allow at least \(StudySheet.number(approach)) mm reach for the listed approaches. Check unresolved cuts and chuck projection.")
+        let sides = Set(operations.map(\.side).filter { $0 != "Review" })
+        copy.estimate = try ShopEstimate(stock:stockVolumeMM3,removal:removalMM3,setups:sides.count,stations:operations.count,
+                                         rates:rates,review:warnings,tooling:tools,inspectionFailed:inspection.contains{ !$0.passed })
+        return copy
+    }
+}
+
+extension MacCadMCP {
+    static var costingInput: Object {
+        let fields = ["stockPerCM3","hourly","setupMinutes","removalCM3PerMinute","secondsPerStation","toolingPerBatch"]
+        var shape = Dictionary(uniqueKeysWithValues:fields.map { ($0,number) })
+        shape["quantity"] = integer
+        return modelingObject(shape, requiring:fields + ["quantity"])
+    }
+}
+
+struct ShopCostButton: View {
+    @Binding var rates: ShopEstimate.Rates
+    let estimate: ShopEstimate?
+    @State private var showing = false
+
+    var body: some View {
+        Button("Estimate…",systemImage:"sum") { showing = true }
+            .popover(isPresented:$showing) {
+                VStack(alignment:.leading, spacing:9) {
+                    Text("Tools & batch cost").font(.title2.bold())
+                    Grid(alignment:.leading) {
+                        GridRow {
+                            Text("Quantity")
+                            TextField("Quantity",value:$rates.quantity,format:.number).labelsHidden().frame(width:100)
+                        }
+                        rate("Blank per cm³",$rates.stockPerCM3)
+                        rate("Shop per hour",$rates.hourly)
+                        rate("Setup per side · min",$rates.setupMinutes)
+                        rate("Removal · cm³/min",$rates.removalCM3PerMinute)
+                        rate("Per station · s",$rates.secondsPerStation)
+                        rate("Tooling per batch",$rates.toolingPerBatch)
+                    }.textFieldStyle(.roundedBorder)
+                    if let e = estimate {
+                        Divider()
+                        Text("Per part  \(e.costPerPart, specifier:"%.2f")    ·    Batch  \(e.batchCost, specifier:"%.2f")")
+                            .font(.headline).monospacedDigit().foregroundStyle(.tint)
+                        Text("\(e.setupCount) setups · \(e.stationCount) stations · \(e.cycleMinutes, specifier:"%.2f") min per part")
+                        if e.screening != "withinScreen" {
+                            Text(e.screening == "inspectionFailed" ? "Inspection failed" : "Review the setup warnings before quoting.").foregroundStyle(.orange)
+                        }
+                        ForEach(e.tooling,id:\.self) { Text($0).font(.callout) }
+                        Text(e.assumptions).foregroundStyle(.secondary).font(.caption)
+                    } else { Text("Check rates and quantity.").foregroundStyle(.orange) }
+                    Button("Reset rates") { rates = .init() }
+                }.padding(16).frame(width:390).fixedSize(horizontal:false,vertical:true)
+            }
+    }
+
+    private func rate(_ title:String, _ binding:Binding<Double>) -> some View {
+        GridRow {
+            Text(title)
+            TextField(title,value:binding,format:.number).labelsHidden().frame(width:100)
+        }
     }
 }

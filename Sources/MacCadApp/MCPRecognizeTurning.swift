@@ -16,15 +16,15 @@ extension MacCadMCP {
     }
 
     private func setupReport(_ args: Arguments, profile: TurningProfile, volume: Double) throws -> Any? {
-        guard args.values["machine"] != nil || args.values["readings"] != nil else { return nil }
+        guard args.values["costing"] != nil || args.values["machine"] != nil || args.values["readings"] != nil else { return nil }
         let machine: TurningSetup.Tooling = try args.optional("machine") ?? TurningSetup.sample(profile)
         let readings: [TurningSetup.Reading] = try args.optional("readings") ?? []
-        return try json(TurningSetup.plan(profile,volume:volume,tooling:machine,readings:readings))
+        return try json(TurningSetup.plan(profile,volume:volume,tooling:machine,readings:readings).quoted(args.optional("costing") ?? .init()))
     }
 
     static var recognizeTurningTool: Tool {
-        tool("recognize_turning", "Recover a closed straight-sided axial profile from one turned solid, including imported STEP. Cylindrical lands, bores, shoulders, grooves and tapers only. Independently revolves and compares the solid in assembled coordinates. Segment ends are [station, diameter] in mm. Optional includeSteps returns a preview_plan recipe for a NEW EMPTY document, normalized to +X at zero. Each station has one coordinate. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false to size each cylindrical run independently. Pass machine or readings for a round-stock and reach screen with inspection results. Reading limits are signed offsets from nominal in mm. Pass readings:[] to see sample tooling. No document changes.",
-             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "includeSteps": boolean, "linkEqualLands": boolean], requiring: ["revision", "body"], readOnly: true)
+        tool("recognize_turning", "Recover a closed straight-sided axial profile from one turned solid, including imported STEP. Cylindrical lands, bores, shoulders, grooves and tapers only. Independently revolves and compares the solid in assembled coordinates. Segment ends are [station, diameter] in mm. Optional includeSteps returns a preview_plan recipe for a NEW EMPTY document, normalized to +X at zero. Each station has one coordinate. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false to size each cylindrical run independently. Pass machine or readings for a round-stock and reach screen with inspection results. Reading limits are signed offsets from nominal in mm. Pass readings:[] for tooling suggestions and batch cost. Supply costing to override all illustrative rates in a single currency. No document changes.",
+             ["revision": integer, "body": string, "costing":costingInput,"machine":machineInput, "readings":readingInput, "includeSteps": boolean, "linkEqualLands": boolean], requiring: ["revision", "body"], readOnly: true)
     }
 
     static var recoverTurningTool: Tool {
@@ -302,7 +302,7 @@ struct TurningProfile {
 extension MacCadMCP {
     static var exportTurningTool: Tool {
         tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning. Pass machine or readings as in recognize_turning for a printable setup sheet. Set setupOnly:true to export a dedicated animated stock removal and inspection sheet instead.",
-             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "setupOnly":boolean, "linkEqualLands": boolean, "focusParameter": string,
+             ["revision": integer, "body": string, "costing":costingInput,"machine":machineInput, "readings":readingInput, "setupOnly":boolean, "linkEqualLands": boolean, "focusParameter": string,
               "title": string, "path": string, "overwrite": boolean], requiring: ["revision", "body", "path"])
     }
 
@@ -327,7 +327,7 @@ extension MacCadMCP {
         }
         if try args.optional("setupOnly") == true {
             let report = try TurningSetup.plan(profile,volume:turning.volume,
-                tooling:args.optional("machine") ?? TurningSetup.sample(profile),readings:args.optional("readings") ?? [])
+                tooling:args.optional("machine") ?? TurningSetup.sample(profile),readings:args.optional("readings") ?? []).quoted(args.optional("costing") ?? .init())
             let data = try ShopSheet.encode(report,title:title,reference:"\(id.description) · Rev \(part.package.manifest.revision)")
             try await withModelExportTicket(in:window) { ticket in
                 try source.validate()
@@ -520,6 +520,7 @@ struct TurningSetup {
     }
 
     struct Report: Codable {
+        var estimate: ShopEstimate?
         let machine: Tooling
         let stockVolumeMM3, removalMM3: Double
         let warnings: [String]

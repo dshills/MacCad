@@ -69,6 +69,16 @@ add(set,'p',mill?
  'Blank '+[m.stockXMM,m.stockYMM,m.stockZMM].map(fmt).join(' × ')+' mm · Travel '+[m.travelXMM,m.travelYMM,m.travelZMM].map(fmt).join(' × ')+' mm · End mill Ø'+fmt(m.cutterMM)+' · Countersink Ø'+fmt(m.sinkMM)+' at '+fmt(m.angleDegrees)+'° · Flute '+fmt(m.fluteMM)+' · Reach '+fmt(m.reachMM)+' · Holder Ø'+fmt(m.holderMM)+' · Jaws '+fmt(m.jawHeightMM)+' high × '+fmt(m.jawWidthMM)+' mm':
  'Blank Ø'+fmt(m.stockDiameterMM)+' × '+fmt(m.stockLengthMM)+' mm · Swing '+fmt(m.swingMM)+' · Centers '+fmt(m.betweenCentersMM)+' · Insert '+fmt(m.toolWidthMM)+' · Bar Ø'+fmt(m.barDiameterMM)+' · Reach '+fmt(m.reachMM)+' mm')
 add(set,'p','Remove '+fmt(shop.removalMM3/1000)+' cm³ from '+fmt(shop.stockVolumeMM3/1000)+' cm³. '+shop.scope)
+if(shop.estimate){
+ const e=shop.estimate, r=e.rates
+ add(set,'h2','Tools and batch estimate')
+ add(set,'p',e.screening==='withinScreen'?'Within setup screen':e.screening==='inspectionFailed'?'Inspection failed':'Review flagged operations')
+ e.tooling.forEach(item=>add(set,'p',item))
+ add(set,'p',r.quantity+' parts · '+e.setupCount+' setups · '+fmt(e.setupMinutes)+' min setup · '+fmt(e.cycleMinutes)+' min/part')
+ add(set,'p','Per part '+e.costPerPart.toFixed(2)+' · Batch '+e.batchCost.toFixed(2)+' · Raw material '+e.materialPerPart.toFixed(2)+'/part')
+ add(set,'p',r.stockPerCM3+'/cm³ · '+r.hourly+'/hour · '+r.setupMinutes+' min/setup · '+r.removalCM3PerMinute+' cm³/min · '+r.secondsPerStation+' s/station · '+r.toolingPerBatch+' tooling/batch')
+ add(set,'p',e.assumptions)
+}
 shop.warnings.forEach(w=>add(set,'p',w).className='warn')
 const operation=el('operations')
 add(operation,'h2','Operations · mm')

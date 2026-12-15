@@ -3091,6 +3091,8 @@ Try **14.4 mm** on a copy. Only the widest allowed key jams. [Find a repair in D
 
 ### 231 Proxima Spindle
 
+Choose **Estimate…** and compare the suggested **2 mm** grooving insert with the **3 mm** sample. The [batch cost estimate](../docs/solid-modeling.md#estimate-the-cost-of-a-batch) includes a separate warning for the boring bar.
+
 [Play the 39 turning operations](studies/231-proxima-lathe.html) · [Plan a lathe setup](../docs/solid-modeling.md#plan-a-lathe-setup). Set **Insert width** to **2 mm** to clear the warning on the 2 mm groove. Keep the separate bar reach warning in view.
 
 [![Proxima spindle, round stock and lathe setup](screenshots/231-lathe.png)](studies/231-proxima-lathe.html)
@@ -3128,6 +3130,8 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 [![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)
 
 ### 233 Chertan Fixture Plate
+
+Choose **Estimate…** on the [mill setup](../docs/solid-modeling.md#estimate-the-cost-of-a-batch) and increase quantity from 1 to 10. With the sample rates, the cost per plate drops from **108.83 to 48.08** as the batch shares three setups.
 
 [Play the 14 milling operations](studies/233-chertan-mill.html) · [Plan a mill setup](../docs/solid-modeling.md#plan-a-mill-setup). Choose **Model → Recover Plate… → Plan Mill Setup…**. Change **Flute length** from **18** to **1 mm**. All thirteen hole and recess operations flag insufficient cutting depth. Reset with **Profiles → Sample**.
 

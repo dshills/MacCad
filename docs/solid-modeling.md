@@ -665,6 +665,27 @@ A land must fit within the specified reach from one end. On a bore the bar must 
 
 Choose the diameter, enter a reading and symmetric tolerance, then choose **Record**. Choose **Play cuts** to watch the faced billet take shape operation by operation. Use **Profiles** to save or load the machine, tooling and stock. Choose **Save Sheet…** before closing to keep readings and [play the section offline](../Examples/studies/231-proxima-lathe.html). For an automated inspection record, [export the setup through MCP](mcp.md#record-a-turning-inspection).
 
+### Estimate the cost of a batch
+
+Use **Estimate…** on either setup panel. MacCad suggests tools from the actual diameters, depths and groove widths. Check the steps flagged for travel, approach, interference or flute length. A failed inspection takes priority over the setup screen. A passing screen covers only the modeled conditions.
+
+Start with [Chertan](../Examples/README.md#233-chertan-fixture-plate) and compare a single plate with **10**. Preparation, top and bottom setups each take 15 minutes at the sample rate of 90 per hour. Sharing those setups saves **60.75 per plate**. On [Proxima](../Examples/README.md#231-proxima-spindle), compare the recommended groove width with the selected insert and review the boring approach separately.
+
+Use one currency throughout. Supply your own blank price per cm³, shop rate per hour, minutes per setup, effective removal in cm³/min, station overhead in seconds and fixed batch tooling cost. Each piece consumes a full blank. Cycle time combines the removed volume divided by the removal rate with overhead per cut location. **Save Sheet…** preserves the assumptions and totals alongside operations and readings. Verify workholding, feeds, paths, finishing and scrap independently before preparing a quote.
+
+With MCP, request `readings:[]` on `maccad_recognize_plate` or `maccad_recognize_turning` to see the sample `shop.estimate`. For custom rates, add this object to the document, revision and body arguments.
+
+```json
+{
+  "costing": {
+    "quantity":10, "stockPerCM3":0.04, "hourly":90, "setupMinutes":15,
+    "removalCM3PerMinute":12, "secondsPerStation":8, "toolingPerBatch":0
+  }
+}
+```
+
+Read `screening`, `review`, `tooling`, `cycleMinutes`, `costPerPart` and `batchCost` together. Pass the same rates and machine settings to `maccad_export_mill` or `maccad_export_turning` with `setupOnly:true` for the lathe. Use an absolute HTML path.
+
 ## Choose an axis for Revolve
 
 1. Finish a closed profile or a [thin wall path](#revolve-a-thin-wall) and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.

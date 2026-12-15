@@ -304,6 +304,7 @@ private struct TurningSection: View {
 }
 
 struct TurningSetupSheet: View {
+    @State private var rates = ShopEstimate.Rates()
     @State private var progress: Double
     let profile: TurningProfile
     let volume: Double
@@ -370,10 +371,12 @@ struct TurningSetupSheet: View {
                     }
                 }.frame(width:216)
                 Divider()
-                if let report = try? TurningSetup.plan(profile,volume:volume,tooling:tooling,readings:readings) {
+                if let raw = try? TurningSetup.plan(profile,volume:volume,tooling:tooling,readings:readings) {
+                    let report = (try? raw.quoted(rates)) ?? raw
                     VStack(alignment:.leading,spacing:8) {
                         HStack {
-                            ShopSave(report:report,title:"Lathe setup")
+                            ShopCostButton(rates:$rates,estimate:report.estimate)
+                            ShopSave(report:report,title:"Lathe setup").disabled(report.estimate == nil)
                             Text("Material removed   \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
                         }
                         StockPlayback(progress:$progress,count:report.operations.count)

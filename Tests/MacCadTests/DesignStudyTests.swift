@@ -18,6 +18,18 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertTrue(result.operations.contains { $0.operation == "Bore land" && $0.side == "Review" })
         XCTAssertTrue(result.warnings.contains { $0.contains("swing") })
         XCTAssertEqual(result.removalMM3,Double.pi*121*34-1000,accuracy:1e-8)
+        let quote = try XCTUnwrap(result.quoted(.init()).estimate)
+        XCTAssertTrue(quote.tooling.contains { $0.contains("2 mm") })
+        XCTAssertTrue(quote.tooling.contains { $0.contains("Ø8 mm") })
+        XCTAssertEqual(quote.review,result.warnings)
+        XCTAssertEqual(quote.screening,"inspectionFailed")
+        // A narrow entry at the left forces the boring bar to enter from the right.
+        let restricted = TurningProfile([Point2(0,10),Point2(15,10),Point2(15,9),Point2(30,9),
+            Point2(30,6),Point2(8,6),Point2(8,5),Point2(3,5),Point2(3,2),Point2(0,2)])
+        var tooling = TurningSetup.sample(restricted)
+        tooling.barDiameterMM = 6
+        let estimate = try TurningSetup.plan(restricted,volume:1000,tooling:tooling).quoted(.init()).estimate
+        XCTAssertTrue(try XCTUnwrap(estimate).tooling.contains { $0.contains("27 mm reach") })
         tools.stockDiameterMM = 19
         XCTAssertThrowsError(try TurningSetup.plan(shape,volume:1000,tooling:tools))
     }

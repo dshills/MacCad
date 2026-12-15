@@ -663,6 +663,17 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(plan.inspection.map(\.passed), [true,false])
         XCTAssertEqual(plan.setups, ["Prep","Top","Bottom"])
         XCTAssertEqual(plan.operations.reduce(0) { $0 + $1.removedMM3 }, plan.stockVolumeMM3-volume, accuracy:0.001)
+        let quote = try XCTUnwrap(plan.quoted(.init()).estimate)
+        XCTAssertEqual(quote.screening,"inspectionFailed")
+        XCTAssertEqual(quote.setupCount,3)
+        XCTAssertGreaterThan(quote.stationCount,plan.operations.count)
+        XCTAssertTrue(quote.tooling.contains { $0.contains("end mill") })
+        var rates = ShopEstimate.Rates()
+        rates.quantity = 10
+        let batch = try XCTUnwrap(plan.quoted(rates).estimate)
+        XCTAssertEqual(quote.costPerPart - batch.costPerPart, 0.9 * 45 * 90 / 60,accuracy:1e-8)
+        rates.removalCM3PerMinute = 0
+        XCTAssertThrowsError(try plan.quoted(rates))
         machine.fluteMM = 1
         machine.travelXMM = 1
         machine.cutterMM = 25
