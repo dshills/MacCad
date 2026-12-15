@@ -258,6 +258,22 @@ final class ComponentLibraryStoreTests: XCTestCase {
         XCTAssertEqual(remaining.map(\.id), [copied.id])
     }
 
+    @MainActor func testExistingLibraryLockMayNotBeAnAlias() async throws {
+        let root = try temporaryFolder()
+        let store = ComponentLibraryStore(root: root, geometry: geometry)
+        let other = root.appendingPathComponent("other")
+        let lock = root.appendingPathComponent("library.lock")
+        let marker = Data("leave unchanged".utf8)
+        try marker.write(to: other)
+        try FileManager.default.createSymbolicLink(at: lock, withDestinationURL: other)
+        await assertLibraryRejects { _ = try await store.list() }
+        try FileManager.default.removeItem(at: lock)
+        try FileManager.default.linkItem(at: other, to: lock)
+        await assertLibraryRejects { _ = try await store.list() }
+        XCTAssertEqual(try Data(contentsOf: other), marker)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("library.json").path))
+    }
+
     @MainActor func testConcurrentActorsDoNotLoseWritesAndCanceledLockWaitDoesNotPublish() async throws {
         let root = try temporaryFolder().appendingPathComponent("library")
         let first = ComponentLibraryStore(root: root, geometry: geometry)

@@ -655,11 +655,17 @@ struct ShopDrawingPDF: Sendable {
 
     static func renderPreview(_ operation: @escaping @Sendable () throws -> Self) async throws -> Self {
         try Task.checkCancellation()
-        let worker = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return try operation()
+        // Register the child with the requesting task before rendering can
+        // start. A detached worker could begin before its cancellation
+        // handler was installed, missing a cancellation during the render.
+        let rendered = try await withThrowingTaskGroup(of: Self.self) { group in
+            group.addTask(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try operation()
+            }
+            guard let result = try await group.next() else { throw CancellationError() }
+            return result
         }
-        let rendered = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
         try Task.checkCancellation()
         return rendered
     }

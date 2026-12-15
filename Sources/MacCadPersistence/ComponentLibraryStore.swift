@@ -517,7 +517,14 @@ public actor ComponentLibraryStore {
         let directory = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard directory >= 0 else { throw posixError() }
         defer { close(directory) }
-        let lock = openat(directory, Self.lockFilename, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        // On macOS two first writers racing openat(O_CREAT | O_NOFOLLOW)
+        // can leave the losing writer with ENOENT. Elect one creator, then
+        // open the winner's existing file without another creation attempt.
+        let flags = O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        var lock = openat(directory, Self.lockFilename, flags | O_CREAT | O_EXCL, 0o600)
+        if lock < 0 && (errno == EEXIST || errno == ENOENT) {
+            lock = openat(directory, Self.lockFilename, flags)
+        }
         guard lock >= 0 else { throw posixError() }
         defer { close(lock) }
         var metadata = stat()
