@@ -2945,6 +2945,10 @@ In **File → Design History…**, save **Long throw** before changing **Crank t
 
 Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index and countersunk pin holes, or **Toolroom** for the cooling fins. The assembly has 165 bodies and 109 features.
 
+**Run the spindle.** On a copy in the development build, choose **Play Drive**. Watch the collet turn twice in six seconds. Choose **Edit Drive → Clearance**. The running gap stays at **0.030 mm**. Close the editor and change `journal` to **40.04 mm**. **Model → Design Checks…** now reports a **0.010 mm** gap, below the saved minimum. [Try both limits](../docs/assembly-motion.md#check-a-spindle-journal-through-two-turns).
+
+[![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.png)](screenshots/225-achernar-running.png)
+
 **Check the fit.** Use the MCP exercise to vary both `journal` and `bore` by **±0.020 mm**. The nominal radial gap is **0.030 mm**. Two limit combinations miss the exercise’s 0.015–0.045 mm range. Tighten both deviations to **±0.010 mm**. All four combinations should pass, with the original dimensions unchanged.
 
 **See the gap.** With **Headstock** recalled, [request a clearance inspection](../docs/mcp.md#see-a-measured-gap-in-section) for **Spindle journal** and **Bronze liner**. Try a minimum of **0.035 mm** and then **0.025 mm**. The warning clears while the measured gap stays the same.

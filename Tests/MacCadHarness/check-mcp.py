@@ -7125,6 +7125,14 @@ def check_tolerance_study(client, scratch):
     manifest = call("get_model")["manifest"]
     ids = [next(b["id"] for b in manifest["bodies"] if b["name"] == name)
            for name in ("Spindle journal", "Bronze liner")]
+    rule, = call("get_requirements")["requirements"]
+    gap = call("check_drive", revision=original["revision"], **rule["drive"])
+    assert gap["driveStatus"] == "clear" and gap["sampleCount"] == 2
+    assert gap["axialSymmetry"] == dict(axis="x", bodyID=ids[0])
+    journal, = call("drive_envelope", revision=original["revision"], bodyIDs=ids[:1],
+                    intervals=1, includeMembers=True)["members"]
+    assert journal["curvatureAllowanceMM"] == [0, 0, 0]
+    assert math.dist(journal["sweptBounds"]["sizeMM"], [105, 40, 40]) < 1e-6
     stack_checks = json.loads((source.parent / "requirements/225-achernar-stack.json").read_text())["requirements"]
     assert call("verify_design", revision=original["revision"], requirements=stack_checks)["passed"]
     axis, radial = stack_checks

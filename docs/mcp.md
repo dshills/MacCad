@@ -570,6 +570,8 @@ An adaptive result can include `fixedSeparation`. Its `minimumMM` is the separat
 
 Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and pass the `drive` fields from `maccad_get_requirements` to `maccad_check_drive` with the document and revision. The first planet stays at least **4 mm** above the back plate. The saved **3.9 mm** check clears in two measurements. Set `minimumClearanceMM` to **4.1** to see a violation.
 
+For [Achernar’s running journal](assembly-motion.md#check-a-spindle-journal-through-two-turns), use the saved `drive` fields with `maccad_check_drive`. The `axialSymmetry` result identifies the body and axis that keep the gap constant. For pure rotation around one fixed axis, either body can supply that symmetry. Both gap limits then hold over the turn. An offset pivot, orbit or sliding stage can invalidate this shortcut. Try `variation: [{"name":"journal","value":40.04}]` to see the lower limit fail without changing the document.
+
 ### Choose a tooth thickness that survives variation
 
 Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.

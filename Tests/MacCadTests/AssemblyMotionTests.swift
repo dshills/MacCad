@@ -807,6 +807,29 @@ final class AssemblyMotionTests: XCTestCase {
         let rectangular = try await service.isRotationInvariant(arm.scene.solid, about: axis)
         XCTAssertFalse(eccentric)
         XCTAssertFalse(rectangular)
+        func motorScan(_ moving: EvaluatedBody, _ pivot: SIMD3<Double>) async throws -> DriveClearanceScan {
+            let motor = MotorDrive(rpm: 20, turns: 2, stages: [
+                .init(body: moving.id, kind: .motor, axis: .z, pivot: pivot)
+            ])
+            let drive = try motor.resolve(in: history.current)
+            return try await DriveClearanceScan.run(motor: drive, first: arm, second: race,
+                start: 0, end: 1, minimum: 0.19, maximum: 0.21, count: 9, adaptive: true,
+                geometry: service, validate: {})
+        }
+        // Either member can turn. A concentric ring gives a constant gap to
+        // the rectangular arm even when the arm itself has no axial symmetry.
+        for moving in [arm, race] {
+            let gap = try await motorScan(moving, .zero)
+            XCTAssertEqual(gap.status, "clear")
+            XCTAssertEqual(gap.samples.count, 2)
+            XCTAssertEqual(gap.symmetry?.body, race.id)
+        }
+        // Endpoints and the midpoint coincide at two full turns. The offset
+        // makes the quarter-time position unsafe, so do not accept them alone.
+        let runout = try await motorScan(race, SIMD3(0.05, 0, 0))
+        XCTAssertNil(runout.symmetry)
+        XCTAssertEqual(runout.status, "violation")
+        XCTAssertLessThan(runout.low.gap.distance, 0.19)
         // A corner of the rectangular arm stays at radius 10 throughout the turn.
         for moving in [arm, race] {
             let fixed = moving.id == arm.id ? race : arm

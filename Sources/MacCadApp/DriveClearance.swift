@@ -14,7 +14,7 @@ extension MacCadMCP {
         var fields = driveProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
                       "cornerIndex": integer, "configurationID": string, "variation": variationSchema]) { old, _ in old }
-        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. fixedSeparation reports a lower bound from a coordinate unchanged by either stage. Maximum limits still need independent verification. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
+        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. fixedSeparation reports a lower bound from a coordinate unchanged by either stage. axialSymmetry identifies a solid whose rotation preserves the gap for both limits. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
@@ -118,6 +118,9 @@ extension MacCadMCP {
             result["driveStatus"] = scan.status
             if let fixed = scan.fixedSeparation {
                 result["fixedSeparation"] = ["axis": fixed.axis.rawValue, "minimumMM": fixed.distance] as Object
+            }
+            if let symmetry = scan.symmetry {
+                result["axialSymmetry"] = ["bodyID": symmetry.body.description, "axis": symmetry.axis.rawValue]
             }
             result["intervalCount"] = scan.intervals.count
             result["unresolvedCount"] = unresolved.count
@@ -251,6 +254,7 @@ struct DriveClearanceScan {
     let samples: [Sample]
     let intervals: [Interval]
     let fixedSeparation: (axis: MotorDrive.Axis, distance: Double)?
+    let symmetry: (body: CADID, axis: MotorDrive.Axis)?
     let low, high, worst: Sample
     var failures: [Sample] { samples.filter { $0.status != "clear" } }
     var unresolved: [ClosedRange<Double>] { intervals.compactMap { $0.status == "unresolved" ? $0.range : nil } }
@@ -269,6 +273,7 @@ struct DriveClearanceScan {
             return Sample(fraction: fraction, gap: gap, status: high ? "aboveMaximum" : status.rawValue,
                           degrees: motor.inputAngle * fraction * 180 / .pi)
         }
+        var symmetry: (body: CADID, axis: MotorDrive.Axis)?
         let fixed = adaptive ? motor.fixedSeparation(between: first, and: second) : nil
         var samples = [Sample]()
         var intervals = [Interval]()
@@ -276,6 +281,11 @@ struct DriveClearanceScan {
         if adaptive {
             let left = try await measure(start), right = try await measure(end)
             samples = [left, right]
+            if left.status == "clear", right.status == "clear",
+               abs(left.gap.distance - right.gap.distance) <= 1e-7,
+               maximum != nil || (fixed?.distance ?? 0) <= minimum + 1e-7 {
+                symmetry = try await motor.invariantPair(between: first, and: second, using: geometry)
+            }
             pending.append((left, right))
             // Bisect breadth first. At any interior pose the variation spent reaching it
             // from both ends must fit inside the same total point-travel budget.
@@ -292,7 +302,7 @@ struct DriveClearanceScan {
                 let status: String
                 if a.status != "clear" || b.status != "clear" {
                     status = "violation"
-                } else if travel == 0 || (lower > minimum + 1e-7 && (maximum.map { upper < $0 - 1e-7 } ?? true)) {
+                } else if symmetry != nil || travel == 0 || (lower > minimum + 1e-7 && (maximum.map { upper < $0 - 1e-7 } ?? true)) {
                     status = "clear"
                 } else if samples.count < count && a.fraction < middle && middle < b.fraction {
                     let mid = try await measure(middle)
@@ -327,6 +337,6 @@ struct DriveClearanceScan {
         // gap exceeds the upper bound, replay the widest one.
         let tooWide = high.status == "aboveMaximum" && (low.status == "clear" || low.status == "aboveMaximum")
         let worst = tooWide ? high : low
-        return Self(samples: samples, intervals: intervals, fixedSeparation: fixed, low: low, high: high, worst: worst)
+        return Self(samples: samples, intervals: intervals, fixedSeparation: fixed, symmetry: symmetry, low: low, high: high, worst: worst)
     }
 }

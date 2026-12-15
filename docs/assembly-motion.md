@@ -215,6 +215,19 @@ For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#
 
 ![Hyperion’s fixed Z separation during one orbit](screenshots/hyperion-plate-gap.png)
 
+### Check a spindle journal through two turns
+
+Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) in the development build and choose **Motion → Edit Motor Drive → Clearance**. The journal has a 40 mm outside diameter and turns in a 40.06 mm bronze liner. Half the diameter difference gives **0.030 mm** radial clearance.
+
+![The measured gap inside the green band between 0.015 and 0.045 mm](screenshots/achernar-running-gap.png)
+
+The X-axis label means MacCad confirmed that spinning the journal preserves its solid geometry. The two endpoint measurements and that geometric check cover the full 720° turn. Other parts of the spindle still need their own checks.
+
+1. Close the motor editor. Change `journal` in **Model → Parameters…** to **40.04 mm** and run **Model → Design Checks…**. The 0.010 mm gap falls below the minimum. Undo.
+2. Change `bore` to **40.10 mm**. The 0.050 mm gap exceeds the maximum. Undo to restore the running fit.
+
+[Try the same checks through MCP](mcp.md#check-clearance-between-motor-positions).
+
 ### Keep more than one drive check
 
 On a copy of Hyperion, add a second check to cover the carrier.

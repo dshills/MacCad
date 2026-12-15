@@ -225,6 +225,27 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             return result
         }
 
+        /// In a frame rotating with either member of a coaxial pair, the other
+        /// member only spins about the shared line. If either solid is unchanged
+        /// by this spin, the distance (including its upper limit) is constant.
+        public func invariantPair(between a: EvaluatedBody, and b: EvaluatedBody, using geometry: GeometryService)
+            async throws -> (body: CADID, axis: Axis)? {
+            let lhs = steps.first { $0.stage.members.contains(a.id) }
+            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            guard lhs?.stage.body != rhs?.stage.body, let reference = lhs ?? rhs else { return nil }
+            let axis = reference.stage.axis
+            for step in [lhs, rhs].compactMap({ $0 }) {
+                guard !step.stage.kind.linear, step.carrier == nil, step.stage.axis == axis,
+                      simd_cross(step.pivot - reference.pivot, axis.vector) == .zero else { return nil }
+            }
+            let line = AssemblyAxis(origin: reference.pivot, direction: axis.vector)
+            for body in [a, b] {
+                try Task.checkCancellation()
+                if try await geometry.isRotationInvariant(body.scene.solid, about: line) { return (body.id, axis) }
+            }
+            return nil
+        }
+
         /// Separation of projected solid bounds along an axis neither stage can change.
         /// A linear track preserves both transverse coordinates. Rotation and the
         /// optional carrier orbit preserve the coordinate parallel to their axis.
@@ -519,6 +540,14 @@ extension MotorDrive.Resolved {
                 }
                 rows.append(.init(id: body.id, start: initial, end: end, sampled: box, envelope: box,
                                   curvatureAllowance: .zero, intervals: 1))
+                continue
+            }
+            // A turned solid stays put only when the axis itself stays put.
+            // A circular planet still sweeps its full orbit around the carrier.
+            if step.carrier == nil, try await geometry.isRotationInvariant(body.scene.solid,
+                about: AssemblyAxis(origin: step.pivot, direction: axis)) {
+                rows.append(.init(id: body.id, start: initial, end: initial, sampled: initial,
+                                  envelope: initial, curvatureAllowance: .zero, intervals: 1))
                 continue
             }
             let angles = step.stage.track?.keys.map { $0.value * step.ratio * .pi / 180 } ?? [0, final.angle]

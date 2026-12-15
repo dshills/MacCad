@@ -95,7 +95,7 @@ Try repairing a case on a fresh copy of Mintaka. Leave `stroke` at zero and chan
 
 [![Mintaka's narrowed cavity with both limiting ends marked in red](../Examples/screenshots/240-mintaka-width.png)](../Examples/screenshots/240-mintaka-width.png)
 
-A slide uses its full stroke, including intermediate keys. For rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
+A slide uses its full stroke, including intermediate keys. For a turned part that stays unchanged around a fixed motor axis, the original solid bounds cover the turn. For other rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
 
 ### Plot the path of a planet gear
 

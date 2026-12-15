@@ -665,7 +665,11 @@ struct MotorGapResult: View {
                 .font(.headline).foregroundStyle(color)
             Text("\(reading.samples.count) measurements · \(percent(range.lowerBound))–\(percent(range.upperBound))")
                 .font(.caption).foregroundStyle(.secondary)
-            if let fixed = reading.fixedSeparation {
+            if let symmetry = reading.symmetry {
+                Label("Constant gap · \(symmetry.axis.rawValue.uppercased()) axis", systemImage: "rotate.3d")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("The solid stays unchanged as it revolves around the drive axis. Both gap limits hold between positions.")
+            } else if let fixed = reading.fixedSeparation {
                 Label("Fixed \(fixed.axis.rawValue.uppercased()) separation · \(StudySheet.number(fixed.distance)) mm",
                       systemImage: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
