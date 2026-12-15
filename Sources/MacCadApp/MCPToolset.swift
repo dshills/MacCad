@@ -28,7 +28,7 @@ extension MacCadMCP {
             let plans = editable.union(["preview_plan", "plan_status", "review_changes", "apply_plan", "cancel_plan"])
             switch self {
             case .studies:
-                return plans.union(["probe_drivers", "design_study", "tolerance_study", "goal_seek", "study_status",
+                return plans.union(["probe_drivers", "design_study", "tolerance_study", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
                                     "edit_parameter", "set_body", "visual_pick", "measure", "check_clearances",
                                     "inspect_clearance", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])

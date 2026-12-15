@@ -5,6 +5,40 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testPairedGoalsRespectIndependentTargetsBoundsAndFailure() async throws {
+        let history = makeHistory()
+        try await setParameters(["a", "b"].map {
+            DocumentParameter(name: $0, kind: .length, formula: try .init("4 mm", unit: .mm))
+        }, in: history)
+        func problem(upper: Double = 10, second: String = "depthMM") throws -> PairedGoal {
+            let drivers = ["a", "b"].map { ["name": $0, "lower": 1, "upper": upper] as MacCadMCP.Object }
+            let targets: [MacCadMCP.Object] = [["metric": "widthMM", "target": 13, "tolerance": 1e-6],
+                                               ["metric": second, "target": 10, "tolerance": 1e-8]]
+            return try PairedGoal(.init(values: ["drivers": drivers, "targets": targets]), in: history.current.package.manifest)
+        }
+        XCTAssertThrowsError(try problem(upper: 3))
+        XCTAssertThrowsError(try problem(second: "widthMM"))
+        let base = DesignChecks.Reading(values: [.widthMM: 12, .depthMM: 12])
+        let solve = try problem()
+        var attempts = [[Double]]()
+        let status = try await solve.solve(from: base, limit: 9) { v in
+            attempts.append(v)
+            return .init(values: [.widthMM: 2 * v[0] + v[1], .depthMM: v[0] + 2 * v[1]])
+        }
+        XCTAssertEqual(status, "converged")
+        XCTAssertEqual(try XCTUnwrap(attempts.last?.first), 16.0 / 3, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(attempts.last?.last), 7.0 / 3, accuracy: 1e-6)
+        let singular = try await solve.solve(from: base, limit: 9) { _ in base }
+        XCTAssertEqual(singular, "singular")
+        let invalid = try await solve.solve(from: base, limit: 9) { _ in nil }
+        XCTAssertEqual(invalid, "invalidTrial")
+        let stopped = try await problem(upper: 4.05).solve(from: base, limit: 3) { v in
+            XCTAssertTrue(v.allSatisfy { (1...4.05).contains($0) })
+            return .init(values: [.widthMM: 3 * v[0], .depthMM: 3 * v[1]])
+        }
+        XCTAssertEqual(stopped, "trialLimit")
+    }
+
     @MainActor func testFocusedCatalogsRetainSchemasAndLimitPlanCommands() throws {
         typealias Catalog = MacCadMCP.Toolset
         let all = MacCadMCP.tools

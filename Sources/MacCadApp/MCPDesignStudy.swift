@@ -55,6 +55,7 @@ import simd
     private let trialLimit: Int
     private let isCornerStudy: Bool
     private let probes: DesignProbes?
+    private let paired: PairedGoal?
     private var termination: String?
     private let checks: DesignChecks
     private let objective: DesignChecks.Metric
@@ -74,7 +75,13 @@ import simd
         let goal = args.values["parameter"] != nil
         isCornerStudy = args.values["deviations"] != nil && args.values["axes"] == nil
         probes = probing ? try DesignProbes(args, in: m) : nil
-        if let probes {
+        paired = args.values["targets"] == nil ? nil : try PairedGoal(args, in: m)
+        if let paired {
+            axes = paired.drivers.map { Axis(name: $0.name, values: [$0.lower, $0.upper]) }
+            trialLimit = try args.optional("maxTrials") ?? 24
+            guard (3...32).contains(trialLimit) else { throw MCPFailure("Use 3–32 paired trials.") }
+            tolerance = paired.primary.tolerance
+        } else if let probes {
             axes = probes.axes
             trialLimit = 32
             tolerance = nil
@@ -93,8 +100,8 @@ import simd
             tolerance = nil
             trialLimit = 32
         }
-        grid = try probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
-        objective = try args.required("objective")
+        grid = try paired == nil ? probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3) : []
+        objective = try paired?.primary.metric ?? args.required("objective")
         tradeoff = try args.optional("tradeoff")
         if let tradeoff {
             guard !goal, !isCornerStudy, tradeoff.metric != objective,
@@ -103,12 +110,12 @@ import simd
                 throw MCPFailure("For a design grid, choose a different tradeoff metric and give a target only with direction target.")
             }
         }
-        checks = try DesignChecks(args, in: part, objective: objective, secondary: tradeoff?.metric)
+        checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
         guard checks.cornerCount * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
         }
-        direction = goal ? .target : try args.optional("direction") ?? .minimize
-        target = try args.optional("target")
+        direction = goal || paired != nil ? .target : try args.optional("direction") ?? .minimize
+        target = try paired?.primary.target ?? args.optional("target")
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
             throw MCPFailure("Supply a finite target only with direction target.")
         }
@@ -223,12 +230,25 @@ import simd
             guard let doc else { state = "canceled"; return }
             do {
                 try check(doc)
-                baseline = try await checks.measure(doc.part, geometry: doc.geometry).object
+                let initial = try await checks.measure(doc.part, geometry: doc.geometry)
+                baseline = initial.object
+                if let paired {
+                    termination = try await paired.solve(from: initial, limit: trialLimit) { inputs in
+                        try self.check(doc)
+                        self.grid.append(inputs)
+                        let reading = try await self.trial(self.rows.count, in: doc)
+                        try self.check(doc)
+                        return reading
+                    }
+                    try check(doc)
+                    state = "completed"
+                    return
+                }
                 var search = Bracket()
                 while rows.count < grid.count {
                     try check(doc)
                     let index = rows.count
-                    let measurement = try await trial(index, in: doc)
+                    let measurement = try await trial(index, in: doc)?.values[objective]
                     try check(doc)
                     if let tolerance, let target {
                         guard let measurement else { termination = "invalidTrial"; break }
@@ -285,7 +305,7 @@ import simd
     private var samples = [Int: Sample]()
     private var budget = ConfigurationMeshBudget()
 
-    private func trial(_ index: Int, in doc: SceneDocument) async throws -> Double? {
+    private func trial(_ index: Int, in doc: SceneDocument) async throws -> DesignChecks.Reading? {
         var row: Object = ["index": index, "values": grid[index]]
         do {
             let m = try parameters(doc.part.package.manifest, at: index)
@@ -303,7 +323,13 @@ import simd
                 guard let raw = reading.values[goal.metric] else { throw MCPFailure("Tradeoff unavailable.") }
                 return try Self.cost(raw, direction: goal.direction, target: goal.target)
             } ?? 0
-            if score <= (tolerance ?? .infinity) {
+            var meetsTarget = score <= (tolerance ?? .infinity)
+            if let paired {
+                let residual = try paired.residual(reading)
+                row["normalizedErrors"] = [residual.x, residual.y]
+                meetsTarget = abs(residual.x) <= 1 && abs(residual.y) <= 1
+            }
+            if meetsTarget {
                 let sample = Sample(part, reading)
                 if (try? budget.retain(sample.bodies.map(\.mesh))) != nil {
                     samples[index] = sample
@@ -313,13 +339,13 @@ import simd
             if target != nil { row["absoluteError"] = score }
             if checks.cornerCount > 0 { row["corners"] = outcome.corners }
             if !outcome.passed { row["status"] = "rejected" }
-            else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
+            else if !meetsTarget { row["status"] = "outsideTolerance" }
             else {
                 if !isCornerStudy, probes == nil { ranking.append(Score(index: index, score: score, secondary: second)) }
                 row["status"] = "feasible"
             }
             rows.append(row)
-            return value
+            return reading
         } catch is CancellationError { throw CancellationError() }
         catch {
             try check(doc)
@@ -358,6 +384,12 @@ import simd
         }
         result["error"] = failure
         result["target"] = target
+        if let paired {
+            result["mode"] = "paired"
+            result["targets"] = [paired.primary, paired.secondary].map { goal -> Object in
+                ["metric": goal.metric.rawValue, "target": goal.target, "tolerance": goal.tolerance]
+            }
+        }
         if let tradeoff {
             var other: Object = ["metric": tradeoff.metric.rawValue, "direction": tradeoff.direction.rawValue]
             other["target"] = tradeoff.target
@@ -440,7 +472,13 @@ import simd
             var label = "BASELINE"
             var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline",
                                 "inputs": dimensions.joined(separator: "  ·  ")]
-            let missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
+            var missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
+            var measurement = "\(objective.caption)    \(StudySheet.display(measured, metric: objective))"
+            if let paired, let value = reading.values[paired.secondary.metric] {
+                let secondary = paired.secondary
+                missed = missed || abs(value - secondary.target) > secondary.tolerance
+                measurement += "    /    \(secondary.metric.caption)    \(StudySheet.display(value, metric: secondary.metric))"
+            }
             var flagged = !reading.problems.isEmpty || missed
             if let index {
                 let status = rows[index]["status"] as? String ?? "failed"
@@ -465,7 +503,7 @@ import simd
             metadata.append(info)
             panels.append(.init(bodies: bodies,
                                 label: label, dimensions: dimensions.joined(separator: "    ·    "),
-                                measurement: "\(objective.caption)    \(StudySheet.display(measured, metric: objective))", flagged: flagged))
+                                measurement: measurement, flagged: flagged))
         }
         return (panels, metadata)
     }
@@ -515,10 +553,13 @@ import simd
         if probes != nil { goals = ["Measure \(objective.caption) with one input changed at a time."] }
         if let other = tradeoff { goals.append(goal(other.metric, other.direction, other.target)) }
         if let tolerance { goals.append("Target tolerance ±\(StudySheet.number(tolerance)).") }
+        if let other = paired?.secondary {
+            goals.append(goal(other.metric, .target, other.target) + " Target tolerance ±\(StudySheet.number(other.tolerance)).")
+        }
         goals += checks.limitLabels
         var data: Object = ["title": title, "revision": revision, "objective": objective.rawValue,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
-                            "constraints": checks.constraintKeys]
+                            "constraints": [paired?.secondary.metric.rawValue].compactMap { $0 } + checks.constraintKeys]
         data["best"] = ranking.min(by: Score.ordered)?.index
         data["tradeoff"] = tradeoff?.metric.rawValue
         data["target"] = target
@@ -575,6 +616,11 @@ import simd
             if let tolerance = self.tolerance, let target = self.target {
                 guard let value = result.nominal.values[self.objective], abs(value - target) <= tolerance else {
                     throw MCPFailure("The rebuilt candidate no longer meets the target. Run the study again.")
+                }
+            }
+            if let second = self.paired?.secondary {
+                guard let value = result.nominal.values[second.metric], abs(value - second.target) <= second.tolerance else {
+                    throw MCPFailure("The rebuilt candidate no longer meets both targets. Run the study again.")
                 }
             }
             progress(1)
@@ -820,7 +866,17 @@ extension MacCadMCP {
         let direction = choice(["minimize", "maximize", "target"])
         let tradeoff = modelingObject(["metric": metric, "direction": direction, "target": number], requiring: ["metric", "direction"])
         let probe = modelingObject(["name": string, "step": number], requiring: ["name", "step"])
+        let driver = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
+        let goal = modelingObject(["metric": metric, "target": number, "tolerance": number], requiring: ["metric", "target", "tolerance"])
         return [
+            tool("solve_pair", "Solve two measured goals together by varying two independent unlocked inputs from their current values within bounds (mm, degrees or numbers). Goals use the same bodyIDs and optional clearancePair. Positive absolute tolerances. Poll study_status for termination. Only a measured result satisfying both targets and constraints can be previewed. Local search may not converge.",
+                 ["revision": integer, "bodyIDs": strings,
+                  "drivers": ["type": "array", "items": driver, "minItems": 2, "maxItems": 2] as Object,
+                  "targets": ["type": "array", "items": goal, "minItems": 2, "maxItems": 2] as Object,
+                  "maxTrials": ["type": "integer", "minimum": 3.0, "maximum": 32.0] as Object,
+                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
+                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                 requiring: ["revision", "drivers", "targets"]),
             tool("probe_drivers", "Find which dimensions affect a measured objective. Rebuild both sides of each unlocked independent length separately, using stepMM (default 0.01). Or supply explicit probes with a positive step in mm, degrees or numbers. 1–16 drivers. Poll study_status for signed local effects and slopes. Diagnostic samples only.",
                  ["revision": integer, "objective": metric, "bodyIDs": strings, "stepMM": number,
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
@@ -870,7 +926,7 @@ extension MacCadMCP {
     }
 
     func studyCall(_ name: String, _ args: Arguments, in doc: SceneDocument) throws -> Object {
-        if ["maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers"].contains(name) {
+        if ["maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_probe_drivers", "maccad_solve_pair"].contains(name) {
             try requireRevision(args, in: doc)
             guard doc.designStudy?.task == nil else { throw MCPFailure("Finish or cancel the running study first.") }
             let study = try DesignStudy(args, part: doc.part, probing: name == "maccad_probe_drivers")

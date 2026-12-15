@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Give Porrima a target mass and moment of inertia](mcp.md#solve-for-mass-and-inertia-together). MacCad varies both dimensions of the brass rim, measures the entire assembly and checks both goals before applying. Unchanged solids reuse their geometric mass properties across trials.
+
+[![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.png)](../Examples/README.md#226-porrima-inertia-wheel)
+
 [Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly.
 
 [Compare four Mirzam variants](mcp.md#run-a-design-study) in one request. Vary up to three named dimensions, check fit, rank the valid results and preview a candidate before applying it as a single undoable edit.

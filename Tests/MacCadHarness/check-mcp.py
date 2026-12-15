@@ -6467,6 +6467,23 @@ def check_tolerance_study(client, scratch):
     call("preview_study", revision=original["revision"], studyID=scan["studyID"], index=0, error=True)
     call("probe_drivers", **probe, stepMM=.01, probes=[dict(name="journal", step=.01)], error=True)
     assert call("get_model")["manifest"] == manifest
+    # A prescribed liner volume fixes the bore. Both diameters affect the gap.
+    expected = math.pi * 84 * (26**2 - (40.07 / 2)**2)
+    pair = call("solve_pair", revision=original["revision"], bodyIDs=ids[1:], clearancePair=ids,
+                drivers=[dict(name="journal", lower=39.9, upper=40.1), dict(name="bore", lower=40.04, upper=40.2)],
+                targets=[dict(metric="gapMM", target=.04, tolerance=1e-6),
+                         dict(metric="volumeMM3", target=expected, tolerance=.001)])
+    solved = wait_for_study(call, pair)
+    assert solved["termination"] == "converged" and solved["mode"] == "paired"
+    winner, = solved["rankedIndices"]
+    journal, bore = solved["rows"][winner]["values"]
+    assert abs(journal - 39.99) < .00001 and abs(bore - 40.07) < .00001
+    assert max(map(abs, solved["rows"][winner]["normalizedErrors"])) <= 1
+    proposal = call("preview_study", revision=original["revision"], studyID=pair["studyID"], index=winner)
+    ready = wait_for_plan(client, original["id"], proposal, "ready")
+    assert abs(ready["results"][0]["metrics"]["volumeMM3"] - expected) <= .001
+    call("cancel_plan", planId=ready["planId"])
+    assert call("get_model")["manifest"] == manifest
     for shaft, bore, passes in [(.02, .02, False), (.01, .01, True)]:
         bands = [dict(name=name, lower=-v, upper=v) for name, v in zip(("journal", "bore"), (shaft, bore))]
         job = call("tolerance_study", revision=original["revision"], objective="gapMM", deviations=bands,

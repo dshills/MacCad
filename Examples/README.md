@@ -59,6 +59,7 @@
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
 | Check manufacturing tolerances | [Inspect the Achernar spindle](#225-achernar-spindle) | [Test the assembled model](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model) |
+| Meet two design goals together | [Resize Porrima’s inertia rim](#226-porrima-inertia-wheel) | [Solve for mass and inertia](../docs/mcp.md#solve-for-mass-and-inertia-together) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
 | Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
@@ -2902,3 +2903,17 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 [![The rejected 40.08 mm bore with a measured 0.050 mm gap at the loose corner](screenshots/225-achernar-loose.png)](../docs/mcp.md#inspect-a-rejected-corner)
 
 Open the downloaded [interactive fit study](studies/225-achernar.html) in a browser. Select row **4** to see which combination fails. Switch to row **3** to see the loose corner meet the upper limit.
+
+### 226 Porrima Inertia Wheel
+
+[Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)
+
+[![Porrima’s green openwork spider, polished hub and brass inertia rim](screenshots/226-porrima.png)](screenshots/226-porrima.png)
+
+Recall **Balance**, **Register** or **Rim**. The assembly has 174 bodies, each with a saved density. The model starts at **1,656.02 g** with **0.00928929 kg·m²** of inertia about its X axis.
+
+On a copy, use **Model → Parameters…** to change `rim_od` from 184 to **194.8116 mm** and `rim_width` from 16 to **13.10873 mm**. The rim grows wider in diameter and thinner along the axis. The hub, vents and ten spokes stay in place.
+
+[![Porrima before and after the paired solve with measured mass and inertia](screenshots/226-porrima-solved.png)](screenshots/226-porrima-solved.png)
+
+Try the [MCP exercise](../docs/mcp.md#solve-for-mass-and-inertia-together) on a fresh copy. Give MacCad the two target measurements and let it find the dimensions. Verify **1,800 g** and **0.011 kg·m²** with the saved body densities. This is a geometric mass study. It does not establish a safe operating speed.

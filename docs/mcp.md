@@ -53,6 +53,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
+| [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) | Porrima’s drilled flywheel rim |
 | [Choose a size that passes the tolerance checks](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
@@ -195,6 +196,42 @@ Open a fresh copy of [Wasat](../Examples/README.md#176-wasat-balance-beam). Ask 
 Both study tools accept the [measurements above](#choose-measurements). With saved densities you can also target the center of mass (`centerXMM`, `centerYMM`, `centerZMM`) and diagonal moments of inertia (`inertiaXXKgM2`, `inertiaYYKgM2`, `inertiaZZKgM2`). Tolerance is an absolute difference in the **output** units.
 
 Use one continuous driver and choose bounds that put the measured outcome on opposite sides of the target. MacCad bisects that interval. It stops on the first measurement within tolerance, a failed trial, a precision limit or the trial budget (`maxTrials` from 2 through 32, default 24, including endpoints). A completed search may have **no winner**. For `unbracketed`, inspect the endpoints and change the range. For `constraintConflict`, inspect the row’s problems. For discrete choices or multiple possible roots, [sample a grid](#run-a-design-study) first.
+
+## Solve for mass and inertia together
+
+> Make the Porrima wheel weigh 1,800 g with an X inertia of 0.011 kg·m². Change only the rim. Show me a before and after, and check the other parts before applying.
+
+Open a copy of [226 Porrima Inertia Wheel](../Examples/README.md#226-porrima-inertia-wheel). Recall **Balance** and find **Inertia rim** with `maccad_design_brief`. Measure the **whole visible wheel** by omitting `bodyIDs`. The two inputs control only the brass rim. Send this to `maccad_solve_pair` with the document handle and current revision.
+
+```json
+{
+  "document": "<document>", "revision": 17,
+  "drivers": [
+    {"name": "rim_od", "lower": 170, "upper": 210},
+    {"name": "rim_width", "lower": 10, "upper": 24}
+  ],
+  "targets": [
+    {"metric": "massGrams", "target": 1800, "tolerance": 0.01},
+    {"metric": "inertiaXXKgM2", "target": 0.011, "tolerance": 0.0000001}
+  ]
+}
+```
+
+1. Poll `maccad_study_status`. Wait for `state: "completed"` and `termination: "converged"`. Read the first `rankedIndices` entry. The example converged in 12 trials at approximately **194.8116 mm** diameter and **13.10873 mm** axial width. The heavier, thinner rim puts more of the mass farther from the axis.
+2. Call `maccad_render_study` with that index in `indices`. Preview it with `maccad_preview_study`. The plan rebuilds the selected dimensions and checks both goals again.
+3. Once the plan is ready, call `maccad_review_changes` with `allowedBodyIDs` containing only the rim ID. Expect one changed body. Use the same list on `maccad_apply_plan` to keep the check in force. Undo restores both original values.
+4. Use `maccad_measure` with `kind: "mass"`, the wheel’s visible body IDs and `useBodyDensities: true`. Expect `massKg` near 1.8 and `inertiaDiagonalKgM2[0]` near 0.011. Inertia is measured about the center of mass along the world X axis.
+
+The two unlocked drivers must start within their bounds. The two metrics must be distinct and share a measurement scope. Use positive absolute tolerances in the respective output units. Each row’s `normalizedErrors` contains the signed differences divided by their tolerances in target order. Both magnitudes must be at most 1 and any additional `constraints` must pass.
+
+The solver probes both inputs locally, measures a proposed step and reduces it if the larger normalized error does not improve. The default budget is 24 rebuild trials, adjustable with `maxTrials` from 3 through 32. This local search can miss solutions elsewhere.
+
+| Termination | What to do |
+| --- | --- |
+| `alreadySatisfied` | The current model meets both targets. No edit is needed. |
+| `singular` | The two drivers do not give independent control near this point. [Probe other dimensions](#find-the-dimension-that-controls-a-gap). |
+| `invalidTrial`, `constraintConflict` | Inspect the failed rebuild or constraint and adjust the inputs or requirements. |
+| `stalled`, `precisionLimit`, `trialLimit` | Check the bounds, starting design and tolerances. Inspect the measured rows before retrying. |
 
 ## Trade balance against inertia
 
