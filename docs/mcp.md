@@ -148,6 +148,22 @@ Open [Achernar](../Examples/README.md#225-achernar-spindle). Send the [two line 
 
 **Replay a failure.** Pass the saved `stack` fields or `failureImage.stackInspection` to `maccad_probe_stack` with the same source. Read `comparison` for the largest shift and `problems` for changes to the number or order of spans. To test manufacturing limits, add `deviations` alongside `stack` for one to four inputs. Keep the combined number of probes across rows and corners at or below 32.
 
+### Check a passage diameter
+
+Ask your client to “check whether a 19 mm round-ended gauge fits through Achernar, then try 20 mm and show me what stops it.” Open [Achernar](../Examples/README.md#225-achernar-spindle) and send these fields with the document and revision to `maccad_probe_stack`.
+
+```json
+{"fromMM":[-55,0,0],"toMM":[82,0,0],"allBodies":true,"diameterMM":19}
+```
+
+The **19.4 mm** lapped bore leaves **0.2 mm** per side. At **20 mm** the gauge is **0.3 mm** too large per side. Move both Y coordinates to **0.3 mm** and the largest diameter on that shifted line drops to **18.8 mm**.
+
+[![A 20 mm gauge falls short by 0.3 mm per side at the lapped bore](../Examples/screenshots/225-achernar-passage.png)](../Examples/screenshots/225-achernar-passage.png)
+
+- With `diameterMM`, the tool measures the shortest distance from the finite segment to the selected solids. It returns `passage` in place of layer counts. The ends are hemispheres centered on the two points. Allow room for them beyond the endpoints.
+- Read `limitingDiameterMM`, `radialMarginMM` and the pair `axisPointMM` and `bodyPointMM` for one limiting location. Both `clear` and `touching` pass within 0.0000001 mm radial precision. `tooNarrow` and `blocked` fail. For **0.1 mm** running clearance per side on a 19 mm part, check **19.2 mm**. This checks geometry along the specified segment only.
+- Reuse the [returned requirement](../Examples/requirements/225-achernar-passage.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Keep `expected` empty and `toleranceMM` at zero. To test a size range, put `deviations` alongside `stack`.
+
 ## Find the dimension that controls a gap
 
 > Find which dimension sets the first roller’s clearance on Spica. Bring the gap to 0.075 mm without changing the shaft fit. Show me both measurements and wait before applying.

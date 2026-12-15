@@ -117,6 +117,26 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertFalse(MaterialStack.intersects(.one, SIMD3(repeating: 4), from: end, to: .zero))
     }
 
+    func testPassageChecksMidspanAndBothEndsOfTheFiniteSegment() async throws {
+        let service = geometry
+        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let start = SIMD3<Double>(-4, -3, 1), end = SIMD3<Double>(14, -3, 1)
+        let side = try await service.segmentClearance(of: block, from: start, to: end)
+        XCTAssertEqual(side.distance, 3, accuracy: 1e-7)
+        XCTAssertEqual(side.axis.y, -3, accuracy: 1e-7)
+        XCTAssertEqual(side.wall.y, 0, accuracy: 1e-7)
+        let far = start + SIMD3(0, -1, 0)
+        for pair in [(start, far), (far, start)] {
+            let tip = try await service.segmentClearance(of: block, from: pair.0, to: pair.1)
+            XCTAssertEqual(tip.distance, 5, accuracy: 1e-7)
+            XCTAssertEqual(tip.axis, start)
+        }
+        let through = try await service.segmentClearance(of: block, from: start, to: SIMD3(14, 9, 1))
+        XCTAssertEqual(through.distance, 0, accuracy: 1e-7)
+        let embedded = try await service.segmentClearance(of: block, from: SIMD3(2, 1, 1), to: SIMD3(3, 1, 1))
+        XCTAssertEqual(embedded.distance, 0, accuracy: 1e-7)
+    }
+
     func testLineProbeHandlesTwoWallsClippedRaysAndBoundaryAmbiguity() async throws {
         let service = geometry
         let block = try await service.box(width: 10, depth: 6, height: 3)

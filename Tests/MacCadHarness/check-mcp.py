@@ -6424,6 +6424,27 @@ def check_tolerance_study(client, scratch):
     assert call("verify_design", revision=original["revision"], requirements=stack_checks)["passed"]
     axis, radial = stack_checks
     assert not axis["stack"]["expected"]
+    gauge, = json.loads((source.parent / "requirements/225-achernar-passage.json").read_text())["requirements"]
+    gauge_check = call("verify_design", revision=original["revision"], requirements=[gauge])
+    fit = gauge_check["results"][0]["stack"]["passage"]
+    assert gauge_check["passed"] and fit["status"] == "clear" and math.isclose(fit["radialMarginMM"], .2)
+    assert math.isclose(math.dist(fit["axisPointMM"], fit["bodyPointMM"]), fit["limitingDiameterMM"] / 2)
+
+    def measure(diameter, y=0, **options):
+        return call("probe_stack", revision=original["revision"], fromMM=[-55, y, 0], toMM=[82, y, 0],
+                    allBodies=True, diameterMM=diameter, includeImage=False, **options)
+
+    assert measure(19)["requirement"]["stack"] == gauge["stack"]
+    contact = measure(19.4)["passage"]
+    assert contact["passed"] and contact["status"] == "touching"
+    assert measure(19, 13)["passage"]["status"] == "blocked"  # axis follows a collet boundary
+    offset = measure(19, .3)["passage"]
+    assert not offset["passed"] and math.isclose(offset["limitingDiameterMM"], 18.8)
+    measure(19, toleranceMM=.01, error=True)
+    too_big = measure(20)
+    failed = call("verify_design", revision=original["revision"], requirements=[too_big["requirement"]], includeFailureImage=True)
+    assert not failed["passed"] and failed["failureImage"]["stackInspection"]["diameterMM"] == 20
+    assert math.isclose(failed["results"][0]["stack"]["passage"]["radialMarginMM"], -.3)
     radial["deviations"] = [dict(name="bore", lower=-.01, upper=.02)]
     report = call("verify_design", revision=original["revision"], requirements=[radial], includeFailureImage=True)
     low, high = report["results"][0]["corners"]

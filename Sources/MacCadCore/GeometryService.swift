@@ -2975,6 +2975,16 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Closest approach of a finite segment to a body. The first witness is on the segment.
+    public func segmentClearance(of solid: Solid, from start: SIMD3<Double>, to end: SIMD3<Double>) async throws
+        -> (distance: Double, axis: SIMD3<Double>, wall: SIMD3<Double>) {
+        try await run {
+            var result = MCGFaceDistance()
+            try Self.check(mcg_segment_clearance(solid.pointer, MCGPoint(start), MCGPoint(end), &result))
+            return (result.distance, result.first.vector, result.second.vector)
+        }
+    }
+
     /// Material distances in millimetres from the first point along a finite segment.
     public func lineSpans(of solid: Solid, from start: SIMD3<Double>, to end: SIMD3<Double>) async throws -> [ClosedRange<Double>] {
         try await run {

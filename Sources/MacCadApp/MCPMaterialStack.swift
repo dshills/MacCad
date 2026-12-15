@@ -6,6 +6,29 @@ import simd
 /// Intersect only boxes that meet the finite line. Keep the distances in
 /// millimetres from the first point even if that point is inside material.
 struct MaterialStack {
+    struct Passage {
+        let diameter, radius: Double
+        let id: CADID
+        let name: String
+        let axis, wall: SIMD3<Double>
+
+        var margin: Double { radius - diameter / 2 }
+        var fits: Bool { margin >= -1e-7 }
+        var status: String {
+            if radius <= 1e-7 { return "blocked" }
+            if !fits { return "tooNarrow" }
+            return margin <= 1e-7 ? "touching" : "clear"
+        }
+
+        @MainActor var object: MacCadMCP.Object {
+            ["status": status, "passed": fits, "diameterMM": diameter, "limitingDiameterMM": radius * 2,
+             "radialMarginMM": margin, "bodyID": id.description, "name": name, "axisPointMM": [axis.x, axis.y, axis.z],
+             "bodyPointMM": [wall.x, wall.y, wall.z], "endShape": "round"]
+        }
+    }
+
+    var passage: Passage?
+
     struct Layer {
         let body: CADID
         let name: String
@@ -66,14 +89,21 @@ struct MaterialStack {
             ["entryMM": range.lowerBound, "exitMM": range.upperBound, "lengthMM": range.upperBound - range.lowerBound,
              "fromMM": vector(start + direction * range.lowerBound), "toMM": vector(start + direction * range.upperBound)]
         }
-        return ["fromMM": vector(start), "toMM": vector(end), "lengthMM": length,
-                "materialMM": material, "overlapMM": overlap, "internalGaps": gaps.map(interval),
-                "layers": layers.map { layer -> MacCadMCP.Object in
-                    var row = interval(layer.range)
-                    row["bodyID"] = layer.body.description
-                    row["name"] = layer.name
-                    return row
-                }]
+        var result: MacCadMCP.Object = ["fromMM": vector(start), "toMM": vector(end), "lengthMM": length]
+        if let passage {
+            result["passage"] = passage.object
+            return result
+        }
+        result["materialMM"] = material
+        result["overlapMM"] = overlap
+        result["internalGaps"] = gaps.map(interval)
+        result["layers"] = layers.map { layer -> MacCadMCP.Object in
+            var row = interval(layer.range)
+            row["bodyID"] = layer.body.description
+            row["name"] = layer.name
+            return row
+        }
+        return result
     }
 }
 
@@ -82,6 +112,7 @@ extension MacCadMCP {
         let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
         let span = modelingObject(["entryMM": number, "exitMM": number, "bodyID": string], requiring: ["entryMM", "exitMM", "bodyID"])
         return ["fromMM": xyz, "toMM": xyz, "bodyIDs": strings, "toleranceMM": range(0...100_000),
+                "diameterMM": range(0.001...200_000),
                 "expected": ["type": "array", "items": span, "maxItems": 512] as Object]
     }
 
@@ -93,7 +124,7 @@ extension MacCadMCP {
         let options: Object = ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
                                "allBodies": boolean, "includeImage": boolean, "planId": string,
                                "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema]
-        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
+        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Instead of counting layers, use diameterMM to test a round-ended gauge along the segment, returning its limiting diameter and radial margin. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
                     stackFields.merging(options) { _, value in value },
                     requiring: ["revision"], readOnly: true)
     }
@@ -119,27 +150,54 @@ extension MacCadMCP {
     }
 
     private static func measureStack(_ a: SIMD3<Double>, _ b: SIMD3<Double>, bodies: [EvaluatedBody],
-                                     source: InspectionSource, geometry: GeometryService) async throws -> MaterialStack {
+                                     source: InspectionSource, geometry: GeometryService, diameter: Double?) async throws -> MaterialStack {
         guard !bodies.isEmpty else { throw MCPFailure("Choose a nonempty assembly for the line probe.") }
         guard simd_distance(a, b) >= 0.001, (0..<3).allSatisfy({ max(abs(a[$0]), abs(b[$0])) <= 1e7 }) else {
             throw MCPFailure("Use points at least 0.001 mm apart and within ±10 million mm.")
         }
         let records = Dictionary(uniqueKeysWithValues: source.part.package.manifest.bodies.map { ($0.id, $0) })
-        var layers = [MaterialStack.Layer]()
-        for body in bodies {
-            let box = body.scene.properties
-            guard MaterialStack.intersects(box.minimum, box.maximum, from: a, to: b) else { continue }
+        // A gauge can touch or follow a seam with no well-defined line
+        // intervals. Measure its distance to the closed solids directly.
+        guard let diameter else {
+            var layers = [MaterialStack.Layer]()
+            for body in bodies {
+                let box = body.scene.properties
+                guard MaterialStack.intersects(box.minimum, box.maximum, from: a, to: b) else { continue }
+                try source.validate()
+                let name = records[body.id]?.name ?? body.id.description
+                do {
+                    let intervals = try await geometry.lineSpans(of: body.scene.solid, from: a, to: b)
+                    guard layers.count + intervals.count <= 512 else { throw MCPFailure("Narrow the probe to at most 512 material intervals.") }
+                    layers += intervals.map { .init(body: body.id, name: name, range: $0) }
+                } catch is CancellationError { throw CancellationError() }
+                catch { throw MCPFailure("\(name) — \(error.localizedDescription)") }
+            }
+            try source.validate()
+            return MaterialStack(start: a, end: b, layers: layers)
+        }
+        guard (0.001...200_000).contains(diameter) else { throw MCPFailure("Use a diameter of 0.001–200000 mm.") }
+        var stack = MaterialStack(start: a, end: b, layers: [])
+        // A segment's box can only be closer than the segment itself.
+        // Keep all ties until a finite distance has been confirmed.
+        let low = simd_min(a, b), high = simd_max(a, b)
+        let candidates = bodies.map { body -> (Double, EvaluatedBody) in
+            let bounds = body.scene.properties
+            let delta = simd_max(SIMD3<Double>.zero, simd_max(low - bounds.maximum, bounds.minimum - high))
+            return (simd_length(delta), body)
+        }.sorted { $0.0 < $1.0 }
+        for (lower, body) in candidates {
+            if let best = stack.passage, lower > best.radius + 1e-5 { break }
             try source.validate()
             let name = records[body.id]?.name ?? body.id.description
             do {
-                let intervals = try await geometry.lineSpans(of: body.scene.solid, from: a, to: b)
-                guard layers.count + intervals.count <= 512 else { throw MCPFailure("Narrow the probe to at most 512 material intervals.") }
-                layers += intervals.map { .init(body: body.id, name: name, range: $0) }
+                let hit = try await geometry.segmentClearance(of: body.scene.solid, from: a, to: b)
+                if let current = stack.passage, current.radius <= hit.distance + 1e-9 { continue }
+                stack.passage = .init(diameter: diameter, radius: hit.distance, id: body.id, name: name, axis: hit.axis, wall: hit.wall)
             } catch is CancellationError { throw CancellationError() }
             catch { throw MCPFailure("\(name) — \(error.localizedDescription)") }
         }
         try source.validate()
-        return MaterialStack(start: a, end: b, layers: layers)
+        return stack
     }
 
     /// Compare the ordered boundary crossings, including repeated walls of
@@ -148,7 +206,7 @@ extension MacCadMCP {
                            includeReplay: Bool) async throws -> (Object, [String]) {
         let (a, b) = try stackSegment(args)
         let bodies = try stackBodies(args, in: source.part, all: true)
-        let stack = try await measureStack(a, b, bodies: bodies, source: source, geometry: geometry)
+        let stack = try await measureStack(a, b, bodies: bodies, source: source, geometry: geometry, diameter: args.optional("diameterMM"))
         let (result, issues) = try compareStack(stack, args: args)
         var row: Object = ["stack": result, "problems": issues]
         if includeReplay, !issues.isEmpty { row["stackInspection"] = args.values }
@@ -164,6 +222,14 @@ extension MacCadMCP {
               expected.allSatisfy({ $0.entryMM >= 0 && $0.entryMM < $0.exitMM && $0.exitMM <= length + 1e-7 }),
               zip(expected, expected.dropFirst()).allSatisfy({ $0.entryMM <= $1.entryMM }) else {
             throw MCPFailure("Supply ordered entry and exit distances within the probe and a tolerance of 0–100000 mm.")
+        }
+        if let passage = stack.passage {
+            guard expected.isEmpty, tolerance == 0 else {
+                throw MCPFailure("A diameter check requires an empty expected list and zero boundary tolerance.")
+            }
+            let result: Object = ["passage": passage.object, "passed": passage.fits]
+            let issues = passage.fits ? [] : ["\(passage.name) limits the passage to Ø\(StudySheet.number(2 * passage.radius)) mm."]
+            return (result, issues)
         }
         var result: Object = ["layerCount": stack.layers.count, "expectedCount": expected.count,
                               "materialMM": stack.material, "toleranceMM": tolerance]
@@ -242,7 +308,7 @@ extension MacCadMCP {
             }
             view = framed
         }
-        let stack = try await Self.measureStack(a, b, bodies: bodies, source: source, geometry: doc.geometry)
+        let stack = try await Self.measureStack(a, b, bodies: bodies, source: source, geometry: doc.geometry, diameter: args.optional("diameterMM"))
         var info = source.details.merging(stack.report()) { _, value in value }
         info["bodyCount"] = bodies.count
         info["frameID"] = token?.uuidString
@@ -259,6 +325,17 @@ extension MacCadMCP {
             if let shift = result["largestShift"] as? Object, message != nil {
                 mark = shift["measuredMM"] as? Double
             }
+        } else if let passage = stack.passage {
+            let tolerance: Double = try args.optional("toleranceMM") ?? 0
+            guard tolerance == 0 else {
+                throw MCPFailure("For radial clearance, increase diameterMM by twice the allowance and omit toleranceMM.")
+            }
+            var check = info.filter { ["fromMM", "toMM"].contains($0.key) }
+            if scoped { check["bodyIDs"] = ids }
+            check["diameterMM"] = passage.diameter
+            check["toleranceMM"] = 0
+            check["expected"] = [Object]()
+            info["requirement"] = ["name": "Check the passage diameter", "stack": check] as Object
         } else if let tolerance: Double = try args.optional("toleranceMM") {
             var check = info.filter { ["fromMM","toMM"].contains($0.key) }
             if scoped { check["bodyIDs"] = ids }
@@ -319,12 +396,15 @@ private extension MaterialStack {
         block(1160, 318, 720, 710, card)
         block(40, 40, 1840, 254, card)
         label("MACCAD    /    SOLID INSPECTION", 40, 1106, 940, 22, aqua)
-        label("Material along the probe", 40, 1039, 1040, 48, .white)
+        label(passage == nil ? "Material along the probe" : "Passage diameter", 40, 1039, 1040, 48, .white)
         let totalGap = gaps.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
-        for (i, field) in [("Material", material), ("Internal gaps", totalGap), ("Overlap", overlap)].enumerated() {
+        let fields: [(String, Double)] = if let p = passage {
+            [("Requested", p.diameter), ("Limiting diameter", 2 * p.radius), ("Radial margin", p.margin)]
+        } else { [("Material", material), ("Internal gaps", totalGap), ("Overlap", overlap)] }
+        for (i, field) in fields.enumerated() {
             let x = 1040.0 + 286 * Double(i)
             label(field.0, x, 1106, 264, 22, muted, .right)
-            let color = i == 2 && overlap > 1e-7 ? coral : NSColor.white
+            let color = i == 2 && (passage.map { !$0.fits } ?? (overlap > 1e-7)) ? coral : NSColor.white
             label(mm(field.1) + " mm", x, 1049, 264, 32, color, .right)
         }
 
@@ -365,69 +445,132 @@ private extension MaterialStack {
                 }
                 c.strokePath()
             }
+            if let p = passage {
+                let pin = clip(p.axis)
+                if pin.w > 0 {
+                    let pt = screen(pin)
+                    let color = p.fits ? (p.status == "touching" ? amber : aqua) : coral
+                    c.setLineWidth(4)
+                    c.setStrokeColor(page.cgColor)
+                    c.setFillColor(color.cgColor)
+                    let dot = CGRect(x: pt.x-12, y: pt.y-12, width: 24, height: 24)
+                    c.fillEllipse(in: dot)
+                    c.strokeEllipse(in: dot)
+                }
+            }
             c.restoreGState()
         }
-        var shades = [CADID: NSColor]()
-        for layer in layers where shades[layer.body] == nil {
-            shades[layer.body] = palette[shades.count % palette.count]
-        }
-        let bodies = shades.count == 1 ? "1 body" : "\(shades.count) bodies"
-        let spans = layers.count == 1 ? "1 material span" : "\(layers.count) material spans"
-        if let issue {
-            label(issue, 70, 343, 1036, 25, coral)
+        if let p = passage {
+            let accent = !p.fits ? coral : p.status == "touching" ? amber : aqua
+            let status = switch p.status {
+            case "blocked": "Blocked"
+            case "tooNarrow": "Too narrow"
+            case "touching": "At contact"
+            default: "Clear"
+            }
+            label("Limiting body", 70, 343, 270, 24, muted)
+            label(p.name, 346, 341, 760, 28, .white, .right)
+            label(status, 1192, 944, 640, 36, accent, .center)
+            label("Diameter comparison", 1192, 902, 640, 23, muted, .center)
+            let center = CGPoint(x: 1520, y: 661)
+            let factor = 199 / max(p.radius, p.diameter / 2)
+            c.saveGState()
+            c.setLineWidth(2)
+            c.setStrokeColor(ink(0x364A62).cgColor)
+            for r in [50.0, 100, 150, 200] {
+                c.strokeEllipse(in: CGRect(x: center.x-r, y: center.y-r, width: 2*r, height: 2*r))
+            }
+            let r = p.diameter * factor / 2
+            c.setFillColor(accent.withAlphaComponent(0.18).cgColor)
+            c.setStrokeColor(accent.cgColor)
+            c.setLineWidth(6)
+            let circle = CGRect(x: center.x-r, y: center.y-r, width: 2*r, height: 2*r)
+            c.fillEllipse(in: circle)
+            c.strokeEllipse(in: circle)
+            let limit = p.radius * factor
+            c.setLineDash(phase: 0, lengths: [10, 9])
+            c.setLineWidth(3)
+            c.setStrokeColor(NSColor.white.cgColor)
+            c.strokeEllipse(in: CGRect(x: center.x-limit, y: center.y-limit, width: 2*limit, height: 2*limit))
+            c.restoreGState()
+            label("Ø" + mm(p.diameter), 1200, 626, 640, 46, .white, .center)
+            label("Solid   /   Requested", 1192, 390, 650, 24, accent, .center)
+            label("Dashed   /   Available", 1192, 347, 650, 24, .white, .center)
+            let station = max(0, min(length, simd_dot(p.axis - start, direction)))
+            label("Limiting point   /   " + mm(station) + " mm from start", 80, 211, 1280, 28, .white)
+            label("Round ends", 1400, 215, 440, 24, muted, .right)
+            block(80, 145, 1760, 12, ink(0x425771))
+            let location = 80 + 1760 * station / length
+            block(80, 145, location - 80, 12, accent)
+            c.setFillColor(accent.cgColor)
+            c.fillEllipse(in: CGRect(x: location-15, y: 136, width: 30, height: 30))
+            for (i, point) in [start, end].enumerated() {
+                let coordinates = [point.x, point.y, point.z].map(mm).joined(separator: ", ")
+                label((i == 0 ? "Start   " : "End   ") + coordinates, 80 + 880 * Double(i), 68, 880, 24, muted, i == 0 ? .left : .right)
+            }
         } else {
-            label(trace == nil ? "Probe outside this view" : "Studio   /   Probe location", 70, 344, 480, 24, muted)
-            label(bodies + "   ·   " + spans, 556, 344, 548, 24, .white, .right)
-        }
+            var shades = [CADID: NSColor]()
+            for layer in layers where shades[layer.body] == nil {
+                shades[layer.body] = palette[shades.count % palette.count]
+            }
+            let bodies = shades.count == 1 ? "1 body" : "\(shades.count) bodies"
+            let spans = layers.count == 1 ? "1 material span" : "\(layers.count) material spans"
+            if let issue {
+                label(issue, 70, 343, 1036, 25, coral)
+            } else {
+                label(trace == nil ? "Probe outside this view" : "Studio   /   Probe location", 70, 344, 480, 24, muted)
+                label(bodies + "   ·   " + spans, 556, 344, 548, 24, .white, .right)
+            }
 
-        let limit = 11
-        let ordered = layers.enumerated().map { (interval: $0.element.range, index: Optional($0.offset)) }
-            + gaps.map { (interval: $0, index: nil as Int?) }
-        let rows = ordered.sorted { $0.interval.lowerBound < $1.interval.lowerBound }
-        label("Along the line", 1192, 949, 372, 32, .white)
-        label("Thickness · mm", 1570, 953, 277, 23, muted, .right)
-        if rows.isEmpty { label("No material on this line", 1192, 830, 620, 29, muted) }
-        for (i, row) in rows.prefix(limit).enumerated() {
-            let y = 889.0 - 48 * Double(i)
-            let gap = row.index == nil
-            let color = row.index.flatMap { shades[layers[$0].body] } ?? muted
-            let title = row.index.map { layers[$0].name } ?? "Gap"
-            block(1194, y + 8, 12, 20, color)
-            label(title, 1226, y, 387, 25, gap ? muted : .white)
-            label(mm(row.interval.upperBound - row.interval.lowerBound), 1620, y, 226, 25, color, .right)
-        }
-        let scope = rows.count > limit ? "First \(limit) of \(rows.count) intervals   ·   Full list in data" : "Gaps are measured only along this line"
-        label(scope, 1192, 339, 656, 21, muted)
+            let limit = 11
+            let ordered = layers.enumerated().map { (interval: $0.element.range, index: Optional($0.offset)) }
+                + gaps.map { (interval: $0, index: nil as Int?) }
+            let rows = ordered.sorted { $0.interval.lowerBound < $1.interval.lowerBound }
+            label("Along the line", 1192, 949, 372, 32, .white)
+            label("Thickness · mm", 1570, 953, 277, 23, muted, .right)
+            if rows.isEmpty { label("No material on this line", 1192, 830, 620, 29, muted) }
+            for (i, row) in rows.prefix(limit).enumerated() {
+                let y = 889.0 - 48 * Double(i)
+                let gap = row.index == nil
+                let color = row.index.flatMap { shades[layers[$0].body] } ?? muted
+                let title = row.index.map { layers[$0].name } ?? "Gap"
+                block(1194, y + 8, 12, 20, color)
+                label(title, 1226, y, 387, 25, gap ? muted : .white)
+                label(mm(row.interval.upperBound - row.interval.lowerBound), 1620, y, 226, 25, color, .right)
+            }
+            let scope = rows.count > limit ? "First \(limit) of \(rows.count) intervals   ·   Full list in data" : "Gaps are measured only along this line"
+            label(scope, 1192, 339, 656, 21, muted)
 
-        let low = layers.first?.range.lowerBound ?? 0
-        let high = layers.map(\.range.upperBound).max() ?? length
-        func x(_ distance: Double) -> Double { 80 + 1760 * (distance - low) / (high - low) }
-        label("Depth from probe start   /   mm", 80, 218, 862, 26, .white)
-        label("Start     →     End", 1180, 220, 660, 23, muted, .right)
-        block(80, 131, 1760, 56, ink(0x25394A))
-        var last = 0.0
-        for layer in layers {
-            let a = layer.range.lowerBound, b = layer.range.upperBound
-            let left = x(a), right = x(b)
-            block(left, 131, max(1, right - left), 56, shades[layer.body] ?? muted)
-            if min(last, b) - a > 1e-7 { block(left, 131, max(1, x(min(last, b)) - left), 56, coral) }
-            last = max(last, b)
-        }
-        if let mark {
-            let at = x(mark)
-            block(at - 5, 126, 10, 66, page)
-            block(at - 2, 126, 4, 66, coral)
-            c.setFillColor(coral.cgColor)
-            c.move(to: CGPoint(x: at, y: 192))
-            c.addLine(to: CGPoint(x: at - 13, y: 211))
-            c.addLine(to: CGPoint(x: at + 13, y: 211))
-            c.fillPath()
-        }
-        for n in 0...8 {
-            let t = Double(n) / 8, d = (1-t)*low + high*t
-            let u = x(d)
-            block(u, 112, 1.5, 12, muted)
-            label(mm(d), n == 0 ? u : n == 8 ? u-204 : u-102, 65, 204, 23, muted, n == 0 ? .left : n == 8 ? .right : .center)
+            let low = layers.first?.range.lowerBound ?? 0
+            let high = layers.map(\.range.upperBound).max() ?? length
+            func x(_ distance: Double) -> Double { 80 + 1760 * (distance - low) / (high - low) }
+            label("Depth from probe start   /   mm", 80, 218, 862, 26, .white)
+            label("Start     →     End", 1180, 220, 660, 23, muted, .right)
+            block(80, 131, 1760, 56, ink(0x25394A))
+            var last = 0.0
+            for layer in layers {
+                let a = layer.range.lowerBound, b = layer.range.upperBound
+                let left = x(a), right = x(b)
+                block(left, 131, max(1, right - left), 56, shades[layer.body] ?? muted)
+                if min(last, b) - a > 1e-7 { block(left, 131, max(1, x(min(last, b)) - left), 56, coral) }
+                last = max(last, b)
+            }
+            if let mark {
+                let at = x(mark)
+                block(at - 5, 126, 10, 66, page)
+                block(at - 2, 126, 4, 66, coral)
+                c.setFillColor(coral.cgColor)
+                c.move(to: CGPoint(x: at, y: 192))
+                c.addLine(to: CGPoint(x: at - 13, y: 211))
+                c.addLine(to: CGPoint(x: at + 13, y: 211))
+                c.fillPath()
+            }
+            for n in 0...8 {
+                let t = Double(n) / 8, d = (1-t)*low + high*t
+                let u = x(d)
+                block(u, 112, 1.5, 12, muted)
+                label(mm(d), n == 0 ? u : n == 8 ? u-204 : u-102, 65, 204, 23, muted, n == 0 ? .left : n == 8 ? .right : .center)
+            }
         }
         guard let image = c.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw ViewportPNG.Failure.encode }

@@ -1,0 +1,22 @@
+{
+  "requirements": [
+    {
+      "stack": {
+        "expected": [],
+        "diameterMM": 19,
+        "fromMM": [
+          -55,
+          0,
+          0
+        ],
+        "toMM": [
+          82,
+          0,
+          0
+        ],
+        "toleranceMM": 0
+      },
+      "name": "Pass a 19 mm gauge along the spindle"
+    }
+  ]
+}

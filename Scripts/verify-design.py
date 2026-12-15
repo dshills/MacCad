@@ -99,7 +99,13 @@ def describe(report, requirements):
                     continue
                 if "stack" in check:
                     stack = check["stack"]
-                    result = ", ".join(check["problems"]) or f"max shift {stack['maxShiftMM']:.9g} mm"
+                    if "passage" in stack:
+                        gauge = stack["passage"]
+                        print(f"    {label}{gauge['status']}  {gauge['name']}  limit {gauge['limitingDiameterMM']:.9g} mm  "
+                              f"radial margin {gauge['radialMarginMM']:.9g} mm")
+                        continue
+                    shift = stack.get("maxShiftMM", 0)
+                    result = ", ".join(check["problems"]) or f"max shift {shift if shift > 1e-10 else 0:.9g} mm"
                     print(f"    {label}{stack['layerCount']} material spans  {result}")
                     continue
                 fit = check["fit"]

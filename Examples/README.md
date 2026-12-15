@@ -2949,6 +2949,10 @@ Open the downloaded [interactive fit study](studies/225-achernar.html) in a brow
 
 [![A red pointer marks the boundary shift on a probe through the bronze liner and hollow spindle](screenshots/225-achernar-stack.png)](screenshots/225-achernar-stack.png)
 
+**Try a round gauge.** Run the [19 mm check](requirements/225-achernar-passage.json) through the spindle. Change `diameterMM` to **20**. The line still looks open, but the lapped bore only admits **19.4 mm**. [Inspect the restriction through MCP](../docs/mcp.md#check-a-passage-diameter).
+
+[![Red dot on the spindle locates a restriction for a 20 mm gauge](screenshots/225-achernar-passage.png)](screenshots/225-achernar-passage.png)
+
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)

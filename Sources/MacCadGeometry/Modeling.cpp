@@ -15288,6 +15288,35 @@ MCGStatus mcg_vertex_edge_distance(const MCGShape *vertexBody, const char *verte
     return trimmedDistance(TopAbs_VERTEX, vertexBody, vertexKey, vertexOrdinal, TopAbs_EDGE, edgeBody, edgeKey, edgeOrdinal, false, out);
 }
 
+MCGStatus mcg_segment_clearance(const MCGShape *shape, MCGPoint start, MCGPoint end, MCGFaceDistance *out) {
+    if (!shape || !out || !isFinite(start) || !isFinite(end) || !inEnvelope(start, 1e7) || !inEnvelope(end, 1e7)) {
+        return status(MCG_INVALID_INPUT, "Provide a finite segment and a solid.");
+    }
+    return guarded([&] {
+        const auto offset = toVec(start);
+        const auto vector = toVec(end) - offset;
+        if (vector.Magnitude() < 0.001) { return status(MCG_INVALID_INPUT, "Choose points at least 0.001 mm apart."); }
+        const auto local = shape->solid.Moved(localCenterLocation(offset));
+        const auto edge = BRepBuilderAPI_MakeEdge(gp_Pnt(), gp_Pnt().Translated(vector)).Edge();
+        BRepExtrema_DistShapeShape gap;
+        gap.SetMultiThread(false);
+        gap.SetDeflection(Precision::Confusion());
+        gap.LoadS1(edge);
+        gap.LoadS2(local);
+        if (!gap.Perform() || !gap.IsDone() || gap.NbSolution() < 1 || !std::isfinite(gap.Value())) {
+            return status(MCG_KERNEL_ERROR, "Could not measure the distance from the segment to the body.");
+        }
+        const auto &first = gap.PointOnShape1(1);
+        const auto &second = gap.PointOnShape2(1);
+        const auto distance = gap.InnerSolution() ? 0 : gap.Value();
+        if (!std::isfinite(first.Distance(second)) || std::abs(first.Distance(second) - distance) > tolerance) {
+            return status(MCG_KERNEL_ERROR, "The segment clearance has inconsistent witness points.");
+        }
+        *out = {distance, toPoint(first.Translated(offset)), toPoint(second.Translated(offset))};
+        return status();
+    });
+}
+
 MCGStatus mcg_line_spans(const MCGShape *shape, MCGPoint start, MCGPoint end,
                          MCGLineSpan *spans, size_t capacity, size_t *count) {
     if (!shape || !spans || !count || !capacity || !isFinite(start) || !isFinite(end)
