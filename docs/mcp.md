@@ -93,6 +93,16 @@ A **land** is a cylindrical portion of the outside surface. Equal outer lands sh
 
 Choose a single coaxial turning with a simple closed half section of 3–64 straight segments. Cylinders, shoulders, straight tapers, chamfers and straight-sided grooves work. Fillet arcs, threads, cross holes, flats, keyways and other non-rotational details are outside this tool’s scope. The recipe reconstructs shape. Original assembly placement, feature history, finishes, tolerances and design intent need separate review.
 
+### Explore a turning in a browser
+
+[Download Proxima’s interactive section](../Examples/studies/231-proxima.html) and open it locally in a browser. Choose **Outer land 7** in the dimension list. Change **Try mm** from 66 to 67. The amber highlights track all three ribs. The dashed outline traces the source. The estimated net volume grows by **936.195 mm³**.
+
+Select **Copy request** and paste into the MCP client that has the recovered model open. If the browser blocks clipboard access, copy the selected text manually. The request asks for a fresh native preview. The offline page never edits the document.
+
+To create another explorer, call `maccad_export_turning` with the document, revision and body ID plus an absolute `path` ending in `.html`. Optional `focusParameter` selects the first dimension. For Proxima, use `"focusParameter": "land_diameter_7"`. Keep `linkEqualLands` consistent with the recovery recipe. The file embeds the section, dimensions and a Studio image of the original body. It works without a network connection.
+
+You can pick a feature in the section or use **Outer lands**, **Bores**, **Stations** and **Corners** to reach narrow features. Try one dimension at a time. The diagram checks station order and section crossings. It calculates the volume by summing cylinders and tapered sections and subtracting the bore. MacCad still needs to solve the sketch, rebuild the solid and check the fit.
+
 ## Design a gear train from a ratio
 
 > Build a 6:1 reduction with coaxial input and output, 54 mm between shafts and no gear larger than 84 mm. Show me the alternatives, check the fit, then run it at 60 RPM.

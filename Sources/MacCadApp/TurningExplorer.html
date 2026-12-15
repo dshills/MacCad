@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<title>MacCad turning</title>
+<style>
+:root{color-scheme:dark;--muted:#a8bdd1;--line:#26394c;--mint:#69e6cd;--gold:#ffc777;--panel:#101c2a}
+*{box-sizing:border-box}
+body{background:#08111c;color:#edf5ff;font:15px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;max-width:1540px;padding:24px clamp(15px,4vw,56px) 38px;margin:auto;font-variant-numeric:tabular-nums}
+header,.bar,.controls,.values{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:18px;border-bottom:1px solid var(--line)}
+.brand{font-size:18px;font-weight:680;display:flex;align-items:center;gap:12px}
+.brand svg{width:26px;color:var(--mint)}
+small,label,.tag{font-size:11px;letter-spacing:1.35px;text-transform:uppercase;color:var(--muted);font-weight:650}
+.tag{color:var(--mint)}
+h1{margin:24px 0 20px;font-size:clamp(24px,3vw,36px);letter-spacing:-.65px;overflow-wrap:anywhere}
+h2,h3,p{margin:0}
+h2{font-size:17px}
+h3{font-size:16px}
+p,footer{color:var(--muted);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,29%,393px);align-items:start;gap:20px}
+section,aside{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}
+.bar{padding:16px 21px}
+#drawing{display:block;width:100%;background:#0a1523;touch-action:manipulation}
+#drawing [data-key]{cursor:pointer;pointer-events:stroke}
+#drawing [data-key]:hover{stroke:var(--mint);stroke-opacity:.3}
+.controls{padding:17px 21px;gap:16px}
+.controls>div:first-child{flex:1;min-width:190px}
+#selection{font-family:ui-monospace,monospace;color:var(--mint);font-size:16px}
+#hint{margin-top:4px}
+button,input,select,textarea{font:inherit;color:inherit;background:#18283b;border:1px solid #385067;border-radius:8px;padding:8px 12px;min-width:0}
+button,select{cursor:pointer}
+button:hover:not(:disabled){background:#25405a}
+button:disabled{opacity:.45;cursor:default}
+#estimate{margin:-4px 21px 16px;font-size:15px;font-weight:600;color:var(--gold)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+input{width:115px;background:#081421;font-weight:650;font-size:17px;color:white}
+.values{justify-content:start;gap:8px}
+.values label{letter-spacing:.7px}
+.values button{min-height:40px}
+#message{padding:0 21px 17px}
+.warn{color:var(--gold)}
+#filters{display:flex;gap:7px;padding:0 16px 14px}
+#filters select{width:100%;font-size:14px}
+#list{max-height:423px;overflow:auto;scrollbar-color:#40536b transparent}
+#list button{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;padding:13px 18px;width:100%;border-radius:0;background:transparent;border:none;border-top:1px solid var(--line);font-size:14px;text-align:left}
+#list button[aria-pressed=true]{background:#133435;color:var(--mint);box-shadow:inset 3px 0 var(--mint)}
+#list button:hover{background:#1b3345}
+#list span{width:20px;color:var(--muted);font-weight:500}
+#list strong{font-size:15px}
+aside img{display:block;width:100%;border-top:1px solid var(--line)}
+figcaption{padding:11px 17px;color:var(--muted);font-size:13px}
+#transfer{margin-top:18px;padding:16px 21px 19px}
+#transfer .bar{padding:0;margin-bottom:6px}
+#copy{background:var(--mint);color:#082324;font-weight:680;border:none}
+#copy:hover:not(:disabled){background:#a0fce9}
+textarea{width:100%;height:99px;background:#0b1826;resize:vertical;display:block;font:13px/1.52 ui-monospace,monospace;margin-top:12px}
+footer{font-size:12px;margin-top:20px;display:flex;gap:15px;justify-content:space-between;flex-wrap:wrap}
+@media(max-width:900px){main{grid-template-columns:1fr}#list{max-height:257px}aside{display:grid;grid-template-columns:1fr 1fr}figure{align-self:center}}
+@media(max-width:640px){.controls,.bar,#transfer{padding:14px}aside{display:block}#message{padding:0 14px 16px}#list button{padding:11px 15px}header small{display:none}.values{width:100%}input{flex:1}.tag{font-size:10px}textarea{height:138px}}
+figure{margin:0}
+</style>
+<header>
+ <div class="brand"><svg viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 1 31 9v18l-15 8L1 27V9ZM1 9l15 9 15-9M16 18v17M8.5 4.8 24 13v9l-8 4.5"/></svg>MacCad <small> / &nbsp; Turning explorer</small></div>
+ <div class="tag" id="meta"></div>
+</header>
+<h1 id="title"></h1>
+<main>
+<div>
+<section>
+ <div class="bar"><h2>Axial section</h2><small id="summary"></small></div>
+ <svg id="drawing" viewBox="0 0 960 520" role="img" aria-label="Longitudinal section with the selected dimension highlighted. Use the dimension list for keyboard selection.">
+  <defs><pattern id="hatch" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(38)"><rect width="10" height="10" fill="#203c54"/><path d="M0 0V10" stroke="#496581" stroke-width="2"/></pattern></defs>
+  <g id="plot"></g>
+ </svg>
+ <div class="controls">
+  <div><h3 id="selection"></h3><p id="hint"></p></div>
+  <div class="values"><label for="value">Try mm</label><input id="value" type="number" step="any" inputmode="decimal" min="0"><button id="reset">Reset</button></div>
+ </div>
+ <p id="message" aria-live="polite"></p>
+ <div id="estimate" hidden></div>
+</section>
+<section id="transfer">
+ <div class="bar"><h2>Review in MacCad</h2><button id="copy">Copy request</button></div>
+ <p>Try one change at a time. Paste the request into your MCP client for a native preview.</p>
+ <textarea id="request" aria-label="Edit request for an MCP client" readonly spellcheck="false"></textarea>
+</section>
+</div>
+<aside>
+ <div>
+  <div class="bar"><h2>Dimensions</h2><small id="count"></small></div>
+  <div id="filters"><select id="filter" aria-label="Filter dimensions"></select></div>
+  <div id="list" role="group" aria-label="Select a recovered dimension"></div>
+ </div>
+ <figure><img id="studio" alt="Original body in MacCad Photo Studio"><figcaption>Original solid · <span id="volume"></span></figcaption></figure>
+</aside>
+</main>
+<footer><span>Select an edge or a dimension. Dashed outlines show the original after a change.</span><span>MacCad · Offline review · Millimeters</span></footer>
+<template id="data">__STUDY_DATA__</template>
+<script nonce="__NONCE__">
+'use strict'
+const el = id => document.getElementById(id)
+const model = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(el('data').content.textContent), c=>c.charCodeAt(0))))
+el('data').remove()
+const {diameters,stations,segments} = model
+const values = {...diameters,...stations}
+const initial = segments.map(s=>s.fromMM)
+const n = initial.length
+const fmt = value => String(Number(value.toFixed(9)))
+const keys = Object.keys(values).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
+const names = {land:'Outer lands',bore:'Bores',station:'Stations',corner:'Corners'}
+const labels = {land:'Outer land',bore:'Bore',station:'Station',corner:'Corner'}
+const svg = el('plot')
+const mint='#69e6cd', gold='#ffc777', pale='#abc8de'
+const length = Math.max(...initial.map(p=>p[0]))
+const largest = Math.max(...initial.map(p=>p[1]))
+document.title = model.title + ' · MacCad'
+el('title').textContent=model.title
+el('meta').textContent='Verified source  /  Rev '+model.revision
+el('summary').textContent='Source · '+fmt(length)+' mm long   /   Ø'+fmt(largest)+' mm max'
+el('studio').src='data:image/jpeg;base64,'+model.panels[0].jpeg
+el('volume').textContent=model.volumeMM3.toLocaleString('en',{maximumFractionDigits:2})+' mm³'
+let selected=model.focus || keys.find(k=>k.startsWith('land_')) || keys[0]
+function node(type,attrs,text) {
+ const obj=document.createElementNS('http://www.w3.org/2000/svg',type)
+ for(const [k,v] of Object.entries(attrs))obj.setAttribute(k,v)
+ if(text!==undefined)obj.textContent=text
+ svg.append(obj)
+ return obj
+}
+function line(x1,y1,x2,y2,color,width=1,more={}){
+ return node('line',{x1,y1,x2,y2,stroke:color,'stroke-width':width,...more})
+}
+function label(x,y,text,color,size=18,anchor='middle'){
+ node('text',{x,y,fill:color,'font-size':size,'font-weight':600,'text-anchor':anchor},text)
+}
+function proposed(value){
+ return segments.map(s=>[s.fromStation===selected?value:s.fromMM[0],s.fromDiameter===selected?value:s.fromMM[1]])
+}
+function issue(value,points){
+ if(!Number.isFinite(value)||value<1e-6||value>1e6)return 'Enter a value between 0.000001 and 1,000,000 mm.'
+ if(Number(fmt(value))!==value)return 'Use at most nine decimal places.'
+ if(selected in stations){
+  for(const [key,v] of Object.entries(stations)){
+   if(key!==selected && (v-value)*(v-values[selected])<=0)return 'Keep this station between its neighbors.'
+  }
+ }
+ // Adjacent radial edges must stay ordered. Reject self intersections of
+ // the meridian before offering the draft to a client for a native rebuild.
+ const cross=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(p[0]-a[0])*(b[1]-a[1])
+ const apart=(a,b,c,d)=>[0,1].some(i=>Math.max(a[i],b[i])<Math.min(c[i],d[i])||Math.max(c[i],d[i])<Math.min(a[i],b[i]))
+ for(let i=0;i<n;i++){
+  const k=(i+1)%n, a=points[i],b=points[k]
+  if(a[0]===b[0] && (a[1]-b[1])*(initial[i][1]-initial[k][1])<=0)return 'This change collapses or reverses a shoulder.'
+  for(let j=i+2;j<n;j++){
+   if(!i && j===n-1)continue
+   const c=points[j],d=points[(j+1)%n]
+   if(!apart(a,b,c,d) && cross(a,b,c)*cross(a,b,d)<=0 && cross(c,d,a)*cross(c,d,b)<=0)
+    return 'The section would cross itself. Try a smaller change.'
+  }
+ }
+ return ''
+}
+function draw(points,changed){
+ svg.replaceChildren()
+ const D=Math.max(largest,...points.map(p=>p[1])),L=Math.max(length,...points.map(p=>p[0]))
+ const scale=Math.min(740/L,354/D),left=446-scale*L/2,right=left+L*scale
+ const x=p=>left+p[0]*scale,y=(p,sign)=>260+sign*p[1]*scale/2
+ const diameter=selected in diameters
+ const active=segments.map(s=>diameter?s.fromDiameter===selected:s.fromStation===selected)
+ const indices=active.flatMap((flag,i)=>flag?[i]:[])
+ const color=changed?gold:mint
+ for(let i=0;i<23;i++)line(40+40*i,44,40+40*i,474,'#132639')
+ for(let i=0;i<11;i++)line(34,60+40*i,926,60+40*i,'#132639')
+ for(const sign of [-1,1]){
+  const polygon=poly=>poly.map(p=>x(p)+','+y(p,sign)).join(' ')
+  node('polygon',{points:polygon(points),stroke:pale,'stroke-width':2,fill:'url(#hatch)','stroke-linejoin':'round'})
+  if(changed)node('polygon',{points:polygon(initial),stroke:mint,'stroke-dasharray':'6 5','stroke-width':1.8,fill:'none'})
+ }
+ line(28,260,937,260,'#82b0dc',1.4,{'stroke-dasharray':'21 5 4 5'})
+ for(const i of indices){
+  const a=points[i],j=(i+1)%n,b=points[j]
+  for(const sign of [-1,1]){
+   if(active[j])line(x(a),y(a,sign),x(b),y(b,sign),color,5)
+   node('circle',{cx:x(a),cy:y(a,sign),r:4.8,fill:color,stroke:'#071621','stroke-width':1})
+  }
+ }
+ const first=points[indices[0]],value=diameter?first[1]:first[0]
+ if(diameter){
+  const top=y(first,-1),bottom=y(first,1),dx=870
+  const lastX=Math.max(...indices.map(i=>x(points[i])))
+  for(const t of [top,bottom])line(lastX,t,dx+10,t,color,1.25,{'stroke-dasharray':'6 4'})
+  line(dx,top,dx,bottom,color,2)
+  for(const [a,s] of [[top,1],[bottom,-1]]){
+   const dir=(bottom-top)<34?-s:s
+   node('polygon',{points:[dx+','+a,(dx-5)+','+(a+dir*13),(dx+5)+','+(a+dir*13)].join(' '),fill:color})
+  }
+  node('rect',{x:799,y:239,width:148,height:42,rx:8,fill:'#0d2232'})
+  label(873,268,'Ø'+fmt(value),color,22)
+ }else{
+  const end=x(first)
+  line(left,270,left,470,pale)
+  line(end,270,end,470,color,1.5,{'stroke-dasharray':'5 4'})
+  line(left,463,end,463,color,2)
+  for(const xx of [left,end])line(xx-6,470,xx+6,456,color,2)
+  label(Math.max(103,end),495,'X '+fmt(value)+' mm',color,22)
+ }
+ label(29,32,changed?'DRAFT':'SOURCE',color,17,'start')
+ label(928,32,'X   →',pale,18,'end')
+ // Larger invisible hit areas are drawn before short edges to make the
+ // narrowest grooves pickable. Every control is also in the keyboard list.
+ const hit=[]
+ segments.forEach((s,i)=>{
+  const a=points[i],b=points[(i+1)%n]
+  if(s.kind==='axis')return
+  const key=s.kind==='shoulder'?s.fromStation:(s.fromDiameter||s.toDiameter||s.toStation)
+  if(!key)return
+  for(const sign of [-1,1])hit.push({a,b,key,sign,len:Math.hypot(x(a)-x(b),y(a,sign)-y(b,sign))})
+ })
+ for(const {a,b,key,sign} of hit.sort((a,b)=>b.len-a.len)){
+  const target=line(x(a),y(a,sign),x(b),y(b,sign),'transparent',12,{'data-key':key})
+  target.addEventListener('click',()=>select(key))
+ }
+ for(let i=0;i<n;i++){
+  const key=segments[i].fromDiameter
+  if(!key?.startsWith('corner_'))continue
+  for(const sign of [-1,1]){
+   const dot=node('circle',{cx:x(points[i]),cy:y(points[i],sign),r:3,stroke:'transparent','stroke-width':7,fill:'none','data-key':key})
+   dot.onclick=()=>select(key)
+  }
+ }
+}
+// Signed frusta use diameters. Traversal along the inside subtracts
+// the bore, including its taper. The native model remains the authority.
+function volume(points){
+ return Math.abs(points.reduce((acc,[a,d],i)=>{
+  const [b,e]=points[(i+1)%points.length]
+  return acc+(b-a)*(d*d+d*e+e*e)
+ },0))*Math.PI/12
+}
+const agrees=Math.abs(volume(initial)-model.volumeMM3)<=Math.max(1e-6,model.volumeMM3*1e-7)
+function refresh(){
+ const val=el('value').valueAsNumber
+ const points=proposed(val)
+ const error=issue(val,points),changed=val!==values[selected]
+ const disabled=!!error||!changed
+ el('value').setAttribute('aria-invalid',String(!!error))
+ el('message').className=error||changed?'warn':''
+ el('message').textContent=error || (changed?'Draft only. MacCad must rebuild the part and verify the change.':'Select a feature or type a new dimension to preview an edit.')
+ draw(disabled?initial:points,!disabled)
+ el('reset').disabled=!changed
+ el('estimate').hidden=disabled||!agrees
+ if(!disabled && agrees){
+  const delta=volume(points)-volume(initial)
+  const magnitude=Math.abs(delta).toLocaleString('en',{maximumFractionDigits:3})
+  const value=Math.abs(delta)<0.0005?'under 0.001':magnitude
+  el('estimate').textContent='Estimated net volume change   '+(Math.abs(delta)<0.0005?'':delta<0?'−':'+')+value+' mm³'
+ }
+ el('copy').disabled=disabled
+ el('copy').textContent='Copy request'
+ const locations=segments.filter(s=>s.fromDiameter===selected||s.fromStation===selected)
+ const positions=[...new Set(locations.map(s=>s.fromMM[0]))].sort((a,b)=>a-b).map(fmt)
+ el('request').value=disabled?'':[
+  'On a copy of the recovered turning, confirm that '+selected+' currently measures '+fmt(values[selected])+' mm.',
+  'Check the original '+n+'-segment profile (linkEqualLands '+model.linkEqualLands+') and the linked points at X = '+positions.join(', ')+' mm.',
+  'If they match, use maccad_edit_parameter to preview '+selected+' = '+fmt(val)+' mm.',
+  'Show the changed material and check the turning schedule. Leave the preview open for my review.'
+ ].join(' ')
+ el('request').style.display=disabled?'none':'block'
+}
+function renderList(){
+ const list=el('list'),filter=el('filter').value
+ list.replaceChildren()
+ for(const key of keys){
+  const kind=key.split('_')[0]
+  if(filter!=='all' && kind!==filter)continue
+  const button=document.createElement('button')
+  button.dataset.key=key;button.setAttribute('aria-pressed',String(key===selected))
+  button.title=key
+  const icon=document.createElement('span'),name=document.createElement('b'),amount=document.createElement('strong')
+  icon.textContent=kind==='station'?'X':'Ø'
+  name.textContent=labels[kind]+' '+key.split('_').at(-1)
+  amount.textContent=fmt(values[key])+' mm'
+  button.append(icon,name,amount)
+  button.onclick=()=>select(key,true)
+  list.append(button)
+ }
+ el('count').textContent=list.childElementCount+' of '+keys.length
+}
+function select(key,keyboard=false){
+ selected=key
+ if(!keyboard)el('filter').value=key.split('_')[0]
+ el('selection').textContent=key
+ el('value').value=fmt(values[key])
+ const hits=segments.filter(s=>s.fromDiameter===key||s.fromStation===key)
+ const x=[...new Set(hits.map(s=>s.fromMM[0]))].sort((a,b)=>a-b).map(fmt)
+ el('hint').textContent=key in stations?'Original station at X = '+fmt(values[key])+' mm':'Ø'+fmt(values[key])+' mm at X = '+x.join(', ')+' mm'
+ renderList()
+ const b=el('list').querySelector('[aria-pressed=true]')
+ if(keyboard)b.focus({preventScroll:true})
+ el('list').scrollTop=b.offsetTop-el('list').firstChild.offsetTop-el('list').clientHeight/2+24
+ refresh()
+}
+for(const [value,text] of Object.entries({...names,all:'All dimensions'})){
+ if(value==='all'||keys.some(k=>k.startsWith(value+'_')))el('filter').add(new Option(text,value))
+}
+el('filter').onchange=renderList
+el('value').oninput=refresh
+el('reset').onclick=()=>{el('value').value=fmt(values[selected]);refresh()}
+el('copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(el('request').value);el('copy').textContent='Copied'}
+ catch{el('request').select();el('copy').textContent='Select and copy'}
+}
+select(selected)
+</script>
+</html>

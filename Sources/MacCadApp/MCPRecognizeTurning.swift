@@ -1,5 +1,6 @@
 import Foundation
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 
 extension MacCadMCP {
@@ -141,5 +142,54 @@ struct TurningProfile {
             ["command": "maccad_revolve", "as": "turn", "arguments": turn],
             ["command": "maccad_set_body", "arguments": ["body": "$turn.bodyID", "name": "Recovered turning", "appearance": "turnedSteel"]]
         ]
+    }
+}
+
+extension MacCadMCP {
+    static var exportTurningTool: Tool {
+        tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning.",
+             ["revision": integer, "body": string, "linkEqualLands": boolean, "focusParameter": string,
+              "title": string, "path": string, "overwrite": boolean], requiring: ["revision", "body", "path"])
+    }
+
+    func exportTurning(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
+        let doc = window.sceneDocument
+        let url = try args.path(extensions: ["html"])
+        let overwrite = try args.optional("overwrite") ?? false
+        let id: CADID = try args.required("body")
+        let source = try await inspectionSource(args, in: doc)
+        let part = source.part
+        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        guard let body = part.assembledBodies.first(where: { $0.id == id }) else {
+            throw MCPFailure("Choose a current solid.")
+        }
+        let title = try args.optional("title") ?? records[id]?.name ?? "Recovered turning"
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
+            throw MCPFailure("Use a nonempty title up to 240 UTF-8 bytes.")
+        }
+        let view = doc.camera
+        let linked: Bool = try args.optional("linkEqualLands") ?? true
+        let turning = try await doc.geometry.recognizeTurning(body.scene.solid)
+        try source.validate()
+        let profile = TurningProfile(turning.points, linkEqualLands: linked)
+        let focus: String? = try args.optional("focusParameter")
+        if let focus, profile.stations[focus] == nil && profile.diameters[focus] == nil {
+            throw MCPFailure("Choose a station or diameter from recognize_turning with the same linkEqualLands setting.")
+        }
+        let frame = ViewportPNG.comparisonBodies([body], records)
+        var summary: Object = ["title": title, "revision": part.package.manifest.revision, "volumeMM3": turning.volume,
+                               "linkEqualLands": linked, "stations": profile.stations, "diameters": profile.diameters,
+                               "segments": profile.segments]
+        summary["focus"] = focus
+        try await withModelExportTicket(in: window) { ticket in
+            let html = try await StudySheet.offlineReport("TurningExplorer", frames: [frame], entries: [[:]],
+                                                         summary: summary, view: view, preset: .gallery)
+            try source.validate()
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                try html.write(to: staged)
+            }
+        }
+        return ["path": url.path, "body": id.description, "revision": part.package.manifest.revision,
+                "segments": turning.points.count, "parameters": profile.stations.count + profile.diameters.count]
     }
 }

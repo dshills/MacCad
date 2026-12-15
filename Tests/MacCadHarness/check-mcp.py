@@ -5991,6 +5991,12 @@ def check_recover_turning(client, scratch):
     body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]
     rebuilt = client.call("recognize_turning", document=doc, revision=rev, body=body)
     assert rebuilt["segments"] == recovered["segments"] and "steps" not in rebuilt
+    destination = scratch / "Turned section.html"
+    report = client.call("export_turning", document=doc, revision=rev, body=body, path=str(destination),
+                         focusParameter=driver, title="</title><script>unsafe()</script>")
+    assert report["parameters"] == 67 and report["segments"] == 60
+    html = destination.read_text()
+    assert "unsafe()" not in html and "__STUDY_DATA__" not in html and "__NONCE__" not in html
     assert math.isclose(rebuilt["volumeMM3"], recovered["volumeMM3"])
     edit = client.call("edit_parameter", document=doc, revision=rev, action="set",
                        name=driver, formula=dict(text="67 mm", lengthUnit="mm"))
