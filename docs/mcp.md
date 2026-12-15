@@ -37,6 +37,7 @@ In the [development build](development.md#build-and-test), leave `args` as `["--
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
+| `plate` | Rebuild drilled STEP stock, change a bolt circle and check the resulting solid |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
 | `motion` | Design gear trains in new documents, work with joints and motors, check travel and export animation |
 
@@ -50,6 +51,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Recover two drill layouts and a bolt circle](#recover-a-drilled-plate-from-step) | Chertan’s fixture plate |
 | [Recover a family from several STEP sizes](#recover-a-family-from-step-samples) | Shaula’s independent bearing seats |
 | [Rebuild a STEP turning as an editable part](#recover-an-editable-turning-from-step) | Proxima’s hollow spindle |
 | [Find the smallest permitted repair](#find-the-smallest-permitted-repair) | Janus’s captive cross key |
@@ -65,6 +67,21 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [test the diameter limits](#check-motion-at-manufacturing-limits) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
+
+## Recover a drilled plate from STEP
+
+> Rebuild this imported plate in a fresh document. Keep the corner margins fixed, widen the blank to 200 mm and move the twelve countersinks onto an 84 mm circle at 12°. Verify the circle and the material change before saving.
+
+[![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.png)](../Examples/README.md#233-chertan-fixture-plate)
+
+1. Import [Chertan STEP](../Examples/exchange/233-chertan.step) into a new document with `maccad_import_step`. Use its document ID, revision and body ID with `maccad_recognize_plate`. The report gives a **180 × 120 × 16 mm** blank, seven groups, and one 12-hole circle at **78 mm** and **15°**. Positions are relative to the recovered lower corner. Use `originMM`, `xAxis`, `yAxis` and `normal` to locate them on a rotated source.
+2. Call `maccad_recover_plate` with the same identifiers. You can skip recognition if you only need the editable copy. Both tools build the actual recipe, align it to the source and check the volume and both solid differences. Recovery opens a new unsaved preview only after those checks pass. Use the returned **id** as the document for `maccad_plan_status`. When ready, call `maccad_apply_plan` with the returned `planId`, or cancel with `maccad_cancel_plan`.
+3. On the copy, set `pitch_diameter_1` to `84 mm`, `phase_1` to `12 deg` and `blank_width` to `200 mm` using three `maccad_edit_parameter` steps in a single `maccad_preview_plan`. Review and apply. Run recognition using the new body ID and revision. Expect twelve holes on the new centered circle and a volume increase of **38,400 mm³**. The two changes to the bolt circle alone preserve the volume.
+4. Compare with the [editable example](../Examples/README.md#233-chertan-fixture-plate) or save the new document under its own name. To customize the reconstruction first, request `includeSteps: true` from recognition, then preview those steps in an empty document.
+
+**Review the inferred relationships.** Equal coordinates share rows or columns. Mirrored ones follow opposite edges and centerlines stay centered. Set `linkMargins: false` for independent coordinates from the origin. A complete group of at least five equally spaced holes around the blank center gets pitch and phase controls. Set `inferCircles: false` to keep that group on linear coordinates. The solid comparison verifies the starting shape. Only the designer can confirm the intended relationships.
+
+Choose rectangular stock with up to 64 parallel, through or flat-bottom blind holes normal to the same pair of faces. Each can have one counterbore or countersink. The stock, layouts and hole groups must fit in 16 modeling steps and 128 named parameters. Side holes, pockets and edge treatments can prevent recovery. The copy starts on XY and extrudes along +Z.
 
 ## Recover an editable turning from STEP
 

@@ -39,15 +39,10 @@ extension MacCadMCP {
         return InspectedTurning(source: source, body: body, turning: turning)
     }
 
-    func openTurningPreview(_ inspected: InspectedTurning, linked: Bool, in doc: SceneDocument,
-                            family: TurningProfile.Family? = nil) throws -> Object {
-        try inspected.source.validate()
+    func openRecipePreview(_ plan: MacCadModelingPlan, from doc: SceneDocument) throws -> Object {
         guard application.mcpWindows.contains(where: { $0.sceneDocument === doc }) else {
             throw MCPFailure("The source document closed during recovery.")
         }
-        let profile = family?.base ?? inspected.profile(linked: linked)
-        let plan = try MacCadModelingPlan(label: family == nil ? "Recover Turning" : "Recover Turning Family",
-                                         objects: family?.steps ?? profile.steps)
         let window = try application.mcpNewWindow()
         let copy = window.sceneDocument
         do {
@@ -58,6 +53,16 @@ extension MacCadMCP {
         }
         var receipt = planStatus(in: copy, compact: true)
         receipt["id"] = window.automationID
+        return receipt
+    }
+
+    func openTurningPreview(_ inspected: InspectedTurning, linked: Bool, in doc: SceneDocument,
+                            family: TurningProfile.Family? = nil) throws -> Object {
+        try inspected.source.validate()
+        let profile = family?.base ?? inspected.profile(linked: linked)
+        let plan = try MacCadModelingPlan(label: family == nil ? "Recover Turning" : "Recover Turning Family",
+                                         objects: family?.steps ?? profile.steps)
+        var receipt = try openRecipePreview(plan, from: doc)
         receipt["sourceBody"] = inspected.body.id.description
         receipt["sourceRevision"] = inspected.source.part.package.manifest.revision
         receipt["volumeMM3"] = inspected.turning.volume

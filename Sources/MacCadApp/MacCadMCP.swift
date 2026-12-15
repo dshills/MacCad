@@ -202,7 +202,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -583,6 +583,8 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_recognize_plate", "maccad_recover_plate":
+            return try await inspectPlate(args, in: doc, recover: name == "maccad_recover_plate")
         case "maccad_recover_turning": return try await recoverTurning(args, in: doc)
         case "maccad_export_turning": return try await exportTurning(args, in: window)
         case "maccad_recognize_turning": return try await recognizeTurning(args, in: doc)
@@ -1792,6 +1794,15 @@ struct MacCadMCP {
         try document.beginModelingPlan(plan, revision: revision) { history, progress in
             try await execute(plan, in: history, geometry: geometry, componentID: componentID, progress: progress)
         }
+    }
+
+    /// Rebuild the exact commands that would be offered to a client, without opening a document.
+    func evaluateRecipe(_ plan: MacCadModelingPlan, geometry: GeometryService) async throws -> PartEvaluation {
+        let blank = PartHistory(evaluator: PartEvaluator(geometry: geometry))
+        let (candidate, _) = try await blank.prepareModelingPlan { history in
+            try await execute(plan, in: history, geometry: geometry, componentID: nil, progress: { _ in })
+        }
+        return candidate.result
     }
 
     private func execute(_ plan: MacCadModelingPlan, in history: PartHistory, geometry: GeometryService, componentID: CADID?,

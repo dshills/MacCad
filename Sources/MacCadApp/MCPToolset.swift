@@ -4,7 +4,7 @@ extension MacCadMCP {
     /// Optional catalogs reduce the definitions a client loads. They are
     /// workflow presets, not a sandbox for an untrusted MCP client.
     enum Toolset: String, CaseIterable {
-        case studies, inspect, studio, drawings, motion, turning
+        case studies, inspect, studio, drawings, motion, turning, plate
 
         static func parse(_ args: [String]) throws -> Set<Self> {
             let positions = args.indices.filter { args[$0] == "--mcp-tools" }
@@ -33,7 +33,7 @@ extension MacCadMCP {
                                     "edit_parameter", "set_body", "visual_pick", "probe_stack", "recognize_turning", "measure", "check_clearances",
                                     "inspect_clearance", "material_difference", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect:
-                return common.union(["visual_pick", "probe_stack", "recognize_turning", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
+                return common.union(["visual_pick", "probe_stack", "recognize_turning", "recognize_plate", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
                                      "measure", "check_design", "verify_design", "tolerance_budget", "check_clearances", "inspect_clearance",
                                      "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "inspect_pull", "motion_envelope"])
@@ -44,6 +44,10 @@ extension MacCadMCP {
                 return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
+            case .plate:
+                return plans.union(["new_document", "import_step", "recognize_plate", "recover_plate", "set_parameters", "edit_parameter",
+                                    "create_sketch_geometry", "extrude", "hole", "set_body", "get_sketch", "get_topology", "measure",
+                                    "shop_drawing", "check_design", "material_difference", "export_model", "set_requirements", "probe_stack"])
             case .turning:
                 return plans.union(["new_document", "import_step", "recognize_turning", "recover_turning", "export_turning", "set_parameters", "edit_parameter",
                                     "create_sketch_geometry", "revolve", "set_body", "get_sketch", "get_topology", "measure",

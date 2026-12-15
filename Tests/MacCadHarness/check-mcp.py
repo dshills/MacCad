@@ -339,6 +339,7 @@ def check(client, scratch):
     check_turning_fit(client, scratch)
     check_recover_turning(client, scratch)
     check_recover_family(client, scratch)
+    check_recover_plate(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -6033,6 +6034,60 @@ def check_recover_turning(client, scratch):
     assert len(lands) == 3 and changed["volumeMM3"] > rebuilt["volumeMM3"]
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
+    client.call("close_document", document=doc)
+
+
+def check_recover_plate(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples/exchange/233-chertan.step"
+    doc = client.call("new_document")["id"]
+
+    def apply(preview):
+        ready = wait_for_plan(client, doc, preview, "ready")
+        return client.call("apply_plan", document=doc, planId=ready["planId"])["revision"]
+
+    imported = client.call("import_step", document=doc, revision=0, path=str(source))
+    body = imported["bodies"][0]["id"]
+    rev = apply(client.call("move_body", document=doc, revision=imported["revision"], body=body,
+                            pivot="origin", rotationDegrees=[23, -18, 14], translationMM=[51, 20, -19]))
+    request = dict(document=doc, revision=rev, body=body)
+    client.call("recover_plate", error=True, **dict(request, revision=0))
+    plan = client.call("recover_plate", **request)
+    assert plan["verified"] and plan["sourceBody"] == body and plan["sourceRevision"] == rev
+    assert plan["holes"] == 39 and plan["holeGroups"] == 7 and "steps" not in plan
+    circle, = plan["boltCircles"]
+    assert circle["count"] == 12 and circle["diameterMM"] == 78 and circle["phaseDegrees"] == 15
+    assert plan["id"] != doc and client.call("get_model", document=doc)["manifest"]["revision"] == rev
+    client.call("save_document", document=doc, path=str(scratch / "Imported plate.maccad"))
+    client.call("close_document", document=doc)
+    doc = plan["id"]
+    rev = apply(plan)
+    body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]
+    edits = [dict(command="maccad_edit_parameter", arguments=dict(action="set", name=name,
+                  formula=dict(text=formula, lengthUnit="mm"))) for name, formula in
+             [(circle["diameterParameter"], "84 mm"), ("blank_width", "200 mm")]]
+    rev = apply(client.call("preview_plan", document=doc, revision=rev, steps=edits))
+    result = client.call("recognize_plate", document=doc, revision=rev, body=body, includeSteps=True)
+    assert result["steps"][-1]["command"] == "maccad_hole"
+    assert result["dimensionsMM"] == [200, 120, 16] and result["boltCircles"][0]["diameterMM"] == 84
+    assert math.isclose(result["volumeMM3"] - plan["volumeMM3"], 20 * 120 * 16)
+    back = [g for g in result["groups"] if g["side"] == "bottom"]
+    assert {(g["entrance"]["type"], g["depth"]["type"], len(g["positions"])) for g in back} == {
+        ("counterbore", "blind", 4), ("countersink", "throughAll", 2)}
+    client.call("save_document", document=doc, path=str(scratch / "Recovered plate.maccad"))
+    client.call("close_document", document=doc)
+
+    # No circles and eight or more corners can also describe a notched blank.
+    doc = client.call("new_document")["id"]
+    points = [[0, 0], [40, 0], [40, 30], [20, 30], [20, 20], [0, 20]]
+    edges = [dict(type="line", id=f"e{i}", start=p, end=points[(i+1) % len(points)]) for i, p in enumerate(points)]
+    steps = [{"command": "maccad_create_sketch_geometry", "as": "s", "arguments": dict(plane="XY", entities=edges)},
+             {"command": "maccad_extrude", "arguments": dict(sketch="$s", distance=8)}]
+    rev = apply(client.call("preview_plan", document=doc, revision=0, steps=steps))
+    body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]
+    before = client.call("list_documents", compact=True)
+    assert "differs" in client.call("recover_plate", document=doc, revision=rev, body=body, error=True)
+    assert client.call("list_documents", compact=True) == before
+    client.call("save_document", document=doc, path=str(scratch / "Notched.maccad"))
     client.call("close_document", document=doc)
 
 

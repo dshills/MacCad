@@ -5,6 +5,23 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testBoltCircleRequiresEveryHoleAndHandlesPhaseAcrossZero() throws {
+        let center = SIMD2(90.0, 60.0)
+        for phase in [0.0, 15, 29.75] {
+            var points = (0..<12).map { i in
+                let angle = (phase + 30 * Double(i)) * Double.pi / 180
+                return center + SIMD2(cos(angle), sin(angle)) * 39
+            }
+            let ring = try XCTUnwrap(PlateRecipe.boltCircle(points.reversed(), about: center))
+            XCTAssertEqual(ring.phase, phase, accuracy: 1e-7)
+            XCTAssertEqual(ring.diameter, 78, accuracy: 1e-7)
+            XCTAssertEqual(ring.ordered, points)
+            XCTAssertNil(PlateRecipe.boltCircle(Array(points.dropLast()), about: center))
+            points[2].y += 0.005
+            XCTAssertNil(PlateRecipe.boltCircle(points, about: center))
+        }
+    }
+
     @MainActor func testRepairPrefersFewerStepsThenFewerEditsWithinCheckBudget() throws {
         typealias Object = MacCadMCP.Object
         var m = PartManifest(occt: "tests")

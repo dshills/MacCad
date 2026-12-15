@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Recover a drilled plate and resize its bolt circle | [Chertan Fixture Plate](#233-chertan-fixture-plate) | [Recover a plate from STEP](../docs/mcp.md#recover-a-drilled-plate-from-step) |
 | Recover related sizes as one editable family | [Shaula Mandrel Family](#232-shaula-mandrel-family) | [Compare three STEP files](../docs/mcp.md#recover-a-family-from-step-samples) |
 | Turn a STEP spindle back into a parametric model | [Proxima Spindle](#231-proxima-spindle) | [Recover a turning](../docs/mcp.md#recover-an-editable-turning-from-step) |
 | Find the order to remove a captive part | [Janus Captive Slide](#230-janus-captive-slide) | [Plan removal](../docs/mcp.md#plan-a-removal-sequence) |
@@ -3073,3 +3074,11 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 [Ask MacCad to repair only Extended](../docs/mcp.md#repair-one-saved-size). Allow **2 mm steps** in length and rear diameter. The shortest passing sequence keeps **110 mm** of length and restores **Ø24** seats. Choose [Compare Size…](../docs/solid-modeling.md#review-a-proposed-change-to-one-configuration) before applying. [Open the interactive comparison](studies/232-shaula-repair.html) and move the divider across the tail.
 
 [![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)
+
+### 233 Chertan Fixture Plate
+
+[Editable plate](233%20Chertan%20Fixture%20Plate.maccad) · [Original STEP](exchange/233-chertan.step) · [Recover the hole layouts through MCP](../docs/mcp.md#recover-a-drilled-plate-from-step)
+
+[![Chertan’s titanium plate with a recessed center bore and twelve countersinks in MacCad Photo Studio](screenshots/233-chertan.png)](screenshots/233-chertan.png)
+
+Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_diameter_1` from **78 mm** to **84 mm**. The twelve countersinks move 3 mm outward. Change `phase_1` from **15°** to **12°** to rotate them around the bore. Widen `blank_width` from **180 mm** to **200 mm**. The circle stays centered and the four corner holes keep their 14 mm margins. Switch to **Underside** to see the other six recesses.
