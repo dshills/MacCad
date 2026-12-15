@@ -1021,7 +1021,7 @@ struct WorkspaceView: View {
         return VStack(alignment: .trailing, spacing: 6) {
             if document.saving { progressRow("Saving document…") }
             if let fraction = document.movieProgress {
-                progressRow("Rendering movie · \(fraction.formatted(.percent))", cancelLabel: "Cancel Export") {
+                progressRow("Rendering movie · \(fraction.formatted(.percent.precision(.fractionLength(0))))", cancelLabel: "Cancel Export") {
                     document.cancelExport()
                 }
             }
