@@ -6081,11 +6081,22 @@ def check_recover_plate(client, scratch):
     assert exported["windowsDegrees"] == fit["windowsDegrees"]
     html = destination.read_text()
     assert "unsafe()" not in html and "__STUDY_DATA__" not in html and "__NONCE__" not in html
+    captured = client.call("capture_fixture", document=doc, revision=rev, body=body, group=4, pinDiameterMM=5,
+                           landInsideDiameterMM=6, landWidthMM=1.5, name="Dial")
+    assert captured["passed"] and captured["fixture"]["pinCount"] == 12
+    assert math.isclose(captured["fixture"]["minimumGapMM"], 0.25)
+    pins = [captured["requirement"]]
+    assert math.isclose(pins[0]["fixture"]["entryReliefMM"], 2.5)
     proposal = client.call("preview_plan", document=doc, revision=rev, steps=fit["bestStepsForRecoveredCopy"])
     ready = wait_for_plan(client, doc, proposal, "ready")
     checked = client.call("fit_bolt_circle", document=doc, revision=rev, body=body, planId=ready["planId"], minimumWebMM=4)
     assert math.isclose(checked["actual"]["webMM"], fit["best"]["webMM"], abs_tol=1e-6)
     assert not checked["feasible"] and "bestStepsForRecoveredCopy" not in checked
+    # The clocking is clear but moving the ring would break its mating pattern.
+    blocked = client.call("verify_design", document=doc, revision=rev, planId=ready["planId"], requirements=pins)
+    assert blocked["failed"] == ["Dial"] and blocked["results"][0]["fixture"]["failedCount"] == 12
+    assert "Dial" in client.call("apply_plan", document=doc, planId=ready["planId"], requirements=pins, error=True)
+    assert client.call("get_model", document=doc)["manifest"]["revision"] == rev
     client.call("cancel_plan", document=doc, planId=ready["planId"])
     edits = [dict(command="maccad_edit_parameter", arguments=dict(action="set", name=name,
                   formula=dict(text=formula, lengthUnit="mm"))) for name, formula in
@@ -11925,6 +11936,10 @@ def check_design_command(executable):
     service = subprocess.run([*command, examples / "230 Janus Captive Slide.maccad"],
                              check=True, timeout=90, text=True, stdout=subprocess.PIPE)
     assert "PASS Withdraw slide" in service.stdout and "Keeper pin +Z 28.7 mm" in service.stdout
+    fixture = subprocess.run([*command, examples / "233 Chertan Fixture Plate.maccad"],
+                             check=True, timeout=90, text=True, stdout=subprocess.PIPE)
+    assert "12 pins  0 failed  minimum gap 0.25 mm" in fixture.stdout
+    assert "PASS Four underside lands" in fixture.stdout
     proof = Path(os.environ["TMPDIR"]) / f"Spica failure {uuid4()}.png"
     failed = subprocess.run([*command, "--json", "--failure-image", proof, examples / "210 Spica Bearing Showcase.maccad",
                              examples / "requirements/210-spica.json"],

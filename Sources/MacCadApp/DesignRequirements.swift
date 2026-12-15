@@ -11,6 +11,7 @@ import MacCadSketch
     let cornerCount: Int
     let travelCount: Int
     let probeCount: Int
+    let pinCount: Int
     let driveSamples: Int
     let assemblyCount: Int
     var names: [String] { groups.map(\.name) }
@@ -18,7 +19,7 @@ import MacCadSketch
     init(_ args: MacCadMCP.Arguments) throws {
         let entries = try args.array("requirements")
         guard (1...16).contains(entries.count) else { throw MCPFailure("Use 1–16 named requirements.") }
-        var names = Set<String>(), corners = 0, travels = 0, paths = 0, probes = 0, samples = 0, assemblies = 0
+        var names = Set<String>(), corners = 0, travels = 0, paths = 0, probes = 0, pins = 0, samples = 0, assemblies = 0
         groups = try entries.map { entry in
             guard let object = entry as? Object else { throw MCPFailure("Supply a named requirement.") }
             let item = MacCadMCP.Arguments(values: object)
@@ -53,6 +54,11 @@ import MacCadSketch
                 samples += n * (1 + endpoints)
                 guard samples <= 64 else { throw MCPFailure("Use at most 64 drive positions including tolerance corners.") }
             }
+            if object["fixture"] != nil {
+                let fixture = MacCadMCP.Arguments(values: try item.object("fixture"))
+                pins += try fixture.array("pins").count * (1 + endpoints)
+                guard pins <= 128 else { throw MCPFailure("Use at most 128 fixture pins including corners.") }
+            }
             if object["stack"] != nil { probes += 1 + endpoints }
             return (name, item)
         }
@@ -60,6 +66,7 @@ import MacCadSketch
         guard probes <= 32 else { throw MCPFailure("Use at most 32 line probes including corners.") }
         travelCount = travels
         probeCount = probes
+        pinCount = pins
         driveSamples = samples
         assemblyCount = assemblies
     }
@@ -84,7 +91,7 @@ import MacCadSketch
             try source.validate()
             var row: Object
             do {
-                if let key = ["travel", "envelope", "stack", "drive", "assembly", "removal"].first(where: { input.values[$0] != nil }) {
+                if let key = ["travel", "envelope", "stack", "fixture", "drive", "assembly", "removal"].first(where: { input.values[$0] != nil }) {
                     row = try await checkPath(input, key: key, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
@@ -234,6 +241,9 @@ import MacCadSketch
                 let problem = scan["problem"] as? String ?? "Drive sample failed."
                 return (["drive": scan], passed ? [] : [problem])
             }
+            if key == "fixture" {
+                return try await MacCadMCP.checkFixture(args, source: posed, geometry: geometry)
+            }
             if key == "stack" {
                 return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
             }
@@ -323,6 +333,9 @@ extension MacCadMCP {
         }
         let item: Object = ["anyOf": [
             modelingObject(properties, requiring: ["name", "constraints"]),
+            modelingObject(["name": string, "fixture": fixtureSchema,
+                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
+                           requiring: ["name", "fixture"]),
             modelingObject(["name": string, "stack": stackRequirement,
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 4] as Object],
                            requiring: ["name", "stack"]),
@@ -488,7 +501,7 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, a fixture from capture_fixture to keep pins clear and lands solid, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementSource, "configurations": configurationSelection, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

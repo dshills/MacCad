@@ -3086,3 +3086,5 @@ Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_dia
 [Try the interactive layout](studies/233-chertan.html) in a browser. Drag the gold holes and choose **Best clearance**. [Ask MacCad to find the best angle](../docs/mcp.md#find-a-bolt-circle-that-clears-both-faces) for an **88 mm** circle with a **2 mm** web. At 0° the projections overlap. At **15°** the closest gap is **2.659 mm** against a countersink on the underside.
 
 Repeat the fit with a pitch diameter tolerance of **±0.5 mm**. A rotation tolerance of **±0.5°** still leaves **2.200 mm**. At **±1°** the pattern misses the 2 mm requirement at every nominal angle.
+
+[Check the two saved fixtures](../docs/mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) with **Model → Design Checks…**. Both pass on the original. The larger circle above clears the other cuts but misses the original pins. On a fresh copy, change `hole_4_diameter` to **4.8 mm** to block the pins or **6.5 mm** to remove the surrounding land. **5.8 mm** passes both checks. [Inspect the fixture coordinates](requirements/233-chertan.json).

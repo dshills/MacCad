@@ -157,6 +157,40 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
+    @MainActor func testSavedFixtureRejectsBothPinObstructionsAndLostSurroundingStock() async throws {
+        typealias Object = MacCadMCP.Object
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "233 Chertan Fixture Plate.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let tools = MacCadMCP(application: Application())
+        let manifest = doc.part.package.manifest
+        let checks = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: manifest)
+        XCTAssertEqual(checks.pinCount, 16)
+        for value in [4.8, 6.5, 5.8] {
+            let source = try await tools.variedInspection(.init(values: [
+                "revision": manifest.revision, "variation": [["name": "hole_4_diameter", "value": value] as Object]
+            ]), in: doc)
+            let result = try await checks.evaluate(source, geometry: doc.geometry, requirePass: false)
+            if value == 5.8 {
+                XCTAssertTrue(result.failed.isEmpty)
+                XCTAssertTrue(DesignChecksSheet.summary(result.rows[0]).contains("12 pins"))
+                continue
+            }
+            XCTAssertEqual(result.failed, ["Dial on twelve pins"])
+            let test = try XCTUnwrap(result.rows[0]["fixture"] as? Object)
+            let failed = try XCTUnwrap(test["failures"] as? [Object])
+            XCTAssertEqual(failed.count, 12)
+            for row in failed {
+                XCTAssertEqual(try XCTUnwrap(row["overlapMM3"] as? Double) > 0, value < 5)
+                XCTAssertEqual(try XCTUnwrap(row["missingLandMM3"] as? Double) > 0, value > 6)
+            }
+        }
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+    }
+
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "233 Chertan Fixture Plate.maccad"

@@ -165,6 +165,9 @@ extension ParameterValue {
         guard (materialLimits?.rules.count ?? 0) * grid.count <= 32 else {
             throw MCPFailure("Use up to 32 material comparisons across the study.")
         }
+        guard (requirements?.pinCount ?? 0) * grid.count <= 128 else {
+            throw MCPFailure("Use at most 128 fixture pins across study rows and corners.")
+        }
         guard (requirements?.probeCount ?? 0) * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 line probes across study rows and corners.")
         }

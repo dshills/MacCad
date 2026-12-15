@@ -111,6 +111,20 @@ The fit tool considers the continuous diameter and rotation ranges, including in
 
 The solver checks the moving holes against each other, fixed holes and the four stock edges. It uses the largest projected diameter at each location, including both faces. This conservative check can reject holes whose recesses occupy different depths. It does not assess the spacing between unrelated fixed holes, material strength or manufacturing tolerances.
 
+### Protect a mounting pattern with a pin fixture
+
+> The plate can change, but it still has to fit the existing dial. Preserve the twelve pin positions and enough solid material around each hole. Show me any failure before applying an edit.
+
+[Chertan](../Examples/README.md#233-chertan-fixture-plate) carries two saved fixtures. Run **Model → Design Checks…** or call `maccad_verify_design` with `requirements: "saved"`. The first fixture has twelve 5 mm pins. The second checks four blind holes on the underside. Check both on a copy with the [command-line verifier](../Scripts/verify-design.py) or review the [fixture coordinates](../Examples/requirements/233-chertan.json).
+
+1. On the original size, preview a change to `hole_4_diameter`. Use **4.8 mm** to obstruct the pins, **6.5 mm** to remove required surrounding stock or **5.8 mm** for a passing fit.
+2. Call `maccad_verify_design` with the ready `planId`, live revision and `requirements: "saved"`. A failed row includes `fixture.failures`. For each pin, `overlapMM3` is material in the way and `missingLandMM3` is material needed around it. Zero gap can mean contact, including a pin tip resting on a blind floor.
+3. Pass `requirements: "saved"` again to `maccad_apply_plan` to enforce the checks. A failed check leaves the plan open and the model unchanged. The same requirements work in studies and repair searches.
+
+**To capture your own fixture**, run `maccad_recognize_plate` and select the appropriate `group` from the returned list. Call `maccad_capture_fixture` with that group, the document, revision, body and a name. For Chertan’s group 4, use `pinDiameterMM: 5`, `landInsideDiameterMM: 6` and `landWidthMM: 1.5`. This requires a clear Ø5 mm cylinder and a solid annulus from Ø6 to Ø9 mm along the straight bore. The annulus starts below any counterbore or countersink. Review the returned `requirement` and `passed` result. Use `maccad_get_requirements` and include any checks you want to keep when replacing the list with `maccad_set_requirements`. Save the document to persist them.
+
+Pins are fixed in assembly coordinates from the entry face to the original floor or exit. Moving the plate relative to the fixture can fail. The check covers the specified cylinders and lands in one body. It does not test a longer insertion path, other bodies, or screw head seating. Use up to 64 pins per fixture and 128 across checks and tolerance corners, including study rows.
+
 ## Recover an editable turning from STEP
 
 > Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.

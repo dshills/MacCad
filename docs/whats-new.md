@@ -4,7 +4,7 @@
 
 ## MCP design studies · local preview
 
-[Recover a two-sided plate from STEP](solid-modeling.md#recover-a-drilled-plate-from-step) from the Model menu or [through MCP](mcp.md#recover-a-drilled-plate-from-step). [Chertan](../Examples/README.md#233-chertan-fixture-plate) turns 39 holes into seven editable Hole features. Resize or rotate the twelve countersinks together with two parameters. [Try the layout in your browser](../Examples/studies/233-chertan.html) or [solve for the best angle in MacCad](mcp.md#find-a-bolt-circle-that-clears-both-faces).
+[Recover a two-sided plate from STEP](solid-modeling.md#recover-a-drilled-plate-from-step) from the Model menu or [through MCP](mcp.md#recover-a-drilled-plate-from-step). [Chertan](../Examples/README.md#233-chertan-fixture-plate) turns 39 holes into seven editable Hole features. Resize or rotate the twelve countersinks together with two parameters. [Try the layout in your browser](../Examples/studies/233-chertan.html) or [solve for the best angle in MacCad](mcp.md#find-a-bolt-circle-that-clears-both-faces). [Save a pin fixture](mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) to catch lost mounting material or holes that no longer align.
 
 [Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Change one length and the whole tail moves with it. Switch between all three in **Model → Product Configurations…**. [Test every size against one fixture](mcp.md#check-every-saved-configuration-before-applying) and [repair only the failing configuration](mcp.md#repair-one-saved-size).
 

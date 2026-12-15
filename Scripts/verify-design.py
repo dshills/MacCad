@@ -116,7 +116,7 @@ def describe_rows(rows, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
-        if "fit" in row or "stack" in row or "drive" in row or "assembly" in row or "removal" in row:
+        if any(key in row for key in ("fit", "stack", "drive", "assembly", "removal", "fixture")):
             for check in [row] + row.get("corners", []):
                 label = ""
                 if "index" in check:
@@ -124,6 +124,13 @@ def describe_rows(rows, requirements):
                     label = f"Corner {check['index']}  {inputs}  "
                 if "error" in check:
                     print(f"    {label}{check['error']}")
+                    continue
+                if "fixture" in check:
+                    fixture = check["fixture"]
+                    print(f"    {label}{fixture['pinCount']} pins  {fixture['failedCount']} failed  "
+                          f"minimum gap {fixture['minimumGapMM']:.9g} mm")
+                    for problem in check.get("problems", []):
+                        print("    " + problem)
                     continue
                 if "removal" in check:
                     plan = check["removal"]

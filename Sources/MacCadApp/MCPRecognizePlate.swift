@@ -371,6 +371,7 @@ struct PlateRecipe {
                                          "centers": positions.compactMap { references[$0] }]
                 var args: Object = ["diameter": drill.diameter, "depth": depth, "entrance": entrance, "formulas": formulas]
                 var group = args
+                group["group"] = groups.count + 1
                 group["side"] = side
                 group["positions"] = positions.compactMap { locations[$0] }
                 groups.append(group)

@@ -181,7 +181,7 @@ struct DesignChecksSheet: View {
     private static func kind(_ input: Object) -> String {
         for (key, label) in [("assembly", "Assembly interference"), ("removal", "Removal sequence"),
                              ("drive", "Motor samples"), ("travel", "Travel"), ("envelope", "Motion envelope"),
-                             ("stack", "Material stack"), ("clearancePair", "Clearance")] where input[key] != nil { return label }
+                             ("fixture", "Pin fixture"), ("stack", "Material stack"), ("clearancePair", "Clearance")] where input[key] != nil { return label }
         return "Design limits"
     }
 
@@ -235,6 +235,9 @@ struct DesignChecksSheet: View {
         }
         if let fit = reading["fit"] as? Object, let slack = fit["slackMM"] as? Double {
             return "Space remaining   \(StudySheet.number(slack)) mm"
+        }
+        if let fixture = reading["fixture"] as? Object, let n = fixture["pinCount"] as? Int, let gap = fixture["minimumGapMM"] as? Double {
+            return "\(n) pins fit. Lands intact. Minimum gap \(StudySheet.number(gap)) mm."
         }
         if let stack = reading["stack"] as? Object {
             if let gauge = stack["passage"] as? Object, let margin = gauge["radialMarginMM"] as? Double {

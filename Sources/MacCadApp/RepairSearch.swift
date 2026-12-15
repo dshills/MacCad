@@ -40,7 +40,7 @@ import MacCadCore
             throw MCPFailure("Use 1–3 distinct repair drivers and 2–32 trials including the current design.")
         }
         var limit = requested
-        for (cost, budget) in [(materialBodies, 32), (checks.probeCount, 32), (checks.assemblyCount, 8), (checks.driveSamples, 64),
+        for (cost, budget) in [(materialBodies, 32), (checks.probeCount, 32), (checks.pinCount, 128), (checks.assemblyCount, 8), (checks.driveSamples, 64),
                                (checks.travelCount, 8), (checks.cornerCount, 32)] where cost > 0 {
             limit = min(limit, budget / cost)
         }
