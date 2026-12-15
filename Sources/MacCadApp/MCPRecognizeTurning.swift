@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
@@ -9,7 +9,22 @@ extension MacCadMCP {
              ["revision": integer, "body": string, "includeSteps": boolean, "linkEqualLands": boolean], requiring: ["revision", "body"], readOnly: true)
     }
 
-    func recognizeTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+    static var recoverTurningTool: Tool {
+        tool("recover_turning", "Verify a straight-sided turning as in recognize_turning, then preview an editable copy normalized to +X in a NEW unsaved document. Leaves the source unchanged. Use the returned id as document for plan_status, apply_plan or cancel_plan. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false for independent cylindrical runs.",
+             ["revision": integer, "body": string, "linkEqualLands": boolean], requiring: ["revision", "body"])
+    }
+
+    struct InspectedTurning {
+        let source: InspectionSource
+        let body: EvaluatedBody
+        let turning: GeometryService.Turning
+
+        func profile(linked: Bool) -> TurningProfile {
+            TurningProfile(turning.points, linkEqualLands: linked)
+        }
+    }
+
+    func inspectTurning(_ args: Arguments, in doc: SceneDocument) async throws -> InspectedTurning {
         let source = try await inspectionSource(args, in: doc)
         let id: CADID = try args.required("body")
         guard let body = source.part.assembledBodies.first(where: { $0.id == id }) else {
@@ -17,9 +32,47 @@ extension MacCadMCP {
         }
         let turning = try await doc.geometry.recognizeTurning(body.scene.solid)
         try source.validate()
-        let profile = try TurningProfile(turning.points, linkEqualLands: args.optional("linkEqualLands") ?? true)
-        var report = source.details
-        report["body"] = id.description
+        return InspectedTurning(source: source, body: body, turning: turning)
+    }
+
+    func openTurningPreview(_ inspected: InspectedTurning, linked: Bool, in doc: SceneDocument) throws -> Object {
+        try inspected.source.validate()
+        guard application.mcpWindows.contains(where: { $0.sceneDocument === doc }) else {
+            throw MCPFailure("The source document closed during recovery.")
+        }
+        let profile = inspected.profile(linked: linked)
+        let plan = try MacCadModelingPlan(label: "Recover Turning", objects: profile.steps)
+        let window = try application.mcpNewWindow()
+        let copy = window.sceneDocument
+        do {
+            try beginPlan(plan, in: copy, revision: copy.part.package.manifest.revision)
+        } catch {
+            window.window?.close()
+            throw error
+        }
+        var receipt = planStatus(in: copy, compact: true)
+        receipt["id"] = window.automationID
+        receipt["sourceBody"] = inspected.body.id.description
+        receipt["sourceRevision"] = inspected.source.part.package.manifest.revision
+        receipt["volumeMM3"] = inspected.turning.volume
+        receipt["segments"] = profile.points.count
+        receipt["parameters"] = profile.stations.count + profile.diameters.count
+        receipt["linkEqualLands"] = linked
+        return receipt
+    }
+
+    func recoverTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let linked = try args.optional("linkEqualLands") ?? true
+        let inspected = try await inspectTurning(args, in: doc)
+        return try openTurningPreview(inspected, linked: linked, in: doc)
+    }
+
+    func recognizeTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let inspected = try await inspectTurning(args, in: doc)
+        let turning = inspected.turning
+        let profile = try inspected.profile(linked: args.optional("linkEqualLands") ?? true)
+        var report = inspected.source.details
+        report["body"] = inspected.body.id.description
         report["originMM"] = vector(turning.frame.origin)
         report["axis"] = vector(turning.frame.xDirection)
         report["volumeMM3"] = turning.volume
@@ -156,22 +209,17 @@ extension MacCadMCP {
         let doc = window.sceneDocument
         let url = try args.path(extensions: ["html"])
         let overwrite = try args.optional("overwrite") ?? false
-        let id: CADID = try args.required("body")
-        let source = try await inspectionSource(args, in: doc)
-        let part = source.part
+        let view = doc.camera
+        let linked: Bool = try args.optional("linkEqualLands") ?? true
+        let inspected = try await inspectTurning(args, in: doc)
+        let source = inspected.source, body = inspected.body, turning = inspected.turning
+        let id = body.id, part = source.part
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-        guard let body = part.assembledBodies.first(where: { $0.id == id }) else {
-            throw MCPFailure("Choose a current solid.")
-        }
         let title = try args.optional("title") ?? records[id]?.name ?? "Recovered turning"
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
             throw MCPFailure("Use a nonempty title up to 240 UTF-8 bytes.")
         }
-        let view = doc.camera
-        let linked: Bool = try args.optional("linkEqualLands") ?? true
-        let turning = try await doc.geometry.recognizeTurning(body.scene.solid)
-        try source.validate()
-        let profile = TurningProfile(turning.points, linkEqualLands: linked)
+        let profile = inspected.profile(linked: linked)
         let focus: String? = try args.optional("focusParameter")
         if let focus, profile.stations[focus] == nil && profile.diameters[focus] == nil {
             throw MCPFailure("Choose a station or diameter from recognize_turning with the same linkEqualLands setting.")

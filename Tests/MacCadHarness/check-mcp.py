@@ -5980,12 +5980,37 @@ def check_recover_turning(client, scratch):
     driver, = ribs(recovered)
     assert recovered["diametersMM"][driver] == 66
     assert len(ribs(client.call("recognize_turning", linkEqualLands=False, **request))) == 3
+    original = client.call("list_documents", compact=True)
+    client.call("recover_turning", error=True, **dict(request, revision=0))
+    assert client.call("list_documents", compact=True) == original
+
+    separate = client.call("recover_turning", linkEqualLands=False, **request)
+    assert separate["id"] != doc and separate["sourceBody"] == request["body"]
+    assert separate["sourceRevision"] == request["revision"] and separate["revision"] == 0
+    assert separate["parameters"] > 67 and not separate["linkEqualLands"]
+    ready = wait_for_plan(client, separate["id"], separate, "ready")
+    short = client.call("plan_status", document=separate["id"], compact=True)
+    assert short == {k: v for k, v in ready.items() if k not in ("bodies", "results")}
+    client.call("cancel_plan", document=separate["id"], planId=ready["planId"])
+    client.call("close_document", document=separate["id"])
+    assert client.call("list_documents", compact=True) == original
+
+    # Clients can still customize the generated recipe before previewing it.
+    generated = client.call("new_document")["id"]
+    staged = client.call("preview_plan", document=generated, revision=0, steps=recovered["steps"])
+    wait_for_plan(client, generated, staged, "ready")
+    client.call("cancel_plan", document=generated, planId=staged["planId"])
+    client.call("close_document", document=generated)
+
+    plan = client.call("recover_turning", **request)
+    assert plan["linkEqualLands"] and plan["segments"] == 60 and plan["parameters"] == 67
+    assert "steps" not in plan and "results" not in plan
+    assert math.isclose(plan["volumeMM3"], recovered["volumeMM3"])
     assert client.call("get_model", document=doc)["manifest"]["revision"] == imported["revision"]
     client.call("save_document", document=doc, path=str(scratch / "Imported spindle.maccad"))
     client.call("close_document", document=doc)
 
-    doc = client.call("new_document")["id"]
-    plan = client.call("preview_plan", document=doc, revision=0, steps=recovered["steps"])
+    doc = plan["id"]
     ready = wait_for_plan(client, doc, plan, "ready")
     rev = client.call("apply_plan", document=doc, planId=ready["planId"])["revision"]
     body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]

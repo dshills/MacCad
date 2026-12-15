@@ -202,7 +202,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizeTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -326,7 +326,7 @@ struct MacCadMCP {
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
              requiring: ["revision", "unit"]),
         previewPlanTool(),
-        tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
+        tool("plan_status", "Read the current modeling plan status, verified bodies and step results. Use compact to omit bodies and results when polling.", ["compact": boolean], readOnly: true),
         tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. materialLimits checks 1–8 existing bodies individually. Limit removed or added mm³ or give 1–8 XYZ boxes per body. Each changed solid must fit one zone in assembled coordinates. Other bodies remain unrestricted unless allowedBodyIDs is supplied. includeImages adds matched Studio PNGs. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,
               "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema], requiring: ["revision"], readOnly: true),
@@ -583,6 +583,7 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_recover_turning": return try await recoverTurning(args, in: doc)
         case "maccad_export_turning": return try await exportTurning(args, in: window)
         case "maccad_recognize_turning": return try await recognizeTurning(args, in: doc)
         case "maccad_probe_stack":
@@ -700,7 +701,7 @@ struct MacCadMCP {
             let plan = try MacCadModelingPlan(label: args.optional("label") ?? "Modeling Plan", objects: steps)
             try beginPlan(plan, in: doc, revision: args.required("revision"))
             return planStatus(in: doc)
-        case "maccad_plan_status": return planStatus(in: doc)
+        case "maccad_plan_status": return try planStatus(in: doc, compact: args.optional("compact") ?? false)
         case "maccad_review_changes":
             let review = try await reviewChanges(args, in: doc)
             pngs = review.pngs
@@ -2359,13 +2360,17 @@ struct MacCadMCP {
         return receipt
     }
 
-    func planStatus(in document: SceneDocument) -> Object {
+    func planStatus(in document: SceneDocument, compact: Bool = false) -> Object {
         guard let plan = document.modelingPlan else { return ["status": "idle"] }
-        let candidate = plan.phase == .ready ? document.confirmation : nil
-        return ["planId": plan.id.uuidString.lowercased(), "status": plan.phase.rawValue, "label": plan.label,
-                "revision": plan.revision, "stepCount": plan.stepCount, "completedSteps": plan.completedSteps,
-                "message": plan.issue.map { $0 as Any } ?? NSNull(), "results": plan.results,
-                "bodies": candidate?.result.assembledBodies.map(Self.bodySummary) ?? []]
+        var report: Object = ["planId": plan.id.uuidString.lowercased(), "status": plan.phase.rawValue, "label": plan.label,
+                              "revision": plan.revision, "stepCount": plan.stepCount, "completedSteps": plan.completedSteps,
+                              "message": plan.issue.map { $0 as Any } ?? NSNull()]
+        if !compact {
+            let candidate = plan.phase == .ready ? document.confirmation : nil
+            report["results"] = plan.results
+            report["bodies"] = candidate?.result.assembledBodies.map(Self.bodySummary) ?? []
+        }
+        return report
     }
 
     func requireRevision(_ args: Arguments, in doc: SceneDocument) throws {

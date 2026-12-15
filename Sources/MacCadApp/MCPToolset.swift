@@ -45,7 +45,7 @@ extension MacCadMCP {
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
             case .turning:
-                return plans.union(["new_document", "import_step", "recognize_turning", "export_turning", "set_parameters", "edit_parameter",
+                return plans.union(["new_document", "import_step", "recognize_turning", "recover_turning", "export_turning", "set_parameters", "edit_parameter",
                                     "create_sketch_geometry", "revolve", "set_body", "get_sketch", "get_topology", "measure",
                                     "shop_drawing", "shaft_fit", "iso_fit", "check_design", "material_difference", "export_model"])
             case .motion:

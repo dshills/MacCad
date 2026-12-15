@@ -72,22 +72,23 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 Start with the [STEP file](../Examples/exchange/231-proxima.step). Compare your result with the [editable model](../Examples/README.md#231-proxima-spindle) and [four-sheet drawing](../Examples/drawings/231-proxima-turning.pdf). Use the full server or launch the development build with `--mcp --mcp-tools turning`.
 
 1. Create an empty document with `maccad_new_document`. Pass its handle, revision and the absolute STEP path to `maccad_import_step`. Read the returned revision and body ID.
-2. Call `maccad_recognize_turning` with those values. Omit `includeSteps` if you only need the profile.
+2. Call `maccad_recover_turning` with those values. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
 
 ```json
 {
   "document": "<import document>",
   "revision": 1,
   "body": "<solid ID>",
-  "includeSteps": true,
   "linkEqualLands": true
 }
 ```
 
-3. Expect `verified: true` and 60 segments. Each `fromMM` and `toMM` pair gives **axial station and diameter**. The origin and unit axis describe the source placement. MacCad intersects the solid with a radial plane, revolves that section, compares the volumes and checks for leftover material in both directions.
-4. **Create a second, empty document.** Send the returned `steps` to `maccad_preview_plan` with the **new** handle and revision. The first step replaces the parameter list. The recipe puts the turning on +X starting at zero, with a constrained XZ sketch and a full Revolve. Use `maccad_plan_status` to wait for a ready preview, then `maccad_apply_plan`. Read the new body with `maccad_design_brief`.
-5. Recognize the new body and compare its ordered segment coordinates with the first report. The example has a volume of **198,738.20 mm³**. Its 36 positive stations plus the origin give 37 entries in the [turning schedule](shop-drawings.md#draw-a-turning-schedule).
+3. Expect 60 segments and 67 parameters. Use the **new** `id` as `document` from here on. Poll `maccad_plan_status` with `compact: true` until the matching `planId` is ready. Omit `compact` for step results and bodies. Inspect the preview, a constrained XZ sketch revolved about +X starting at zero.
+4. Apply with `maccad_apply_plan` using the new handle and `planId`. Read the new body ID with `maccad_design_brief`. To abandon a preview, use `maccad_cancel_plan` and close the empty document. Both paths leave the import unchanged.
+5. Call `maccad_recognize_turning` on each body to compare their ordered segment coordinates. Each `fromMM` and `toMM` pair gives **axial station and diameter**. The origin and unit axis describe the source placement. The example has a volume of **198,738.20 mm³**. Its 36 positive stations plus the origin give 37 entries in the [turning schedule](shop-drawings.md#draw-a-turning-schedule).
 6. In the recovered document, preview `land_diameter_7` at **67 mm** using `maccad_edit_parameter`. Call [`maccad_material_difference`](#see-what-material-changed) on the proposed spindle. Expect **three added regions**, **936.19 mm³** added and no cuts. The chamfer beginning at X = 23 mm stays at 66 mm. Cancel the plan or apply it and save to a new path.
+
+**To inspect or customize the recipe first**, use read-only `maccad_recognize_turning` on the import with `includeSteps: true`. Look for `verified: true`. Send the returned `steps` to `maccad_preview_plan` in a **new empty document**. The first step replaces the parameter list. Use the same review and apply steps above.
 
 A **land** is a cylindrical portion of the outside surface. Equal outer lands share a diameter by default. Equal cylindrical bores share their own diameter. Corners stay independent. Set `linkEqualLands: false` to give each continuous cylindrical run its own diameter. The segment fields `fromDiameter`, `toDiameter`, `fromStation` and `toStation` name the proposed parameters. Zero coordinates are fixed. These are inferred relationships. Review them before editing.
 
