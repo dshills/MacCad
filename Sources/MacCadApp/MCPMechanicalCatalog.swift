@@ -129,15 +129,20 @@ extension MacCadMCP {
         }.map(\.info) + DriveStock.allCases.filter {
             (size == nil || $0.entry.bore == size) && (query.isEmpty || "\($0.rawValue) \($0.entry.name)".localizedCaseInsensitiveContains(query))
         }.map(\.info)
-        return ["items": rows, "total": rows.count]
+        let mechanisms = MechanismPart.allCases.filter {
+            (size == nil || $0.defaults["boreMM"] == size)
+                && (query.isEmpty || "\($0.rawValue) \($0.name)".localizedCaseInsensitiveContains(query))
+        }.map(\.info)
+        return ["items": rows + mechanisms, "total": rows.count + mechanisms.count]
     }
 
     static var mechanicalPartTool: Tool {
         let xyz: Object = ["type":"array", "items":number, "minItems":3, "maxItems":3]
         let end = modelingObject(["body":string, "featureID":string, "reference":string], requiring:["body","reference"])
-        return tool("insert_mechanical_part", "Size an editable part from mechanical_catalog. Choose XYZ centerMM and axis (default Z at origin), or shaftEnd from get_topology with optional insetMM measured from end to near face on a matching journal. For bearings, part is envelope (default), detailed (illustrative internals only, cardinal axes), or housing (separate shouldered carrier, wallMM and radialClearanceMM). reverse swaps axial orientation. House stock supports envelope and detailed, optional lengthMM if listed. Rail runs along local Y. Report only unless preview is true. Wait for a checked plan, then apply_plan.",
+        return tool("insert_mechanical_part", "Size an editable part from mechanical_catalog. Choose XYZ centerMM and axis (default Z at origin), or shaftEnd from get_topology with optional insetMM measured from end to near face on a matching journal. For bearings, part is envelope (default), detailed (illustrative internals only, cardinal axes), or housing (separate shouldered carrier, wallMM and radialClearanceMM). reverse swaps axial orientation. House stock supports envelope and detailed, optional lengthMM if listed. Rail runs along local Y. For mechanism codes use axis and centerMM with optional dimensions (numeric overrides from catalog fields) and a unique parameter prefix. Read metrics, trace and live parameters. Report only unless preview is true. Wait for a checked plan, then apply_plan.",
                     ["revision": integer, "code": string, "part": choice(["envelope","detailed","housing"]),
                      "axis": choice(["x","y","z"]), "centerMM":xyz, "shaftEnd":end, "insetMM":number, "reverse":boolean,
+                     "dimensions":["type":"object","additionalProperties":number] as Object,
                      "lengthMM":number, "wallMM":number, "radialClearanceMM":number, "prefix":string, "preview":boolean],
                     requiring:["revision","code"])
     }
@@ -145,6 +150,30 @@ extension MacCadMCP {
     func insertMechanicalPart(_ args: Arguments, in doc: SceneDocument) throws -> Object {
         try requireRevision(args, in: doc)
         let code: String = try args.required("code")
+        if let item = MechanismPart(rawValue: code.uppercased()) {
+            let mode: String = try args.optional("part") ?? "detailed"
+            guard mode == "detailed",
+                  ["shaftEnd","insetMM","reverse","radialClearanceMM","wallMM","lengthMM"].allSatisfy({ args.values[$0] == nil }) else {
+                throw MCPFailure("For mechanisms use detailed, axis, centerMM and dimensions from mechanical_catalog.")
+            }
+            let frame = try PartFrame(args)
+            let prefix: String = try args.optional("prefix") ?? "m\(doc.part.package.manifest.revision)"
+            let design = try item.design(frame:frame, prefix:prefix, inputs:args.optional("dimensions") ?? [:])
+            var report = item.info
+            report["dimensions"] = design.dimensions
+            report["boreMM"] = design.dimensions["boreMM"]
+            report["bodyCount"] = item.bodyCount(design.dimensions)
+            report["metrics"] = design.metrics
+            report["trace"] = design.trace
+            report["summary"] = design.summary
+            report["part"] = mode
+            report["axis"] = vector(frame.axis)
+            report["centerMM"] = vector(frame.center)
+            report["parameters"] = design.recipe.definitions.map(\.name)
+            report["limitations"] = item.detail + " Concept geometry. Confirm actual component interfaces and ratings separately."
+            return try checkedInsertion(args, in:doc, recipe:design.recipe, label:"Insert \(item.name)", report:report)
+        }
+        guard args.values["dimensions"] == nil else { throw MCPFailure("Use dimensions only with mechanism codes.") }
         if let stock = DriveStock(rawValue:code.uppercased()) {
             let mode: String = try args.optional("part") ?? "envelope"
             guard ["detailed","envelope"].contains(mode),

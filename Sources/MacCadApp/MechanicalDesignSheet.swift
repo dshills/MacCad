@@ -17,6 +17,7 @@ struct MechanicalDesignSheet: View {
     @State private var wall = "7"
     @State private var clearance = "0.02"
     @State private var length = ""
+    @State private var dimensionsByKey = [String:String]()
     @State private var error: String?
     @State var calculation = MechanicalCalculation.bearing
     @State private var inputs: [String:String] = [:]
@@ -25,6 +26,7 @@ struct MechanicalDesignSheet: View {
     @State private var rating = "7208BW"
 
     private var bearing: CatalogBearing? { CatalogBearing.all.first { $0.code == code } }
+    private var mechanism: MechanismPart? { MechanismPart(rawValue:code) }
     private var stock: DriveStock? { DriveStock(rawValue:code) }
 
     var body: some View {
@@ -53,6 +55,11 @@ struct MechanicalDesignSheet: View {
                             } else {
                                 let list = CatalogBearing.all.filter { matches($0.code + " " + $0.description + " " + String(Int($0.bore))) }
                                 let parts = DriveStock.allCases.filter { matches($0.rawValue + " " + $0.entry.name) }
+                                let mechanisms = MechanismPart.allCases.filter { matches($0.rawValue + " " + $0.name) }
+                                if !mechanisms.isEmpty { group("Mechanisms") }
+                                ForEach(mechanisms,id:\.self) { item in
+                                    option(item.name, detail:item.rawValue, isSelected:code == item.rawValue) { choose(item.rawValue) }
+                                }
                                 if !list.isEmpty { group("NSK bearings") }
                                 ForEach(list,id:\.code) { b in
                                     option(b.code, detail:dimensions(b), isSelected:code == b.code) { choose(b.code) }
@@ -61,7 +68,7 @@ struct MechanicalDesignSheet: View {
                                 ForEach(parts,id:\.self) { part in
                                     option(part.entry.name, detail:part.rawValue, isSelected:code == part.rawValue) { choose(part.rawValue) }
                                 }
-                                if list.isEmpty && parts.isEmpty { Text("No matching components").foregroundStyle(.secondary) }
+                                if list.isEmpty && parts.isEmpty && mechanisms.isEmpty { Text("No matching components").foregroundStyle(.secondary) }
                             }
                         }
                     }
@@ -93,12 +100,13 @@ struct MechanicalDesignSheet: View {
     private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
     private var matchesChosen: Bool {
         if let b = bearing { return matches(b.code + " " + b.description + " " + String(Int(b.bore))) }
-        return matches(code + " " + (stock?.entry.name ?? ""))
+        return matches(code + " " + (stock?.entry.name ?? mechanism?.name ?? ""))
     }
 
     private func choose(_ key: String) {
         code = key
-        if stock != nil && mode == "housing" { mode = "detailed" }
+        dimensionsByKey = [:]
+        if mechanism != nil || (stock != nil && mode == "housing") { mode = "detailed" }
         length = stock?.entry.length.map { String($0) } ?? ""
         error = nil
     }
@@ -141,13 +149,17 @@ struct MechanicalDesignSheet: View {
                 if stock.entry.length != nil {
                     HStack { Text("Length (mm)"); TextField("Length",text:$length).frame(width:90) }
                 }
+            } else if let mechanism {
+                mechanismEditor(mechanism)
             }
             Divider()
-            Picker("Build",selection:$mode) {
-                Text("Envelope").tag("envelope")
-                Text("Detailed").tag("detailed")
-                if bearing != nil { Text("Housing").tag("housing") }
-            }.pickerStyle(.segmented)
+            if mechanism == nil {
+                Picker("Build",selection:$mode) {
+                    Text("Envelope").tag("envelope")
+                    Text("Detailed").tag("detailed")
+                    if bearing != nil { Text("Housing").tag("housing") }
+                }.pickerStyle(.segmented)
+            }
             HStack {
                 Picker("Axis",selection:$axis) {
                     ForEach(["X","Y","Z"],id:\.self) { Text($0) }
@@ -173,6 +185,53 @@ struct MechanicalDesignSheet: View {
         }
     }
 
+    private func draft(_ item: MechanismPart) -> Result<MechanismPart.Design,Error> {
+        Result {
+            try item.design(frame:PartFrame(center:.zero,axis:.init(0,0,1)),
+                            prefix:"m\(document.part.package.manifest.revision)", inputs:dimensionsByKey.mapValues(parse))
+        }
+    }
+
+    @ViewBuilder private func mechanismEditor(_ item: MechanismPart) -> some View {
+        Label(item.name, systemImage:"gearshape.2").font(.title2.weight(.semibold))
+        Text(item.detail).foregroundStyle(.secondary)
+        Grid(alignment:.leading, horizontalSpacing:16, verticalSpacing:8) {
+            ForEach(item.fields,id:\.key) { field in
+                GridRow {
+                    Text(field.label)
+                    TextField(field.label,text:Binding(
+                        get:{ dimensionsByKey[field.key] ?? field.sample.formatted() },
+                        set:{ dimensionsByKey[field.key] = $0; error = nil }
+                    )).frame(width:88).accessibilityLabel(field.label)
+                    Text("\(field.range.lowerBound.formatted())–\(field.range.upperBound.formatted())")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        switch draft(item) {
+        case .success(let design):
+            VStack(alignment:.leading,spacing:6) {
+                Text(design.summary).font(.headline).monospacedDigit().foregroundStyle(.tint)
+                if !design.trace.isEmpty {
+                    let key = item == .cam ? "liftMM" : "speedRatio"
+                    Chart(design.trace.indices,id:\.self) { i in
+                        let point = design.trace[i]
+                        LineMark(x:.value("Degrees",point["inputDegrees"] ?? 0), y:.value(key,point[key] ?? 0))
+                    }.frame(height:74).chartXScale(domain:0...360)
+                    Text(item == .cam ? "Lift (mm) over one revolution" : "Output / input speed over one revolution")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !design.recipe.definitions.isEmpty {
+                    Text("Linked parameters  " + design.recipe.definitions.map(\.name).joined(separator:", "))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }.padding(10).frame(maxWidth:.infinity, alignment:.leading)
+                .background(Color.accentColor.opacity(0.07),in:RoundedRectangle(cornerRadius:8))
+        case .failure(let problem):
+            Label(problem.localizedDescription,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
+        }
+    }
+
     private func parse(_ s: String) throws -> Double {
         let raw = s.trimmingCharacters(in:.whitespaces).replacingOccurrences(of:Locale.current.decimalSeparator ?? ".",with:".")
         guard let n = Double(raw), n.isFinite else { throw MCPFailure("Enter a number for each dimension.") }
@@ -189,6 +248,7 @@ struct MechanicalDesignSheet: View {
                 args["radialClearanceMM"] = try parse(clearance)
                 args["prefix"] = "carrier_\(manifest.revision)"
             }
+            if mechanism != nil { args["dimensions"] = try dimensionsByKey.mapValues(parse) }
             if bearing != nil { args["reverse"] = reverse }
             if stock?.entry.length != nil { args["lengthMM"] = try parse(length) }
             _ = try client.insertMechanicalPart(.init(values:args), in:document)

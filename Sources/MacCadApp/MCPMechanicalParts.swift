@@ -33,7 +33,8 @@ struct MechanicalRecipe {
         steps.append(step)
     }
 
-    mutating func turn(_ name: String, _ profile: [Vertex], origin: V, axis: V, finish: String, density: Double) {
+    @discardableResult
+    mutating func turn(_ name: String, _ profile: [Vertex], origin: V, axis: V, finish: String, density: Double) -> String {
         let key = "part\(steps.count)"
         var entities = [Object](), constraints = [Object]()
         for i in profile.indices {
@@ -57,6 +58,7 @@ struct MechanicalRecipe {
                               "translationMM": [origin.x, origin.y, origin.z]])
         }
         add("set_body", ["body": body, "name": name, "appearance": finish, "densityKgM3": density])
+        return body
     }
 
     func plan(in manifest: PartManifest, label: String) throws -> MacCadModelingPlan {

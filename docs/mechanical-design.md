@@ -140,9 +140,56 @@ Through MCP use `maccad_assembly_lens` with `mode:"stress"`, one body in `bodyID
 
 ## Insert a component
 
-Choose **Model → Mechanical Design…**. Search by code, name or bearing bore. Choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
+Choose **Model → Mechanical Design…**. Search by code, name or bearing bore. For **Mechanisms**, enter dimensions. For layout parts and bearings choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
 
 ![Mechanical Design component chooser](screenshots/mechanical-stock.png)
+
+## Insert a mechanism
+
+Create an eccentric cam and watch the roller travel change as you edit its lift. Open a blank document and choose **Model → Mechanical Design… → Components**. Search for **EC**. Set **Lift** to **14 mm** and **Disc Ø** to **48 mm**. The graph shows one stroke per turn. With a 6 mm roller radius, its center travels from **23 to 37 mm** along the local X axis. Select **Preview in Model**. Review the solids and choose **Apply Plan**.
+
+Each insertion creates native features. **Model → Parameters…** edits the dimensions listed under **Linked parameters**. The other settings initialize sketches, patterns and features. Reinsert the mechanism to change the overall layout. The readouts and charts describe the requested inputs at insertion time. They do not install a motion study or update a saved drive.
+
+| Search | What you can design | What to check |
+| --- | --- | --- |
+| BV, SBV | Straight and spiral bevel wheels for 90° shafts. Set outer module and both tooth counts to calculate pitch cone angle and mate speed. | Insert one wheel at a time. Opposite spiral angles for mates. Scaled square tooth sections along a cone approximate the layout. They are unsuitable as production tooth surfaces. |
+| TBL, RCH | A toothed timing belt with equal pulleys, or a roller chain on two pitch circles. Set pitch and straight-run pitch count. | Both layouts use 16 teeth per end. The chain includes individual hollow rollers and two continuous side plates. No pins, sprockets or link articulation. |
+| TEN | Slotted arm, sliding axle and idler. Change position from 20 to 50 mm along the arm. | The roller and axle share the position parameter. Check the belt path separately. |
+| UJ, FX | Universal joint with two forks and a cross, or a flexible sleeve between collars. | The U-joint sits straight. **Calculate at** sets the angle for the speed plot. Neither model simulates deflection. |
+| SC, SE, ST | Compression, extension and torsion springs. Set wire, mean diameter, pitch and turns. | Steel rate estimates use shear modulus 79.3 GPa for axial springs and elastic modulus 206 GPa for torsion. Ends are separate bodies. Estimates exclude end effects, initial tension, stress and fatigue. |
+| RP, OC | An indexing ratchet with a parked pawl, or a one-way clutch with ramp pockets. | Read the step angle or ideal locked ratio. Check engagement and friction separately. |
+| EC | Eccentric disc and 12 mm roller. Change lift or disc diameter. | Model starts at maximum lift. A radial follower moves along local X through the shaft center. |
+| HY, PN | Hydraulic and pneumatic cylinders. Set bore, stroke, extension and pressure. | Center is the retracted piston center. The rod diameter is half the bore. Pressure affects ideal static forces only. Independent parameter edits must stay within the stroke. |
+| RB | A cylindrical roller bearing with two races and twelve rollers. | The calculation assumes rolling contact, stationary outer ring and zero slip. Geometry includes clearance. No cage or load rating. |
+
+### Try the three component benches
+
+Use **On the bench** in each document's saved views to restore the Studio camera.
+
+* [Solara Actuators](../Examples/248%20Solara%20Actuators.maccad) places the two cylinders above the three spring families. Change `hyd_extension` from 35 to 55 mm. The blue cylinder extends another 20 mm.
+* [Argus Transmissions](../Examples/249%20Argus%20Transmissions.maccad) compares straight and spiral bevels, two couplings, belt and chain layouts. Set `takeup_position` to 42 mm to move the idler and its axle 10 mm together.
+* [Celeste Indexers](../Examples/250%20Celeste%20Indexers.maccad) pairs the cam with the ratchet, clutch and roller bearing. Choose **Motion → Play Drive**. The saved motor turns the cam and slides the roller using a sampled track for the original 10 mm lift. Stop playback. Change `cam_lift` to 16 mm to move the roller 3 mm outward. Recalculate the track before replaying an edited design.
+
+[![Argus transmission components](../Examples/screenshots/249-argus.png)](../Examples/249%20Argus%20Transmissions.maccad)
+
+### Through MCP
+
+1. Call `maccad_mechanical_catalog` with `{"query":"eccentric"}`. Inspect the row's `fields` for limits and units. Each `mechanism` row includes the default `dimensions` object and body count.
+2. Call `maccad_insert_mechanical_part` with the current `document` and `revision`, plus the fields below. Omitted dimensions take the catalog defaults. Choose a unique prefix if you want predictable parameter names.
+
+```json
+{
+  "code": "EC",
+  "axis": "z",
+  "centerMM": [0, 0, 0],
+  "prefix": "inlet",
+  "dimensions": {"liftMM": 14, "discMM": 48}
+}
+```
+
+3. Inspect `metrics`, `summary`, `parameters` and `limitations`. For EC and UJ, `trace` samples one revolution every 10°. The first call leaves the model unchanged.
+4. Repeat with `preview:true`. Wait for `maccad_plan_status` to return `ready`, then use `maccad_apply_plan` with the returned `planId`. The preview checks the insertion pose against the assembly, including hidden bodies. Verify operating travel separately.
+5. To change the stroke afterwards, call `maccad_edit_parameter` with `action:"set"`, `name:"inlet_lift"` and `formula:{"text":"10 mm","lengthUnit":"mm"}`. Apply the checked edit. The disc offset drops by 2 mm and the follower moves inward by 2 mm.
 
 ## Estimate a mechanism
 
