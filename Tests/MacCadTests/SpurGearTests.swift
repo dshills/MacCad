@@ -705,6 +705,20 @@ final class SpurGearTests: XCTestCase {
         }
     }
 
+    func testStackedGearsUseTheFacingCapsAndAccountForLateralSeparation() async throws {
+        let service = geometry
+        let gear = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 2, boreDiameter: 4)
+        let source = try await service.spurGear(gear, id: CADID())
+        for (x, z, distance) in [(3.0, 5.0, 3.0), (21.0, -5.0, sqrt(10.0))] {
+            let other = try await service.transform(source, by: .init(translation: SIMD3(x, 0, z)))
+            let gap = try await service.clearance(between: source, and: other)
+            XCTAssertEqual(gap.distance, distance, accuracy: 1e-6)
+            XCTAssertEqual(gap.firstPoint.z, z > 0 ? 2 : 0, accuracy: 1e-7)
+            XCTAssertEqual(gap.secondPoint.z, z > 0 ? 5 : -3, accuracy: 1e-7)
+            XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), distance, accuracy: 1e-6)
+        }
+    }
+
     func testCutAwayToothCannotSupplyAClearancePoint() async throws {
         let service = geometry
         let wheel = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 2)

@@ -13779,9 +13779,9 @@ bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, dou
     return std::isfinite(distance);
 }
 
-// With parallel axes and overlapping depths, the distance between disjoint
-// extrusion profiles is attained at every shared height. After drilling this
-// is a lower bound, exact only if both witnesses survive on the final solids.
+// Parallel extrusions have independent planar and axial gaps. The original
+// profiles still give a lower bound after cuts, exact only if both witness
+// points survive on the final solids.
 std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGShape &second, const gp_Vec &center) {
     if (!first.prismEnvelope || !second.prismEnvelope) { return std::nullopt; }
     try {
@@ -13796,8 +13796,32 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
         const double low = std::max(std::min(0.0, a.depth), std::min(start, end));
         const double high = std::min(std::max(0.0, a.depth), std::max(start, end));
         const double tolerance = 100 * Precision::Confusion();
-        if (high - low <= tolerance) { return std::nullopt; }
+        const auto onBoundary = [](const TopoDS_Shape &solid, const gp_Pnt &point) {
+            BRepClass3d_SolidClassifier classifier(solid);
+            classifier.Perform(point, Precision::Confusion());
+            return classifier.State() == TopAbs_ON;
+        };
+        if (std::abs(high - low) <= tolerance) { return std::nullopt; }
         const double middle = (low + high) / 2;
+        const double zA = std::clamp(middle, std::min(0.0, a.depth), std::max(0.0, a.depth));
+        const double zB = std::clamp(middle, std::min(start, end), std::max(start, end));
+        if (high < low) {
+            // A single pair of aligned cap points attains the axial bound.
+            // Try a few profile vertices before intersecting complex outlines.
+            for (const auto *face : {&a.startCap, &b.startCap}) {
+                const auto vertices = mapShapes(*face, TopAbs_VERTEX);
+                const int stride = std::max(1, vertices.Extent() / 12);
+                for (int i = 1; i <= vertices.Extent(); i += stride) {
+                    const auto point = BRep_Tool::Pnt(TopoDS::Vertex(vertices(i)));
+                    const auto z = gp_Vec(planeA.Location(), point).Dot(normal);
+                    const auto p = point.Translated(normal * (zA - z));
+                    const auto q = point.Translated(normal * (zB - z));
+                    if (onBoundary(first.solid, p) && onBoundary(second.solid, q)) {
+                        return MCGClearance{p.Distance(q), 0, toPoint(p), toPoint(q)};
+                    }
+                }
+            }
+        }
         const auto section = [&](const TopoDS_Shape &face, double shift) {
             const auto local = face.Oriented(TopAbs_FORWARD).Moved(translationLocation(normal * shift - center));
             return BRepBuilderAPI_Copy(local, false, false).Shape();
@@ -13812,15 +13836,10 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
         gp_Pnt p, q;
         if (!closestExtremaPair(makeCompound(mapShapes(left, TopAbs_WIRE)), makeCompound(mapShapes(right, TopAbs_WIRE)),
                                 distance, p, q) || distance <= tolerance) { return std::nullopt; }
-        p.Translate(center);
-        q.Translate(center);
-        const auto onBoundary = [](const TopoDS_Shape &solid, const gp_Pnt &point) {
-            BRepClass3d_SolidClassifier classifier(solid);
-            classifier.Perform(point, Precision::Confusion());
-            return classifier.State() == TopAbs_ON;
-        };
+        p.Translate(center + normal * (zA - middle));
+        q.Translate(center + normal * (zB - middle));
         if (!onBoundary(first.solid, p) || !onBoundary(second.solid, q)) { return std::nullopt; }
-        return MCGClearance{distance, 0, toPoint(p), toPoint(q)};
+        return MCGClearance{p.Distance(q), 0, toPoint(p), toPoint(q)};
     } catch (...) {
         // Any uncertainty in this optional proof leaves the full solid check in charge.
         return std::nullopt;
