@@ -49,7 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
-| [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) | Alrescha’s coaxial reducer |
+| [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) and [check the moving teeth](#check-a-running-gear-mesh) | Alrescha’s coaxial reducer |
 | [Find parts by name](#find-parts-in-a-large-assembly), [pick from a picture](#pick-a-face-from-a-picture) or [measure hidden walls](#look-through-an-assembly) | Monarch, Denebola or Riverton |
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) and [keep both fits in spec](#reuse-design-requirements) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
@@ -93,6 +93,40 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | `motorRPM` | Optional signed input speed. The drive runs for one output turn. A second pinion rides with the first wheel and drives the output. Omit this field to leave the motor unchanged. |
 
 For a custom plan, `maccad_motor` accepts `action: "save"` and `drive` as a step, including earlier body aliases. A saved drive replaces any existing drive when the plan is applied. Preview clearances cover the initial pose of the generated gears. Inspect other parts, [sample motion](#run-a-motor-and-export-a-movie) and check the tooth geometry and tolerances separately.
+
+## Check a running gear mesh
+
+> Check both pairs in Alrescha at nine positions over a tooth pitch. Show me the smallest sampled gap and the input angle where you found it. Leave the model unchanged.
+
+Open [228 Alrescha Reduction Drive](../Examples/README.md#228-alrescha-reduction-drive) in the development build. Use `maccad_design_brief` to find the **Stage 2 pinion** and **Stage 2 wheel**. Send their IDs to `maccad_check_drive` with the open document and current revision.
+
+```json
+{
+  "bodyIDs": ["a7ff8d53-d953-4dd4-a167-a57d883e7d9c", "8969591d-608f-4fe3-8f58-e77c7660d489"],
+  "oneTooth": true,
+  "samples": 9,
+  "minimumClearanceMM": 0.070,
+  "maximumClearanceMM": 0.071
+}
+```
+
+The 48-tooth output wheel advances one tooth while the input turns **45°**. The smallest gap in this run was **0.07047 mm** at **39.375°**. A second pose gives nearly the same gap at **5.625°**. Send the returned `inspection` fields to `maccad_inspect_clearance` with the same document and revision. It isolates the pair at that `motorFraction`, cuts through the closest points and magnifies the gap. For an upper-limit failure it selects the widest sample.
+
+[![The native clearance sheet with the output gears, a section and a magnified tooth gap](../Examples/screenshots/228-alrescha-clearance.png)](../Examples/screenshots/228-alrescha-clearance.png)
+
+**Why one tooth?** Nine positions across the whole drive are six output teeth apart. They all measure the same phase. MacCad warns when a step advances a whole number of tooth pitches. Use `oneTooth` on two directly meshed native gears, or choose `startFraction` and `endFraction` between 0 and 1 for any pair with at least one motor-driven body. A one-tooth scan can start later in the drive if there is enough travel left. Use 2–61 samples including both endpoints. Three or more give an interior measurement.
+
+Only the selected poses and pair are checked. Contact and overlap fail. A passing set cannot rule out collisions between samples or elsewhere in the assembly. Use `maccad_motor` with `action: "check"` for whole-assembly overlap samples. For a pending edit supply `planId`, or inspect a study with `studyID` and `index`. Keep those fields and any `cornerIndex` or `variation` when replaying a measurement.
+
+**Keep the fit through edits.** Reuse the [two gear checks](../Examples/requirements/228-alrescha.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Each named `drive` check can include deviations for up to two parameters alongside `drive`. Allow up to 64 total positions including all rows and tolerance corners. Set `includeSamples` to false in verification for a summary.
+
+### Choose a tooth thickness that survives variation
+
+Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.
+
+1. Call `maccad_design_study` with `axes: [{"name":"pinion_trim","values":[0.060,0.070,0.075,0.080]}]`, the 24-tooth pinion as the only entry in `bodyIDs`, `objective: "volumeMM3"` and `direction: "maximize"`. Include the file’s `requirements` array. This asks for the most remaining material among the four options.
+2. Read `maccad_study_status`. Rows **1** and **2** pass all three sizes. Row **0** is too tight. Row **3** passes at nominal size, but its high corner reaches **0.07518 mm**. To see why, call `maccad_verify_design` on row **3** with the same requirements and `includeFailureImage: true`.
+3. Preview row **1** with `maccad_preview_study`. The **0.070 mm** trim leaves about **6,599.51 mm³** in the pinion. Pass the trim requirements to `maccad_apply_plan` and restrict `allowedBodyIDs` to that pinion. The checks run again before the edit applies. Undo to return to the supplied **0.075 mm** setting.
 
 ## Find parts in a large assembly
 

@@ -91,11 +91,20 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
-        if "fit" in row or "stack" in row:
+        if "fit" in row or "stack" in row or "drive" in row:
             for check in [row] + row.get("corners", []):
                 label = f"Corner {check['index']}  " if "index" in check else ""
                 if "error" in check:
                     print(f"    {label}{check['error']}")
+                    continue
+                if "drive" in check:
+                    scan = check["drive"]
+                    low, high = scan["tightest"], scan["widest"]
+                    print(f"    {label}{scan['sampleCount']} sampled poses  {low['distanceMM']:.9g} to "
+                          f"{high['distanceMM']:.9g} mm  tightest at {low['inputDegrees']:.9g}° input")
+                    for key in ("problem", "warning"):
+                        if key in scan:
+                            print(f"    {scan[key]}")
                     continue
                 if "stack" in check:
                     stack = check["stack"]

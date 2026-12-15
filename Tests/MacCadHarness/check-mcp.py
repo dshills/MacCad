@@ -6444,7 +6444,29 @@ def check_gear_train(client, scratch):
     assert not client.call("get_model", document=doc["id"])["manifest"]["bodies"]
     assert "drive" not in client.call("motor", document=doc["id"], action="status")
     assert ready["results"][-2]["ratios"] == [1, -1 / 3, 1 / 6]
-    applied = client.call("apply_plan", document=doc["id"], planId=preview["planId"])
+    # The output shaft makes one turn. Nine full-range samples step by six
+    # teeth each, so a client needs to see the repeated phase and resample.
+    ids = [ready["results"][i]["bodyID"] for i in (6, 8)]
+    context = dict(document=doc["id"], planId=preview["planId"])
+    pair = dict(bodyIDs=ids, samples=3, oneTooth=True, minimumClearanceMM=.07)
+    scan = client.call("check_drive", **context, revision=doc["revision"], **pair)
+    assert scan["sampledOnly"] and scan["samplesPassed"] and len(scan["samples"]) == 3
+    assert math.isclose(scan["endFraction"], 1 / 48) and scan["toothPitchesPerStep"] == .5
+    assert .07 < scan["tightest"]["distanceMM"] <= scan["widest"]["distanceMM"] < .071
+    assert math.isclose(scan["samples"][-1]["inputDegrees"], 45)
+    client.call("check_drive", **context, revision=doc["revision"], **pair, endFraction=1, error=True)
+    client.call("check_drive", **context, revision=doc["revision"], **dict(pair, bodyIDs=ids[:1] + [ready["results"][0]["bodyID"]]), error=True)
+    strict = [dict(name="Running fit", drive=dict(pair, minimumClearanceMM=.071))]
+    summary = client.call("verify_design", **context, revision=doc["revision"], requirements=strict, includeSamples=False)
+    assert summary["failed"] == ["Running fit"] and "samples" not in summary["results"][0]["drive"]
+    assert summary["results"][0]["inspection"]["bodyIDs"] == ids
+    loose = client.call("check_drive", **context, revision=doc["revision"], **dict(pair, minimumClearanceMM=0, maximumClearanceMM=.06))
+    assert loose["failedSamples"] == 3 and loose["inspection"]["motorFraction"] == loose["widest"]["motorFraction"]
+    client.call("apply_plan", **context, requirements=strict, error=True)
+    assert "drive" not in client.call("motor", document=doc["id"], action="status")
+    applied = client.call("apply_plan", **context, requirements=[dict(name="Running fit", drive=pair)])
+    repeated = client.call("check_drive", document=doc["id"], revision=applied["revision"], bodyIDs=ids, samples=9)
+    assert repeated["toothPitchesPerStep"] == 6 and "oneTooth" in repeated["warning"]
     assert [j["kind"] for j in client.call("list_joints", document=doc["id"])["joints"]] == ["gearMesh"] * 2
     motor = client.call("motor", document=doc["id"], action="status")
     assert motor["durationSeconds"] == 6 and [s["ratio"] for s in motor["stages"]] == [1, -1 / 3, 1 / 6]

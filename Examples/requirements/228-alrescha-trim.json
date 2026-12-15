@@ -1,0 +1,24 @@
+{
+  "requirements": [
+    {
+      "name": "Output stage tooth clearance",
+      "drive": {
+        "bodyIDs": [
+          "a7ff8d53-d953-4dd4-a167-a57d883e7d9c",
+          "8969591d-608f-4fe3-8f58-e77c7660d489"
+        ],
+        "oneTooth": true,
+        "samples": 5,
+        "minimumClearanceMM": 0.065,
+        "maximumClearanceMM": 0.075
+      },
+      "deviations": [
+        {
+          "name": "pinion_trim",
+          "lower": -0.005,
+          "upper": 0.005
+        }
+      ]
+    }
+  ]
+}

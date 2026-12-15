@@ -1943,6 +1943,20 @@ public final class GeometryService: Sendable {
         return (scaled, pivot)
     }
 
+    /// Measure two posed solids without building display meshes or editing the assembly.
+    public func clearance(between first: EvaluatedBody, and second: EvaluatedBody,
+                          in pose: [CADID: MotorDrive.Motion]) async throws -> BodyClearance {
+        func positioned(_ body: EvaluatedBody) async throws -> Solid {
+            guard let motion = pose[body.id], motion.transform.rotation != .zero || motion.translation != .zero else {
+                return body.scene.solid
+            }
+            return try await interferencePose(body, motion: motion).solid
+        }
+        let a = try await positioned(first)
+        let b = try await positioned(second)
+        return try await clearance(between: a, and: b, includeOverlapMesh: false)
+    }
+
     func interferencePose(_ body: EvaluatedBody, motion: MotorDrive.Motion) async throws -> AssemblyInterference.ProbeBody {
         let transform = motion.transform
         try transform.validatePivot()

@@ -8,6 +8,10 @@
 
 [![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)
 
+[Check a moving gear mesh](mcp.md#check-a-running-gear-mesh). Sample a single tooth pitch, jump to the tightest gap and inspect a section through the two teeth. [Choose a tooth thickness](mcp.md#choose-a-tooth-thickness-that-survives-variation) that keeps the sampled gaps in range at both tolerance limits. The motor editor and MCP now skip redundant checks for rigidly connected parts after a clear pose.
+
+[![Alrescha output gear clearance measured during rotation](../Examples/screenshots/228-alrescha-clearance.png)](mcp.md#check-a-running-gear-mesh)
+
 [Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. [Save the line as a check](mcp.md#preserve-a-passage-through-an-edit) to keep a hidden passage clear and catch shifted walls before applying an edit. [Try a round gauge](mcp.md#check-a-passage-diameter) to measure how much room remains on each side and locate the tightest point. If it misses, [find a better axis](mcp.md#find-a-better-axis) and keep the adjusted position for later checks.
 
 [![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)

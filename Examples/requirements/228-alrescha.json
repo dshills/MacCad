@@ -1,0 +1,30 @@
+{
+  "requirements": [
+    {
+      "name": "First stage tooth clearance",
+      "drive": {
+        "bodyIDs": [
+          "3a7769ce-2ad9-4f46-bafb-5bfc8d1aceb1",
+          "5b5fe6ff-ebb4-4ac7-98b8-cfab127e5769"
+        ],
+        "oneTooth": true,
+        "samples": 9,
+        "minimumClearanceMM": 0.07,
+        "maximumClearanceMM": 0.071
+      }
+    },
+    {
+      "name": "Output stage tooth clearance",
+      "drive": {
+        "bodyIDs": [
+          "a7ff8d53-d953-4dd4-a167-a57d883e7d9c",
+          "8969591d-608f-4fe3-8f58-e77c7660d489"
+        ],
+        "oneTooth": true,
+        "samples": 9,
+        "minimumClearanceMM": 0.07,
+        "maximumClearanceMM": 0.071
+      }
+    }
+  ]
+}

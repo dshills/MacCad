@@ -10,12 +10,13 @@ import MacCadCore
     let cornerCount: Int
     let travelCount: Int
     let probeCount: Int
+    let driveSamples: Int
     var names: [String] { groups.map(\.name) }
 
     init(_ args: MacCadMCP.Arguments) throws {
         let entries = try args.array("requirements")
         guard (1...16).contains(entries.count) else { throw MCPFailure("Use 1–16 named requirements.") }
-        var names = Set<String>(), corners = 0, travels = 0, paths = 0, probes = 0
+        var names = Set<String>(), corners = 0, travels = 0, paths = 0, probes = 0, samples = 0
         groups = try entries.map { entry in
             guard let object = entry as? Object else { throw MCPFailure("Supply a named requirement.") }
             let item = MacCadMCP.Arguments(values: object)
@@ -39,6 +40,13 @@ import MacCadCore
                     throw MCPFailure("Use at most four motion ranges and eight motion checks including tolerance corners.")
                 }
             }
+            if object["drive"] != nil {
+                let scan = MacCadMCP.Arguments(values: try item.object("drive"))
+                let n: Int = try scan.optional("samples") ?? 9
+                guard (2...61).contains(n) else { throw MCPFailure("Choose 2–61 drive positions.") }
+                samples += n * (1 + endpoints)
+                guard samples <= 64 else { throw MCPFailure("Use at most 64 drive positions including tolerance corners.") }
+            }
             if object["stack"] != nil { probes += 1 + endpoints }
             return (name, item)
         }
@@ -46,6 +54,7 @@ import MacCadCore
         guard probes <= 32 else { throw MCPFailure("Use at most 32 line probes including corners.") }
         travelCount = travels
         probeCount = probes
+        driveSamples = samples
     }
 
     func verify(_ source: MacCadMCP.InspectionSource, geometry: GeometryService, requirePass: Bool,
@@ -68,7 +77,7 @@ import MacCadCore
             try source.validate()
             var row: Object
             do {
-                if let key = ["travel", "envelope", "stack"].first(where: { input.values[$0] != nil }) {
+                if let key = ["travel", "envelope", "stack", "drive"].first(where: { input.values[$0] != nil }) {
                     row = try await checkPath(input, key: key, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
@@ -103,6 +112,9 @@ import MacCadCore
 
     private static func attachInspections(to row: inout Object, input: MacCadMCP.Arguments) {
         func request(_ reading: Object) -> Object? {
+            if let scan = reading["drive"] as? Object, scan["samplesPassed"] as? Bool == false {
+                return scan["inspection"] as? Object
+            }
             let path = reading["travel"] as? Object ?? reading
             if let gap = path["smallestSampledShortfall"] as? Object, let mm = gap["distanceMM"] as? Double, mm > 0 {
                 var result = gap.filter { ["pose", "bodyIDs"].contains($0.key) }
@@ -150,6 +162,13 @@ import MacCadCore
             try source.validate()
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking the path.") }
             let posed = MacCadMCP.InspectionSource(part: part, details: source.details, validate: source.validate)
+            if key == "drive" {
+                let scan = try await MacCadMCP.driveReport(args, source: posed, geometry: geometry,
+                                                          includeSamples: detail == .full)
+                let passed = scan["samplesPassed"] as? Bool == true
+                let problem = scan["problem"] as? String ?? "Drive sample failed."
+                return (["drive": scan], passed ? [] : [problem])
+            }
             if key == "stack" {
                 return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
             }
@@ -242,6 +261,9 @@ extension MacCadMCP {
             modelingObject(["name": string, "stack": stackRequirement,
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 4] as Object],
                            requiring: ["name", "stack"]),
+            modelingObject(["name": string, "drive": modelingObject(driveProperties, requiring: ["bodyIDs"]),
+                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
+                           requiring: ["name", "drive"]),
             motion("travel", travelProperties),
             motion("envelope", envelopeProperties, ["inside"])
         ]]
@@ -290,7 +312,7 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Both motion checks require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementList, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

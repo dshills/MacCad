@@ -5,9 +5,9 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Pass a failing travel corner’s inspection fields directly. No changes.",
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "variation": variationSchema, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
+              "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
                                       "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
               "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
@@ -24,7 +24,9 @@ extension MacCadMCP {
         let camera = doc.camera
         var part = source.part
         var positionLabel = ""
+        let fraction: Double? = try args.optional("motorFraction")
         if args.values["pose"] != nil {
+            guard fraction == nil else { throw MCPFailure("Choose either a joint pose or a motorFraction.") }
             let input = Arguments(values: try args.object("pose"))
             let move = try Self.motionChange(input, in: part)
             let value: Double = try input.required("target")
@@ -35,16 +37,31 @@ extension MacCadMCP {
             positionLabel = "    /    " + position
         }
         let ids: [CADID] = try args.required("bodyIDs")
-        let report = try await ClearanceReport.check(ids, against: nil, minimum: minimum,
-                                                      part: part, geometry: doc.geometry)
+        guard minimum.isFinite, minimum >= 0 else { throw ClearanceReport.InputError.minimum }
+        guard ids.count == 2 else { throw MCPFailure("Choose two bodies.") }
+        let bodies: [EvaluatedBody]
+        let pair: ClearanceReport.Pair
+        if let fraction {
+            let drive = try DrivePair(ids, in: part)
+            bodies = try await drive.positioned(at: fraction, using: doc.geometry)
+            let gap = try await doc.geometry.clearance(between: bodies[0].scene.solid, and: bodies[1].scene.solid,
+                                                        includeOverlapMesh: false)
+            pair = .init(first: ids[0], second: ids[1], reading: gap, status: .init(gap, minimum: minimum))
+            positionLabel = "    /    INPUT " + StudySheet.number(drive.motor.inputAngle * fraction * 180 / .pi) + "°"
+        } else {
+            let report = try await ClearanceReport.check(ids, against: nil, minimum: minimum, part: part, geometry: doc.geometry)
+            guard let measured = report.pairs.first else { throw MCPFailure("Choose two bodies.") }
+            pair = measured
+            bodies = ids.compactMap { part.active[$0].flatMap(part.assembledBody) }
+        }
         try source.validate()
-        guard let pair = report.pairs.first, ids.count == 2 else { throw MCPFailure("Choose two bodies.") }
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
         let reading = pair.reading
         var result: Object = ["bodyIDs": ids.map(\.description),
                               "status": pair.status.rawValue, "distanceMM": reading.distance,
-                              "minimumClearanceMM": report.minimum, "overlapMM3": reading.overlapVolume]
+                              "minimumClearanceMM": minimum, "overlapMM3": reading.overlapVolume]
         result["pose"] = args.values["pose"]
+        result["motorFraction"] = fraction
         result.merge(source.details) { _, value in value }
         if let maximum {
             result["maximumClearanceMM"] = maximum
@@ -54,7 +71,6 @@ extension MacCadMCP {
             result["firstPointMM"] = vector(reading.firstPoint)
             result["secondPointMM"] = vector(reading.secondPoint)
         }
-        let bodies = ids.compactMap { part.active[$0].flatMap(part.assembledBody) }
         guard reading.distance > 0, reading.overlapVolume == 0, bodies.count == 2 else {
             result["imageUnavailable"] = "There is no positive gap to magnify."
             return (result, [])
@@ -80,7 +96,7 @@ extension MacCadMCP {
             return (result, [])
         }
         let selected = Set(ids)
-        let visible = part.assembledBodies.filter { selected.contains($0.id) || records[$0.id]?.visible == true }
+        let visible = fraction != nil ? bodies : part.assembledBodies.filter { selected.contains($0.id) || records[$0.id]?.visible == true }
         guard let pose = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.86) else {
             throw MCPFailure("Unable to frame the assembly.")
         }

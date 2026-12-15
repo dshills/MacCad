@@ -3003,3 +3003,7 @@ Recall **Reduction** and choose **Play Drive**. The input makes **six turns** in
 On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only the brass output wheel gains spokes. Its volume grows from **15,815 to 17,316 mm³**. Both meshes retain their **54 mm** centers and the drive keeps its **6:1** reduction.
 
 [![The brass output wheel after increasing its spoke count to nine](screenshots/228-alrescha-nine.png)](screenshots/228-alrescha-nine.png)
+
+[Check the moving gear teeth](../docs/mcp.md#check-a-running-gear-mesh) with the [two gear checks](requirements/228-alrescha.json). The output pair has about **0.07047 mm** of clearance. For a [tolerance study](../docs/mcp.md#choose-a-tooth-thickness-that-survives-variation), try `pinion_trim` at **0.080 mm** with the [trim requirement](requirements/228-alrescha-trim.json). The nominal size passes, but the high corner exceeds the allowed gap. **0.070 mm** passes all sampled positions at both limits.
+
+[![Alrescha output gears and the measured gap between two teeth at 39.375 degrees of input rotation](screenshots/228-alrescha-clearance.png)](screenshots/228-alrescha-clearance.png)

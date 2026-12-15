@@ -388,6 +388,20 @@ final class MotorDriveTests: XCTestCase {
             if fraction == 0.5 { XCTAssertEqual(try XCTUnwrap(report.overlaps.first).volume, 12, accuracy: 1e-6) }
         }
 
+        // The end poses are both clear. A sampled drive check must identify the
+        // follower, the halfway pose and the actual volume inside the fixed stop.
+        XCTAssertTrue(try history.saveMotorDrive(drive))
+        let source = MacCadMCP.InspectionSource(part: history.current, details: [:], validate: {})
+        let scan = try await MacCadMCP.driveReport(.init(values: [
+            "bodyIDs": [id.description, obstacle.description], "samples": 5
+        ]), source: source, geometry: geometry, includeSamples: false)
+        let hit = try XCTUnwrap(scan["tightest"] as? MacCadMCP.Object)
+        XCTAssertEqual(scan["failedSamples"] as? Int, 1)
+        XCTAssertNil(scan["samples"])
+        XCTAssertEqual(hit["status"] as? String, "overlap")
+        XCTAssertEqual(hit["inputDegrees"] as? Double, 180)
+        XCTAssertEqual(try XCTUnwrap(hit["overlapMM3"] as? Double), 12, accuracy: 1e-6)
+
         let inside = try Feature.rectSketch(Point2(-1, -1), Point2(1, 1))
         let boss = Feature.extrude(inside.id, distance: 1)
         try await append([inside, boss], to: history)

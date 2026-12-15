@@ -466,7 +466,8 @@ extension MacCadMCP {
         let expected = candidate.evaluationID
         return InspectionSource(part: candidate, details: ["revision": revision, "planId": id.uuidString.lowercased()]) {
             try Task.checkCancellation()
-            guard doc.part.evaluationID == live, doc.modelingPlan?.id == id, doc.modelingPlan?.phase == .ready,
+            guard doc.part.evaluationID == live, doc.part.package.manifest.revision == revision,
+                  doc.modelingPlan?.id == id, doc.modelingPlan?.phase == .ready,
                   !doc.saving, doc.confirmation?.result.evaluationID == expected else {
                 throw MCPFailure("The plan changed during inspection. Check plan_status again.")
             }
@@ -497,7 +498,8 @@ extension MacCadMCP {
         }
         let source = InspectionSource(part: part, details: details) {
             try Task.checkCancellation()
-            guard doc.part.evaluationID == live, !doc.editing, !doc.saving,
+            guard doc.part.evaluationID == live, doc.part.package.manifest.revision == revision,
+                  !doc.editing, !doc.saving,
                   study == nil || study == doc.designStudy?.id else {
                 throw MCPFailure("The model or study changed during inspection. Refresh and retry.")
             }

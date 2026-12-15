@@ -167,6 +167,8 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
 
+In the development build, [measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
+
 ### Follow the power feed
 
 These playback controls require MacCad 0.8.0 or later. For the 0.7.0 controls, see [Find the motion commands](#find-the-motion-commands).
