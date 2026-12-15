@@ -87,6 +87,17 @@ Open [Mirzam Slotted Crank](../Examples/224%20Mirzam%20Slotted%20Crank.maccad). 
 
 On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. The brass shoe rests flat against the arm as it spins to −45°. All eight intervals should clear. Try **0.01 mm** with **Gap against → Slotted crank**. The same faces now fall short of the required gap. **Stop at contact** allows this turn because the two flat faces stay flush throughout the motion. For a second exercise, [check whether the extended grip fits the travel case](solid-modeling.md#check-product-options).
 
+### Drive a cam follower
+
+Give the red sleeve of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) a 4.8 mm lift. A harmonic cam brings the sleeve to rest at both ends. A linear spring pulls it back toward its neutral position.
+
+1. In **Model → Assembly Motion…** select **Grip lift**. Keep the stops at **1.2** and **6 mm**. Turn on **Cam follower**. Start with a 120° rise, a 60° high dwell and a 120° return. The remaining 60° hold the sleeve at the lower stop.
+2. Enable **Return spring**. Enter **5 N/mm** for the rate and **1.2 mm** for neutral. Enter **60°** under **Cam angle**, then choose **Set from angle**. The sleeve moves to **3.6 mm**. Preview and apply.
+3. Choose **Model → Move Joint → Grip lift → Slide** and press **Cycle**. Follow the orange dot through one revolution. The sleeve holds at 6 mm from 120° through 180°. The spring exerts **−24 N** and stores **0.0576 J**. Cancel to return to 3.6 mm.
+4. In **Assembly Motion…**, enter **30 N** under **External load**. **Set from load** releases the cam for this calculation. The upper stop holds the sleeve at 6 mm and supplies the remaining **−6 N** reaction. Try **12 N** to see the sleeve balance at **3.6 mm** with no stop reaction.
+
+The cam drives the primary slide of a slider or cylindrical joint, or U on a pin-slot joint. Spin stays independent. The cam prescribes lift between the entered stops without inferring contact from a solid. Dragging the slide freely resumes the next cycle on the rise. The saved settings are the profile, spring and joint position. Angle and external load are temporary inputs. Spring force is positive toward increasing travel and the static balance ignores inertia, friction and other bodies. Use **Check Travel** for interference and [MCP](mcp.md#drive-a-cam-and-check-a-spring) for repeatable loads.
+
 ## Move a joint by hand
 
 Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.

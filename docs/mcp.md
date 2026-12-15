@@ -4333,6 +4333,22 @@ Try this plan step on a copy of [Capella](../Examples/README.md#217-capella-bear
 {"command":"maccad_edit_joint","arguments":{"jointID":"<Index lift>","position":2}}
 ```
 
+### Drive a cam and check a spring
+
+On [Mirzam](assembly-motion.md#drive-a-cam-follower), read the **Grip lift** ID with `maccad_list_joints`. Substitute it in these steps of a `maccad_preview_plan`. The first step lifts the sleeve to 3.6 mm. The second releases the cam and balances the spring against an axial load at the upper stop.
+
+```json
+[
+  {"command":"maccad_edit_joint","arguments":{
+    "jointID":"<Grip lift>",
+    "cam":{"riseDegrees":120,"highDwellDegrees":60,"returnDegrees":120},
+    "spring":{"rateNPerMM":5,"neutralMM":1.2},"camDegrees":60}},
+  {"command":"maccad_edit_joint","arguments":{"jointID":"<Grip lift>","loadN":30}}
+]
+```
+
+Check the second result for `position` 6 mm, `springForceN` −24, `springEnergyJ` 0.0576 and `stopReactionN` −6. Apply or cancel the plan. Both create and edit accept these profiles on `slider`, `cylindrical` and `pinSlot`. Set at most one of `position`, `camDegrees` or `loadN`. Use `removeCam` or `removeSpring` on edit to remove a saved profile. On the primary slide, `maccad_joint_playback` with `action: "cycle"` runs the saved profile and `status` reports the cam angle and spring readings.
+
 ### Define and edit assembly joints
 
 Use `maccad_list_joints` to read the revision and all saved joints and geometric constraints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
