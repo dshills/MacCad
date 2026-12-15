@@ -53,6 +53,25 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
             return 0
         }
+
+        /// Bound distance along the track, including excursions that return to the same value.
+        /// Each smooth segment has normalized slope at most 1.5 and never overshoots.
+        fileprivate func travel(in range: ClosedRange<Double>) -> Double {
+            let start = (range.lowerBound * Double(cycles)).nextDown
+            let end = (range.upperBound * Double(cycles)).nextUp
+            let first = floor(start), last = floor(end)
+            var distance = 0.0
+            for (a, b) in zip(keys, keys.dropFirst()) {
+                func portion(_ lower: Double, _ upper: Double) -> Double {
+                    let length = max(0, min(upper, b.fraction) - max(lower, a.fraction))
+                    return min(1, (curve == .smooth ? 1.5 : 1) * length / (b.fraction - a.fraction))
+                }
+                let scale = first == last ? portion(start - first, end - last)
+                    : portion(start - first, 1) + (last - first - 1) + portion(0, end - last)
+                distance += scale * abs(b.value - a.value)
+            }
+            return distance
+        }
     }
     public enum Axis: String, CaseIterable, Codable, Sendable {
         case x, y, z
@@ -204,6 +223,32 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 for body in step.stage.members { result[body] = motion }
             }
             return result
+        }
+
+        /// Total variation of the separation cannot exceed the sum of both bodies'
+        /// maximum point travel. Use unwrapped arc lengths, including a moving pivot.
+        public func gapTravelBound(between a: EvaluatedBody, and b: EvaluatedBody,
+                                   in range: ClosedRange<Double>) -> Double {
+            let lhs = steps.first { $0.stage.members.contains(a.id) }
+            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            if lhs?.stage.body == rhs?.stage.body { return 0 }
+            let turns = drive.turns * (range.upperBound - range.lowerBound)
+            func travel(_ step: Step?, _ body: EvaluatedBody) -> Double {
+                guard let step else { return 0 }
+                let stage = step.stage
+                let input = stage.track.map { $0.travel(in: range) / (stage.kind.linear ? 1 : 360) } ?? turns
+                let amount = abs(step.ratio) * input
+                if stage.kind.linear { return amount }
+                let box = body.scene.properties, axis = stage.axis.vector
+                let extent = simd_max(simd_abs(box.minimum - step.pivot), simd_abs(box.maximum - step.pivot))
+                var arc = amount * simd_length(simd_cross(extent, axis))
+                if let index = step.carrier {
+                    let carrier = steps[index]
+                    arc += turns * abs(carrier.ratio) * simd_length(simd_cross(step.pivot - carrier.pivot, axis))
+                }
+                return arc * 2 * .pi
+            }
+            return (travel(lhs, a) + travel(rhs, b)) * (1 + 1e-12)
         }
 
         /// Reuse only the internal checks of one rigid stage, and only

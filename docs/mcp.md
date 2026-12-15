@@ -539,6 +539,33 @@ Only the selected poses and pair are checked. Contact and overlap fail. A passin
 
 **Keep the fit through edits.** Reuse the [two gear checks](../Examples/requirements/228-alrescha.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Each named `drive` check can include deviations for up to two parameters alongside `drive`. Allow up to 64 total positions including all rows and tolerance corners. Set `includeSamples` to false in verification for a summary.
 
+### Check clearance between motor positions
+
+In the development build, open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.
+
+```json
+{
+  "bodyIDs": ["d532fb79-59e2-42a2-bcda-0054a95ffd22", "b09ec313-e81b-4b6a-a772-fd604308804b"],
+  "minimumClearanceMM": 0.13,
+  "adaptive": true,
+  "samples": 61
+}
+```
+
+[![Magnified gap between the pin and the corner of the stop](../Examples/screenshots/91-pyxis-clearance.png)](../Examples/screenshots/91-pyxis-clearance.png)
+
+Nine evenly spaced measurements miss the close pass. The adaptive check finds a 0.12532 mm gap at 98.4375°. Replay the returned `inspection` in `maccad_inspect_clearance` with `detailWidthMM: 1` to see it. The minimum sampled gap is a measurement at a particular position. The actual minimum can be smaller.
+
+Adaptive mode treats `samples` as a budget of 2–61 measurements, including both ends. MacCad bounds how far any point on each body can travel, accounting for rotation, translation, orbit and repeating tracks. It divides intervals whose endpoint gaps and travel bounds leave room for a violation. Read `driveStatus` and `passed` together.
+
+| Result | Meaning |
+| --- | --- |
+| `clear` | Every interval of this pair meets the limits within the model’s geometric precision. |
+| `violation` | At least one measured position has contact, overlap or an out-of-range gap. |
+| `unresolved` | Measured positions pass but travel in one or more intervals remains uncertain. Retry `firstUnresolved` with its start and end fractions or increase the budget. |
+
+Only `clear` passes an adaptive `drive` requirement in design checks, studies and plan approval. A true `samplesPassed` alone is insufficient. The 64-position requirement budget counts the requested maximum, including tolerance corners. Whole-assembly motor checks remain sampled.
+
 ### Choose a tooth thickness that survives variation
 
 Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.

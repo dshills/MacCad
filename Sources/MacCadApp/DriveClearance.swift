@@ -6,7 +6,7 @@ extension MacCadMCP {
     static var driveProperties: Object {
         ["bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object,
          "samples": ["type": "integer", "minimum": 2, "maximum": 61] as Object,
-         "startFraction": number, "endFraction": number, "oneTooth": boolean,
+         "startFraction": number, "endFraction": number, "oneTooth": boolean, "adaptive": boolean,
          "minimumClearanceMM": number, "maximumClearanceMM": number]
     }
 
@@ -14,7 +14,7 @@ extension MacCadMCP {
         var fields = driveProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
                       "cornerIndex": integer, "configurationID": string, "variation": variationSchema]) { old, _ in old }
-        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. No guarantee between samples or for other bodies. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
+        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
@@ -84,6 +84,7 @@ extension MacCadMCP {
         let ids: [CADID] = try args.required("bodyIDs")
         let pair = try DrivePair(ids, in: source.part)
         let count: Int = try args.optional("samples") ?? 9
+        let adaptive: Bool = try args.optional("adaptive") ?? false
         let start: Double = try args.optional("startFraction") ?? 0
         var end: Double = try args.optional("endFraction") ?? 1
         let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
@@ -101,59 +102,140 @@ extension MacCadMCP {
         guard (2...61).contains(count), start >= 0, start < end, end <= 1 else {
             throw MCPFailure("Choose 2–61 samples over an increasing drive range within 0–1.")
         }
-        struct Sample {
-            let fraction: Double
-            let gap: BodyClearance
-            let status: String
-            let degrees: Double
-            var record: Object {
-                ["motorFraction": fraction, "inputDegrees": degrees, "distanceMM": gap.distance,
-                 "overlapMM3": gap.overlapVolume, "status": status]
-            }
-        }
-        var samples = [Sample]()
-        for i in 0..<count {
-            try source.validate()
-            let fraction = i == count - 1 ? end : start + (end - start) * Double(i) / Double(count - 1)
-            guard samples.last.map({ $0.fraction < fraction }) ?? true else {
-                throw MCPFailure("Increase the drive range to sample distinct positions.")
-            }
-            let gap = try await geometry.clearance(between: pair.first, and: pair.second, in: pair.motor.pose(at: fraction))
-            let status = ClearanceReport.Status(gap, minimum: minimum)
-            let high = status == .clear && maximum.map { gap.exceeds($0) } == true
-            samples.append(.init(fraction: fraction, gap: gap, status: high ? "aboveMaximum" : status.rawValue,
-                                 degrees: pair.motor.inputAngle * fraction * 180 / .pi))
-        }
-        try source.validate()
-        guard let low = samples.min(by: {
-            if $0.gap.distance == $1.gap.distance { return $0.gap.overlapVolume > $1.gap.overlapVolume }
-            return $0.gap.distance < $1.gap.distance
-        }), let high = samples.max(by: { $0.gap.distance < $1.gap.distance }) else {
-            throw MCPFailure("The drive returned no samples.")
-        }
-        let failures = samples.filter { $0.status != "clear" }
-        // Prefer contact, overlap or a shortfall. If even the smallest
-        // gap exceeds the upper bound, replay the widest one.
-        let tooWide = high.status == "aboveMaximum" && (low.status == "clear" || low.status == "aboveMaximum")
-        let worst = tooWide ? high : low
+        let scan = try await DriveClearanceScan.run(motor: pair.motor, first: pair.first, second: pair.second,
+            start: start, end: end, minimum: minimum, maximum: maximum, count: count, adaptive: adaptive,
+            geometry: geometry, validate: source.validate)
+        let worst = scan.worst, failures = scan.failures, unresolved = scan.unresolved
         var inspection: Object = ["bodyIDs": ids.map(\.description), "motorFraction": worst.fraction,
                                   "minimumClearanceMM": minimum]
         inspection["maximumClearanceMM"] = maximum
         inspection["variation"] = source.details["variation"]
-        var result: Object = ["sampledOnly": true, "sampleCount": count, "failedSamples": failures.count,
+        var result: Object = ["sampledOnly": !adaptive, "sampleCount": scan.samples.count, "failedSamples": failures.count,
+                              "passed": failures.isEmpty && unresolved.isEmpty,
                               "startFraction": start, "endFraction": end, "samplesPassed": failures.isEmpty,
-                              "tightest": low.record, "widest": high.record, "inspection": inspection]
+                              "tightest": scan.low.record, "widest": scan.high.record, "inspection": inspection]
+        if adaptive {
+            result["driveStatus"] = scan.status
+            result["intervalCount"] = scan.intervals.count
+            result["unresolvedCount"] = unresolved.count
+            if includeSamples { result["intervals"] = scan.intervals.map(\.record) }
+            if let range = unresolved.first {
+                result["firstUnresolved"] = ["startFraction": range.lowerBound, "endFraction": range.upperBound]
+                result["problem"] = "Unresolved motor travel from \(range.lowerBound) to \(range.upperBound). Narrow the range or increase the sample budget."
+            }
+        }
         if !failures.isEmpty {
             result["problem"] = "Drive \(worst.status) at fraction \(worst.fraction), gap \(worst.gap.distance) mm."
         }
-        if let pitches = pair.pitches {
+        if !adaptive, let pitches = pair.pitches {
             let step = pitches * (end - start) / Double(count - 1)
             result["toothPitchesPerStep"] = step
             if step.rounded() >= 1, abs(step - step.rounded()) < 1e-9 {
                 result["warning"] = "Every sample repeats the same tooth phase. Try oneTooth with at least three samples."
             }
         }
-        if includeSamples { result["samples"] = samples.map(\.record) }
+        if includeSamples { result["samples"] = scan.samples.map(\.record) }
         return result
+    }
+}
+
+/// Native motor editor and MCP checks share the same exact-solid measurements and interval decisions.
+struct DriveClearanceScan {
+    typealias Object = MacCadMCP.Object
+    struct Sample {
+        let fraction: Double
+        let gap: BodyClearance
+        let status: String
+        let degrees: Double
+        var record: Object {
+            ["motorFraction": fraction, "inputDegrees": degrees, "distanceMM": gap.distance,
+             "overlapMM3": gap.overlapVolume, "status": status]
+        }
+    }
+    struct Interval {
+        let range: ClosedRange<Double>
+        let status: String
+        let travel: Double
+        var record: Object {
+            ["startFraction": range.lowerBound, "endFraction": range.upperBound,
+             "status": status, "travelBoundMM": travel]
+        }
+    }
+
+    let samples: [Sample]
+    let intervals: [Interval]
+    let low, high, worst: Sample
+    var failures: [Sample] { samples.filter { $0.status != "clear" } }
+    var unresolved: [ClosedRange<Double>] { intervals.compactMap { $0.status == "unresolved" ? $0.range : nil } }
+    var status: String { !failures.isEmpty ? "violation" : unresolved.isEmpty ? "clear" : "unresolved" }
+
+    @MainActor static func run(motor: MotorDrive.Resolved, first: EvaluatedBody, second: EvaluatedBody,
+                               start: Double, end: Double, minimum: Double, maximum: Double?,
+                               count: Int, adaptive: Bool, geometry: GeometryService,
+                               validate: @MainActor () throws -> Void) async throws -> Self {
+        func measure(_ fraction: Double) async throws -> Sample {
+            try Task.checkCancellation()
+            try validate()
+            let gap = try await geometry.clearance(between: first, and: second, in: motor.pose(at: fraction))
+            let status = ClearanceReport.Status(gap, minimum: minimum)
+            let high = status == .clear && maximum.map { gap.exceeds($0) } == true
+            return Sample(fraction: fraction, gap: gap, status: high ? "aboveMaximum" : status.rawValue,
+                          degrees: motor.inputAngle * fraction * 180 / .pi)
+        }
+        var samples = [Sample]()
+        var intervals = [Interval]()
+        var pending = [(Sample, Sample)]()
+        if adaptive {
+            let left = try await measure(start), right = try await measure(end)
+            samples = [left, right]
+            pending.append((left, right))
+            // Bisect breadth first. At any interior pose the variation spent reaching it
+            // from both ends must fit inside the same total point-travel budget.
+            while !pending.isEmpty {
+                let (a, b) = pending.removeFirst()
+                let range = a.fraction...b.fraction
+                let travel = motor.gapTravelBound(between: first, and: second, in: range)
+                let mean = (a.gap.distance + b.gap.distance) / 2
+                let lower = mean - travel / 2, upper = mean + travel / 2
+                let middle = a.fraction + (b.fraction - a.fraction) / 2
+                let status: String
+                if a.status != "clear" || b.status != "clear" {
+                    status = "violation"
+                } else if travel == 0 || (lower > minimum + 1e-7 && (maximum.map { upper < $0 - 1e-7 } ?? true)) {
+                    status = "clear"
+                } else if samples.count < count && a.fraction < middle && middle < b.fraction {
+                    let mid = try await measure(middle)
+                    samples.append(mid)
+                    pending.append((a, mid))
+                    pending.append((mid, b))
+                    continue
+                } else {
+                    status = "unresolved"
+                }
+                intervals.append(.init(range: range, status: status, travel: travel))
+            }
+            samples.sort { $0.fraction < $1.fraction }
+            intervals.sort { $0.range.lowerBound < $1.range.lowerBound }
+        } else {
+            for i in 0..<count {
+                let fraction = i == count - 1 ? end : start + (end - start) * Double(i) / Double(count - 1)
+                guard samples.last.map({ $0.fraction < fraction }) ?? true else {
+                    throw MCPFailure("Increase the drive range to sample distinct positions.")
+                }
+                samples.append(try await measure(fraction))
+            }
+        }
+        try validate()
+        guard let low = samples.min(by: {
+            if $0.gap.distance == $1.gap.distance { return $0.gap.overlapVolume > $1.gap.overlapVolume }
+            return $0.gap.distance < $1.gap.distance
+        }), let high = samples.max(by: { $0.gap.distance < $1.gap.distance }) else {
+            throw MCPFailure("The drive returned no samples.")
+        }
+        // Prefer contact, overlap or a shortfall. If even the smallest
+        // gap exceeds the upper bound, replay the widest one.
+        let tooWide = high.status == "aboveMaximum" && (low.status == "clear" || low.status == "aboveMaximum")
+        let worst = tooWide ? high : low
+        return Self(samples: samples, intervals: intervals, low: low, high: high, worst: worst)
     }
 }

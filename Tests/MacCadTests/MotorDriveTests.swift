@@ -36,6 +36,14 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertEqual(motion.pose(at: 0.5)[ids[2]]?.translation.x, -20)
         XCTAssertEqual(motion.pose(at: 1)[ids[2]]?.translation.x, 0)
         XCTAssertEqual(motion.trackExtrema[ids[2]]?.first?.translation.x, -20)
+        let arm = try XCTUnwrap(restored.part.assembledBodies.first { $0.id == ids[1] })
+        let pin = try XCTUnwrap(restored.part.assembledBodies.first { $0.id == ids[3] })
+        let slideBody = try XCTUnwrap(restored.part.assembledBodies.first { $0.id == ids[2] })
+        XCTAssertEqual(motion.gapTravelBound(between: arm, and: pin, in: 0...1), 0)
+        // A repeated rotation and a returning slide have nonzero travel despite identical endpoints.
+        let complete = motion.gapTravelBound(between: arm, and: slideBody, in: 0...1)
+        XCTAssertGreaterThan(complete, 40)
+        XCTAssertLessThan(motion.gapTravelBound(between: arm, and: slideBody, in: 0.25...0.5), complete / 2)
         drive.stages[1].track?.keys[2].value = 45
         XCTAssertThrowsError(try drive.validate())
         drive.stages[1].track = balance
@@ -129,6 +137,9 @@ final class MotorDriveTests: XCTestCase {
         drive.rpm = -20
         let stationary = try XCTUnwrap(drive.resolve(in: doc.part).pose(at: 1.0 / 12)[moon])
         assertXY(stationary.pivot + stationary.translation, 0, 10)
+        let still = try drive.resolve(in: doc.part)
+        let fixed = try XCTUnwrap(doc.part.assembledBodies.first { still.pose(at: 0)[$0.id] == nil })
+        XCTAssertEqual(still.gapTravelBound(between: moonBody, and: fixed, in: 0...1), 60 * .pi, accuracy: 1e-7)
         XCTAssertEqual(stationary.angle, 0)
         drive.stages[2].axis = .x
         XCTAssertThrowsError(try drive.resolve(in: doc.part))
@@ -446,6 +457,26 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertEqual(hit["inputDegrees"] as? Double, 180)
         XCTAssertEqual(try XCTUnwrap(hit["overlapMM3"] as? Double), 12, accuracy: 1e-6)
 
+        let pair = [id.description, obstacle.description]
+        func check(_ n: Int, until end: Double = 1) async throws -> MacCadMCP.Object {
+            try await MacCadMCP.driveReport(.init(values: ["bodyIDs": pair, "samples": n,
+                "adaptive": true, "endFraction": end]), source: source, geometry: geometry, includeSamples: true)
+        }
+        let incomplete = try await check(2)
+        XCTAssertEqual(incomplete["samplesPassed"] as? Bool, true)
+        XCTAssertEqual(incomplete["passed"] as? Bool, false)
+        XCTAssertEqual(incomplete["driveStatus"] as? String, "unresolved")
+        let verified = try await check(3, until: 0.125)
+        XCTAssertEqual(verified["driveStatus"] as? String, "clear")
+        XCTAssertEqual(verified["sampleCount"] as? Int, 2)
+        let blocked = try await check(3)
+        XCTAssertEqual(blocked["driveStatus"] as? String, "violation")
+        XCTAssertEqual((blocked["inspection"] as? MacCadMCP.Object)?["motorFraction"] as? Double, 0.5)
+        let requirement: MacCadMCP.Object = ["name": "Follower", "drive": [
+            "bodyIDs": pair, "samples": 2, "adaptive": true] as MacCadMCP.Object]
+        let checks = try DesignRequirements(.init(values: ["requirements": [requirement]]))
+        let assessment = try await checks.evaluate(source, geometry: geometry, requirePass: false, detail: .summary)
+        XCTAssertEqual(assessment.failed, ["Follower"])
         let inside = try Feature.rectSketch(Point2(-1, -1), Point2(1, 1))
         let boss = Feature.extrude(inside.id, distance: 1)
         try await append([inside, boss], to: history)
