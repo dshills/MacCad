@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. Repeat the same line on a proposed edit.
+
+[![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)
+
 [Give Porrima a target mass and moment of inertia](mcp.md#solve-for-mass-and-inertia-together). MacCad varies both dimensions of the brass rim, measures the entire assembly and checks both goals before applying. Unchanged solids reuse their geometric mass properties across trials. [See exactly what changed](mcp.md#see-what-material-changed) with separate views of material removed and added.
 
 [![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.png)](../Examples/README.md#226-porrima-inertia-wheel)

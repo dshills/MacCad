@@ -1,0 +1,313 @@
+import AppKit
+import MacCadCore
+import MacCadSketch
+import simd
+
+/// Intersect only boxes that meet the finite line. Keep the distances in
+/// millimetres from the first point even if that point is inside material.
+struct MaterialStack {
+    struct Layer {
+        let body: CADID
+        let name: String
+        let range: ClosedRange<Double>
+    }
+
+    let start, end: SIMD3<Double>
+    let layers: [Layer]
+    let gaps: [ClosedRange<Double>]
+    let material: Double
+    let overlap: Double
+    var length: Double { simd_distance(start, end) }
+    var direction: SIMD3<Double> { (end - start) / length }
+
+    init(start: SIMD3<Double>, end: SIMD3<Double>, layers: [Layer]) {
+        self.start = start
+        self.end = end
+        let ordered = layers.sorted {
+            ($0.range.lowerBound, $0.range.upperBound, $0.body.description) <
+            ($1.range.lowerBound, $1.range.upperBound, $1.body.description)
+        }
+        self.layers = ordered
+        var spaces = [ClosedRange<Double>]()
+        var front = 0.0, filled = 0.0, shared = 0.0, previousShared = 0.0
+        for (i, layer) in ordered.enumerated() {
+            let a = layer.range.lowerBound, b = layer.range.upperBound
+            if i > 0 && a - front > 1e-7 { spaces.append(front...a) }
+            // Count each interval covered by two or more bodies just once.
+            let overlapEnd = min(front, b)
+            shared += max(0, overlapEnd - max(a, previousShared))
+            previousShared = max(previousShared, overlapEnd)
+            filled += max(0, b - max(a, front))
+            front = max(front, b)
+        }
+        gaps = spaces
+        material = filled
+        overlap = shared
+    }
+
+    static func intersects(_ low: SIMD3<Double>, _ high: SIMD3<Double>, from a: SIMD3<Double>, to b: SIMD3<Double>) -> Bool {
+        var enter = 0.0, exit = 1.0
+        for n in 0..<3 {
+            let u = low[n] - 1e-5 - a[n], v = high[n] + 1e-5 - a[n], delta = b[n] - a[n]
+            if delta == 0 {
+                if u > 0 || v < 0 { return false }
+            } else {
+                enter = max(enter, min(u / delta, v / delta))
+                exit = min(exit, max(u / delta, v / delta))
+                if enter > exit { return false }
+            }
+        }
+        return true
+    }
+
+    @MainActor func report() -> MacCadMCP.Object {
+        func vector(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }
+        func interval(_ range: ClosedRange<Double>) -> MacCadMCP.Object {
+            ["entryMM": range.lowerBound, "exitMM": range.upperBound, "lengthMM": range.upperBound - range.lowerBound,
+             "fromMM": vector(start + direction * range.lowerBound), "toMM": vector(start + direction * range.upperBound)]
+        }
+        return ["fromMM": vector(start), "toMM": vector(end), "lengthMM": length,
+                "materialMM": material, "overlapMM": overlap, "internalGaps": gaps.map(interval),
+                "layers": layers.map { layer -> MacCadMCP.Object in
+                    var row = interval(layer.range)
+                    row["bodyID"] = layer.body.description
+                    row["name"] = layer.name
+                    return row
+                }]
+    }
+}
+
+extension MacCadMCP {
+    static var probeStackTool: Tool {
+        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
+                    ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
+                     "fromMM": xyz, "toMM": xyz, "bodyIDs": strings, "includeImage": boolean, "planId": string,
+                     "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema],
+                    requiring: ["revision"], readOnly: true)
+    }
+
+    func probeStack(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+        let token: UUID? = try args.optional("frameID")
+        if token != nil {
+            guard ["fromMM", "toMM", "bodyIDs", "planId", "studyID", "index", "cornerIndex", "variation"].allSatisfy({ args.values[$0] == nil }) else {
+                throw MCPFailure("Use frameID with x and y only. Replay fromMM and toMM to probe a proposal.")
+            }
+        } else if args.values["x"] != nil || args.values["y"] != nil {
+            throw MCPFailure("Capture a visual_pick frame before probing a pixel.")
+        }
+        let source = try await variedInspection(args, in: doc)
+        let part = source.part
+        let a: SIMD3<Double>, b: SIMD3<Double>, view: Camera
+        let bodies: [EvaluatedBody]
+        let size = MCPVisualFrame.size
+        if let token {
+            guard let frame = visualFrames.object(forKey: doc), frame.id == token, frame.evaluation == part.evaluationID else {
+                throw MCPFailure("Capture a new visual_pick frame for this document.")
+            }
+            let x: Double = try args.required("x"), y: Double = try args.required("y")
+            view = frame.camera
+            let inverse = ViewportClip.preciseTransform(view.matrix(aspect: Float(size.width / size.height), relativeTo: view.center)).inverse
+            func at(_ z: Double) -> SIMD3<Double> {
+                let h = inverse * SIMD4(2 * x - 1, 1 - 2 * y, z, 1)
+                return view.center + SIMD3(h.x, h.y, h.z) / h.w
+            }
+            a = at(0)
+            b = at(1)
+            let ids = Set(frame.bodyIDs)
+            bodies = part.assembledBodies.filter { ids.contains($0.id) }
+            guard bodies.count == ids.count else { throw MCPFailure("Capture the current assembly again.") }
+        } else {
+            func point(_ key: String) throws -> SIMD3<Double> {
+                let values: [Double] = try args.required(key)
+                guard values.count == 3 else { throw MCPFailure("Use XYZ coordinates in millimetres.") }
+                return SIMD3(values)
+            }
+            a = try point("fromMM")
+            b = try point("toMM")
+            if let requested: [CADID] = try args.optional("bodyIDs") {
+                let ids = Set(requested)
+                bodies = part.assembledBodies.filter { ids.contains($0.id) }
+                guard !bodies.isEmpty, requested.count == bodies.count else { throw MCPFailure("Choose distinct assembled bodies.") }
+            } else { bodies = part.visibleAssembledBodies }
+            var pose = Camera()
+            pose.angles = doc.camera.angles
+            guard let framed = pose.framedForHD(bodies, offsets: [:], section: nil, fill: 0.85) else {
+                throw MCPFailure("Choose bodies to frame.")
+            }
+            view = framed
+        }
+        guard simd_distance(a, b) >= 0.001, (0..<3).allSatisfy({ max(abs(a[$0]), abs(b[$0])) <= 1e7 }) else {
+            throw MCPFailure("Use points at least 0.001 mm apart and within ±10 million mm.")
+        }
+        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        var layers = [MaterialStack.Layer]()
+        for body in bodies {
+            let box = body.scene.properties
+            guard MaterialStack.intersects(box.minimum, box.maximum, from: a, to: b) else { continue }
+            try source.validate()
+            let name = records[body.id]?.name ?? body.id.description
+            do {
+                let intervals = try await doc.geometry.lineSpans(of: body.scene.solid, from: a, to: b)
+                guard layers.count + intervals.count <= 512 else { throw MCPFailure("Narrow the probe to at most 512 material intervals.") }
+                layers += intervals.map { .init(body: body.id, name: name, range: $0) }
+            } catch is CancellationError { throw CancellationError() }
+            catch { throw MCPFailure("\(name) — \(error.localizedDescription)") }
+        }
+        try source.validate()
+        let stack = MaterialStack(start: a, end: b, layers: layers)
+        var info = source.details.merging(stack.report()) { _, value in value }
+        info["bodyCount"] = bodies.count
+        info["frameID"] = token?.uuidString
+        if args.values["bodyIDs"] != nil || token != nil { info["bodyIDs"] = bodies.map { $0.id.description } }
+        guard try args.optional("includeImage") ?? true else { return (info, []) }
+        do {
+            let snapshot = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: view)
+            let photo = try await ViewportPNG.image(snapshot, resolution: .viewport)
+            let png = try stack.sheet(photo, view: view)
+            try source.validate()
+            return (info, [png])
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            try source.validate()
+            info["imageUnavailable"] = error.localizedDescription
+            return (info, [])
+        }
+    }
+}
+
+private extension MaterialStack {
+    @MainActor func sheet(_ photo: CGImage, view: Camera) throws -> Data {
+        guard let c = CGContext(data: nil, width: 1920, height: 1180, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        func ink(_ rgb: Int) -> NSColor {
+            NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+        let page = ink(0x08101B), card = ink(0x101E2C), muted = ink(0xAABDD2), aqua = ink(0x55E8D7)
+        let coral = ink(0xFF8069), amber = ink(0xFFBF68)
+        let palette = [aqua, amber, ink(0x81AFFF), ink(0xD5A1FF), ink(0xAFCF71), ink(0xF991B3)]
+        func block(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: NSColor) {
+            color.setFill()
+            CGRect(x: x, y: y, width: w, height: h).fill()
+        }
+        func label(_ text: String, _ x: Double, _ y: Double, _ width: Double, _ size: Double, _ color: NSColor,
+                   _ alignment: NSTextAlignment = .left) {
+            let style = NSMutableParagraphStyle()
+            style.alignment = alignment
+            style.lineBreakMode = .byTruncatingTail
+            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+            (text as NSString).draw(in: CGRect(x: x, y: y, width: width, height: size * 1.45),
+                                    withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+        }
+        func mm(_ n: Double) -> String { StudySheet.number(abs(n) < 1e-7 ? 0 : n) }
+        block(0, 0, 1920, 1180, page)
+        block(40, 318, 1096, 710, card)
+        block(1160, 318, 720, 710, card)
+        block(40, 40, 1840, 254, card)
+        label("MACCAD    /    SOLID INSPECTION", 40, 1106, 940, 22, aqua)
+        label("Material along the probe", 40, 1039, 1040, 48, .white)
+        let totalGap = gaps.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
+        for (i, field) in [("Material", material), ("Internal gaps", totalGap), ("Overlap", overlap)].enumerated() {
+            let x = 1040.0 + 286 * Double(i)
+            label(field.0, x, 1106, 264, 22, muted, .right)
+            let color = i == 2 && overlap > 1e-7 ? coral : NSColor.white
+            label(mm(field.1) + " mm", x, 1049, 264, 32, color, .right)
+        }
+
+        let rect = CGRect(x: 40, y: 411.5, width: 1096, height: 616.5)
+        c.interpolationQuality = .high
+        c.draw(photo, in: rect)
+        let transform = ViewportClip.preciseTransform(view.matrix(aspect: 16.0 / 9, relativeTo: view.center))
+        func clip(_ p: SIMD3<Double>) -> SIMD4<Double> { transform * SIMD4(p - view.center, 1) }
+        func screen(_ p: SIMD4<Double>) -> CGPoint {
+            CGPoint(x: rect.midX + rect.width * p.x / p.w / 2, y: rect.midY + rect.height * p.y / p.w / 2)
+        }
+        let trace = ViewportClip.segment(clip(start), clip(end), against: Array(ViewportClip.frustum.prefix(4)))
+        if let (u, v) = trace {
+            let a = screen(u), b = screen(v)
+            c.saveGState()
+            c.clip(to: rect)
+            let point = hypot(a.x - b.x, a.y - b.y) < 2
+            c.setLineCap(.round)
+            for (stroke, width) in [(page, 7.0), (aqua, 3.0)] {
+                c.setLineWidth(width)
+                c.setStrokeColor(stroke.cgColor)
+                if point {
+                    c.strokeEllipse(in: CGRect(x: a.x - 16, y: a.y - 16, width: 32, height: 32))
+                    for sign in [-1.0,1.0] {
+                        c.move(to: CGPoint(x: a.x + sign * 8, y: a.y))
+                        c.addLine(to: CGPoint(x: a.x + sign * 31, y: a.y))
+                        c.move(to: CGPoint(x: a.x, y: a.y + sign * 8))
+                        c.addLine(to: CGPoint(x: a.x, y: a.y + sign * 31))
+                    }
+                } else {
+                    c.move(to: a)
+                    c.addLine(to: b)
+                    let angle = atan2(b.y-a.y, b.x-a.x)
+                    for offset in [-0.42, 0.42] {
+                        c.move(to: b)
+                        c.addLine(to: CGPoint(x: b.x - cos(angle + offset)*21, y: b.y - sin(angle + offset)*21))
+                    }
+                }
+                c.strokePath()
+            }
+            c.restoreGState()
+        }
+        label(trace == nil ? "Probe outside this view" : "Studio   /   Probe location", 70, 344, 480, 24, muted)
+        var shades = [CADID: NSColor]()
+        for layer in layers where shades[layer.body] == nil {
+            shades[layer.body] = palette[shades.count % palette.count]
+        }
+        let bodies = shades.count == 1 ? "1 body" : "\(shades.count) bodies"
+        let spans = layers.count == 1 ? "1 material span" : "\(layers.count) material spans"
+        label(bodies + "   ·   " + spans, 556, 344, 548, 24, .white, .right)
+
+        let limit = 11
+        let ordered = layers.enumerated().map { (interval: $0.element.range, index: Optional($0.offset)) }
+            + gaps.map { (interval: $0, index: nil as Int?) }
+        let rows = ordered.sorted { $0.interval.lowerBound < $1.interval.lowerBound }
+        label("Along the line", 1192, 949, 372, 32, .white)
+        label("Thickness · mm", 1570, 953, 277, 23, muted, .right)
+        if rows.isEmpty { label("No material on this line", 1192, 830, 620, 29, muted) }
+        for (i, row) in rows.prefix(limit).enumerated() {
+            let y = 889.0 - 48 * Double(i)
+            let gap = row.index == nil
+            let color = row.index.flatMap { shades[layers[$0].body] } ?? muted
+            let title = row.index.map { layers[$0].name } ?? "Gap"
+            block(1194, y + 8, 12, 20, color)
+            label(title, 1226, y, 387, 25, gap ? muted : .white)
+            label(mm(row.interval.upperBound - row.interval.lowerBound), 1620, y, 226, 25, color, .right)
+        }
+        let scope = rows.count > limit ? "First \(limit) of \(rows.count) intervals   ·   Full list in data" : "Gaps are measured only along this line"
+        label(scope, 1192, 339, 656, 21, muted)
+
+        let low = layers.first?.range.lowerBound ?? 0
+        let high = layers.map(\.range.upperBound).max() ?? length
+        func x(_ distance: Double) -> Double { 80 + 1760 * (distance - low) / (high - low) }
+        label("Depth from probe start   /   mm", 80, 218, 862, 26, .white)
+        label("Start     →     End", 1180, 220, 660, 23, muted, .right)
+        block(80, 131, 1760, 56, ink(0x25394A))
+        var last = 0.0
+        for layer in layers {
+            let a = layer.range.lowerBound, b = layer.range.upperBound
+            let left = x(a), right = x(b)
+            block(left, 131, max(1, right - left), 56, shades[layer.body] ?? muted)
+            if min(last, b) - a > 1e-7 { block(left, 131, max(1, x(min(last, b)) - left), 56, coral) }
+            last = max(last, b)
+        }
+        for n in 0...8 {
+            let t = Double(n) / 8, d = (1-t)*low + high*t
+            let u = x(d)
+            block(u, 112, 1.5, 12, muted)
+            label(mm(d), n == 0 ? u : n == 8 ? u-204 : u-102, 65, 204, 23, muted, n == 0 ? .left : n == 8 ? .right : .center)
+        }
+        guard let image = c.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { throw ViewportPNG.Failure.encode }
+        return png
+    }
+}

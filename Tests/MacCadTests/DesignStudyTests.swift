@@ -100,6 +100,48 @@ final class DesignStudyTests: XCTestCase {
         }
     }
 
+    func testStackCountsOverlapsOnceAndExcludesExteriorSpace() {
+        let end = SIMD3<Double>(0, 0, 30)
+        func layer(_ a: Double, _ b: Double) -> MaterialStack.Layer {
+            .init(body: CADID(), name: "Part", range: a...b)
+        }
+        let stack = MaterialStack(start: .zero, end: end, layers: [
+            layer(20, 21), layer(5, 10), layer(2, 6), layer(9, 14), layer(4, 7), layer(21, 24)
+        ])
+        XCTAssertEqual(stack.material, 16)
+        XCTAssertEqual(stack.overlap, 4)
+        XCTAssertEqual(stack.gaps, [14...20])
+        XCTAssertEqual(stack.layers.first?.range, 2...6)
+        XCTAssertTrue(MaterialStack.intersects(.zero, .one, from: end, to: .zero))
+        XCTAssertFalse(MaterialStack.intersects(.zero, .one, from: end, to: SIMD3(0, 0, 2)))
+        XCTAssertFalse(MaterialStack.intersects(.one, SIMD3(repeating: 4), from: end, to: .zero))
+    }
+
+    func testLineProbeHandlesTwoWallsClippedRaysAndBoundaryAmbiguity() async throws {
+        let service = geometry
+        let block = try await service.box(width: 10, depth: 6, height: 3)
+        let core = try await service.box(width: 4, depth: 2, height: 5)
+        let inset = try await service.transform(core, by: .init(translation: SIMD3(2, 2, -1)))
+        let frame = try await service.cut(block, with: [inset])
+        func spans(_ a: Double, _ b: Double, y: Double = 3) async throws -> [ClosedRange<Double>] {
+            try await service.lineSpans(of: frame, from: SIMD3(a, y, 1), to: SIMD3(b, y, 1))
+        }
+        let both = try await spans(-1, 11)
+        XCTAssertEqual(both, [1...3, 7...11])
+        let clipped = try await spans(9, 1)
+        XCTAssertEqual(clipped, [0...3, 7...8])
+        let hole = try await spans(3, 5)
+        XCTAssertTrue(hole.isEmpty)
+        let solid = try await spans(7, 8)
+        XCTAssertEqual(solid, [0...1])
+        do {
+            _ = try await spans(-1, 11, y: 0)
+            XCTFail("A probe along a wall must not invent a thickness.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.kind, .unsupportedTopology)
+        }
+    }
+
     @MainActor func testMaterialDifferenceRetainsDisconnectedRegionsAndEmptyCuts() async throws {
         let service = geometry
         let block = try await service.box(width: 10, depth: 6, height: 3)

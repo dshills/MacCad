@@ -637,6 +637,10 @@ MCGStatus mcg_vertex_edge_distance(const MCGShape *vertexBody, const char *verte
                                    MCGFaceDistance *out);
 // Measures the material from a point on a planar, cylindrical, conical, or toroidal face along the inward normal.
 // The witnesses are the exact entry and first material exit, in world coordinates.
+// Material intervals along a finite line, measured in mm from start.
+typedef struct { double entry, exit; } MCGLineSpan;
+MCGStatus mcg_line_spans(const MCGShape *shape, MCGPoint start, MCGPoint end,
+                         MCGLineSpan *spans, size_t capacity, size_t *count);
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out);
 // Measures the supporting circle of an edge or the supporting cylinder of a face.

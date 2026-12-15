@@ -15288,6 +15288,66 @@ MCGStatus mcg_vertex_edge_distance(const MCGShape *vertexBody, const char *verte
     return trimmedDistance(TopAbs_VERTEX, vertexBody, vertexKey, vertexOrdinal, TopAbs_EDGE, edgeBody, edgeKey, edgeOrdinal, false, out);
 }
 
+MCGStatus mcg_line_spans(const MCGShape *shape, MCGPoint start, MCGPoint end,
+                         MCGLineSpan *spans, size_t capacity, size_t *count) {
+    if (!shape || !spans || !count || !capacity || !isFinite(start) || !isFinite(end)
+        || !inEnvelope(start, 1e7) || !inEnvelope(end, 1e7)) {
+        return status(MCG_INVALID_INPUT, "Provide a finite line through a solid.");
+    }
+    *count = 0;
+    return guarded([&] {
+        const auto offset = toVec(start);
+        const auto vector = toVec(end) - offset;
+        const auto length = vector.Magnitude();
+        if (length < 0.001) { return status(MCG_INVALID_INPUT, "Choose points at least 0.001 mm apart."); }
+        const auto local = shape->solid.Moved(localCenterLocation(offset));
+        const gp_Lin line{gp_Pnt(), gp_Dir(vector)};
+        std::vector<MCGLineSpan> material;
+        // An imported body can have several disconnected solids. Classify
+        // each separately, then take the union along the segment.
+        const auto solids = mapShapes(local, TopAbs_SOLID);
+        if (!solids.Extent()) { return status(MCG_INVALID_SHAPE, "Choose a closed solid for the line probe."); }
+        for (int index = 1; index <= solids.Extent(); ++index) {
+            const auto &solid = solids(index);
+            IntCurvesFace_ShapeIntersector hit;
+            hit.Load(solid, Precision::Confusion());
+            hit.Perform(line, 0, length);
+            if (!hit.IsDone()) { return status(MCG_KERNEL_ERROR, "Could not intersect the line with this body."); }
+            if (hit.NbPnt() > 4096) { return status(MCG_INVALID_INPUT, "Shorten the line to reduce crossings."); }
+            std::vector<double> cuts{0, length};
+            for (int i = 1; i <= hit.NbPnt(); ++i) {
+                const double t = hit.WParameter(i);
+                if (!std::isfinite(t)) { return status(MCG_KERNEL_ERROR, "Nonfinite crossing along the line."); }
+                cuts.push_back(std::clamp(t, 0.0, length));
+            }
+            std::sort(cuts.begin(), cuts.end());
+            // Two faces meeting on a seam can contribute the same crossing.
+            // A tangent need not switch sides. Never infer occupancy by parity.
+            BRepClass3d_SolidClassifier classifier(solid);
+            double a = 0;
+            for (double b : cuts) {
+                if (b - a <= Precision::Confusion()) { continue; }
+                classifier.Perform(gp_Pnt().Translated((0.5 * (a+b)) * gp_Vec(line.Direction())), Precision::Confusion());
+                if (classifier.State() == TopAbs_IN) { material.push_back({a,b}); }
+                else if (classifier.State() != TopAbs_OUT) {
+                    return status(MCG_UNSUPPORTED_TOPOLOGY, "Line lies along a boundary. Move the probe slightly.");
+                }
+                a = b;
+            }
+        }
+        std::sort(material.begin(), material.end(), [](const auto &a, const auto &b) { return a.entry < b.entry; });
+        for (const auto &span : material) {
+            if (*count && span.entry <= spans[*count - 1].exit + Precision::Confusion()) {
+                spans[*count - 1].exit = std::max(spans[*count - 1].exit, span.exit);
+            } else {
+                if (*count >= capacity) { return status(MCG_INVALID_INPUT, "Too many material intervals. Shorten the line."); }
+                spans[(*count)++] = span;
+            }
+        }
+        return status();
+    });
+}
+
 MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                              MCGPoint pickedPoint, MCGFaceDistance *out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A wall thickness output is required."); }

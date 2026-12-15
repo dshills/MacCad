@@ -2975,6 +2975,17 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Material distances in millimetres from the first point along a finite segment.
+    public func lineSpans(of solid: Solid, from start: SIMD3<Double>, to end: SIMD3<Double>) async throws -> [ClosedRange<Double>] {
+        try await run {
+            var buffer = [MCGLineSpan](repeating: .init(), count: 256)
+            var count = 0
+            let capacity = buffer.count
+            try Self.check(mcg_line_spans(solid.pointer, MCGPoint(start), MCGPoint(end), &buffer, capacity, &count))
+            return buffer.prefix(count).map { $0.entry...$0.exit }
+        }
+    }
+
     /// Measures the contiguous thickness of the solid along the inward face normal at a world-space pick.
     /// The result starts on the exact face and ends at the first exit from that solid.
     public func wallThickness(of solid: Solid, faceKey: String, meshOrdinal: UInt32? = nil, at pick: SIMD3<Double>) async throws

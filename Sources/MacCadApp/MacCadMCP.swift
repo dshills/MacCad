@@ -200,7 +200,7 @@ struct MacCadMCP {
         tool("compare_feature", "Compare authored geometry immediately before and after one valid feature. Returns counts, body IDs and volume in cubic mm. Direct calls can request includeImages for matching native PNG thumbnails. Use numeric comparisons in plans.",
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
-        briefTool, visualPickTool,
+        briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
@@ -581,6 +581,10 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_probe_stack":
+            let (report, images) = try await probeStack(args, in: doc)
+            pngs = images
+            return report
         case "maccad_visual_pick":
             let response = try await visualPick(args, in: doc)
             pngs = response.pngs

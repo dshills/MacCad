@@ -381,8 +381,19 @@ def check_visual_pick(client, document, revision, body):
     assert client.call("get_model", document=document)["manifest"] == before
     compact = pick(frameID=token, points=points[:1], includeImage=False)
     assert len(compact["content"]) == 1 and compact["structuredContent"]["picks"] == hits[:1]
+    line = dict(document=document, revision=revision, frameID=token, x=.5, y=.5)
+    stack = client.call_with_content("probe_stack", **line)
+    layer, = stack["structuredContent"]["layers"]
+    assert layer["bodyID"] == body and math.isclose(layer["lengthMM"], 10, abs_tol=1e-6)
+    assert math.dist(layer["fromMM"], [15, 10, 10]) < 1e-4
+    assert math.dist(layer["toMM"], [15, 10, 0]) < 1e-4
+    assert stack["content"][1]["mimeType"] == "image/png"
+    miss = client.call("probe_stack", **dict(line, x=.01), includeImage=False)
+    assert miss["layers"] == [] and miss["materialMM"] == 0 and not miss["internalGaps"]
+    client.call("probe_stack", **line, bodyIDs=[body], error=True)
     second = pick(orientation="Top")["structuredContent"]["frameID"]
     assert second != token and pick(frameID=token, points=points)["isError"]
+    client.call("probe_stack", **line, error=True)
     return second
 
 

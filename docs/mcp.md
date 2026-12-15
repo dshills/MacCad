@@ -49,7 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
-| [Find parts by name](#find-parts-in-a-large-assembly) or [pick from a picture](#pick-a-face-from-a-picture) | Monarch or Denebola |
+| [Find parts by name](#find-parts-in-a-large-assembly), [pick from a picture](#pick-a-face-from-a-picture) or [measure hidden walls](#look-through-an-assembly) | Monarch, Denebola or Riverton |
 | [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) and [keep both fits in spec](#reuse-design-requirements) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
@@ -102,6 +102,33 @@ Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP c
 Send one to eight points. Faces are the default. Edges and vertices snap within eight pixels of the original image. A miss returns `hit: false`. A face without a reusable reference has a body ID and a reason, with no `selection`. When present, `meshPointMM` is an approximate point on the display mesh. Use the returned reference with the measurement tools for precise values.
 
 You can reuse the same frame after rotating the view. A new capture in that document replaces it. Capture again after an edit or reopen. Set `includeImage: false` with points for a data-only response.
+
+## Look through an assembly
+
+> Point at the hollow spindle. What is under the housing, and how thick are the walls on each side of the bore?
+
+On [199 Riverton](../Examples/README.md#199-riverton-lathe-spindle), capture a [visual pick](#pick-a-face-from-a-picture) with `orientation: "Top"`. Use the full model in its original configuration. Send this to `maccad_probe_stack` in the `inspect`, `studies` or `studio` catalog.
+
+```json
+{
+  "document": "<document>",
+  "revision": 1,
+  "frameID": "<frame>",
+  "x": 0.46,
+  "y": 0.50
+}
+```
+
+[![Riverton spindle with a line through both walls, the oil thrower and the jacket](../Examples/screenshots/199-riverton-probe.png)](../Examples/screenshots/199-riverton-probe.png)
+
+Use the actual document revision. The line crosses **11 mm** of spindle, a **36 mm** bore and the opposite **11 mm** wall. Two **0.05 mm** gaps separate the oil thrower from the spindle. Change `y` to **0.48**. The line now cuts a shorter chord of about **34.77 mm** through the same bore.
+
+- Read `layers` in order from the camera. Each span has the body ID, name, distances from the probe start and two world XYZ points. A hollow part can appear more than once. Equal colors identify the same body on small stacks. The chart lists up to 11 intervals. Use the data for longer stacks.
+- `materialMM` counts filled length once, even where bodies overlap. `overlapMM` measures length shared by at least two solids. `internalGaps` omits empty space before the first and after the last layer. For a full clearance or overlap check, use `maccad_check_clearances` on the pair.
+- To repeat a measurement on another design, replace the frame and pixel with the returned `fromMM`, `toMM` and `bodyIDs`. Add a ready `planId`, a study row or a [variation](#replay-a-failed-clearance-check). A world segment alone checks visible bodies. Supplying explicit IDs includes hidden parts.
+- The kernel intersects the line with the assembled solids. A segment can begin or end in material. Move the probe slightly if it runs along a boundary. Use `includeImage: false` for measurements only.
+
+For a precise world probe on [Achernar](../Examples/README.md#225-achernar-spindle), select **Bronze liner** and **Spindle journal** with `bodyIDs`. Probe from `[0, 0, 31]` to `[0, 0, -31]`. The gaps are **0.030, 22 and 0.030 mm**. Add `"variation": [{"name": "bore", "value": 40.08}]`. The outer gaps grow to **0.040 mm** while the 22 mm passage stays unchanged.
 
 ## Find the dimension that controls a gap
 

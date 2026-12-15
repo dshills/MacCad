@@ -2581,6 +2581,10 @@ Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Save
 
 Press **Command-K** and choose **Product Configurations**. Compare **Cutaway** with **Enclosed** to switch between the two without entering an angle. Both configurations keep all 228 solids.
 
+[Look through the spindle](../docs/mcp.md#look-through-an-assembly) with a **Top** image probe at `x = 0.46`, `y = 0.50`. Read both 11 mm walls and the 36 mm opening. Move to `y = 0.48` to see the opening narrow along an off-center line.
+
+[![Material and gaps through the Riverton spindle](screenshots/199-riverton-probe.png)](screenshots/199-riverton-probe.png)
+
 Riverton is a study model. Its clearances and bearing arrangement are illustrative.
 
 ## Project Monarch
@@ -2970,3 +2974,7 @@ Recall **Gallery • Drive** to look through the grille or **Gallery • Crown**
 On a copy, change `clear_opening` from **98 to 96 mm** in **Model → Parameters…**. Both rails extend inward by 1 mm on each side. At **148°** the handle’s knurled edge passes just **2.757 mm** from the upper rail. Undo the change to restore the original gap.
 
 [![MacCad’s section through the handle and upper rail at 148 degrees with the narrow gap magnified](screenshots/227-saros-limit.png)](screenshots/227-saros-limit.png)
+
+[Probe the gear stack](../docs/mcp.md#look-through-an-assembly) from **Top** at `x = 0.54`, `y = 0.48`. Look for four 4.8 mm pinions separated by 4.2 mm gaps. The bottom pinion sits 3.5 mm above the plinth.
+
+[![Mars, Earth, Venus and Mercury pinions measured through Saros Gallery](screenshots/227-saros-probe.png)](screenshots/227-saros-probe.png)

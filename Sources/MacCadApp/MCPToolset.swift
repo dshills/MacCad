@@ -30,15 +30,15 @@ extension MacCadMCP {
             case .studies:
                 return plans.union(["probe_drivers", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
-                                    "edit_parameter", "set_body", "visual_pick", "measure", "check_clearances",
+                                    "edit_parameter", "set_body", "visual_pick", "probe_stack", "measure", "check_clearances",
                                     "inspect_clearance", "material_difference", "list_motions", "check_travel", "motion_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect:
-                return common.union(["visual_pick", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
+                return common.union(["visual_pick", "probe_stack", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
                                      "measure", "check_design", "verify_design", "tolerance_budget", "check_clearances", "inspect_clearance",
                                      "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints", "list_motions", "check_travel", "motion_envelope"])
             case .studio:
-                return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "exploded_view",
+                return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "probe_stack", "exploded_view",
                                        "motor", "export_animation", "list_motions", "list_joints", "joint_playback"])
             case .drawings:
                 return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
