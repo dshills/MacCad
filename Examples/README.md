@@ -2275,6 +2275,8 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 [![Wasat after goal seek, with the heavier red weight closer to the brass pivot](screenshots/176-wasat-goal.png)](screenshots/176-wasat-goal.png)
 
+Try [a plan with a balance check](../docs/mcp.md#require-a-design-check-before-applying-edits). With those densities, a proposed **51 mm** slider position should fail the check. Change it to **50.4 mm** to get a valid preview.
+
 ### 177 Syrma Trim Rotor
 
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)

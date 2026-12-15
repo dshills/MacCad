@@ -10,6 +10,8 @@
 
 [Balance two unequal weights](mcp.md#balance-a-mechanism-with-goal-seek) by asking for a center of mass. Goal seek finds a driving dimension within your specified tolerance and shows every trial.
 
+[Require an MCP plan to meet design limits](mcp.md#require-a-design-check-before-applying-edits). Check dimensions, mass, balance, inertia or clearance after the proposed edits. A missed limit stops the plan before it changes the document.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.

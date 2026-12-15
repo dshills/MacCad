@@ -715,6 +715,13 @@ struct MacCadMCP {
         case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
+        case "maccad_check_design":
+            try requireRevision(args, in: doc)
+            let part = doc.part
+            let checks = try DesignChecks(args, in: part)
+            let report = try await checks.report(in: part, geometry: doc.geometry, requirePass: args.optional("requirePass") ?? false)
+            guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("Read the current model and check again.") }
+            return report
         case "maccad_check_clearances":
             try requireRevision(args, in: doc)
             let part = doc.part
@@ -1772,6 +1779,9 @@ struct MacCadMCP {
                     edit = NativeEdit(movingBodyIDs: move.movingBodyIDs) { history in
                         try await history.prepareAssemblyConfiguration(move.configuration)
                     }
+                case .checkDesign:
+                    let checks = try DesignChecks(args, in: part)
+                    result = try await checks.report(in: part, geometry: geometry, requirePass: args.optional("requirePass") ?? true)
                 case .checkClearances: result = try await checkClearances(args, in: part, geometry: geometry)
                 case .measureSection: result = try await measureSection(args, in: part, geometry: geometry)
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)

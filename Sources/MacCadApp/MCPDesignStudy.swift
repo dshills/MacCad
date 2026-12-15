@@ -11,22 +11,6 @@ import simd
         let name: String
         let values: [Double]
     }
-    enum Metric: String, CaseIterable, Codable {
-        case volumeMM3, massGrams, widthMM, depthMM, heightMM, gapMM
-        case centerXMM, centerYMM, centerZMM, inertiaXXKgM2, inertiaYYKgM2, inertiaZZKgM2
-
-        var needsMoments: Bool {
-            switch self {
-            case .centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2: true
-            default: false
-            }
-        }
-    }
-    struct Constraint: Codable {
-        let metric: Metric
-        let minimum: Double?
-        let maximum: Double?
-    }
     enum Direction: String, Codable { case minimize, maximize, target }
 
     let id = UUID()
@@ -37,12 +21,10 @@ import simd
     private let tolerance: Double?
     private let trialLimit: Int
     private var termination: String?
-    private let bodyIDs: [CADID]?
-    private let pair: [CADID]?
-    private let objective: Metric
+    private let checks: DesignChecks
+    private let objective: DesignChecks.Metric
     private let direction: Direction
     private let target: Double?
-    private let constraints: [Constraint]
     private(set) var task: Task<Void, Never>?
     private var state = "running"
     private var baseline: Object?
@@ -87,38 +69,13 @@ import simd
             values = values.flatMap { row in axis.values.map { row + [$0] } }
         }
         grid = values
-        bodyIDs = try args.optional("bodyIDs")
-        pair = try args.optional("clearancePair")
         objective = try args.required("objective")
+        checks = try DesignChecks(args, in: part, objective: objective)
         direction = goal ? .target : try args.optional("direction") ?? .minimize
         target = try args.optional("target")
-        constraints = try args.optional("constraints") ?? []
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
             throw MCPFailure("Supply a finite target only with direction target.")
         }
-        guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
-            throw MCPFailure("Use at most one interval per metric.")
-        }
-        for check in constraints {
-            guard check.minimum != nil || check.maximum != nil,
-                  (check.minimum ?? -.infinity) <= (check.maximum ?? .infinity) else {
-                throw MCPFailure("Supply an ordered minimum or maximum for \(check.metric.rawValue).")
-            }
-        }
-        let active = Set(part.assembledBodies.map(\.id))
-        if let bodyIDs {
-            guard !bodyIDs.isEmpty, Set(bodyIDs).count == bodyIDs.count, Set(bodyIDs).isSubset(of: active) else {
-                throw MCPFailure("Choose distinct assembled bodies to measure.")
-            }
-        } else if part.visibleAssembledBodies.isEmpty { throw MCPFailure("Show a body or supply bodyIDs.") }
-        if let pair {
-            guard pair.count == 2, pair[0] != pair[1], Set(pair).isSubset(of: active) else {
-                throw MCPFailure("Choose two distinct assembled bodies for clearancePair.")
-            }
-        } else if objective == .gapMM || constraints.contains(where: { $0.metric == .gapMM }) {
-            throw MCPFailure("Supply clearancePair to measure gapMM.")
-        }
-        guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the current rebuild before comparing alternatives.") }
     }
 
     private func current(_ part: PartEvaluation) -> Bool {
@@ -142,84 +99,13 @@ import simd
         return proposed
     }
 
-    private struct Reading {
-        var values: [Metric: Double]
-        var problems: [String] = []
-        var clearance: String?
-        var overlap: Double?
-
-        var object: Object {
-            var result: Object = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value as Any) })
-            result["clearance"] = clearance
-            result["overlapMM3"] = overlap
-            result["problems"] = problems
-            return result
-        }
-    }
-
-    private func measure(_ part: PartEvaluation, geometry: GeometryService) async throws -> Reading {
-        if let failed = part.package.manifest.features.first(where: { $0.enabled && part.states[$0.id] != .valid }) {
-            throw MCPFailure("\(failed.name) — \(part.states[failed.id]?.message ?? "Failed to rebuild")")
-        }
-        guard part.rebuildIssues.isEmpty else { throw MCPFailure(part.rebuildIssues.joined(separator: " ")) }
-        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-        let bodies: [EvaluatedBody]
-        if let bodyIDs {
-            bodies = bodyIDs.compactMap { part.active[$0].flatMap(part.assembledBody) }
-            guard bodies.count == bodyIDs.count else { throw MCPFailure("A measured body became unavailable.") }
-        } else { bodies = part.visibleAssembledBodies }
-        guard let totals = DesignMetrics(bodies, records: records) else { throw MCPFailure("No bodies to measure.") }
-        var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x,
-                                 .depthMM: totals.size.y, .heightMM: totals.size.z])
-        r.values[.massGrams] = totals.massGrams
-        if objective.needsMoments || constraints.contains(where: { $0.metric.needsMoments }) {
-            let densities = try bodies.map { body -> Double in
-                guard let density = records[body.id]?.densityKgM3 else {
-                    throw MCPFailure("Assign a physical density to every measured body before solving for balance.")
-                }
-                return density
-            }
-            let moments = try await geometry.physicalMassProperties(of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
-            r.values[.centerXMM] = moments.centroid.x
-            r.values[.centerYMM] = moments.centroid.y
-            r.values[.centerZMM] = moments.centroid.z
-            r.values[.inertiaXXKgM2] = moments.diagonal.x
-            r.values[.inertiaYYKgM2] = moments.diagonal.y
-            r.values[.inertiaZZKgM2] = moments.diagonal.z
-        }
-        var clearance: BodyClearance?
-        if let pair {
-            let report = try await ClearanceReport.check(pair, against: nil, minimum: 0, part: part, geometry: geometry)
-            guard let gap = report.pairs.first else { throw MCPFailure("The pair could not be measured.") }
-            clearance = gap.reading
-            r.values[.gapMM] = gap.reading.distance
-            r.clearance = gap.status.rawValue
-            r.overlap = gap.reading.overlapVolume
-            if gap.status != .clear { r.problems.append("Clearance pair has \(gap.status.rawValue).") }
-        }
-        guard r.values.values.allSatisfy(\.isFinite) else { throw MCPFailure("A measurement is out of range.") }
-        if r.values[objective] == nil || constraints.contains(where: { r.values[$0.metric] == nil }) {
-            throw MCPFailure("Assign physical densities to all measured bodies for a mass study.")
-        }
-        for rule in constraints {
-            guard let value = r.values[rule.metric] else { continue }
-            // A nominal 76.5 mm extent may arrive as 76.50000000000001.
-            // Use the kernel's point-aware comparison for minimum gaps.
-            let roundoff = 16 * value.ulp
-            if let low = rule.minimum, rule.metric == .gapMM
-                ? clearance?.fallsBelow(low) == true : low - value > roundoff { r.problems.append("\(rule.metric.rawValue) below \(low)") }
-            if let high = rule.maximum, value - high > roundoff { r.problems.append("\(rule.metric.rawValue) above \(high)") }
-        }
-        return r
-    }
-
     func start(in doc: SceneDocument) {
         task = Task { [weak doc] in
             defer { task = nil }
             guard let doc else { state = "canceled"; return }
             do {
                 try check(doc)
-                baseline = try await measure(doc.part, geometry: doc.geometry).object
+                baseline = try await checks.measure(doc.part, geometry: doc.geometry).object
                 var search = Bracket()
                 while rows.count < grid.count {
                     try check(doc)
@@ -269,9 +155,9 @@ import simd
     // here would keep their B-reps alive and risk bypassing preview validation.
     private struct Sample {
         let bodies: [ViewportPNG.Body]
-        let reading: Reading
+        let reading: DesignChecks.Reading
 
-        init(_ part: PartEvaluation, _ reading: Reading) {
+        init(_ part: PartEvaluation, _ reading: DesignChecks.Reading) {
             let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
             bodies = ViewportPNG.comparisonBodies(part.visibleAssembledBodies, records)
             self.reading = reading
@@ -287,7 +173,7 @@ import simd
             let m = try parameters(doc.part.package.manifest, at: index)
             let part = m == doc.part.package.manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
             try check(doc)
-            let reading = try await measure(part, geometry: doc.geometry)
+            let reading = try await checks.measure(part, geometry: doc.geometry)
             guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
             let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
             guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
@@ -374,7 +260,7 @@ import simd
                 sample = saved
             } else {
                 let part = m == manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
-                sample = try await Sample(part, measure(part, geometry: doc.geometry))
+                sample = try await Sample(part, checks.measure(part, geometry: doc.geometry))
                 try check(doc)
             }
             let bodies = sample.bodies, reading = sample.reading
@@ -429,7 +315,7 @@ import simd
             package.manifest = m
             let candidate = try await history.prepareParameterEdit(package)
             try history.acceptModelingPlanStep(candidate)
-            let actual = try await self.measure(history.current, geometry: geometry)
+            let actual = try await self.checks.measure(history.current, geometry: geometry)
             guard actual.problems.isEmpty else { throw MCPFailure(actual.problems.joined(separator: " ")) }
             if let tolerance = self.tolerance, let target = self.target {
                 guard let value = actual.values[self.objective], abs(value - target) <= tolerance else {
@@ -442,13 +328,154 @@ import simd
     }
 }
 
+/// Shared acceptance criteria for committed models, private plan steps and study trials.
+@MainActor struct DesignChecks {
+    typealias Object = MacCadMCP.Object
+    enum Metric: String, CaseIterable, Codable {
+        case volumeMM3, massGrams, widthMM, depthMM, heightMM, gapMM
+        case centerXMM, centerYMM, centerZMM, inertiaXXKgM2, inertiaYYKgM2, inertiaZZKgM2
+
+        var needsMoments: Bool {
+            switch self {
+            case .centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2: true
+            default: false
+            }
+        }
+    }
+    struct Constraint: Codable {
+        let metric: Metric
+        let minimum: Double?
+        let maximum: Double?
+    }
+    private let bodyIDs: [CADID]?
+    private let pair: [CADID]?
+    private let constraints: [Constraint]
+    private let requested: Set<Metric>
+
+    init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil) throws {
+        bodyIDs = try args.optional("bodyIDs")
+        pair = try args.optional("clearancePair")
+        constraints = try args.optional("constraints") ?? []
+        requested = Set(constraints.map(\.metric) + [objective].compactMap { $0 })
+        guard !requested.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
+        guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
+            throw MCPFailure("Use at most one interval per metric.")
+        }
+        for check in constraints {
+            guard check.minimum != nil || check.maximum != nil,
+                  (check.minimum ?? -.infinity) <= (check.maximum ?? .infinity) else {
+                throw MCPFailure("Supply an ordered minimum or maximum for \(check.metric.rawValue).")
+            }
+        }
+        let active = Set(part.assembledBodies.map(\.id))
+        if let bodyIDs {
+            guard !bodyIDs.isEmpty, Set(bodyIDs).count == bodyIDs.count, Set(bodyIDs).isSubset(of: active) else {
+                throw MCPFailure("Choose distinct assembled bodies to measure.")
+            }
+        } else if part.visibleAssembledBodies.isEmpty { throw MCPFailure("Show a body or supply bodyIDs.") }
+        if let pair {
+            guard pair.count == 2, pair[0] != pair[1], Set(pair).isSubset(of: active) else {
+                throw MCPFailure("Choose two distinct assembled bodies for clearancePair.")
+            }
+        } else if requested.contains(.gapMM) {
+            throw MCPFailure("Supply clearancePair to measure gapMM.")
+        }
+        guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the current rebuild before checking the design.") }
+    }
+
+    struct Reading {
+        var values: [Metric: Double]
+        var problems: [String] = []
+        var clearance: String?
+        var overlap: Double?
+
+        var object: Object {
+            var result: Object = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value as Any) })
+            result["clearance"] = clearance
+            result["overlapMM3"] = overlap
+            result["problems"] = problems
+            return result
+        }
+    }
+
+    func measure(_ part: PartEvaluation, geometry: GeometryService) async throws -> Reading {
+        if let failed = part.package.manifest.features.first(where: { $0.enabled && part.states[$0.id] != .valid }) {
+            throw MCPFailure("\(failed.name) — \(part.states[failed.id]?.message ?? "Failed to rebuild")")
+        }
+        guard part.rebuildIssues.isEmpty else { throw MCPFailure(part.rebuildIssues.joined(separator: " ")) }
+        let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        let bodies: [EvaluatedBody]
+        if let bodyIDs {
+            bodies = bodyIDs.compactMap { part.active[$0].flatMap(part.assembledBody) }
+            guard bodies.count == bodyIDs.count else { throw MCPFailure("A measured body became unavailable.") }
+        } else { bodies = part.visibleAssembledBodies }
+        guard let totals = DesignMetrics(bodies, records: records) else { throw MCPFailure("No bodies to measure.") }
+        var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x,
+                                 .depthMM: totals.size.y, .heightMM: totals.size.z])
+        r.values[.massGrams] = totals.massGrams
+        if requested.contains(where: \.needsMoments) {
+            let densities = try bodies.map { body -> Double in
+                guard let density = records[body.id]?.densityKgM3 else {
+                    throw MCPFailure("Assign a physical density to every measured body before solving for balance.")
+                }
+                return density
+            }
+            let moments = try await geometry.physicalMassProperties(of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
+            r.values[.centerXMM] = moments.centroid.x
+            r.values[.centerYMM] = moments.centroid.y
+            r.values[.centerZMM] = moments.centroid.z
+            r.values[.inertiaXXKgM2] = moments.diagonal.x
+            r.values[.inertiaYYKgM2] = moments.diagonal.y
+            r.values[.inertiaZZKgM2] = moments.diagonal.z
+        }
+        var clearance: BodyClearance?
+        if let pair {
+            let report = try await ClearanceReport.check(pair, against: nil, minimum: 0, part: part, geometry: geometry)
+            guard let gap = report.pairs.first else { throw MCPFailure("The pair could not be measured.") }
+            clearance = gap.reading
+            r.values[.gapMM] = gap.reading.distance
+            r.clearance = gap.status.rawValue
+            r.overlap = gap.reading.overlapVolume
+            if gap.status != .clear { r.problems.append("Clearance pair has \(gap.status.rawValue).") }
+        }
+        guard r.values.values.allSatisfy(\.isFinite) else { throw MCPFailure("A measurement is out of range.") }
+        if requested.contains(where: { r.values[$0] == nil }) {
+            throw MCPFailure("Assign physical densities to all measured bodies for a mass study.")
+        }
+        for rule in constraints {
+            guard let value = r.values[rule.metric] else { continue }
+            // A nominal 76.5 mm extent may arrive as 76.50000000000001.
+            // Use the kernel's point-aware comparison for minimum gaps.
+            let roundoff = 16 * value.ulp
+            if let low = rule.minimum, rule.metric == .gapMM
+                ? clearance?.fallsBelow(low) == true : low - value > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) below \(low)") }
+            if let high = rule.maximum, value - high > roundoff { r.problems.append("\(rule.metric.rawValue) \(value) above \(high)") }
+        }
+        return r
+    }
+
+    func report(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool) async throws -> Object {
+        let result = try await measure(part, geometry: geometry)
+        if requirePass, !result.problems.isEmpty {
+            throw MCPFailure(result.problems.joined(separator: " "))
+        }
+        return ["revision": part.package.manifest.revision, "passed": result.problems.isEmpty,
+                "metrics": result.object]
+    }
+}
+
 extension MacCadMCP {
     static var designStudyTools: [Tool] {
-        let metric = choice(DesignStudy.Metric.allCases.map(\.rawValue))
+        let metric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
         let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,
             "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         return [
+            tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
+                 ["revision": integer, "bodyIDs": strings, "requirePass": boolean,
+                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
+                  "constraints": ["type": "array", "items": interval, "minItems": 1, "maxItems": 6] as Object],
+                 requiring: ["revision", "constraints"], readOnly: true),
             tool("design_study", "Start a cancellable parameter grid of 1–32 combinations. Use independent unlocked dimensions in mm, degrees or numbers. Measures visible assembled bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires a positive gap. Saved densities required for mass. Poll study_status. No model changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,

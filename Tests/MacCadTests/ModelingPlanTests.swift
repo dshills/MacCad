@@ -25,8 +25,27 @@ final class ModelingPlanTests: XCTestCase {
                 "target": "$drilled.bodyID", "featureID": "$drilled.featureID", "plane": "YZ", "offset": 8]],
             ["command": "maccad_set_body", "arguments": ["body": "$halves.positiveBodyID", "name": "Two holes"]]
         ]
-        let plan = try MacCadModelingPlan(label: "Drill and split", objects: steps)
-        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        let server = MacCadMCP(application: Application())
+        func guardedPlan(maximum: Double) throws -> MacCadModelingPlan {
+            let check: MacCadMCP.Object = ["command": "maccad_check_design", "arguments": [
+                "bodyIDs": ["$halves.positiveBodyID"],
+                "constraints": [["metric": "volumeMM3", "minimum": 1300, "maximum": maximum] as MacCadMCP.Object]
+            ]]
+            return try MacCadModelingPlan(label: "Drill and split", objects: steps + [check])
+        }
+        // The two-hole half is about 1,335 mm³. A failed final check must
+        // invalidate the entire private plan, even the earlier metadata edit.
+        try server.beginPlan(guardedPlan(maximum: 1320), in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let failed = try XCTUnwrap(document.modelingPlan)
+        XCTAssertEqual(failed.phase, .failed)
+        XCTAssertTrue(failed.issue?.contains("volumeMM3") == true, failed.issue ?? "")
+        XCTAssertEqual(failed.completedSteps, steps.count)
+        XCTAssertThrowsError(try document.applyModelingPlan(id: failed.id))
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+
+        try server.beginPlan(guardedPlan(maximum: 1350), in: document, revision: baseline.revision)
         try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
         XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
         XCTAssertEqual(document.part.package.manifest, baseline)

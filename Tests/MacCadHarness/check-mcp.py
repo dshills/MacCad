@@ -6411,6 +6411,34 @@ def check_goal_seek(client, scratch):
     initial = measure()
     assert math.isclose(initial["centroidMM"][0], 21)
     before = call("get_model")["manifest"]
+    limits = dict(bodyIDs=ids, constraints=[dict(metric="centerXMM", minimum=-.001, maximum=.001),
+                                           dict(metric="massGrams", maximum=130)])
+    diagnosis = call("check_design", revision=revision, **limits)
+    assert not diagnosis["passed"] and math.isclose(diagnosis["metrics"]["centerXMM"], 21)
+    call("check_design", revision=revision, requirePass=True, error=True, **limits)
+    empty = client.request("tools/call", name="maccad_check_design",
+                           arguments=dict(document=doc, revision=revision, constraints=[]))
+    assert empty["error"]["code"] == -32602
+
+    def guarded(slider, expected, **opts):
+        steps = [
+            dict(command="maccad_edit_parameter", arguments=dict(action="set", name="slider",
+                 formula=dict(text=f"{slider} mm", lengthUnit="mm"))),
+            dict(command="maccad_check_design", arguments=dict(**limits, **opts))
+        ]
+        return wait_for_plan(client, doc, call("preview_plan", revision=revision, steps=steps), expected)
+
+    failure = guarded(51, "failed")
+    assert failure["completedSteps"] == 1 and "centerXMM" in failure["message"]
+    call("apply_plan", planId=failure["planId"], error=True)
+    assert call("get_model")["manifest"] == before
+    advisory = guarded(51, "ready", requirePass=False)
+    assert not advisory["results"][-1]["passed"]
+    call("cancel_plan", planId=advisory["planId"])
+    verified = guarded(50.4, "ready")
+    assert verified["results"][-1]["passed"]
+    call("cancel_plan", planId=verified["planId"])
+    assert call("get_model")["manifest"] == before
     job = call("goal_seek", revision=revision, parameter="slider", lower=40, upper=84,
                bodyIDs=ids, objective="centerXMM", target=0, tolerance=.001)
     report = wait_for_study(call, job)

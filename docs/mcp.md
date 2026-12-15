@@ -113,6 +113,40 @@ Both study tools accept the [measurements above](#choose-measurements). With sav
 
 Use one continuous driver and choose bounds that put the measured outcome on opposite sides of the target. MacCad bisects that interval. It stops on the first measurement within tolerance, a failed trial, a precision limit or the trial budget (`maxTrials` from 2 through 32, default 24, including endpoints). A completed search may have **no winner**. For `unbracketed`, inspect the endpoints and change the range. For `constraintConflict`, inspect the row’s problems. For discrete choices or multiple possible roots, [sample a grid](#run-a-design-study) first.
 
+## Require a design check before applying edits
+
+Set a measurable acceptance condition for a plan. Try this on [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Ask the client to keep the two weights under **130 g** and their center within **±0.001 mm** of the pivot.
+
+Call `maccad_preview_plan` with the current document and revision. Supply these `steps`, replacing the body IDs.
+
+```json
+[
+  {
+    "command": "maccad_edit_parameter",
+    "arguments": {
+      "action": "set", "name": "slider",
+      "formula": {"text": "51 mm", "lengthUnit": "mm"}
+    }
+  },
+  {
+    "command": "maccad_check_design",
+    "arguments": {
+      "bodyIDs": ["<left>", "<right>"],
+      "constraints": [
+        {"metric": "centerXMM", "minimum": -0.001, "maximum": 0.001},
+        {"metric": "massGrams", "maximum": 130}
+      ]
+    }
+  }
+]
+```
+
+Poll `maccad_plan_status`. At **51 mm**, the center misses by **+0.375 mm**. The plan fails at the second step and cannot be applied. The live document stays unchanged. Try **50.4 mm** instead. Inspect the last result for `passed: true` and check `metrics` before applying or canceling.
+
+- A check evaluates the model **at that step**. Place it after every edit it should cover. Use aliases such as `$plate.bodyID` for bodies created earlier in the same plan. To allow review of a failing result, explicitly set `requirePass: false`.
+- For a standalone report, send `maccad_check_design` the same arguments plus `document` and `revision`. Read `passed` and `metrics.problems`. Use `requirePass: true` to return an error on a missed limit.
+- Supply one to six distinct [measurement intervals](#choose-measurements). Bounds are inclusive. Explicit IDs include hidden bodies. Omitting them measures the visible assembly. Supply `clearancePair` for `gapMM`. Contact or overlap always fails that pair. Checks belong to this request and do not persist in the model.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

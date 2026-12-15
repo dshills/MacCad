@@ -72,7 +72,7 @@ struct StudySheet {
     }
 }
 
-extension DesignStudy.Metric {
+extension DesignChecks.Metric {
     var caption: String {
         switch self {
         case .volumeMM3: "Volume · mm³"
