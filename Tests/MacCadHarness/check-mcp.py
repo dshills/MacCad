@@ -7104,6 +7104,11 @@ def check_planetary(client, scratch):
     scan = client.call("check_drive", document=doc["id"], revision=doc["revision"], samples=3, oneTooth=True,
                        bodyIDs=[carrier["fixedRing"], planet["body"]], minimumClearanceMM=.09)
     assert math.isclose(scan["endFraction"], 1 / 60) and scan["samplesPassed"]
+    rule, = client.call("get_requirements", document=doc["id"])["requirements"]
+    assert rule["drive"]["bodyIDs"][0] == planet["body"]
+    gap = client.call("check_drive", document=doc["id"], revision=doc["revision"], **rule["drive"])
+    assert gap["driveStatus"] == "clear" and gap["sampleCount"] == 2
+    assert gap["fixedSeparation"]["axis"] == "z" and math.isclose(gap["fixedSeparation"]["minimumMM"], 4, abs_tol=1e-6)
     carrier["fixedRing"] = planet["body"]
     motor("resolve", drive=drive, error=True)
     client.call("close_document", document=doc["id"])

@@ -640,6 +640,12 @@ struct MotorGapResult: View {
                 .font(.headline).foregroundStyle(color)
             Text("\(reading.samples.count) measurements · \(percent(range.lowerBound))–\(percent(range.upperBound))")
                 .font(.caption).foregroundStyle(.secondary)
+            if let fixed = reading.fixedSeparation {
+                Label("Fixed \(fixed.axis.rawValue.uppercased()) separation · \(StudySheet.number(fixed.distance)) mm",
+                      systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("Neither part moves along this axis. The gap cannot fall below this separation.")
+            }
             plot
             if range != 0...1 {
                 Text("This result covers only the range shown.").font(.caption).foregroundStyle(.secondary)

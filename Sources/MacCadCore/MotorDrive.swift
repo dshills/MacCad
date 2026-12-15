@@ -225,6 +225,24 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             return result
         }
 
+        /// Separation of projected solid bounds along an axis neither stage can change.
+        /// A linear track preserves both transverse coordinates. Rotation and the
+        /// optional carrier orbit preserve the coordinate parallel to their axis.
+        public func fixedSeparation(between a: EvaluatedBody, and b: EvaluatedBody) -> (axis: Axis, distance: Double)? {
+            let stages = steps.filter { $0.stage.members.contains(a.id) || $0.stage.members.contains(b.id) }
+            let x = a.scene.properties, y = b.scene.properties
+            let separation = simd_max(x.minimum - y.maximum, y.minimum - x.maximum)
+            var best: (axis: Axis, distance: Double)?
+            for axis in Axis.allCases {
+                guard stages.allSatisfy({ step in
+                    step.stage.kind.linear ? step.stage.axis != axis : step.stage.axis == axis
+                }) else { continue }
+                let distance = simd_dot(separation, axis.vector)
+                if distance > (best?.distance ?? 0) { best = (axis, distance) }
+            }
+            return best
+        }
+
         /// Total variation of the separation cannot exceed the sum of both bodies'
         /// maximum point travel. Use unwrapped arc lengths, including a moving pivot.
         public func gapTravelBound(between a: EvaluatedBody, and b: EvaluatedBody,

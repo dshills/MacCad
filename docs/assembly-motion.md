@@ -211,6 +211,10 @@ The graph shows measured gaps across the selected travel. The line connects the 
 
 **Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. To enforce limits on a proposed change, [save an adaptive drive requirement through MCP](mcp.md#check-clearance-between-motor-positions).
 
+For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and choose **Motion → Edit Motor Drive → Clearance**. The first planet can spin and orbit without moving along Z. Its bottom face stays **4 mm** above the back plate. MacCad uses that separation to verify the **3.9 mm** minimum between the two measured endpoints. The separation sets a lower bound. A maximum gap can still require more measurements.
+
+![Hyperion’s fixed Z separation during one orbit](screenshots/hyperion-plate-gap.png)
+
 ### Check how much space the drive needs
 
 In the development build, open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.

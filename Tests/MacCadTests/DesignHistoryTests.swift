@@ -313,6 +313,21 @@ final class DesignHistoryTests: XCTestCase {
         var draft = try XCTUnwrap(manifest.motorDrive)
         doc.beginMotor()
         let drive = try draft.resolve(in: doc.part)
+        // Both racks move along X. The narrow Y gap between rack and rail
+        // is invariant, but does not by itself prove a maximum distance.
+        let source = MacCadMCP.InspectionSource(part: doc.part, details: [:], validate: {})
+        let ids = try ["Rear rack", "Rear guide"].map { name in
+            try XCTUnwrap(manifest.bodies.first { $0.name == name }).id.description
+        }
+        var args: MacCadMCP.Object = ["bodyIDs": ids, "samples": 2, "adaptive": true, "minimumClearanceMM": 0.25]
+        let bounded = try await MacCadMCP.driveReport(.init(values: args), source: source, geometry: doc.geometry, includeSamples: false)
+        XCTAssertEqual(bounded["driveStatus"] as? String, "clear")
+        let fixed = try XCTUnwrap(bounded["fixedSeparation"] as? MacCadMCP.Object)
+        XCTAssertEqual(fixed["axis"] as? String, "y")
+        XCTAssertEqual(try XCTUnwrap(fixed["minimumMM"] as? Double), 0.3, accuracy: 1e-6)
+        args["maximumClearanceMM"] = 0.31
+        let limited = try await MacCadMCP.driveReport(.init(values: args), source: source, geometry: doc.geometry, includeSamples: false)
+        XCTAssertEqual(limited["driveStatus"] as? String, "unresolved")
         let room = try await MotorSpaceReading.measure(in: doc, motion: drive, caseID: nil, gap: 2)
         XCTAssertNil(room.map.fit)
         XCTAssertEqual(room.map.bounds.size.x, 167.362818, accuracy: 1e-5)

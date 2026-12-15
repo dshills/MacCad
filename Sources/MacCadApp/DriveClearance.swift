@@ -14,7 +14,7 @@ extension MacCadMCP {
         var fields = driveProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
                       "cornerIndex": integer, "configurationID": string, "variation": variationSchema]) { old, _ in old }
-        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
+        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. fixedSeparation reports a lower bound from a coordinate unchanged by either stage. Maximum limits still need independent verification. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
@@ -116,6 +116,9 @@ extension MacCadMCP {
                               "tightest": scan.low.record, "widest": scan.high.record, "inspection": inspection]
         if adaptive {
             result["driveStatus"] = scan.status
+            if let fixed = scan.fixedSeparation {
+                result["fixedSeparation"] = ["axis": fixed.axis.rawValue, "minimumMM": fixed.distance] as Object
+            }
             result["intervalCount"] = scan.intervals.count
             result["unresolvedCount"] = unresolved.count
             if includeSamples { result["intervals"] = scan.intervals.map(\.record) }
@@ -164,6 +167,7 @@ struct DriveClearanceScan {
 
     let samples: [Sample]
     let intervals: [Interval]
+    let fixedSeparation: (axis: MotorDrive.Axis, distance: Double)?
     let low, high, worst: Sample
     var failures: [Sample] { samples.filter { $0.status != "clear" } }
     var unresolved: [ClosedRange<Double>] { intervals.compactMap { $0.status == "unresolved" ? $0.range : nil } }
@@ -182,6 +186,7 @@ struct DriveClearanceScan {
             return Sample(fraction: fraction, gap: gap, status: high ? "aboveMaximum" : status.rawValue,
                           degrees: motor.inputAngle * fraction * 180 / .pi)
         }
+        let fixed = adaptive ? motor.fixedSeparation(between: first, and: second) : nil
         var samples = [Sample]()
         var intervals = [Interval]()
         var pending = [(Sample, Sample)]()
@@ -196,7 +201,10 @@ struct DriveClearanceScan {
                 let range = a.fraction...b.fraction
                 let travel = motor.gapTravelBound(between: first, and: second, in: range)
                 let mean = (a.gap.distance + b.gap.distance) / 2
-                let lower = mean - travel / 2, upper = mean + travel / 2
+                // Transverse travel cannot close a fixed gap. It can still widen
+                // the true distance, so keep the full upper bound for a maximum.
+                let lower = max(mean - travel / 2, fixed?.distance ?? 0)
+                let upper = mean + travel / 2
                 let middle = a.fraction + (b.fraction - a.fraction) / 2
                 let status: String
                 if a.status != "clear" || b.status != "clear" {
@@ -236,6 +244,6 @@ struct DriveClearanceScan {
         // gap exceeds the upper bound, replay the widest one.
         let tooWide = high.status == "aboveMaximum" && (low.status == "clear" || low.status == "aboveMaximum")
         let worst = tooWide ? high : low
-        return Self(samples: samples, intervals: intervals, low: low, high: high, worst: worst)
+        return Self(samples: samples, intervals: intervals, fixedSeparation: fixed, low: low, high: high, worst: worst)
     }
 }

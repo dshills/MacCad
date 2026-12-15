@@ -3043,6 +3043,10 @@ Open a copy, recall **Orbit** and choose **Play Drive**. Watch a white dot on a 
 
 Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.
 
+In the development build, choose **Motion → Edit Motor Drive → Clearance**. The saved [planet-to-plate check](../docs/mcp.md#check-clearance-between-motor-positions) shows a fixed **4 mm** separation along Z. The first planet stays above the plate even as it orbits and spins. Change **Min mm** from **3.9** to **4.1** and choose **Check Full Drive**. The two measured positions both miss the new minimum.
+
+[See the native clearance inspector](../docs/screenshots/hyperion-plate-gap.png)
+
 Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each checks five positions on one pitch of the first planet, first against the sun and then against the ring. Both smallest sampled gaps are about **0.094 mm**.
 
 ### 230 Janus Captive Slide

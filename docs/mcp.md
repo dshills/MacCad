@@ -566,6 +566,10 @@ Adaptive mode treats `samples` as a budget of 2–61 measurements, including bot
 
 Only `clear` passes an adaptive `drive` requirement in design checks, studies and plan approval. A true `samplesPassed` alone is insufficient. The 64-position requirement budget counts the requested maximum, including tolerance corners. Whole-assembly motor checks remain sampled.
 
+An adaptive result can include `fixedSeparation`. Its `minimumMM` is the separation of the two solid bounds along the reported world axis. Neither stage changes its coordinates along that axis. Rotation and a planet’s orbit preserve their axial coordinates. A translating rack preserves its two transverse coordinates. This gives a lower limit over the whole drive, even when the motor makes many turns. A maximum clearance still needs an independent bound.
+
+Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and pass the `drive` fields from `maccad_get_requirements` to `maccad_check_drive` with the document and revision. The first planet stays at least **4 mm** above the back plate. The saved **3.9 mm** check clears in two measurements. Set `minimumClearanceMM` to **4.1** to see a violation.
+
 ### Choose a tooth thickness that survives variation
 
 Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.
