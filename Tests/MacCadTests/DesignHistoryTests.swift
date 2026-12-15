@@ -413,6 +413,12 @@ final class DesignHistoryTests: XCTestCase {
             let panel = AssemblyLensSheet(document: stage, close: {}, mode: .dependencies)
             try await captureSheet(panel, size: NSSize(width: 970, height: 710), path: path)
         }
+        if let path = ProcessInfo.processInfo.environment["MACCAD_SPIN_SHOT"] {
+            let wheel = try await openDocument(at: copy("226 Porrima Inertia Wheel"))
+            defer { wheel.cancelOperations() }
+            let panel = MechanicalDesignSheet(document:wheel,client:client,close:{},calculate:true,calculation:.spinUp)
+            try await captureSheet(panel,size:NSSize(width:870,height:900),path:path)
+        }
         if let path = ProcessInfo.processInfo.environment["MACCAD_MECHANICAL_SHOT"] {
             for calculate in [false,true] {
                 let panel = MechanicalDesignSheet(document: doc, client: client, close: {}, calculate: calculate)

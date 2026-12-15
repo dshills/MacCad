@@ -2,7 +2,7 @@ import Foundation
 
 enum MechanicalCalculation: String, CaseIterable {
     case gears, bearing, shaft, spring, beltLength, beltCenters, fastener, expansion
-    case runningFit, rotor, toothContact
+    case runningFit, rotor, toothContact, spinUp
 
     struct Field {
         let key, label: String
@@ -14,6 +14,7 @@ enum MechanicalCalculation: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .spinUp: "Motor spin-up"
         case .gears: "Speed and torque"
         case .bearing: "Bearing life"
         case .shaft: "Shaft deflection"
@@ -30,6 +31,17 @@ enum MechanicalCalculation: String, CaseIterable {
 
     var fields: [Field] {
         switch self {
+        case .spinUp: [
+            .init("loadInertiaKgM2","Load inertia · kg·m²",0.00928929),
+            .init("rotorInertiaKgM2","Motor inertia · kg·m²",0.00035),
+            .init("reduction","Motor turns per output turn",3),
+            .init("efficiency","Forward efficiency · 0 to 1",0.9),
+            .init("stallNm","Motor stall torque · N·m",1.2),
+            .init("freeRPM","Unloaded motor · rpm",3000),
+            .init("resistanceNm","Output load · N·m",0.6),
+            .init("frictionNm","Sliding friction · N·m",0.12),
+            .init("dragNmPerRadSec","Viscous drag · N·m·s/rad",0.002),
+            .init("durationSec","Time under power · s",0.5)]
         case .gears: [
             .init("driverTeeth","Driver teeth or starts",1), .init("drivenTeeth","Driven teeth",60),
             .init("rpm","Input rpm",1500), .init("torqueNm","Input torque · N·m",2),
@@ -77,7 +89,10 @@ enum MechanicalCalculation: String, CaseIterable {
     struct Result {
         let values: [String: Double]
         let equation, limits: String
-        init(_ values: [String: Double], _ equation: String, _ limits: String) throws {
+        let trace: [[String:Double]]
+        init(_ values: [String: Double], _ equation: String, _ limits: String, trace: [[String:Double]] = []) throws {
+            guard trace.allSatisfy({ $0.values.allSatisfy(\.isFinite) }) else { throw MCPFailure("Motor response exceeds the calculation range.") }
+            self.trace = trace
             guard values.values.allSatisfy(\.isFinite) else { throw MCPFailure("These inputs exceed the calculation range.") }
             self.values = values; self.equation = equation; self.limits = limits
         }
@@ -95,6 +110,42 @@ enum MechanicalCalculation: String, CaseIterable {
             return value
         }
         switch self {
+        case .spinUp:
+            let load = try number("loadInertiaKgM2"), rotor = try number("rotorInertiaKgM2", zero:true)
+            let ratio = try number("reduction"), eta = try number("efficiency")
+            let stall = try number("stallNm"), free = try number("freeRPM") * .pi / 30
+            let friction = try number("frictionNm",zero:true), drag = try number("dragNmPerRadSec",zero:true)
+            let resistance = try number("resistanceNm",zero:true), duration = try number("durationSec")
+            guard eta <= 1, ratio >= 1 else { throw MCPFailure("Use a reduction ≥ 1 and efficiency above 0 through 1.") }
+            // Refer the rotor and linear torque-speed law to the output. Forward
+            // loss acts on shaft power after accelerating the motor rotor.
+            let inertia = load + eta * ratio * ratio * rotor
+            let margin = eta * ratio * stall - (resistance + friction)
+            let slope = drag + eta * ratio * ratio * stall / free
+            let terminal = max(0, margin) / slope
+            let tau = inertia / slope
+            guard tau > 0, tau.isFinite, slope.isFinite, free > 0 else { throw MCPFailure("Check motor speed and inertia.") }
+            var trace = [[String:Double]]()
+            for index in 0...100 {
+                let t = duration * (Double(index) / 100)
+                let w = terminal * -expm1(-t / tau)
+                let motor = stall * max(0, 1 - ratio * w / free)
+                let accel = max(0, margin) / inertia * exp(-t / tau)
+                let delivered = (motor - rotor * ratio * accel) * ratio * eta
+                trace.append(["seconds":t, "outputRPM":w * 30 / .pi, "motorRPM":w * ratio * 30 / .pi,
+                              "accelerationRadSec2":accel, "motorTorqueNm":motor, "outputTorqueNm":delivered,
+                              "loadTorqueNm":resistance + friction + drag * w,
+                              "motorPowerW":motor * w * ratio, "kineticJ":0.5 * (load + ratio * ratio * rotor) * w * w])
+            }
+            var summary = trace[100]
+            summary["startMarginNm"] = margin
+            summary["initialAccelerationRadSec2"] = trace[0]["accelerationRadSec2"]
+            summary["steadyRPM"] = terminal * 30 / .pi
+            if margin > 0 { summary["secondsTo95"] = tau * log(20) }
+            return try Result(summary,
+                "J = Jₗ + η i² Jₘ   ·   J dω/dt = η i Tₛ (1 − i ω / ω₀) − Tₗ − T𝒇 − b ω",
+                (margin > 0 ? "Starts from rest. " : "Stalled at rest. Increase torque or reduce load. ") +
+                "Linear motor curve, rigid reduction and constant opposing load. Friction and drag are output-side. No reverse motion, backlash, current limit or heating.", trace:trace)
         case .gears:
             let ratio = try number("drivenTeeth",integer:true) / number("driverTeeth",integer:true)
             let speed = try number("rpm"), torque = try number("torqueNm",zero:true), efficiency = try number("efficiency")
@@ -213,7 +264,7 @@ extension MacCadMCP {
     static var engineeringTool: Tool {
         let fields = Set(MechanicalCalculation.allCases.flatMap { $0.fields.map(\.key) })
         let inputs = modelingObject(Dictionary(uniqueKeysWithValues: fields.map { ($0, number) }), requiring: [])
-        return Tool("maccad_engineering", "Read-only metric calculations. Omit inputs for the required fields, units and example values. Pass calculation, inputs and for bearing a catalog code. Returns formulas and limitations. See iso_fit, shaft_fit and tolerance_stack for fit calculations.",
+        return Tool("maccad_engineering", "Read-only metric calculations. Omit inputs for the required fields, units and example values. Pass calculation, inputs and for bearing a catalog code. Returns formulas and limitations. spinUp simulates 101 time points for a geared motor with opposing load, sliding friction and viscous drag. Use maccad_measure with kind mass for inertia. See iso_fit, shaft_fit and tolerance_stack for fit calculations.",
                     ["calculation":choice(MechanicalCalculation.allCases.map(\.rawValue)), "inputs":inputs, "code":string], readOnly:true)
     }
 
@@ -235,6 +286,10 @@ extension MacCadMCP {
         let result = try item.evaluate(values, bearing:bearing)
         var report: Object = ["calculation":item.rawValue, "inputs":values, "results":result.values,
                               "equation":result.equation, "assumptions":result.limits]
+        if !result.trace.isEmpty {
+            report["trace"] = result.trace
+            report["stalled"] = (result.values["startMarginNm"] ?? 0) <= 0
+        }
         report["bearing"] = bearing?.info
         return report
     }

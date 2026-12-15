@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import MacCadCore
 
 @MainActor
@@ -17,8 +18,10 @@ struct MechanicalDesignSheet: View {
     @State private var clearance = "0.02"
     @State private var length = ""
     @State private var error: String?
-    @State private var calculation = MechanicalCalculation.bearing
+    @State var calculation = MechanicalCalculation.bearing
     @State private var inputs: [String:String] = [:]
+    @State private var measuring = false
+    @State private var inertiaError: String?
     @State private var rating = "7208BW"
 
     private var bearing: CatalogBearing? { CatalogBearing.all.first { $0.code == code } }
@@ -203,6 +206,27 @@ struct MechanicalDesignSheet: View {
         }
     }
 
+    private func measureInertia(_ index: Int) {
+        let part = document.part
+        measuring = true
+        inertiaError = nil
+        Task {
+            defer { measuring = false }
+            do {
+                let bodies = part.visibleAssembledBodies
+                let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+                let densities = bodies.compactMap { records[$0.id]?.densityKgM3 }
+                guard !bodies.isEmpty, densities.count == bodies.count, part.rebuildIssues.isEmpty else {
+                    throw MCPFailure("Show the rotating parts only. Assign each a density and repair any failed features.")
+                }
+                let moments = try await document.geometry.physicalMassProperties(
+                    of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
+                guard part.evaluationID == document.part.evaluationID, calculation == .spinUp else { return }
+                inputs["loadInertiaKgM2"] = String(moments.diagonal[index])
+            } catch { inertiaError = error.localizedDescription }
+        }
+    }
+
     @ViewBuilder private var calculator: some View {
         HStack {
             Text(calculation.title).font(.title2.bold())
@@ -214,6 +238,16 @@ struct MechanicalDesignSheet: View {
                 ForEach(CatalogBearing.all,id:\.code) { b in Text("NSK \(b.code)   ·   \(dimensions(b))").tag(b.code) }
             }
         }
+        if calculation == .spinUp {
+            HStack {
+                Text("Visible inertia through center of mass")
+                Spacer()
+                ForEach(0..<3, id: \.self) { i in
+                    Button(["X","Y","Z"][i]) { measureInertia(i) }.disabled(measuring)
+                }
+            }
+            if let inertiaError { Text(inertiaError).foregroundStyle(.red) }
+        }
         ForEach(calculation.fields,id:\.key) { field in
             HStack {
                 Text(field.label)
@@ -224,6 +258,15 @@ struct MechanicalDesignSheet: View {
         }
         switch answer {
         case .success(let result):
+            if !result.trace.isEmpty {
+                let stalled = (result.values["startMarginNm"] ?? 0) <= 0
+                Label(stalled ? "Stalled at rest" : "Output speed · rpm", systemImage:stalled ? "exclamationmark.triangle" : "gauge.with.dots.needle.67percent")
+                    .font(.headline).foregroundStyle(stalled ? Color.orange : Color.accentColor)
+                Chart(result.trace.indices, id: \.self) { i in
+                    LineMark(x:.value("Seconds",result.trace[i]["seconds"] ?? 0),
+                             y:.value("Output rpm",result.trace[i]["outputRPM"] ?? 0))
+                }.chartXAxisLabel("Time under power · s").frame(height:145)
+            }
             VStack(alignment:.leading,spacing:6) {
                 ForEach(result.values.keys.sorted(),id:\.self) { key in
                     HStack {
@@ -241,6 +284,10 @@ struct MechanicalDesignSheet: View {
     }
 
     private static let labels = [
+        "motorRPM":"Motor speed · rpm", "seconds":"Elapsed · s", "accelerationRadSec2":"Final acceleration · rad/s²",
+        "motorTorqueNm":"Motor torque · N·m", "loadTorqueNm":"Resisting torque · N·m", "motorPowerW":"Motor shaft power · W",
+        "kineticJ":"Stored kinetic energy · J", "startMarginNm":"Start margin · N·m",
+        "initialAccelerationRadSec2":"Initial acceleration · rad/s²", "steadyRPM":"Steady output · rpm", "secondsTo95":"Time to 95% · s",
         "outputRPM":"Output speed · rpm", "outputTorqueNm":"Output torque · N·m", "outputPowerW":"Output power · W", "ratio":"Ratio",
         "dynamicRatingN":"Dynamic rating · N", "lifeHours":"Basic rating life · hours", "lifeMillionRev":"Life · million revolutions",
         "midspanMM":"Deflection · mm","secondMomentMM4":"Second moment · mm⁴", "bendingStressMPa":"Bending stress · MPa",

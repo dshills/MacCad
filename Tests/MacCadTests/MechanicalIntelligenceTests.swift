@@ -51,3 +51,31 @@ final class MechanicalIntelligenceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target), original)
     }
 }
+
+extension MechanicalIntelligenceTests {
+    func testMotorTransientTorqueBalanceStallAndInertia() throws {
+        let motor = MechanicalCalculation.spinUp
+        var inputs = Dictionary(uniqueKeysWithValues: motor.fields.map { ($0.key, $0.sample) })
+        let run = try motor.evaluate(inputs)
+        XCTAssertEqual(run.trace.count, 101)
+        let steady = try XCTUnwrap(run.values["steadyRPM"])
+        XCTAssertEqual(steady, 2.52 / (0.002 + 9.72 / (100 * Double.pi)) * 30 / Double.pi, accuracy: 1e-8)
+        for row in run.trace {
+            let acceleration = try XCTUnwrap(row["accelerationRadSec2"])
+            let frictionAndLoad = try XCTUnwrap(row["loadTorqueNm"])
+            let motorTorque = try XCTUnwrap(row["motorTorqueNm"])
+            XCTAssertEqual((motorTorque - 0.00035 * 3 * acceleration) * 2.7,
+                           0.00928929 * acceleration + frictionAndLoad, accuracy: 1e-10)
+        }
+        inputs["durationSec"] = try XCTUnwrap(run.values["secondsTo95"])
+        XCTAssertEqual(try XCTUnwrap(motor.evaluate(inputs).values["outputRPM"]), steady * 0.95, accuracy: 1e-7)
+        inputs["loadInertiaKgM2"] = 0.01857858
+        XCTAssertLessThan(try XCTUnwrap(motor.evaluate(inputs).values["outputRPM"]), steady * 0.95)
+        inputs["resistanceNm"] = 4
+        let stalled = try motor.evaluate(inputs)
+        XCTAssertNil(stalled.values["secondsTo95"])
+        XCTAssertTrue(stalled.trace.allSatisfy { $0["kineticJ"] == 0 && $0["motorPowerW"] == 0 })
+        inputs["efficiency"] = 1.01
+        XCTAssertThrowsError(try motor.evaluate(inputs))
+    }
+}

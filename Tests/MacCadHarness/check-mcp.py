@@ -6123,7 +6123,7 @@ def check_assembly_lens(client, scratch):
 
 def check_engineering(client):
     records = client.call("engineering")["calculations"]
-    expected = dict(gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
+    expected = dict(spinUp=("startMarginNm", 2.52), gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
                     shaft=("midspanMM", 0.00875927561923), spring=("rateNPerMM", 2.46875),
                     beltLength=("lengthMM", 300), beltCenters=("centersMM", 100),
                     fastener=("requiredAreaMM2", 15), expansion=("growthMM", 0.072),
@@ -6135,6 +6135,9 @@ def check_engineering(client):
         if record["needsBearingCode"]:
             args["code"] = "7208BW"
         report = client.call("engineering", **args)
+        if kind == "spinUp":
+            assert len(report["trace"]) == 101 and not report["stalled"]
+            assert report["trace"][-1]["kineticJ"] == report["results"]["kineticJ"]
         key, value = expected[kind]
         assert math.isclose(report["results"][key], value) and report["equation"] and report["assumptions"]
     pulleys = dict(firstMM=28, secondMM=55)

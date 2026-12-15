@@ -3003,6 +3003,8 @@ Open the downloaded [interactive fit study](studies/225-achernar.html) in a brow
 
 Recall **Balance**, **Register** or **Rim**. The assembly has 174 bodies, each with a saved density. The model starts at **1,656.02 g** with **0.00928929 kg·m²** of inertia about its X axis.
 
+[Simulate a motor start](../docs/mechanical-design.md#simulate-a-motor-start). Choose **Motor spin-up → X**. The sample drive reaches about 543 rpm in 0.5 s. Change **Output load** from 0.6 to 4 N·m to see the wheel stall.
+
 On a copy, use **Model → Parameters…** to change `rim_od` from 184 to **194.8116 mm** and `rim_width` from 16 to **13.10873 mm**. The rim grows wider in diameter and thinner along the axis. The hub, vents and ten spokes stay in place.
 
 [![Porrima before and after the paired solve with measured mass and inertia](screenshots/226-porrima-solved.png)](screenshots/226-porrima-solved.png)
