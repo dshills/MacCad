@@ -468,3 +468,29 @@ With a saved drive, use **Export Animation…** in the motor editor. To use a sp
 - **Explode and assemble** follows the [saved layout](inspection-and-exchange.md#exploded-views) out and back. [Watch Spica come apart](../Examples/videos/spica-exploded.mp4).
 
 For captioned installation steps, choose **Model → Assembly Lens → Assembly order** and select a target. A clear route enables **Export Installation…**. [Watch Janus](../Examples/videos/230-janus-install.mp4). Camera and layout exports default to six seconds. [MCP](mcp.md#run-a-motor-and-export-a-movie) can override timing and frame rate. The Spica movies use five and four seconds respectively.
+
+## Run the Tourbillon
+
+[Open example 244](../Examples/README.md#244-tourbillon) in the development build. It has 325 bodies and 649 editable features. In **Motion → Play Drive**, pause at five seconds. The escape pinion has traveled from X = 12 mm to X = −12 mm and spun through 360°. The carriage has turned 180°. Continue to ten seconds for a complete revolution.
+
+The ten stages move 131 bodies. A 60-tooth great wheel turns the cage at 6 rpm and meshes with four surrounding wheels. An orbit stage carries the pinion around a fixed sun. The balance and fork follow synchronized tracks. The minute and hour hands advance 6° and 0.5° during the demonstration. These are accelerated display timings. The split rings suggest a hairspring. This kinematic model does not solve escapement contact, spring flexure or timekeeping accuracy.
+
+### Check the hand gap
+
+1. Stop playback and choose **Motion → Edit Motor Drive → Stages → Continuous**. In **Watch**, select **Minutes · lancet**. Enter **0.03 mm** for the running gap and check for collisions. The blade clears over the whole drive.
+2. Raise the gap to **0.15 mm**. The hour-hand roundel is already only **0.07 mm** away at the start. This is a clearance failure with zero overlap.
+3. Through MCP, read `maccad_motor` with `action:"status"` and the current document and revision. Use `maccad_design_brief` to find the minute blade’s body ID. Call `maccad_motor` again with `action:"sweep"`, that `bodyID`, `probeBudget:512` and each `minimumMM` above. Read `sweep.status`, `interval` and `witness`. A clear watched blade says nothing about other pairs.
+
+For a repeatable check from the project root, use a current Debug build. The script opens a temporary copy, checks all 52,650 body pairs at the initial pose, measures the pinion at half travel, samples the assembly at 60 positions and runs both continuous blade checks. The sampled assembly check leaves gaps between positions.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Scripts/verify-tourbillon.py \
+  .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
+
+### Film the movement
+
+Recall **Playback**, then choose **Motion → Export Animation… → Motor drive**. At the saved motor speed MacCad exports 10 seconds at 24 fps. This shot uses [Cinema lighting](inspection-and-exchange.md#shoot-capella-in-cinema), one mirror bounce, fast shadows and screen-space ambient occlusion. **Midnight** keeps the same angle with the more demanding two-bounce lighting for still images.
+
+Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the **Playback** view ID. Use `maccad_export_animation` with `mode:"motor"`, `seconds:10`, `fps:24`, the document, revision and an absolute MP4 path.

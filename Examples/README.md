@@ -4,6 +4,8 @@
 
 [Download the 243 models for 0.13.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**In the development build** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
+
 **New in 0.13.0** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass. [Talos](#243-talos-reverted-drive) uses two gear patterns for a four-gear reduction.
 
 **New in 0.12.0** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). [Meet the six new models](../docs/whats-new.md#maccad-0120).
@@ -2831,6 +2833,10 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 ### 217 Capella Bearing Carrier
 
+[Light Capella in Cinema](../docs/inspection-and-exchange.md#shoot-capella-in-cinema). Recall **Capella • North light**, choose **Preset → Cinema** and change **Face Decal → Ink finish** to **Foil**. Lower **Opacity** to 40% to see cobalt behind the lettering, then rotate the Atelier dome from 25° to −35°.
+
+[![Capella with warm Atelier reflections and foil lettering](screenshots/217-capella-cinema.png)](screenshots/217-capella-cinema.png)
+
 [Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Eight-sheet assembly PDF](drawings/217-capella-assembly.pdf)
 
 | [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
@@ -3268,3 +3274,17 @@ On a copy choose **Motion → Edit Motor Drive**. Lower the input from 90 to **6
 A two-pattern limit produces two identical 18/54 stages. The steel pinions and brass wheels weigh an estimated **657.2 g** after cutting, down from **725.6 g** of annular blanks. Shafts and bearings are outside the study.
 
 On a copy choose **Motion → Edit Motor Drive** and reduce input from 90 to **45 rpm**. The output on the original axis now turns at **5 rpm** in the input direction. One output revolution takes **12 seconds**. Choose **Model → Design Checks** to verify package size, mass and the six assembled pairs.
+
+### 244 Tourbillon
+
+[Open the editable movement](244%20Tourbillon.maccad) · [Watch the ten-second film](videos/244-tourbillon.mp4) · [Check the motion](../docs/assembly-motion.md#run-the-tourbillon)
+
+[![Tourbillon in Midnight with a gold cage, blue balance spring, open bridges and ruby pivots](screenshots/244-tourbillon.png)](videos/244-tourbillon.mp4)
+
+Open a copy in the current development build. Recall **Playback** and choose **Motion → Play Drive**. Switch to **Midnight** for a ray-traced still. The carriage makes one turn while the escape pinion spins twice. Look through the wheel from **Dial** or lower the camera with **Flight**. **Openwork** reveals the back.
+
+| Dial | Flight |
+| --- | --- |
+| [![The cage and four driven wheels from above](screenshots/244-dial.png)](screenshots/244-dial.png) | [![Side view of the balance, bridge and twin hands](screenshots/244-flight.png)](screenshots/244-flight.png) |
+
+**Try a tighter clearance requirement.** In **Motion → Edit Motor Drive → Stages**, choose **Continuous** and watch **Minutes · lancet**. Check **0.03 mm**, then **0.15 mm**. The first clears. The second flags **Hours · roundel** at the start, with **0.07 mm** between them. The hands have a gap even though the larger requirement fails.
