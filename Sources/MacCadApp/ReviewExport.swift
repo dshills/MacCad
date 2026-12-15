@@ -30,7 +30,7 @@ struct ReviewExport: Sendable {
             let tint = body.rgba.flatMap { $0.count >= 3 ? SIMD3(Float($0[0]), Float($0[1]), Float($0[2])) : nil }
             return Part(label: item.label, mesh: body.scene.mesh, color: finish?.color ?? tint ?? SIMD3(0.68, 0.74, 0.79),
                         metallic: finish?.metallic ?? 0, roughness: finish?.roughness ?? 0.5,
-                        opacity: preset == .glass ? 0.28 : preset == .acrylic ? 0.55 : 1,
+                        opacity: preset.studioOpacity,
                         decal: mark?.body == item.id ? mark : nil)
         }
     }

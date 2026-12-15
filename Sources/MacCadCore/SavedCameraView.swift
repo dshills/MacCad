@@ -64,7 +64,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         }
         public let focalLengthMM, aperture, focusOffsetMM, explodedPercent: Double
         public let depthOfField: Bool
-        public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm, gallery }
+        public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm, gallery, illustration }
         public enum SoftboxShape: String, Codable, CaseIterable, Sendable { case tall, strip, square, wide }
         public enum ReflectionQuality: String, Codable, CaseIterable, Sendable { case mirror, standard, fine }
         public enum ShadowQuality: String, Codable, CaseIterable, Sendable { case fast, standard, fine }

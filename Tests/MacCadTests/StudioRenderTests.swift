@@ -9,6 +9,70 @@ import XCTest
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testInteractivePreviewKeepsDirectRaysWithoutChangingSavedQuality() throws {
+        var studio = StudioSettings.Preset.interactive.settings
+        XCTAssertEqual(studio.rayTracing, StudioSettings.rayTracingSupported)
+        studio.rayTracing = true
+        let saved = try studio.snapshot()
+        let quick = studio.movingPreview
+        XCTAssertTrue(quick.rayTracing)
+        XCTAssertEqual(quick.lighting.shadowSamples, 1)
+        XCTAssertEqual(quick.lighting.reflectionSamples, 1)
+        XCTAssertEqual(quick.reflectionDepth, 1)
+        XCTAssertFalse(quick.reflectionShadows)
+        XCTAssertFalse(quick.showsAmbientOcclusion)
+        XCTAssertEqual(studio, StudioSettings(saved: saved))
+        XCTAssertEqual(studio.reflectionDepth, 2)
+        XCTAssertGreaterThan(studio.lighting.reflectionSamples, 1)
+        let plate = StudioSettings.Preset.illustration.settings
+        XCTAssertEqual(try StudioSettings(saved: plate.snapshot()), plate)
+        XCTAssertTrue(plate.showsModelEdges)
+    }
+
+    @MainActor func testStudioPathInterpolatesCameraLensAndExplosionWithoutChangingDocument() async throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        await doc.openTemplate(.parametricBox).value
+        doc.toggleStudio()
+        doc.studioSettings.focalLengthMM = 40
+        doc.studioSettings.depthOfField = true
+        doc.studioSettings.focusOffsetMM = -5
+        doc.studioSettings.lightRotation = 170
+        doc.orient(to: .init(3, 0), animated: false)
+        try doc.saveCameraView(named: "Start")
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12))
+        doc.orient(to: .init(-3, 0.5), animated: false)
+        doc.setProjection(.perspective, animated: false)
+        doc.studioSettings.focalLengthMM = 100
+        doc.studioSettings.focusOffsetMM = 3
+        doc.studioSettings.lightRotation = -170
+        try doc.saveCameraView(named: "Finish")
+        let camera = doc.camera, manifest = doc.part.package.manifest
+        let ids = manifest.savedCameraViews.map(\.id)
+        let movie = try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12, viewIDs: ids.reversed())
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .cinematic, seconds: 1, fps: 12, viewIDs: ids))
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .storyboard, seconds: 1, fps: 12, viewIDs: [ids[0], CADID()]))
+        XCTAssertEqual(try XCTUnwrap(movie.pathPose(0)).0, camera)
+        let (mid, rig) = try XCTUnwrap(movie.pathPose(0.5))
+        XCTAssertEqual(abs(mid.angles.x), .pi, accuracy: 0.0001)
+        XCTAssertEqual(mid.perspectiveAmount, 0.5)
+        XCTAssertEqual(rig.focalLengthMM, 70)
+        XCTAssertEqual(rig.focusOffsetMM, -1)
+        XCTAssertEqual(abs(rig.lightRotation), 180)
+        let frame = try await movie.image(at: 6)
+        XCTAssertEqual(frame.height, 1080)
+        XCTAssertEqual(doc.camera, camera)
+        XCTAssertEqual(doc.part.package.manifest, manifest)
+        XCTAssertEqual(MotionMovie.separation(at: 0.5, index: 2, count: 3), 1)
+        XCTAssertGreaterThan(MotionMovie.separation(at: 0.2, index: 0, count: 3), 0)
+        XCTAssertEqual(MotionMovie.separation(at: 0.2, index: 2, count: 3), 0)
+        XCTAssertEqual(MotionMovie.separation(at: 0.2, index: 0, count: 3),
+                       MotionMovie.separation(at: 0.8, index: 0, count: 3), accuracy: 1e-7)
+        XCTAssertEqual(MotionMovie.separation(at: 1, index: 1, count: 3), 0)
+        await assertDiscardRecovery(doc)
+    }
+
+
     @MainActor func testDecalStaysOnOneFaceAndMetersTheSameAfterReopening() async throws {
         let history = makeHistory()
         let sketch = try await add(Feature.sketch(.circle(center: .zero, radius: 12)), to: history)
@@ -210,6 +274,14 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(glassPixel.w, 0)
         XCTAssertLessThan(glassPixel.w, acrylicPixel.w)
         XCTAssertLessThan(acrylicPixel.w, 255)
+        let frost = ViewportPNG.Body(mesh: scene.mesh, preset: .frostedGlass)
+        let grease = ViewportPNG.Body(mesh: scene.mesh, preset: .amberGrease)
+        let frosted = try await render([frost]), amber = try await render([grease])
+        XCTAssertGreaterThan(frosted.w, acrylicPixel.w)
+        XCTAssertLessThan(frosted.w, 255)
+        XCTAssertGreaterThan(amber.x, amber.z)
+        let near = try await render([grease, red]), far = try await render([red, grease])
+        XCTAssertEqual(near, far)
         let front = try await render([window, red]), back = try await render([red, window])
         XCTAssertEqual(front, back)
         XCTAssertEqual(front.w, 255)

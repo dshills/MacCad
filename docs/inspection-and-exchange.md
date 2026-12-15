@@ -2,7 +2,7 @@
 
 [MacCad README](../README.md)
 
-[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+[Blueprint detail](#inspect-small-features-in-blueprint) · [Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio presentations](#illustrate-and-present-a-bearing) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
 
 ## Inspect the same part three ways
 
@@ -201,6 +201,28 @@ Open [Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.macca
 - Use **Appearance** on a body to try **Glass** or **Acrylic** in Photo Studio. Glass is nearly clear and acrylic has a blue tint. Both use translucent surfaces with stronger highlights at grazing angles. They do not refract light. **Cast Iron** has a granular surface. **Knurled Steel** and **Knurled Brass** add a diamond texture around the shaft axis. The textures leave dimensions and exported solids unchanged.
 
 Choose **Saved Views** to save the lighting, lens, focus and exploded percentage. **Export Studio PNG** uses the same settings.
+
+### Illustrate and present a bearing
+
+Open a duplicate of [210 Spica Bearing Showcase](../Examples/210%20Spica%20Bearing%20Showcase.maccad). In the body list set **Stepped shaft** to **Ground Steel**, **Outer race** to **Frosted Glass** and **Rear cage** to **Amber Grease** using **Appearance**. Recall **Unpacked** and choose **Preset → Interactive**. Click **Fill HD Frame**. Orbit to catch a reflection along the shaft, then pause to let the softer shadows and reflections settle.
+
+| Interactive | Illustration |
+| --- | --- |
+| [![Spica with fine grinding marks, an amber film and frosted race](../Examples/screenshots/210-spica-interactive.png)](../Examples/screenshots/210-spica-interactive.png) | [![The same bearing with linework, stepped shading and hatching](../Examples/screenshots/210-spica-illustration.png)](../Examples/screenshots/210-spica-illustration.png) |
+
+- **Interactive** starts with Cinema lighting. On Macs that support ray tracing from render shaders, it also enables two bounces and shadows in reflections. During camera movement, Studio keeps direct ray shadows and one mirror reflection. After a short pause it restores the full quality. PNG and movie export always use the authored settings.
+- **Ground Steel** adds fine grinding marks. **Amber Grease** adds a rippled translucent film and **Frosted Glass** a pale granular surface. These finishes change the appearance of the assigned solid. They do not add fluid geometry, refract light or change physical density.
+- **Illustration** gives each solid a colored wash, ink contours and diagonal hatching on shaded faces. Rotate the key light to move the bands. The illustration uses opaque fills even on glass. Use Interactive to see through the race.
+- Choose **Present Full Screen** for a slide show on the document’s display. It starts with an HD still of the current view, then cycles through saved Studio shots. Press **←** or **→** to browse, **Space** to advance and **Esc** to close. Slides are snapshots of the model at presentation time. The presentation leaves your camera and model untouched.
+
+### Animate the camera and exploded groups
+
+Use **Motion → Export Animation…** with a saved exploded layout or two or more views saved in Photo Studio. Leave Blueprint and Section off. Try these moves in Spica.
+
+1. Choose **Travel saved Studio views**. The camera moves through **Unpacked**, **Cutaway** and **Focus** in saved order. The movie uses the first view’s lighting rig, backdrop, decal, ray settings and depth-of-field switch throughout. It interpolates camera position, angle, projection, zoom, focal length, aperture, focus, exposure, light and dome rotation, and exploded percentage. Frame each stop before saving it. Review the path for clipping between stops.
+2. Choose **Explode by group and assemble**. Visible groups start separating in layout order, hold at full spread and return in reverse. Group moves can overlap. The clip illustrates the layout and does not verify an installation sequence.
+
+Through MCP, use `maccad_studio` with `action: "show"` and `preset: "interactive"` or `"illustration"`. In a visible session use `present`, `nextSlide`, `previousSlide` or `endPresentation`. Read `presentation` from `status` for the current slide. For offscreen renders use `maccad_export_image` or `maccad_studio_batch`. For movies use `maccad_export_animation` with `mode: "stagedExplosion"` or `"storyboard"`. Storyboard accepts an ordered `viewIDs` array of 2–20 Studio views. Repeat the first ID at the end to return to the opening shot. Omit the array to follow all saved Studio views in document order.
 
 ### Put a decal on Capella
 

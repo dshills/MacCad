@@ -554,6 +554,24 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         const float across = v.grainCoordinate * frequency * 12.0;
         surface.y *= 0.30 + 0.045 * brushedGrain(across, fwidth(across));
     }
+    if (style.response.w == 17.0) {
+        // Overlapping passes of a fine grinding wheel, filtered at distance.
+        const float t = v.grainCoordinate + 0.012 * volumeGrain(grainPoint * 0.75);
+        const float grain = brushedGrain(27 * t, fwidth(t) * 27)
+                          + 0.54 * brushedGrain(65 * t, fwidth(t) * 65);
+        normal = relief(v.color.rgb, normal, 0.0018 * grain);
+        surface.y += 0.045 * grain;
+        color *= 1 + 0.065 * grain;
+    } else if (style.response.w == 18.0) {
+        // A wet film with longer, irregular ripples and a smooth surface.
+        const float wave = volumeGrain(grainPoint * float3(0.34, 0.61, 1.70));
+        normal = relief(v.color.rgb, normal, 0.065 * wave);
+        color *= 1.0 + 0.15 * wave;
+    } else if (style.response.w == 19.0) {
+        const float frost = volumeGrain(grainPoint * 9.2);
+        normal = relief(v.color.rgb, normal, 0.007 * frost);
+        color *= 1 + 0.08 * frost;
+    }
     if (style.response.w != 0 && style.response.z > 0) surface.y = clamp(surface.y, 0.01, 1.0);
     if (style.response.w == 8.0) {
         const float3 p = v.color.rgb;
@@ -580,6 +598,20 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (lighting.printResponse.z == 0) color = ink.rgb + color * (1 - ink.a);
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+        if (lighting.enabled == 2.0) {
+            // Illustrated plates use a restrained pigment palette, inked
+            // silhouettes and diagonal screen-space hatching in the shade.
+            const float3 pen = float3(0.07, 0.14, 0.22);
+            const float key = dot(normal, lighting.keyDirection.xyz) * visibility.x;
+            const float band = 0.42 * smoothstep(-0.25, -0.20, key) + 0.58 * smoothstep(0.45, 0.5, key);
+            const float hatch = 1.0 - smoothstep(0.02, 0.19, abs(fract((v.position.x+v.position.y) / 9.0)-0.5));
+            const float3 paper = float3(0.98, 0.975, 0.95);
+            const float3 wash = mix(mix(pen, color, 0.45), mix(color, paper, 0.68), band);
+            const float facing = abs(dot(normal, towardEye));
+            float3 plate = mix(pen, wash, smoothstep(0.035, 0.09, facing) * (1.0 - 0.58 * hatch * (1.0 - band)));
+            if (lighting.printResponse.z > 0) plate = ink.rgb + plate * (1 - ink.a);
+            return float4(saturate(plate * sqrt(lighting.exposure)), v.color.a);
+        }
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
                                          lighting, visibility, reflectedScene, v.cameraRelative, probe, indirect);
         if (style.response.w == 4.0 || style.response.w == 6.0 || style.response.w == 7.0) {
@@ -599,15 +631,16 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             radiance = mix(radiance, pigment, ink.a);
         }
         float alpha = v.color.a;
-        if (style.response.w == 12.0 || style.response.w == 13.0) {
+        if (style.response.w == 12.0 || style.response.w == 13.0 || style.response.w == 18.0 || style.response.w == 19.0) {
             if (dot(normal, towardEye) <= 0) discard_fragment();
-            const bool acrylic = style.response.w == 13.0;
+            const bool grease = style.response.w == 18.0;
+            const float density = grease ? 0.48 : style.response.w == 19.0 ? 0.68 : style.response.w == 13.0 ? 0.36 : 0.14;
             const float edge = powr(grazing, 3.0);
             const float glint = saturate(max3(radiance.x, radiance.y, radiance.z) - 0.72);
-            alpha = saturate((acrylic ? 0.36 : 0.14) + 0.86 * edge + 0.5 * glint);
+            alpha = saturate(density + 0.86 * edge + (style.response.w == 19.0 ? 0.08 : 0.5) * glint);
             const float coverage = finish > 0 ? ink.a : 0;
             alpha = mix(alpha, 1.0, coverage);
-            radiance += float3(0.76, 0.92, 1.0) * (edge * (1.0 - coverage));
+            radiance += (grease ? float3(1.0, 0.60, 0.09) : float3(0.76, 0.92, 1.0)) * (edge * (1.0 - coverage));
         }
         return float4(studioDisplayColor(radiance * lighting.exposure, lighting.printResponse.x), alpha);
     }

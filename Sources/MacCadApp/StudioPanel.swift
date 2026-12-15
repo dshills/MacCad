@@ -113,6 +113,14 @@ struct StudioPanel: View {
                     .toggleStyle(.checkbox)
                     .help("Export without the backdrop. The viewport keeps its Studio backdrop.")
                 Divider()
+                Button("Present Full Screen", systemImage: "rectangle.inset.filled.and.person.filled") {
+                    Task {
+                        do { try await StudioPresentation.perform("present", in: document) }
+                        catch { document.report(error) }
+                    }
+                }
+                .help("Show this image and your saved Studio views. Use arrow keys to navigate and Escape to close.")
+                .disabled(!document.canExportImage(.studio) || !document.canStartFeature)
                 Button("Shot List & Compare…", systemImage: "photo.stack") { shots = true }
                     .disabled(!document.canStartFeature || document.isExporting)
                     .sheet(isPresented: $shots) { StudioShotSheet(document: document) }
@@ -495,3 +503,132 @@ private protocol StudioChoice { var title: String { get } }
 extension StudioSettings.LightRig: StudioChoice {}
 extension StudioSettings.Finish: StudioChoice {}
 extension StudioSettings.Backdrop: StudioChoice {}
+
+// Render only the requested slide. Keep the CAD viewport, current selection,
+// saved camera and in-progress work untouched behind the presentation.
+@MainActor
+final class StudioPresentation: NSWindow, NSWindowDelegate {
+    private static var active: StudioPresentation?
+    private weak var document: SceneDocument?
+    private var slides: [ViewportPNG.Snapshot] = []
+    private var titles: [String] = []
+    private let photograph = NSImageView()
+    private let caption = NSTextField(labelWithString: "")
+    private var current = 0
+    private var requested = 0
+    private var drawTask: Task<Void, Never>?
+    private var hideTask: Task<Void, Never>?
+
+    override var canBecomeKey: Bool { true }
+
+    static func status(_ document: SceneDocument) -> [String: Any] {
+        guard let show = active, show.document === document else { return ["active": false] }
+        return ["active": true, "slide": show.current + 1, "count": show.slides.count,
+                "title": show.titles[show.current]]
+    }
+
+    static func perform(_ action: String, in document: SceneDocument) async throws {
+        guard !Application.backgroundTests else {
+            throw MCPFailure("Full-screen presentations require a visible MacCad session. Use studio_batch for offscreen images.")
+        }
+        if action == "present" {
+            guard active == nil, let source = document.solidViewport?.window, let screen = source.screen,
+                  case .solid(let snapshot) = try document.imageExportRequest(for: .studio).content else {
+                throw MCPFailure("Show Photo Studio and close any previous presentation first.")
+            }
+            let views = document.part.package.manifest.savedCameraViews.filter { $0.pose.studio != nil }
+            var frames = [snapshot]
+            var names = ["Current view"]
+            if !views.isEmpty {
+                let shots = try await StudioShots.prepare(document, views: views.map(\.id), variants: [])
+                frames += shots.snapshots
+                names += shots.entries.map(\.view)
+            }
+            let image = try await ViewportPNG.image(snapshot, resolution: .hd)
+            try Task.checkCancellation()
+            guard active == nil, source.isVisible else { throw MCPFailure("The presentation window is unavailable.") }
+            let show = StudioPresentation(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            show.slides = frames
+            show.titles = names
+            show.document = document
+            show.delegate = show
+            show.isReleasedWhenClosed = false
+            show.backgroundColor = .black
+            show.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+            show.level = .mainMenu
+            show.hidesOnDeactivate = true
+            NotificationCenter.default.addObserver(show, selector: #selector(StudioPresentation.sourceClosed(_:)),
+                                                   name: NSWindow.willCloseNotification, object: source)
+            show.photograph.imageScaling = .scaleProportionallyUpOrDown
+            show.photograph.frame = NSRect(origin: .zero, size: screen.frame.size)
+            show.photograph.autoresizingMask = [.width, .height]
+            show.contentView = show.photograph
+            show.caption.font = .systemFont(ofSize: 15, weight: .medium)
+            show.caption.textColor = .white
+            show.caption.drawsBackground = true
+            show.caption.backgroundColor = .black.withAlphaComponent(0.76)
+            show.caption.isSelectable = false
+            show.photograph.addSubview(show.caption)
+            show.install(image, index: 0)
+            active = show
+            show.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let show = active, show.document === document else {
+            throw MCPFailure("Start a presentation for this document first.")
+        }
+        switch action {
+        case "endPresentation": show.close()
+        case "nextSlide": try await show.advance(1)
+        case "previousSlide": try await show.advance(-1)
+        default: throw MCPFailure("Choose a presentation action.")
+        }
+    }
+
+    private func install(_ image: CGImage, index: Int) {
+        current = index
+        photograph.image = NSImage(cgImage: image, size: .zero)
+        caption.stringValue = "   \(index + 1) / \(slides.count)   ·   \(titles[index])       ← →  Navigate     Esc  Close   "
+        caption.sizeToFit()
+        caption.setFrameOrigin(NSPoint(x: 25, y: 32))
+        caption.isHidden = false
+        hideTask?.cancel()
+        hideTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            self?.caption.isHidden = true
+        }
+    }
+
+    private func advance(_ step: Int) async throws {
+        requested = (requested + step + slides.count) % slides.count
+        let target = requested
+        let image = try await ViewportPNG.image(slides[target], resolution: .hd)
+        try Task.checkCancellation()
+        guard Self.active === self, requested == target else { throw CancellationError() }
+        install(image, index: target)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 53: close()
+        case 123, 124, 49:
+            drawTask?.cancel()
+            let step = event.keyCode == 123 ? -1 : 1
+            drawTask = Task { [weak self] in
+                do { try await self?.advance(step) }
+                catch is CancellationError { }
+                catch { self?.close(); self?.document?.report(error) }
+            }
+        default: super.keyDown(with: event)
+        }
+    }
+
+    @objc private func sourceClosed(_ notification: Notification) { close() }
+
+    func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        drawTask?.cancel()
+        hideTask?.cancel()
+        if Self.active === self { Self.active = nil }
+    }
+}

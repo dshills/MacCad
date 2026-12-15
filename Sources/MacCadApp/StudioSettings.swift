@@ -7,7 +7,7 @@ import simd
 
 struct StudioSettings: Equatable, Sendable {
     enum Preset: String, CaseIterable, Sendable {
-        case showcase, gallery, cinema, precision, workshop, classic
+        case showcase, gallery, cinema, interactive, illustration, precision, workshop, classic
 
         var settings: StudioSettings {
             switch self {
@@ -40,6 +40,16 @@ struct StudioSettings: Equatable, Sendable {
                 photo.rimIntensity = 150
                 photo.focalLengthMM = 75
                 return photo
+            case .interactive:
+                var photo = Self.cinema.settings
+                photo.rayTracing = StudioSettings.rayTracingSupported
+                photo.reflectionDepth = 2
+                photo.shadowQuality = .standard
+                photo.reflectionShadows = true
+                return photo
+            case .illustration:
+                return StudioSettings(lightRig: .illustration, lightRotation: -12, backdrop: .paper,
+                                      showsModelEdges: true, showsGroundShadow: true, reflections: 0)
             case .precision:
                 return StudioSettings(lightRig: .rim, lightRotation: -25, backdrop: .paper,
                                showsModelEdges: true, showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 50)
@@ -323,6 +333,19 @@ struct StudioSettings: Equatable, Sendable {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
     var shadowQuality: ShadowQuality = .standard
+    // During orbit keep direct ray shadows and mirror reflections. Full shading
+    // returns on the idle redraw. Never downgrade saved views or image exports.
+    var movingPreview: StudioSettings {
+        guard rayTracing, !inspectingSurface else { return self }
+        var quick = self
+        quick.reflectionQuality = .mirror
+        quick.shadowSoftness = 0
+        quick.reflectionDepth = 1
+        quick.reflectionShadows = false
+        quick.showsAmbientOcclusion = false
+        return quick
+    }
+
     static let rayTracingSupported = MTLCreateSystemDefaultDevice()?.supportsRaytracingFromRender == true
 
     static func hdFrame(in size: CGSize) -> CGSize {
@@ -450,7 +473,7 @@ struct StudioSettings: Equatable, Sendable {
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),
                         rimTint: tint(rim, rimIntensity, rimFilter),
-                        exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
+                        exposure: Float(exp2(exposure)), ambient: 0.20, enabled: lightRig == .illustration ? 2 : 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
                         occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
@@ -464,7 +487,7 @@ struct StudioSettings: Equatable, Sendable {
 
     private var sources: (Source, Source, Source) {
         switch lightRig {
-        case .softbox:
+        case .softbox, .illustration:
             ((SIMD3(-0.5, -0.8, 1), 0.30, 6, SIMD3(1, 0.95, 0.88)),
              (SIMD3(0.7, 0.6, 0.7), 0.23, 3, SIMD3(0.76, 0.87, 1)),
              (SIMD3(0.8, -0.3, 0.05), 0.32, 1.4, SIMD3(1, 1, 1)))
@@ -491,6 +514,7 @@ extension SavedCameraView.Studio.LightRig {
         case .rim: "Rim Highlights"
         case .warm: "Warm Workshop"
         case .gallery: "Gallery"
+        case .illustration: "Illustration"
         }
     }
 }
@@ -519,6 +543,18 @@ extension SavedCameraView.Studio.Backdrop {
 }
 
 extension BodyAppearancePreset {
+    var studioOpacity: Float {
+        switch self {
+        case .glass: 0.28
+        case .acrylic: 0.55
+        case .frostedGlass: 0.68
+        case .amberGrease: 0.52
+        default: 1
+        }
+    }
+
+    var translucent: Bool { studioOpacity < 1 }
+
     var displayName: String {
         switch self {
         case .brushedAluminum: "Brushed Aluminum"
@@ -541,6 +577,9 @@ extension BodyAppearancePreset {
         case .pearlWhite: "Pearl White"
         case .knurledSteel: "Knurled Steel"
         case .knurledBrass: "Knurled Brass"
+        case .groundSteel: "Ground Steel"
+        case .amberGrease: "Amber Grease"
+        case .frostedGlass: "Frosted Glass"
         case .custom(let finish): "Custom \(finish.hex)"
         default: rawValue.capitalized
         }
@@ -561,6 +600,9 @@ extension BodyAppearancePreset {
         case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
         case .knurledSteel: (SIMD3(0.56, 0.61, 0.67), 0.93, 0.30)
         case .knurledBrass: (SIMD3(0.93, 0.69, 0.31), 0.90, 0.32)
+        case .groundSteel: (SIMD3(0.64, 0.68, 0.71), 0.96, 0.25)
+        case .amberGrease: (SIMD3(0.94, 0.51, 0.09), 0, 0.11)
+        case .frostedGlass: (SIMD3(0.80, 0.91, 0.95), 0, 0.69)
         case .glass: (SIMD3(0.70, 0.90, 0.85), 0, 0.08)
         case .acrylic: (SIMD3(0.28, 0.64, 0.91), 0, 0.18)
         case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)

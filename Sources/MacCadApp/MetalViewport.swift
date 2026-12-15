@@ -1015,11 +1015,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         } else if !renderingFailed, let tracker = document.qualificationPresentations, let generation = displayedGeneration {
             tracker.track(drawable, command: command, generation: generation)
         }
+        let settled = studioSettled(studio, camera: camera)
+        let preview = settled ? studio : studio?.movingPreview
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,
                               section: orbit == nil ? section : nil, light: light,
-                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio,
-                              allowsStudioAmbientOcclusion: allowsStudioOcclusion(studio, camera: camera),
+                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: preview,
+                              allowsStudioAmbientOcclusion: settled,
                               navigating: orbit == nil && usingNavigationMeshes) else {
             if studio?.rayTracing == true, studio?.inspectingSurface != true {
                 Task { @MainActor [weak document] in
@@ -1033,8 +1035,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         command.present(drawable); command.commit()
     }
 
-    private func allowsStudioOcclusion(_ studio: StudioSettings?, camera: Camera) -> Bool {
-        guard studio?.showsAmbientOcclusion == true, studio?.inspectingSurface != true else {
+    private func studioSettled(_ studio: StudioSettings?, camera: Camera) -> Bool {
+        guard studio?.showsAmbientOcclusion == true || studio?.rayTracing == true, studio?.inspectingSurface != true else {
             pendingStudioOcclusion?.cancel()
             pendingStudioOcclusion = nil
             studioOcclusionCamera = nil

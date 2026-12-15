@@ -233,6 +233,9 @@ final class ViewportRenderer {
             case .knurledSteel, .knurledBrass: 9
             case .glass: 12
             case .acrylic: 13
+            case .groundSteel: 17
+            case .amberGrease: 18
+            case .frostedGlass: 19
             case .custom(let finish):
                 switch finish.texture {
                 case .brushed: 2
@@ -1664,12 +1667,12 @@ final class ViewportRenderer {
         let inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
-        if studio != nil, !inspecting, bodyAppearance.presets.values.contains(where: { $0 == .glass || $0 == .acrylic }) {
+        if studio != nil, !inspecting, bodyAppearance.presets.values.contains(where: \.translucent) {
             // Draw opaque parts first, then each transparent shell from back to front.
             // Keep document indices unchanged for picking, finish and trace lookup.
             func order(_ i: Int) -> Double {
                 let preset = bodyAppearance.presets[i]
-                guard preset == .glass || preset == .acrylic, let bounds = studioBounds(i) else { return -.infinity }
+                guard preset?.translucent == true, let bounds = studioBounds(i) else { return -.infinity }
                 return simd_dot(bounds.minimum + bounds.maximum, SIMD3<Double>(camera.eyeDirection))
             }
             drawIndices.sort { order($0) < order($1) }
@@ -2051,7 +2054,7 @@ final class ViewportRenderer {
             if allowBatch, allowsAssemblyBatch, (64...GeometryService.maximumAssemblyBodyCount).contains(activeBodies.count),
                drawIndices.count == activeBodies.count, selectedFaces.isEmpty, trace == nil,
                studio?.decal == nil, let pipeline = pipelines.batch,
-               !style.presets.values.contains(where: { $0 == .glass || $0 == .acrylic }) {
+               !style.presets.values.contains(where: \.translucent) {
                 if !triedBatch, let packPipeline {
                     assemblyBatch = AssemblyBatch(activeBodies, device: device, queue: queue, pipeline: packPipeline)
                     triedBatch = true
@@ -2069,7 +2072,7 @@ final class ViewportRenderer {
             var blending = false
             for index in drawIndices {
                 let body = activeBodies[index]
-                if !blending, !skipFinish, studio != nil, let preset = style.presets[index], preset == .glass || preset == .acrylic {
+                if !blending, !skipFinish, studio != nil, let preset = style.presets[index], preset.translucent {
                     blending = true
                     encoder.setRenderPipelineState(pipelines.datum)
                 }
