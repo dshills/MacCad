@@ -3145,7 +3145,9 @@ Choose **Model → Assembly Lens → Dependencies** in the development build to 
 
 ### 238 Atlas Rotary Indexer
 
-[Open Atlas](238%20Atlas%20Rotary%20Indexer.maccad) · [Exploded presentation](drawings/238-atlas-exploded.pdf) · [Assembly drawing](drawings/238-atlas-assembly.pdf) · [Larger servo drawing](drawings/238-atlas-servo-change.pdf) · [MCP walkthrough](../docs/mechanical-design.md#resize-the-atlas-servo)
+[Open Atlas](238%20Atlas%20Rotary%20Indexer.maccad) · [Watch the drive](videos/238-atlas-drive.mp4) · [Explode and reassemble](videos/238-atlas-exploded.mp4)
+
+[Exploded presentation](drawings/238-atlas-exploded.pdf) · [Assembly drawing](drawings/238-atlas-assembly.pdf) · [Larger servo drawing](drawings/238-atlas-servo-change.pdf) · [MCP walkthrough](../docs/mechanical-design.md#resize-the-atlas-servo)
 
 [![Atlas with its six-slot table, inspection window and servo drive](screenshots/238-atlas.png)](screenshots/238-atlas.png)
 

@@ -12,6 +12,8 @@ This exercise uses the development build. The drive models the kinematic ratio. 
 
 ### Try the mechanism
 
+Watch [one drive cycle](../Examples/videos/238-atlas-drive.mp4) or [pull Atlas apart](../Examples/videos/238-atlas-exploded.mp4). Both movies came directly from MacCad at 24 fps. To make your own, use **Motion → Export Animation…** or call `maccad_export_animation` with `mode:"motor"` or `mode:"exploded"`. The nine checked motor poses were clear. Collisions between samples remain possible.
+
 1. Open a copy. Recall **Index table**, **Servo face** or **Inspection window** for the three Studio cameras.
 2. Return to Model and choose **Motion → Play Drive**. The study turns the worm 12 times and the table 72° in the opposite direction. In **Model → Assembly Lens → Power flow**, follow the input group in gold and the output group in cyan. The display uses the saved motor relationships.
 3. Choose **Motion → Edit Motor Drive**. The first stage is the X-axis **Bronze worm**. The second is a Z-axis **Worm wheel** driven by the first. Changing the screw start count or wheel tooth count updates the ratio. Swapping the hand changes the direction. Use **Reverse direction** to override it. Changing dimensions may invalidate the geometry, so recheck the assembled solids.
