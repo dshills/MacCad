@@ -203,6 +203,7 @@ function showRequirement(test) {
  add(line,'b',test.name+limit)
  const status = check => {
   if(check.error) return check.error
+  if(check.assembly) return check.problems?.join(' · ') || check.assembly.scopePairCount+' pairs · no overlap'
   if(check.drive) return check.drive.problem || check.drive.sampleCount+' samples · minimum '+number(check.drive.tightest.distanceMM)+' mm'
   if(check.stack?.passage) return check.stack.passage.status+' · radial margin '+number(check.stack.passage.radialMarginMM)+' mm'
   if(check.stack && check.passed) return check.stack.layerCount+' spans · shift '+number(check.stack.maxShiftMM)+' mm'

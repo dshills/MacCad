@@ -91,11 +91,16 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
-        if "fit" in row or "stack" in row or "drive" in row:
+        if "fit" in row or "stack" in row or "drive" in row or "assembly" in row:
             for check in [row] + row.get("corners", []):
                 label = f"Corner {check['index']}  " if "index" in check else ""
                 if "error" in check:
                     print(f"    {label}{check['error']}")
+                    continue
+                if "assembly" in check:
+                    scan = check["assembly"]
+                    outcome = ", ".join(check["problems"]) or "no overlap"
+                    print(f"    {label}{scan['scopePairCount']} pairs in scope  {scan['solidProbes']} solid checks  {outcome}")
                     continue
                 if "drive" in check:
                     scan = check["drive"]

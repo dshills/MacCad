@@ -2959,6 +2959,10 @@ Open the downloaded [interactive fit study](studies/225-achernar.html) in a brow
 
 [![MacCad shifts the gauge onto the spindle axis](screenshots/225-achernar-alignment.png)](screenshots/225-achernar-alignment.png)
 
+[Check the entire spindle for interference](../docs/mcp.md#find-interference-across-an-assembly). Try a temporary **39 mm** bore through MCP. The journal and liner share **5,211.90 mm³** of material. Restore **40.06 mm** and the overlap disappears.
+
+[![Achernar’s journal and bronze liner with the overlap isolated in red](screenshots/225-achernar-interference.png)](screenshots/225-achernar-interference.png)
+
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)

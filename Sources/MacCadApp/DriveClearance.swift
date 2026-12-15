@@ -24,12 +24,12 @@ extension MacCadMCP {
         let second: EvaluatedBody
         let pitches: Double?
 
-        init(_ ids: [CADID], in part: PartEvaluation) throws {
+        init(_ ids: [CADID], in part: PartEvaluation, requireMotion: Bool = true) throws {
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before measuring the drive.") }
             guard ids.count == 2, ids[0] != ids[1] else { throw ClearanceReport.InputError.groups }
             guard let drive = part.package.manifest.motorDrive else { throw MCPFailure("Save a motor first.") }
             let resolved = try drive.resolve(in: part)
-            guard resolved.steps.contains(where: { $0.stage.members.contains(where: ids.contains) }) else {
+            guard !requireMotion || resolved.steps.contains(where: { $0.stage.members.contains(where: ids.contains) }) else {
                 throw MCPFailure("Choose at least one body in the saved drive.")
             }
             func body(_ id: CADID) throws -> EvaluatedBody {
@@ -139,6 +139,7 @@ extension MacCadMCP {
         var inspection: Object = ["bodyIDs": ids.map(\.description), "motorFraction": worst.fraction,
                                   "minimumClearanceMM": minimum]
         inspection["maximumClearanceMM"] = maximum
+        inspection["variation"] = source.details["variation"]
         var result: Object = ["sampledOnly": true, "sampleCount": count, "failedSamples": failures.count,
                               "startFraction": start, "endFraction": end, "samplesPassed": failures.isEmpty,
                               "tightest": low.record, "widest": high.record, "inspection": inspection]

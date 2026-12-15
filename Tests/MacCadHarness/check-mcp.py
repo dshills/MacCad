@@ -3199,6 +3199,16 @@ def check_group_clearances(client, scratch):
     assert touch["overlapMM3"] == touch["distanceMM"] == 0
     assert gap["distanceMM"] == 2 and math.dist(gap["firstPointMM"], gap["secondPointMM"]) == 2
     a, b, c, d = [result["bodyID"] for result in plan["results"][1:8:2]]
+    guard = [dict(name="No clashes", assembly={})]
+    trial = edit("check_assembly", planId=plan["planId"], limit=1)
+    assert trial["complete"] and not trial["passed"] and trial["scopePairCount"] == 6
+    assert trial["overlapCount"] == 2 and trial["truncated"] and len(trial["overlaps"]) == 1
+    assert math.isclose(trial["overlaps"][0]["volumeMM3"], 288)
+    assert set(trial["overlaps"][0]["inspection"]["bodyIDs"]) == {b, d}
+    call("apply_plan", planId=plan["planId"], requirements=guard, error=True)
+    assert not call("get_model")["manifest"]["bodies"]
+    scoped = edit("check_assembly", planId=plan["planId"], bodyIDs=[c])
+    assert scoped["passed"] and scoped["scopePairCount"] == 3  # contact with a is permitted
     call("apply_plan", planId=plan["planId"])
     initial = call("get_model")
     pairs = edit("check_clearances", bodyIDs=[a, b, c, d])
@@ -3206,8 +3216,18 @@ def check_group_clearances(client, scratch):
     assert pairs["issueCount"] == 3
     for other, expected in [(c, "contact"), (d, "overlap")]:
         detail = edit("inspect_clearance", bodyIDs=[a, other])
-        assert detail["status"] == expected and detail["distanceMM"] == 0 and detail["imageUnavailable"]
+        assert detail["status"] == expected and detail["distanceMM"] == 0
         assert ("firstPointMM" in detail) == (expected == "contact")
+        if expected == "contact":
+            assert detail["imageUnavailable"]
+        else:
+            assert detail["imageKind"] == "interference" and math.isclose(detail["overlapMM3"], 96)
+    hidden = preview("preview_plan", steps=[dict(command="maccad_set_body", arguments=dict(body=d, visible=False))])
+    found = edit("check_assembly", planId=hidden["planId"], bodyIDs=[b])
+    assert found["overlapCount"] == 1 and sum(found["overlaps"][0]["hidden"]) == 1
+    call("cancel_plan", planId=hidden["planId"])
+    edit("check_assembly", bodyIDs=[str(uuid4())], error=True)
+    edit("check_assembly", motorFraction=.5, error=True)
     assert edit("check_clearances", bodyIDs=[a, b], minimumClearanceMM=2, requireClear=True)["passed"]
     call("check_clearances", revision=0, bodyIDs=[a, b], error=True)
     for bad in [dict(bodyIDs=[a]), dict(bodyIDs=[a, a]), dict(bodyIDs=[a, b], againstBodyIDs=[b]),

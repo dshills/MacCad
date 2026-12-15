@@ -49,6 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Find interference across an assembly](#find-interference-across-an-assembly) | Achernar’s spindle and liner |
 | [Design a planetary reducer](#design-a-planetary-reducer) | Hyperion’s five orbiting gears |
 | [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) and [check the moving teeth](#check-a-running-gear-mesh) | Alrescha’s coaxial reducer |
 | [Find parts by name](#find-parts-in-a-large-assembly), [pick from a picture](#pick-a-face-from-a-picture) or [measure hidden walls](#look-through-an-assembly) | Monarch, Denebola or Riverton |
@@ -125,6 +126,22 @@ Open a new document. Pass the returned `steps` to `maccad_preview_plan`. Wait fo
 On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyperion.json) with `maccad_verify_design`. For the individual checks, pass either `drive` object to `maccad_check_drive` with the document and revision. A tooth pitch in the moving carrier frame takes **1/60** of the run. Replay the returned `inspection` with `maccad_inspect_clearance` to see the gap at that position.
 
 [![Satellite 1 against the ring at 12 degrees of sun rotation](screenshots/hyperion-ring.png)](screenshots/hyperion-ring.png)
+
+## Find interference across an assembly
+
+> Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.
+
+Call `maccad_check_assembly` with the document and revision. It checks every active solid at the assembled position. On [Achernar](../Examples/README.md#225-achernar-spindle), the supplied **40.06 mm** bore clears all **13,530 pairs**.
+
+1. Repeat with `variation: [{"name":"bore","value":39}]`. One pair now shares about **5,211.90 mm³**. The bronze liner extends into the journal.
+2. Pass the fields in `overlaps[0].inspection` to `maccad_inspect_clearance` with the document and revision. Keep any `planId` or study selection. The inspection includes the same temporary variation.
+3. Try **40 mm**. The faces touch. This check allows contact. Use [a clearance requirement](#reuse-design-requirements) when you need a positive running gap.
+
+[![The spindle assembled, the journal and liner separately, and their common volume in red](../Examples/screenshots/225-achernar-interference.png)](../Examples/screenshots/225-achernar-interference.png)
+
+- **Scope** — Add `bodyIDs` to check every pair involving at least one of those bodies, including unselected neighbors. Use `motorFraction` to pose a saved drive at a single instant. The result covers that pose only.
+- **Evidence** — Read `scopePairCount` for the number of pairs in scope and `solidProbes` for the ones that needed a solid intersection test after bounding checks. `overlaps` lists the largest volumes first. The default `limit` of 12, adjustable from 1 to 100, limits returned details. Counts cover the full scan unless `complete` is false. Kernel errors or exceeding 4,096 solid probes prevent a pass. Narrow the scope and investigate any issues.
+- **Before applying** — Use [this requirement](../Examples/requirements/no-interference.json) on `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. An empty `assembly` checks all active parts. Add `bodyIDs` or `motorFraction` inside it for a narrower check. Allow up to eight assembly checks across all rows and tolerance corners. Use `includeFailureImage: true` on verification to see the largest overlap in the first failed check.
 
 ## Check a running gear mesh
 
@@ -413,7 +430,7 @@ Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both be
 
 [![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.png)](../Examples/screenshots/210-spica-failure.png)
 
-MacCad looks for a failed stack, a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
+MacCad looks for an assembly overlap, a failed stack, a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
 
 For motion checks, set `includeSamples: false` to keep counts, verdicts, the first violation and the tightest sampled shortfall while omitting the arrays of poses and intervals. This changes only the returned detail. The same adaptive checks run. With [Sextans at its diameter limits](#check-motion-at-manufacturing-limits) the first failed fit is corner **1**, at **6.02 mm**.
 
@@ -805,7 +822,7 @@ The gap is **0.030 mm**, so the status is `belowMinimum`. Try **0.025 mm** for `
 
 Use `distanceMM`, `firstPointMM` and `secondPointMM` from the structured response for calculations. These come from the solid geometry. The section uses display meshes and magnifies both directions equally. The sheet uses the current camera angle, includes explicitly selected hidden bodies, and leaves the document and view unchanged.
 
-For contact or overlap, read `status`, `overlapMM3` and `imageUnavailable`. A numeric result without an image is also possible when the cut cannot resolve both edges. For larger groups, [check clearances](#check-clearances-between-groups) first, then inspect the pair of interest.
+For overlap, inspect the shared material in red alongside both parts. For contact, read `status` and `imageUnavailable`. A numeric result without an image is also possible when the cut cannot resolve both edges. For larger groups, [check clearances](#check-clearances-between-groups) first, then inspect the pair of interest.
 
 ## Review a proposal and limit its scope
 

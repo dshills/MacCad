@@ -5,7 +5,7 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Overlap shows the shared material in red. Contact or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
                                       "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
@@ -38,40 +38,68 @@ extension MacCadMCP {
         }
         let ids: [CADID] = try args.required("bodyIDs")
         guard minimum.isFinite, minimum >= 0 else { throw ClearanceReport.InputError.minimum }
-        guard ids.count == 2 else { throw MCPFailure("Choose two bodies.") }
+        guard ids.count == 2, ids[0] != ids[1] else { throw MCPFailure("Choose two bodies.") }
         let bodies: [EvaluatedBody]
-        let pair: ClearanceReport.Pair
         if let fraction {
-            let drive = try DrivePair(ids, in: part)
+            let drive = try DrivePair(ids, in: part, requireMotion: false)
             bodies = try await drive.positioned(at: fraction, using: doc.geometry)
-            let gap = try await doc.geometry.clearance(between: bodies[0].scene.solid, and: bodies[1].scene.solid,
-                                                        includeOverlapMesh: false)
-            pair = .init(first: ids[0], second: ids[1], reading: gap, status: .init(gap, minimum: minimum))
             positionLabel = "    /    INPUT " + StudySheet.number(drive.motor.inputAngle * fraction * 180 / .pi) + "°"
         } else {
-            let report = try await ClearanceReport.check(ids, against: nil, minimum: minimum, part: part, geometry: doc.geometry)
-            guard let measured = report.pairs.first else { throw MCPFailure("Choose two bodies.") }
-            pair = measured
-            bodies = ids.compactMap { part.active[$0].flatMap(part.assembledBody) }
+            bodies = try ids.map { id in
+                guard let version = part.active[id], let body = part.assembledBody(version) else {
+                    throw ClearanceReport.InputError.inactive(id)
+                }
+                return body
+            }
         }
         try source.validate()
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-        let reading = pair.reading
+        let reading = try await doc.geometry.clearance(between: bodies[0].scene.solid, and: bodies[1].scene.solid)
+        try source.validate()
+        let status = ClearanceReport.Status(reading, minimum: minimum)
         var result: Object = ["bodyIDs": ids.map(\.description),
-                              "status": pair.status.rawValue, "distanceMM": reading.distance,
+                              "status": status.rawValue, "distanceMM": reading.distance,
                               "minimumClearanceMM": minimum, "overlapMM3": reading.overlapVolume]
         result["pose"] = args.values["pose"]
         result["motorFraction"] = fraction
         result.merge(source.details) { _, value in value }
         if let maximum {
             result["maximumClearanceMM"] = maximum
-            if pair.status == .clear, reading.exceeds(maximum) { result["status"] = "aboveMaximum" }
+            if status == .clear, reading.exceeds(maximum) { result["status"] = "aboveMaximum" }
         }
         if reading.overlapVolume == 0 {
             result["firstPointMM"] = vector(reading.firstPoint)
             result["secondPointMM"] = vector(reading.secondPoint)
         }
-        guard reading.distance > 0, reading.overlapVolume == 0, bodies.count == 2 else {
+        if let label = source.details["variationLabel"] as? String { positionLabel += "    /    " + label }
+        if reading.overlapVolume > 0 {
+            guard let overlap = reading.overlapMesh else {
+                result["imageUnavailable"] = "The shared volume could not be meshed."
+                return (result, [])
+            }
+            let meshes = ViewportPNG.comparisonBodies(bodies, records)
+            var panels = [StudySheet.Panel(bodies: meshes, label: "Assembly" + positionLabel,
+                                           dimensions: "Interfering pair", measurement: "", flagged: true)]
+            for (index, body) in bodies.enumerated() {
+                panels.append(.init(bodies: [meshes[index]], label: "Body \(index + 1)",
+                                    dimensions: records[body.id]?.name ?? body.id.description,
+                                    measurement: "\(StudySheet.number(body.scene.properties.volume)) mm³", flagged: false))
+            }
+            panels.append(.init(bodies: [.init(mesh: overlap, preset: .anodizedRed)], label: "Interference",
+                                dimensions: "Shared material", measurement: "\(StudySheet.number(reading.overlapVolume)) mm³",
+                                flagged: true))
+            do {
+                let png = try await StudySheet.render(panels, view: camera, preset: .gallery)
+                try source.validate()
+                result["imageKind"] = "interference"
+                return (result, [png])
+            } catch {
+                try source.validate()
+                result["imageUnavailable"] = error.localizedDescription
+                return (result, [])
+            }
+        }
+        guard reading.distance > 0 else {
             result["imageUnavailable"] = "There is no positive gap to magnify."
             return (result, [])
         }
@@ -110,7 +138,6 @@ extension MacCadMCP {
         }
         else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
         else { subject = "MACCAD" }
-        if let label = source.details["variationLabel"] as? String { positionLabel += "    /    " + label }
         let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel)
         try source.validate()
         result["sectionOriginMM"] = vector(section.center)

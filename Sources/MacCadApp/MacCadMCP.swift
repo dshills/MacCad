@@ -417,7 +417,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        checkTravelTool, checkDriveTool, exportTravelTool, motionEnvelopeTool, gearTrainTool, planetaryTool,
+        checkTravelTool, checkDriveTool, checkAssemblyTool, exportTravelTool, motionEnvelopeTool, gearTrainTool, planetaryTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
               requiring: ["diameterMM", "pair"], readOnly: true),
@@ -859,6 +859,10 @@ struct MacCadMCP {
             pngs = images
             return report
         case "maccad_export_travel": return try await exportTravel(args, in: window)
+        case "maccad_check_assembly":
+            let source = try await variedInspection(args, in: doc)
+            let scan = try await Self.assemblyReport(args, source: source, geometry: doc.geometry, limit: args.optional("limit") ?? 12)
+            return source.details.merging(scan) { _, value in value }
         case "maccad_check_drive":
             let source = try await variedInspection(args, in: doc)
             let scan = try await Self.driveReport(args, source: source, geometry: doc.geometry, includeSamples: true)

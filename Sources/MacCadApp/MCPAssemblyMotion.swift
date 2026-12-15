@@ -403,15 +403,7 @@ extension MacCadMCP {
             let overlaps: [Object] = sample.report.overlaps.map {
                 ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "volumeMM3": $0.volume]
             }
-            let issues: [Object] = sample.report.issues.map { issue in
-                switch issue {
-                case .unavailableBody(let id): ["kind": "unavailableBody", "body": id.description]
-                case .pairUnverified(let a, let b, let reason):
-                    ["kind": "pairUnverified", "firstBody": a.description, "secondBody": b.description, "reason": reason]
-                case .probeLimit: ["kind": "probeLimit"]
-                case .poseUnavailable(let reason): ["kind": "poseUnavailable", "reason": reason]
-                }
-            }
+            let issues: [Object] = sample.report.issues.map(assemblyIssue)
             let shortfalls: [Object] = sample.report.shortfalls.map {
                 ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "distanceMM": $0.distance]
             }

@@ -111,8 +111,49 @@ public enum AssemblyInterference {
 
     static func check(solids bodies: [ProbeBody], moving: Set<CADID>, gapRule: GapRule,
                       verifiedStages: [CADID: Int] = [:], using geometry: GeometryService) async throws -> Report {
+        try await scan(bodies, moving: moving, gapRule: gapRule, verifiedStages: verifiedStages,
+                       limit: maximumPairProbes, using: geometry).report
+    }
+
+    /// A single assembled pose has a separate budget from the repeated
+    /// checks used for playback. Hidden parts participate in both.
+    public static let assemblyProbeLimit = 4096
+
+    public struct Survey: Sendable {
+        public let report: Report
+        public let probes: Int
+    }
+
+    public static func survey(in part: PartEvaluation, involving ids: Set<CADID>, motorFraction: Double? = nil,
+                              using geometry: GeometryService) async throws -> Survey {
+        guard !ids.isEmpty, ids.isSubset(of: Set(part.active.keys)), part.active.count >= 2,
+              part.rebuildIssues.isEmpty, Set(part.assembledBodies.map(\.id)) == Set(part.active.keys) else {
+            throw GeometryFailure(.invalidInput, "Choose active bodies in an assembly with at least two parts and a clean rebuild.")
+        }
+        var poses = [CADID: MotorDrive.Motion]()
+        if let motorFraction {
+            guard (0...1).contains(motorFraction), let drive = part.package.manifest.motorDrive else {
+                throw GeometryFailure(.invalidInput, "Choose a position between zero and one on a saved motor drive.")
+            }
+            poses = try drive.resolve(in: part).pose(at: motorFraction)
+        }
+        var bodies = [ProbeBody]()
+        for body in part.assembledBodies {
+            try Task.checkCancellation()
+            if let pose = poses[body.id], pose.transform.rotation != .zero || pose.translation != .zero {
+                bodies.append(try await geometry.interferencePose(body, motion: pose))
+            } else {
+                bodies.append(.init(body))
+            }
+        }
+        return try await scan(bodies, moving: ids, gapRule: GapRule(minimum: 0, bodyID: nil), verifiedStages: [:],
+                              limit: assemblyProbeLimit, using: geometry)
+    }
+
+    private static func scan(_ bodies: [ProbeBody], moving: Set<CADID>, gapRule: GapRule, verifiedStages: [CADID: Int],
+                             limit: Int, using geometry: GeometryService) async throws -> Survey {
         try Task.checkCancellation()
-        guard !moving.isEmpty else { return Report() }
+        guard !moving.isEmpty else { return Survey(report: Report(), probes: 0) }
 
         let bodyIDs = Set(bodies.map(\.id))
         var unavailable = moving.subtracting(bodyIDs)
@@ -126,8 +167,10 @@ public enum AssemblyInterference {
         }
         var issues = unavailable.sorted().map(Issue.unavailableBody)
         var overlaps: [Overlap] = [], shortfalls: [Shortfall] = []
-        func report() -> Report { Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues) }
         var probes = 0
+        func report() -> Survey {
+            Survey(report: Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues), probes: probes)
+        }
         var radial = RadialScreen()
 
         for (index, movingBody) in eligible.enumerated() where moving.contains(movingBody.id) {
@@ -140,7 +183,7 @@ public enum AssemblyInterference {
                 guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                 if eligible.count * (eligible.count - 1) / 2 > maximumPairProbes,
                    try await radial.separated(movingBody, otherBody, by: minimumClearance, using: geometry) { continue }
-                guard probes < maximumPairProbes else {
+                guard probes < limit else {
                     issues.append(.probeLimit)
                     return report()
                 }
