@@ -83,6 +83,24 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 Choose rectangular stock with up to 64 parallel, through or flat-bottom blind holes normal to the same pair of faces. Each can have one counterbore or countersink. The stock, layouts and hole groups must fit in 16 modeling steps and 128 named parameters. Side holes, pockets and edge treatments can prevent recovery. The copy starts on XY and extrudes along +Z.
 
+### Find a bolt circle that clears both faces
+
+> Move Chertan’s twelve countersinks to an 88 mm circle. Find every rotation that leaves 2 mm of material in plan view. Show me what limits it and check the best angle on a preview.
+
+Call `maccad_fit_bolt_circle` on the [Chertan example](../Examples/README.md#233-chertan-fixture-plate) with the current document, revision and body. Set `diameterMM` to **88**, `phaseDegrees` to **0** and `minimumWebMM` to **2**. If more than one centered circle is present, use the `circle` number from `maccad_recognize_plate`.
+
+| Result | What to check |
+| --- | --- |
+| `actual` | The original 78 mm pattern leaves 5.25 mm at the center recess. |
+| `requested` | At 0° on the wider circle, the projected cuts overlap by 3.25 mm. |
+| `windowsDegrees` | Each 30° repeat allows about 13.9654° to 16.0346°. Use the full precision returned for boundary checks. |
+| `best` | A 15° angle leaves 2.659 mm next to the 18 mm countersinks on the underside. |
+| `nearest` | The smallest rotation from the request to a passing angle, including across the repeat boundary. |
+
+On the recovered copy, send `bestStepsForRecoveredCopy` to `maccad_preview_plan`. These steps use the generated parameter names. Check the names before reusing them on a different document. Call the fit tool again with the live revision, the ready `planId`, the body and `minimumWebMM`. Omit diameter and phase to measure the preview itself in `actual`. Try **4 mm** on that preview. No angle works and the tool returns no edit steps. Cancel or apply the preview after review.
+
+The solver checks the moving holes against each other, fixed holes and the four stock edges. It uses the largest projected diameter at each location, including both faces. This conservative check can reject holes whose recesses occupy different depths. It does not assess the spacing between unrelated fixed holes, material strength or manufacturing tolerances.
+
 ## Recover an editable turning from STEP
 
 > Read the Proxima spindle from STEP. Rebuild it in a fresh document as a constrained turning. Check the result against the imported solid. Increase all three cooling ribs to 67 mm without changing the adjacent chamfer. Show me the added material before applying.

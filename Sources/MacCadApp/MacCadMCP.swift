@@ -202,7 +202,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, fitBoltCircleTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -583,6 +583,7 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_fit_bolt_circle": return try await fitBoltCircle(args, in: doc)
         case "maccad_recognize_plate", "maccad_recover_plate":
             return try await inspectPlate(args, in: doc, recover: name == "maccad_recover_plate")
         case "maccad_recover_turning": return try await recoverTurning(args, in: doc)

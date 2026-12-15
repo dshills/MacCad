@@ -6062,6 +6062,18 @@ def check_recover_plate(client, scratch):
     doc = plan["id"]
     rev = apply(plan)
     body = client.call("get_model", document=doc)["document"]["bodies"][0]["id"]
+    sizing = dict(document=doc, revision=rev, body=body, diameterMM=88, phaseDegrees=0)
+    fit = client.call("fit_bolt_circle", **sizing, minimumWebMM=2)
+    assert fit["feasible"] and math.isclose(fit["requested"]["webMM"], -3.25)
+    low, high = fit["windowsDegrees"][0]
+    assert 13.96 < low < 13.97 and 16.03 < high < 16.04 and fit["best"]["phaseDegrees"] == 15
+    assert fit["best"]["limiting"]["otherDiameterMM"] == 18
+    proposal = client.call("preview_plan", document=doc, revision=rev, steps=fit["bestStepsForRecoveredCopy"])
+    ready = wait_for_plan(client, doc, proposal, "ready")
+    checked = client.call("fit_bolt_circle", document=doc, revision=rev, body=body, planId=ready["planId"], minimumWebMM=4)
+    assert math.isclose(checked["actual"]["webMM"], fit["best"]["webMM"], abs_tol=1e-6)
+    assert not checked["feasible"] and "bestStepsForRecoveredCopy" not in checked
+    client.call("cancel_plan", document=doc, planId=ready["planId"])
     edits = [dict(command="maccad_edit_parameter", arguments=dict(action="set", name=name,
                   formula=dict(text=formula, lengthUnit="mm"))) for name, formula in
              [(circle["diameterParameter"], "84 mm"), ("blank_width", "200 mm")]]

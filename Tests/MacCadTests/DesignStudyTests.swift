@@ -5,6 +5,33 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testClockingFindsNarrowWindowsAndExplainsBlockedRotations() throws {
+        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 0, cutRadius: 4, pitchName: "pitch", phaseName: "angle")
+        let edge = PlateClocking(center: SIMD2(80, 45), ring: ring, fixed: [], radius: 40)
+        let best = edge.optimum(near: 0)
+        XCTAssertEqual(best, .pi / 12, accuracy: 1e-8)
+        let gap = 45 - 4 - 40 * cos(Double.pi / 12)
+        XCTAssertEqual(edge.measure(best).web, gap, accuracy: 1e-8)
+        let tiny = edge.windows(web: gap - 1e-7)
+        XCTAssertEqual(tiny.count, 1)
+        XCTAssertTrue(tiny[0].contains(best))
+        XCTAssertLessThan(tiny[0].upperBound - tiny[0].lowerBound, 1e-6)
+        XCTAssertTrue(edge.windows(web: gap + 1e-7).isEmpty)
+        let center = SIMD2(65.0, 65.0)
+        let fixed = [PlateRecipe.Cut(center: SIMD2(106, 68), radius: 3, ring: nil),
+                     PlateRecipe.Cut(center: center, radius: 34, ring: nil)]
+        let fit = PlateClocking(center: center, ring: ring, fixed: fixed, radius: 40)
+        XCTAssertTrue(fit.windows(web: 2.01).isEmpty)
+        let spans = fit.windows(web: 2)
+        let nearest = try XCTUnwrap(fit.nearest(in: spans, to: 0))
+        XCTAssertGreaterThan(nearest, fit.pitch / 2)
+        XCTAssertEqual(fit.measure(nearest).web, 2, accuracy: 1e-9)
+        for i in 0..<360 {
+            let phase = fit.pitch * Double(i) / 360
+            XCTAssertEqual(spans.contains { $0.contains(phase) }, fit.measure(phase).web >= 2 - 1e-10)
+        }
+    }
+
     func testBoltCircleRequiresEveryHoleAndHandlesPhaseAcrossZero() throws {
         let center = SIMD2(90.0, 60.0)
         for phase in [0.0, 15, 29.75] {

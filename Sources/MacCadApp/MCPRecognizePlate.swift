@@ -15,7 +15,15 @@ extension MacCadMCP {
              ["revision": integer, "body": string, "linkMargins": boolean, "inferCircles": boolean], requiring: ["revision", "body"])
     }
 
-    func inspectPlate(_ args: Arguments, in doc: SceneDocument, recover: Bool) async throws -> Object {
+    struct VerifiedPlate {
+        let source: InspectionSource
+        let id: CADID
+        let plate: PlateRecipe
+        let plan: MacCadModelingPlan
+        let volume: Double
+    }
+
+    func verifiedPlate(_ args: Arguments, in doc: SceneDocument) async throws -> VerifiedPlate {
         let source = try await inspectionSource(args, in: doc)
         let id: CADID = try args.required("body")
         guard let body = source.part.assembledBodies.first(where: { $0.id == id }) else {
@@ -38,9 +46,16 @@ extension MacCadMCP {
             throw MCPFailure("The rebuilt plate differs from the source. Check for pockets, slots, edge treatments or other unsupported cuts.")
         }
         try source.validate()
+        return VerifiedPlate(source: source, id: id, plate: plate, plan: plan, volume: volume)
+    }
+
+    func inspectPlate(_ args: Arguments, in doc: SceneDocument, recover: Bool) async throws -> Object {
+        let verified = try await verifiedPlate(args, in: doc)
+        let source = verified.source, plate = verified.plate, id = verified.id
+        let link = try args.optional("linkMargins") ?? true
         var result: Object
         if recover {
-            result = try openRecipePreview(plan, from: doc)
+            result = try openRecipePreview(verified.plan, from: doc)
             result["sourceBody"] = id.description
             result["sourceRevision"] = source.part.package.manifest.revision
             result["parameters"] = plate.parameters.count
@@ -60,7 +75,7 @@ extension MacCadMCP {
             }
         }
         result["verified"] = true
-        result["volumeMM3"] = volume
+        result["volumeMM3"] = verified.volume
         result["linkMargins"] = link
         result["boltCircles"] = plate.circles
         result["holes"] = plate.holeCount
@@ -78,6 +93,15 @@ struct PlateRecipe {
     let pose: AssemblyRigidPose
     let size, x, y, z: V
     let holeCount: Int
+    struct Ring {
+        let count: Int, diameter: Double, phase: Double, cutRadius: Double
+        let pitchName: String, phaseName: String
+    }
+    struct Cut {
+        let center: Center, radius: Double, ring: Int?
+    }
+    private(set) var rings: [Ring] = []
+    private(set) var cuts: [Cut] = []
     private(set) var circles: [Object] = []
     private(set) var groups: [Object] = []
     private(set) var parameters: [Object] = []
@@ -270,6 +294,7 @@ struct PlateRecipe {
         }
         steps.append(step("create_sketch_geometry", ["plane": "XY", "name": "Blank", "entities": lines, "constraints": constraints], as: "base"))
         steps.append(step("extrude", ["sketch": "$base", "distance": size.z, "distanceFormula": thickness], as: "plate"))
+        var ringIDs: [Center: Int] = [:]
         var polar: [Center: (String, String)] = [:]
         if infer {
             for drill in drills {
@@ -277,9 +302,12 @@ struct PlateRecipe {
                 let i = circles.count + 1
                 let diameter = driver("pitch_diameter_\(i)", ring.diameter), clock = driver("phase_\(i)", ring.phase, angle: true)
                 let n = ring.ordered.count
-                circles.append(["count": n, "diameterMM": ring.diameter, "phaseDegrees": ring.phase,
+                rings.append(Ring(count: n, diameter: ring.diameter, phase: ring.phase, cutRadius: (drill.recess ?? drill.diameter) / 2,
+                                  pitchName: diameter, phaseName: clock))
+                circles.append(["circle": i, "count": n, "diameterMM": ring.diameter, "phaseDegrees": ring.phase,
                                 "diameterParameter": diameter, "phaseParameter": clock, "holeDiameterMM": drill.diameter])
                 for (j, p) in ring.ordered.enumerated() {
+                    ringIDs[p] = i
                     let angle = j == 0 ? clock : "\(clock) + 360 deg * \(j) / \(n)"
                     polar[p] = ("\(width) / 2 + \(diameter) / 2 * cos(\(angle))", "\(height) / 2 + \(diameter) / 2 * sin(\(angle))")
                 }
@@ -295,6 +323,7 @@ struct PlateRecipe {
             var points: [Object] = [], fixes: [Object] = [], references: [Center: String] = [:], locations: [Center: Object] = [:]
             for drill in tools {
                 for p in jobs[drill] ?? [] {
+                    cuts.append(Cut(center: p, radius: (drill.recess ?? drill.diameter) / 2, ring: ringIDs[p]))
                     let id = "p\(points.count)"
                     points.append(["id": id, "type": "point", "position": [p.x, p.y]])
                     guard let x = polar[p]?.0 ?? xs[p.x], let y = polar[p]?.1 ?? ys[p.y] else {
