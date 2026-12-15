@@ -3265,6 +3265,21 @@ def check_group_clearances(client, scratch):
     assert edit("check_clearances", bodyIDs=[a, b])["minimumDistanceMM"] == 3
     edit("history", action="undo")
     assert edit("check_clearances", bodyIDs=[a, b])["minimumDistanceMM"] == 2
+
+    def saved(action, **kwargs):
+        return edit("set_requirements", action=action, **kwargs)
+
+    assert not call("get_requirements")["requirements"]
+    edit("verify_design", requirements="saved", error=True)
+    recorded = saved("replace", requirements=guard)
+    assert recorded["failed"] == ["No clashes"] and not recorded["passed"]
+    assert call("get_requirements") == dict(revision=recorded["revision"], requirements=guard)
+    assert saved("replace", requirements=guard)["revision"] == recorded["revision"]
+    assert not edit("verify_design", requirements="saved")["passed"]
+    saved("clear")
+    assert not call("get_requirements")["requirements"]
+    edit("history", action="undo")
+    assert call("get_requirements")["requirements"] == guard
     call("save_document", path=str(scratch / "Group fit.maccad"))
     call("close_document")
 
@@ -11638,6 +11653,10 @@ def check_design_command(executable):
                              examples / "requirements/225-achernar.json"],
                             check=True, timeout=90, text=True, stdout=subprocess.PIPE)
     assert "PASS Achernar radial clearance" in passed.stdout and "0.02 to 0.04" in passed.stdout
+    # A fresh client can discover the model's checks without a sidecar.
+    service = subprocess.run([*command, examples / "230 Janus Captive Slide.maccad"],
+                             check=True, timeout=90, text=True, stdout=subprocess.PIPE)
+    assert "PASS Withdraw slide" in service.stdout and "Keeper pin +Z 28.7 mm" in service.stdout
     proof = Path(os.environ["TMPDIR"]) / f"Spica failure {uuid4()}.png"
     failed = subprocess.run([*command, "--json", "--failure-image", proof, examples / "210 Spica Bearing Showcase.maccad",
                              examples / "requirements/210-spica.json"],

@@ -99,6 +99,7 @@ extension MacCadMCP {
         var result: Object = ["revision": m.revision, "documentID": m.documentId.description, "counts": counts,
                               "hasMotor": m.motorDrive != nil, "hasAssemblyDrawing": m.assemblyDrawing != nil,
                               "rebuildIssues": part.rebuildIssues, "matches": matches.count, "items": rows]
+        result["savedRequirementCount"] = m.designRequirements?.count ?? 0
         if offset < matches.count, offset + rows.count < matches.count { result["nextOffset"] = offset + rows.count }
         if let totals = DesignMetrics(matches, records: records) {
             var scope: Object = ["minimumMM": [totals.minimum.x, totals.minimum.y, totals.minimum.z],

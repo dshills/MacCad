@@ -410,6 +410,25 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 
 Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [line to preserve](#preserve-a-passage-through-an-edit), a [space to stay inside](#reserve-space-for-moving-parts), a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
 
+### Carry design checks with the model
+
+> Open Janus and tell me what the designer wanted to protect. Run the saved checks, then compare key widths of 14.3 and 14.4 mm. Apply only a width that passes at both tolerance limits.
+
+[Janus](../Examples/README.md#230-janus-captive-slide) carries a copy of its [withdrawal check](../Examples/requirements/230-janus.json). In a fresh MCP session, look at `savedRequirementCount` in `maccad_design_brief` and read `maccad_get_requirements` with the document handle. The returned fields describe the model. Only the checks you request will run.
+
+1. Send `"requirements":"saved"` with the document and revision to `maccad_verify_design`. You can also verify a ready plan or a study row.
+2. Use the same field in [a key width study](#keep-a-part-removable-after-an-edit) to exclude the 14.4 mm option. Preview the winning row. Include `"requirements":"saved"` on `maccad_apply_plan` to check the candidate again just before committing the edit.
+3. To store your own checks, call `maccad_set_requirements` with the current revision, `action: "replace"` and a complete `requirements` list. Check `passed` and `failed`. A valid requirement may describe an unmet target. Replacement and clearing each support Undo. Use `action: "clear"` without a list to remove the set.
+4. Use `maccad_save_document` to write the edited document. Reopen it and read back the checks. A named tolerance follows a renamed parameter. Deleting the parameter breaks the reference even if another parameter takes its name. Replace or clear stale checks explicitly.
+
+The development build stores up to 16 named checks within 64 KiB. Earlier apps can reject a document containing this new field. Use a copy for older releases. Passing an explicit list uses that list for one call and leaves stored checks intact. Hand edits and ordinary saves never run these checks automatically.
+
+To run the checks from Terminal, omit the second file argument. [More verifier options](#run-saved-checks-from-terminal)
+
+```sh
+python3 Scripts/verify-design.py "Examples/230 Janus Captive Slide.maccad"
+```
+
 ### Measure the space a mechanism needs
 
 > Follow the Saros crank through a half turn and allow 3 mm on each side. Show me where the handle goes beyond its end positions.

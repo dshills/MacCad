@@ -12474,6 +12474,13 @@ final class SceneDocument: ObservableObject {
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
 
+    func saveDesignChecks(_ checks: SavedDesignChecks?) throws {
+        guard !saving, !fileFinalizing, !isWorking, !isExporting, canStartFeature else {
+            throw SketchError.invalid("Finish the current operation before changing saved design checks.")
+        }
+        if try history.saveDesignChecks(checks) { refresh(retainingVisiblePicks: true) }
+    }
+
     func saveMotor(_ drive: MotorDrive?) throws {
         guard !saving, !fileFinalizing, !isWorking, !isExporting, motorEditorID != nil || canStartFeature else {
             throw SketchError.invalid("Finish the current operation before saving the motor.")

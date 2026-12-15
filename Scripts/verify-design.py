@@ -26,8 +26,9 @@ def unique_keys(items):
 def verify(executable, model, path, failure_image=None, include_samples=True):
     if model.suffix.lower() != ".maccad" or not model.is_dir():
         raise ValueError("Choose a .maccad document package.")
-    recipe = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
-    if not isinstance(recipe, dict) or set(recipe) != {"requirements"}:
+    recipe = {"requirements": "saved"} if path is None else json.loads(
+        path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    if not isinstance(recipe, dict) or set(recipe) != {"requirements"} or (path is not None and not isinstance(recipe["requirements"], list)):
         raise ValueError("Expected a JSON object containing only the requirements array.")
     if failure_image is not None:
         if failure_image.suffix.lower() != ".png" or any(
@@ -43,6 +44,11 @@ def verify(executable, model, path, failure_image=None, include_samples=True):
                     env=dict(os.environ, MACCAD_BACKGROUND_TESTS="1")) as client:
             client.initialize("MacCad design checks")
             document = client.call("open_document", path=str(copy.resolve()), compact=True)
+            requirements = recipe["requirements"]
+            if path is None:
+                requirements = client.call("get_requirements", document=document["id"])["requirements"]
+                if not requirements:
+                    raise ValueError("No design checks are saved in this document. Supply a requirements file.")
             result = client.call_with_content("verify_design", document=document["id"], revision=document["revision"],
                                               includeFailureImage=failure_image is not None, includeSamples=include_samples, **recipe)
             report = result["structuredContent"]
@@ -58,7 +64,7 @@ def verify(executable, model, path, failure_image=None, include_samples=True):
                     print(f"Saved failure image to {failure_image}", file=sys.stderr)
                 else:
                     print(report.get("imageUnavailable", "No gap section available."), file=sys.stderr)
-            return report, recipe["requirements"]
+            return report, requirements
 
 
 def explain(problem):
@@ -162,7 +168,7 @@ def describe(report, requirements):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
-    parser.add_argument("checks", type=Path)
+    parser.add_argument("checks", type=Path, nargs="?", help="JSON requirements file, defaults to checks saved in the model")
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
     parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, line probe or motion map for the first illustrated failure")

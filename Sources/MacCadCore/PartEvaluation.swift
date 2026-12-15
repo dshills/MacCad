@@ -192,6 +192,7 @@ public struct PartEvaluation: Sendable {
     mutating func setAssemblyDrawing(_ layout: AssemblyDrawingSettings?) { package.manifest.assemblyDrawing = layout }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
     mutating func setSavedCameraViews(_ views: [SavedCameraView]) { package.manifest.setSavedCameraViews(views) }
+    mutating func setDesignChecks(_ checks: SavedDesignChecks?) { package.manifest.designRequirements = checks }
     mutating func setMotorDrive(_ drive: MotorDrive?) { package.manifest.motorDrive = drive }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
     mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {

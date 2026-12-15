@@ -1216,6 +1216,14 @@ public final class PartHistory {
         return true
     }
 
+    public func saveDesignChecks(_ checks: SavedDesignChecks?) throws -> Bool {
+        guard current.package.manifest.designRequirements != checks else { return false }
+        var result = current
+        result.setDesignChecks(checks)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func saveMotorDrive(_ drive: MotorDrive?) throws -> Bool {
         guard current.package.manifest.motorDrive != drive else { return false }
         _ = try drive?.resolve(in: current)

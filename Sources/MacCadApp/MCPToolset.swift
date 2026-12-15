@@ -23,12 +23,12 @@ extension MacCadMCP {
 
         var names: Set<String> {
             let common: Set<String> = ["list_documents", "open_document", "close_document", "design_brief",
-                                       "get_model", "list_parameters", "list_components", "list_configurations"]
+                                       "get_model", "get_requirements", "list_parameters", "list_components", "list_configurations"]
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
             let plans = editable.union(["preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel"])
             switch self {
             case .studies:
-                return plans.union(["probe_drivers", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
+                return plans.union(["set_requirements", "probe_drivers", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
                                     "cancel_study", "preview_study", "render_study", "export_study", "check_design",
                                     "edit_parameter", "set_body", "visual_pick", "probe_stack", "measure", "check_clearances",
                                     "inspect_clearance", "material_difference", "list_motions", "check_travel", "check_drive", "check_assembly", "plan_removal", "motion_envelope", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])

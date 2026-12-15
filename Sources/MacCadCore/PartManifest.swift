@@ -1031,6 +1031,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private var cameraViews: [SavedCameraView]?
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
     public internal(set) var motorDrive: MotorDrive?
+    public internal(set) var designRequirements: SavedDesignChecks?
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -1048,7 +1049,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case assemblyDrawing
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
-        case motorDrive
+        case motorDrive, designRequirements
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
@@ -1177,7 +1178,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "explodedView", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -1205,6 +1206,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         cameraViews = views?.isEmpty == false ? views : nil
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         motorDrive = try object.getPresent("motorDrive")
+        designRequirements = try object.getPresent("designRequirements")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
         let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
@@ -1481,6 +1483,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(screwDrives.map(\.id))
         ids.formUnion(savedCameraViews.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
+        if let designRequirements { ids.formUnion(designRequirements.bindings.values) }
         for formula in authoredParameterFormulas {
             if let bindings = formula.parameterBindings { ids.formUnion(bindings.values) }
         }

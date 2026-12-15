@@ -5,6 +5,32 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testStoredDesignChecksFollowParameterIdentityAndRejectUnknownFields() throws {
+        var part = PartManifest(occt: "tests")
+        let width = DocumentParameter(name: "width", kind: .length, formula: try .init("14 mm", unit: .mm))
+        part.setParameters([width])
+        let json = Data(#"[{"name":"Fits","assembly":{},"deviations":[{"name":"width","lower":-0.1,"upper":0.2}]}]"#.utf8)
+        let saved = try SavedDesignChecks(json: json, in: part)
+        part.designRequirements = saved
+        let copy = try JSONDecoder().decode(PartManifest.self, from: JSONEncoder().encode(part))
+        XCTAssertEqual(part, copy)
+        try part.renameParameter("width", to: "key_width")
+        let rules = try MacCadMCP.storedChecks(part)
+        let bands = try XCTUnwrap(rules.first?["deviations"] as? [MacCadMCP.Object])
+        XCTAssertEqual(bands.first?["name"] as? String, "key_width")
+        part.setParameters([])
+        XCTAssertThrowsError(try MacCadMCP.storedChecks(part))
+        part.setParameters([width])
+        XCTAssertNotEqual(part.parameterIdentity(named: "width"), copy.parameterIdentity(named: "width"))
+        XCTAssertThrowsError(try MacCadMCP.storedChecks(part))
+        let unsupported = Data(#"[{"name":"Check","assembly":{},"command":"unknown"}]"#.utf8)
+        part.designRequirements = try SavedDesignChecks(json: unsupported, in: part)
+        XCTAssertThrowsError(try MacCadMCP.storedChecks(part))
+        part.designRequirements = nil
+        XCTAssertThrowsError(try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: part))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(part), as: UTF8.self).contains("designRequirements"))
+    }
+
     @MainActor func testToleranceBudgetBracketsAsymmetricBandsAndWithholdsUnverifiedResults() async throws {
         typealias Object = MacCadMCP.Object
         let h = makeHistory()
