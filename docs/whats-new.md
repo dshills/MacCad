@@ -1,14 +1,16 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## Development build
+## MacCad 0.13.0
+
+**The Design Engineer** · [Download MacCad 0.13.0](https://github.com/dshills/MacCad/releases/download/v0.13.0/MacCad.zip) · [Get all 243 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
 
 [![Antikythera with an oxidized barrel and anodized bezel](../Examples/screenshots/241-patina.png)](../Examples/videos/241-antikythera-cutaway.mp4)
 
 **[Watch the Antikythera cutaway](../Examples/videos/241-antikythera-cutaway.mp4)**. MacCad generated the two-stage reducer design through MCP. The [75-body gearbox](../Examples/README.md#241-antikythera-precision-gearbox) has four clutch settings. At 90 rpm the output turns once in eight seconds in low gear. Lock both stages for direct drive. [Review all four sampled runs](assembly-motion.md#repeat-the-antikythera-motion-checks).
 
-Use a current build from source. The 0.12.0 download predates these workflows.
+Use version 0.13.0 for the new clutch settings and design studies. Keep a copy of older projects before saving changes if you need to reopen them in a previous version.
 
 - **Find problems as you edit.** [Change the Atlas spindle](assembly-motion.md#review-design-advisories) to see which seats and drawing views need attention. [Compare three repairs](mcp.md#find-the-smallest-permitted-repair) when a Janus withdrawal check fails.
 - **Generate a drive from requirements.** [Compare alternatives by weight and tooling](mcp.md#rank-a-gearbox-by-weight). Open [Lyra](../Examples/README.md#242-lyra-lightweight-reducer) for a helical planetary drive or [Talos](../Examples/README.md#243-talos-reverted-drive) for a reverted train with just two gear patterns.

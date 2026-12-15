@@ -1,10 +1,10 @@
 # MacCad examples
 
-[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.12.0](https://github.com/dshills/MacCad/releases/download/v0.12.0/MacCad.zip)
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.13.0](https://github.com/dshills/MacCad/releases/download/v0.13.0/MacCad.zip)
 
-[Download the 240 models for 0.12.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 243 models for 0.13.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development build** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. Use a current build for the new clutch settings. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass. [Talos](#243-talos-reverted-drive) uses two gear patterns for a four-gear reduction.
+**New in 0.13.0** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass. [Talos](#243-talos-reverted-drive) uses two gear patterns for a four-gear reduction.
 
 **New in 0.12.0** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). [Meet the six new models](../docs/whats-new.md#maccad-0120).
 
