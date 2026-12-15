@@ -959,6 +959,31 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
         ? status() : status(MCG_INVALID_SHAPE, "The shape exceeds the modeling envelope.");
 }
 
+// Only a direct rigid location on the very same verified topology can
+// inherit validation. Recompute the exact world bounds and enforce the
+// modeling envelope even for translations. A rebuilt shape needs properties().
+MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &location,
+                              MCGShape &placed, MCGProperties &result) {
+    const auto &transform = location.Transformation();
+    if (!source.verified || !source.verified->shape.IsEqual(source.solid) || source.verified->value.solidCount != 1
+        || transform.IsNegative() || transform.ScaleFactor() != 1) {
+        return status(MCG_INVALID_INPUT, "A verified solid and rigid placement are required.");
+    }
+    placed.solid = source.solid.Moved(location);
+    const auto solid = placed.solid.ShapeType() == TopAbs_SOLID ? placed.solid : mapShapes(placed.solid, TopAbs_SOLID)(1);
+    const auto bounds = solidGeometryBounds(solid);
+    if (bounds.IsVoid() || bounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The shape has unbounded properties."); }
+    result = source.verified->value;
+    result.minimum = toPoint(bounds.CornerMin());
+    result.maximum = toPoint(bounds.CornerMax());
+    if (!inEnvelope(result.minimum, kEnvelopeLimit) || !inEnvelope(result.maximum, kEnvelopeLimit)) {
+        return status(MCG_INVALID_SHAPE, "The shape exceeds the modeling envelope.");
+    }
+    placed.rigidVolume = result.volume;
+    placed.remember(result);
+    return status();
+}
+
 MCGStatus properties(const MCGShape &shape, MCGProperties &result, MCGCode emptyCode) {
     if (shape.verified && shape.verified->shape.IsEqual(shape.solid)) {
         result = shape.verified->value;
@@ -1584,6 +1609,39 @@ MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axi
         *minimum = toPoint(box.CornerMin());
         *maximum = toPoint(box.CornerMax());
         if (!isFinite(*minimum) || !isFinite(*maximum)) { return status(MCG_INVALID_SHAPE, "Invalid motion bounds."); }
+        return status();
+    });
+}
+
+MCGStatus mcg_rotation_samples(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, const double *angles,
+                               size_t count, MCGPoint *minima, MCGPoint *maxima, MCGShouldCancel cancel, const void *context) {
+    if (!shape || !angles || !minima || !maxima || count == 0 || count > 130) {
+        return status(MCG_INVALID_INPUT, "Choose between one and 130 rotations.");
+    }
+    return guarded([&] {
+        // Use the first required sample to estimate the remaining work. For
+        // simple parts, cloning the B-rep costs more than finishing in place.
+        if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
+        const auto start = std::chrono::steady_clock::now();
+        const auto first = mcg_rotated_bounds(shape, pivot, axis, angles[0], minima, maxima);
+        if (first.code != MCG_OK || count == 1) { return first; }
+        const auto estimate = (std::chrono::steady_clock::now() - start) * (count - 1);
+        const size_t lanes = std::min<size_t>({6, 1 + (count - 2) / 6, 1 + estimate / std::chrono::milliseconds(2)});
+        std::vector<MCGShape> copies(lanes - 1);
+        for (auto &copy : copies) {
+            if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
+            copy.solid = BRepBuilderAPI_Copy(shape->solid, true, false).Shape();
+        }
+        std::vector<MCGStatus> results(count);
+        parallelLanes(lanes, [&](size_t lane) {
+            const auto *body = lane ? &copies[lane - 1] : shape;
+            for (size_t i = lane + 1; i < count; i += lanes) {
+                if (cancel && cancel(context)) { results[i] = status(MCG_CANCELLED); break; }
+                results[i] = mcg_rotated_bounds(body, pivot, axis, angles[i], &minima[i], &maxima[i]);
+                if (results[i].code != MCG_OK) { break; }
+            }
+        });
+        for (const auto &check : results) { if (check.code != MCG_OK) { return check; } }
         return status();
     });
 }

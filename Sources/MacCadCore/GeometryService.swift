@@ -422,6 +422,39 @@ public final class Solid: @unchecked Sendable {
     // Accessed only on GeometryService.worker. The shape is immutable and
     // its unit-density moments are independent of material and assembly use.
     fileprivate var geometricMoments: BodyMassProperties?
+    // Worker-only motion data. Retain one placement (shared topology), one
+    // angular grid and bounded scalar measurements, never peer bodies.
+    fileprivate var lastPose: (motion: MotorDrive.Motion, solid: Solid, properties: SolidProperties)?
+    fileprivate weak var poseSource: Solid?
+    fileprivate var lastGrid: (axis: AssemblyAxis, angles: [Double], boxes: [InteractiveMotion.Box])?
+    fileprivate struct Overlap {
+        weak var other: Solid?
+        let volume: Double
+    }
+    private var overlaps = [ObjectIdentifier: Overlap]()
+
+    // Identical rigid motion preserves separation. Reuse only successful
+    // zero-volume results across poses. Positive volumes stay pose-specific
+    // so the reported value is the one measured at that world location.
+    private func commonFrame(with other: Solid) -> (Solid, Solid)? {
+        guard let a = poseSource, let b = other.poseSource,
+              let left = a.lastPose, let right = b.lastPose,
+              left.solid === self, right.solid === other, left.motion == right.motion else { return nil }
+        return (a, b)
+    }
+
+    fileprivate func cachedOverlap(with other: Solid) -> Double? {
+        if let value = overlaps[ObjectIdentifier(other)], value.other === other { return value.volume }
+        if let (a, b) = commonFrame(with: other),
+           let value = a.overlaps[ObjectIdentifier(b)], value.other === b, value.volume == 0 { return 0 }
+        return nil
+    }
+
+    fileprivate func rememberOverlap(_ volume: Double, with other: Solid) {
+        let (a, b) = volume == 0 ? commonFrame(with: other) ?? (self, other) : (self, other)
+        if a.overlaps.count >= 128 { a.overlaps.removeAll(keepingCapacity: true) }
+        a.overlaps[ObjectIdentifier(b)] = .init(other: b, volume: volume)
+    }
     private let didRelease: (@Sendable () -> Void)?
 
     fileprivate init(_ pointer: OpaquePointer, didRelease: (@Sendable () -> Void)?) {
@@ -907,14 +940,22 @@ public final class GeometryService: Sendable {
     }
 
     func rotatedBounds(of solid: Solid, around axis: AssemblyAxis, angles: [Double]) async throws -> [InteractiveMotion.Box] {
-        try await runCancellable { checkCancelled in
-            try angles.map { angle in
-                try checkCancelled()
-                var low = MCGPoint(), high = MCGPoint()
-                try Self.check(mcg_rotated_bounds(solid.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction),
-                                                  angle, &low, &high))
-                return InteractiveMotion.Box(minimum: low.vector, maximum: high.vector)
+        if angles.isEmpty { return [] }
+        return try await runCancellable { cancellation in
+            if let cached = solid.lastGrid, cached.axis.origin == axis.origin,
+               cached.axis.direction == axis.direction, cached.angles == angles {
+                return cached.boxes
             }
+            var low = Array(repeating: MCGPoint(), count: angles.count), high = low
+            let status = withUnsafePointer(to: cancellation) { context in
+                mcg_rotation_samples(solid.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction),
+                                     angles, angles.count, &low, &high, WorkerCancellation.nativeCheck, context)
+            }
+            try cancellation()
+            try Self.check(status)
+            let boxes = zip(low, high).map { InteractiveMotion.Box(minimum: $0.vector, maximum: $1.vector) }
+            solid.lastGrid = (axis, angles, boxes)
+            return boxes
         }
     }
 
@@ -1966,12 +2007,19 @@ public final class GeometryService: Sendable {
         let transform = motion.transform
         try transform.validatePivot()
         return try await run {
+            let source = body.scene.solid
+            if let cached = source.lastPose, cached.motion == motion {
+                return .init(id: body.id, solid: cached.solid, properties: cached.properties)
+            }
             var measured = MCGProperties()
             let solid = try self.makeSolid {
-                mcg_interference_pose(body.scene.solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation),
+                mcg_interference_pose(source.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation),
                                       MCGPoint(motion.pivot), &measured, $0)
             }
-            return .init(id: body.id, solid: solid, properties: SolidProperties(measured))
+            let properties = SolidProperties(measured)
+            solid.poseSource = source
+            source.lastPose = (motion, solid, properties)
+            return .init(id: body.id, solid: solid, properties: properties)
         }
     }
 
@@ -2708,6 +2756,47 @@ public final class GeometryService: Sendable {
             }
         } catch let failure as GeometryFailure where failure.kind == .unsupportedTopology {
             return nil
+        }
+    }
+
+    /// Ordered like the survey. A failed pair must remain visible and retryable.
+    func overlapVolumes(_ pairs: [(Solid, Solid)]) async throws -> [Result<Double, GeometryFailure>] {
+        if pairs.isEmpty { return [] }
+        return try await runCancellable { cancellation in
+            var results = Array<Result<Double, GeometryFailure>>(repeating: .success(0), count: pairs.count)
+            var missing = [Int]()
+            for (index, pair) in pairs.enumerated() {
+                if let cached = pair.0.cachedOverlap(with: pair.1) {
+                    results[index] = .success(cached)
+                } else {
+                    missing.append(index)
+                }
+            }
+            for start in stride(from: 0, to: missing.count, by: 16) {
+                try cancellation()
+                let indices = missing[start..<min(start + 16, missing.count)]
+                let solids = indices.flatMap { [pairs[$0].0, pairs[$0].1] }
+                var measured = Array(repeating: MCGOverlapResult(), count: indices.count)
+                let status = try Self.withSolidPointers(solids) { pointers in
+                    withUnsafePointer(to: cancellation) { context in
+                        mcg_overlap_batch(pointers.baseAddress, indices.count, &measured, WorkerCancellation.nativeCheck, context)
+                    }
+                }
+                try cancellation()
+                try Self.check(status)
+                for (index, value) in zip(indices, measured) {
+                    guard value.status.code == MCG_OK else {
+                        results[index] = .failure(GeometryFailure(value.status))
+                        continue
+                    }
+                    let (a, b) = pairs[index]
+                    if value.volume.isFinite && value.volume >= 0 {
+                        a.rememberOverlap(value.volume, with: b)
+                    }
+                    results[index] = .success(value.volume)
+                }
+            }
+            return results
         }
     }
 

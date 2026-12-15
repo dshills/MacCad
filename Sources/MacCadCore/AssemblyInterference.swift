@@ -167,28 +167,43 @@ public enum AssemblyInterference {
         }
         var issues = unavailable.sorted().map(Issue.unavailableBody)
         var overlaps: [Overlap] = [], shortfalls: [Shortfall] = []
-        var probes = 0
-        func report() -> Survey {
-            Survey(report: Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues), probes: probes)
-        }
         var radial = RadialScreen()
+        let active = eligible.map { moving.contains($0.id) }
+        let allActive = active.allSatisfy { $0 }
+        let stages = eligible.map { verifiedStages[$0.id] }
+        let boxes = eligible.map { ($0.properties.minimum, $0.properties.maximum) }
+        let useRadial = eligible.count * (eligible.count - 1) / 2 > maximumPairProbes
+        var pairs = [(first: Int, second: Int, minimum: Double)]()
+        var truncated = false
+        scan: for index in eligible.indices where active[index] {
+            try Task.checkCancellation()
+            let movingBody = eligible[index]
+            let (low, high) = boxes[index]
+            let start = allActive ? index + 1 : 0
+            for otherIndex in start..<boxes.count {
+                if otherIndex <= index && active[otherIndex] { continue }
+                let (a, b) = boxes[otherIndex]
+                // Reject distant boxes before touching identifiers or native geometry.
+                guard needsProbe(low, high, a, b, gapRule.minimum) else { continue }
+                if let stage = stages[index], stages[otherIndex] == stage { continue }
+                let otherBody = eligible[otherIndex]
+                guard otherBody.id != movingBody.id else { continue }
+                let minimum = gapRule.threshold(movingBody.id, otherBody.id)
+                if minimum != gapRule.minimum && !needsProbe(low, high, a, b, minimum) { continue }
+                if useRadial, try await radial.separated(movingBody, otherBody, by: minimum, using: geometry) { continue }
+                guard pairs.count < limit else { truncated = true; break scan }
+                pairs.append((min(index, otherIndex), max(index, otherIndex), minimum))
+            }
+        }
 
-        for (index, movingBody) in eligible.enumerated() where moving.contains(movingBody.id) {
-            for (otherIndex, otherBody) in eligible.enumerated() where otherBody.id != movingBody.id {
-                try Task.checkCancellation()
-                if otherIndex < index && moving.contains(otherBody.id) { continue }
-                if let stage = verifiedStages[movingBody.id], verifiedStages[otherBody.id] == stage { continue }
-                let minimumClearance = gapRule.threshold(movingBody.id, otherBody.id)
-                let a = movingBody.properties, b = otherBody.properties
-                guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
-                if eligible.count * (eligible.count - 1) / 2 > maximumPairProbes,
-                   try await radial.separated(movingBody, otherBody, by: minimumClearance, using: geometry) { continue }
-                guard probes < limit else {
-                    issues.append(.probeLimit)
-                    return report()
-                }
-                probes += 1
-                let (first, second) = index < otherIndex ? (movingBody, otherBody) : (otherBody, movingBody)
+        // Bound worker occupancy and replay results in survey order, including
+        // mixed gap/overlap checks and the issue at the probe limit.
+        for start in stride(from: 0, to: pairs.count, by: 16) {
+            let batch = pairs[start..<min(start + 16, pairs.count)]
+            let solids = batch.filter { $0.minimum == 0 }.map { (eligible[$0.first].solid, eligible[$0.second].solid) }
+            var measured = try await geometry.overlapVolumes(solids).makeIterator()
+            for pair in batch {
+                let first = eligible[pair.first], second = eligible[pair.second], minimumClearance = pair.minimum
                 do {
                     let volume: Double
                     if minimumClearance > 0 {
@@ -203,7 +218,10 @@ public enum AssemblyInterference {
                             shortfalls.append(.init(firstBodyID: first.id, secondBodyID: second.id, distance: gap.distance))
                         }
                     } else {
-                        volume = try await geometry.overlapVolume(between: first.solid, and: second.solid)
+                        guard let result = measured.next() else {
+                            throw GeometryFailure(.kernel, "Missing overlap measurement.")
+                        }
+                        volume = try result.get()
                     }
                     try Task.checkCancellation()
                     guard volume.isFinite, volume >= 0 else {
@@ -220,7 +238,8 @@ public enum AssemblyInterference {
             }
         }
         try Task.checkCancellation()
-        return report()
+        if truncated { issues.append(.probeLimit) }
+        return Survey(report: Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues), probes: pairs.count)
     }
 
     /// For a pin in a bore, or one ring inside another, the boxes can overlap
@@ -743,7 +762,7 @@ public enum AssemblyInterference {
     /// Distance between enclosing boxes is a lower bound for every contained pose.
     private static func needsProbe(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>,
                                    _ minimum: Double) -> Bool {
-        if minimum == 0 { return (0..<3).allSatisfy { a[$0] < d[$0] && c[$0] < b[$0] } }
+        if minimum == 0 { return a.x < d.x && c.x < b.x && a.y < d.y && c.y < b.y && a.z < d.z && c.z < b.z }
         let distance = simd_length(simd_max(.zero, simd_max(a - d, c - b)))
         if distance == 0 { return true }
         if distance >= minimum { return false }

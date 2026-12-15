@@ -605,6 +605,10 @@ MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direc
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
+typedef struct { MCGStatus status; double volume; } MCGOverlapResult;
+// Consecutive pairs of solids, one result per pair in input order.
+MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverlapResult *results,
+                            MCGShouldCancel cancel, const void *context);
 // Printing checks use exact native shared volume and clearance without creating display geometry.
 MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,
                                  const void *context, double *distance, double *volume);
@@ -680,6 +684,8 @@ MCGStatus mcg_edge_projection_geometry(const MCGShape *shape, const char *key, u
                                        MCGProjectedEdge *out);
 MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, double radians,
                              MCGPoint *minimum, MCGPoint *maximum);
+MCGStatus mcg_rotation_samples(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, const double *angles,
+                               size_t count, MCGPoint *minima, MCGPoint *maxima, MCGShouldCancel cancel, const void *context);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);

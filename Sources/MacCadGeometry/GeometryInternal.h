@@ -22,6 +22,7 @@
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
+#include <dispatch/dispatch.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -113,6 +114,18 @@ inline constexpr double kEnvelopeLimit = 100000.0;
 
 MCGStatus status(MCGCode code = MCG_OK, const char *message = "", MCGInputRole input = MCG_INPUT_NONE,
                  size_t inputNumber = 0);
+// The geometry queue owns all published shapes. Only run independent work
+// on private geometry here, joining before returning control to the queue.
+template <class Work>
+void parallelLanes(size_t count, Work work) {
+    if (count == 1) { work(0); return; }
+    dispatch_apply_f(count, DISPATCH_APPLY_AUTO, &work, [](void *context, size_t lane) {
+        (*static_cast<Work *>(context))(lane);
+    });
+}
+
+MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &location,
+                              MCGShape &placed, MCGProperties &result);
 bool dimension(double value);
 MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double coordinateLimit = kEnvelopeLimit,
                      MCGCode emptyCode = MCG_INVALID_SHAPE, std::optional<double> rigidVolume = std::nullopt);

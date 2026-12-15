@@ -1,4 +1,5 @@
 #include "GeometryInternal.h"
+#include <atomic>
 
 #include <AdvApprox_ApproxAFunction.hxx>
 #include <BOPAlgo_Alerts.hxx>
@@ -13156,13 +13157,11 @@ MCGStatus mcg_interference_pose(const MCGShape *target, MCGPoint rotation, MCGPo
         // immutable topology and skip duplicating curves or mapping history.
         auto placed = std::make_unique<MCGShape>();
         const TopLoc_Location location(transform);
-        placed->solid = target->solid.Moved(location);
+        if (const auto check = locateVerifiedSolid(*target, location, *placed, *measured); check.code != MCG_OK) { return check; }
         if (target->prismEnvelope) {
             const auto &cap = *target->prismEnvelope;
             placed->prismEnvelope = MCGShape::PrismEnvelope{cap.startCap.Moved(location), cap.depth};
         }
-        placed->rigidVolume = stock.volume;
-        if (const auto check = oneValidSolid(*placed, *measured); check.code != MCG_OK) { return check; }
         *out = placed.release();
         return status();
     });
@@ -14774,9 +14773,12 @@ MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape 
     });
 }
 
-MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {
-    if (!volume) { return status(MCG_INVALID_INPUT, "An overlap volume output is required."); }
-    *volume = 0;
+namespace {
+struct Intersection {
+    TopoDS_Shape left, right;
+};
+
+MCGStatus prepareIntersection(const MCGShape *first, const MCGShape *second, Intersection &job, bool isolate) {
     if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
     return guarded([&] {
         MCGProperties a{}, b{};
@@ -14792,10 +14794,16 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
         const auto center = roundedCenter(lo, hi);
         if (disjointPrismFootprints(*first, *second, center)) { return status(); }
         const auto local = localCenterLocation(center);
-        const auto left = BRepBuilderAPI_Copy(first->solid.Moved(local), false, false).Shape();
-        const auto right = BRepBuilderAPI_Copy(second->solid.Moved(local), false, false).Shape();
+        job.left = BRepBuilderAPI_Copy(first->solid.Moved(local), isolate, false).Shape();
+        job.right = BRepBuilderAPI_Copy(second->solid.Moved(local), isolate, false).Shape();
+        return status();
+    });
+}
+
+MCGStatus intersect(const Intersection &job, double &volume) {
+    return guarded([&] {
         BRepAlgoAPI_Common common;
-        if (!runBoolean(common, left, right) || common.Shape().IsNull()) {
+        if (!runBoolean(common, job.left, job.right) || common.Shape().IsNull()) {
             return status(MCG_KERNEL_ERROR, "OCCT could not compute the shared volume.");
         }
         if (common.HasWarnings()) {
@@ -14806,8 +14814,49 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
         const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
         MCGProperties shared{};
         if (const auto check = properties(region, shared, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
-        *volume = shared.volume;
+        volume = shared.volume;
         return status();
+    });
+}
+}
+
+MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {
+    if (!volume) { return status(MCG_INVALID_INPUT, "An overlap volume output is required."); }
+    *volume = 0;
+    Intersection job;
+    const auto check = prepareIntersection(first, second, job, false);
+    return check.code == MCG_OK && !job.left.IsNull() ? intersect(job, *volume) : check;
+}
+
+MCGStatus mcg_overlap_batch(const MCGShape *const *pairs, size_t count, MCGOverlapResult *results,
+                            MCGShouldCancel cancel, const void *context) {
+    if (!pairs || !results || !count || count > 16) { return status(MCG_INVALID_INPUT, "Invalid overlap batch."); }
+    return guarded([&] {
+        // Perform screening and read the verification caches serially. Workers
+        // share neither topology nor curves, even for pairs with a common body.
+        std::array<Intersection, 16> jobs;
+        std::array<size_t, 16> pending;
+        size_t n = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (cancel && cancel(context)) { return status(MCG_CANCELLED); }
+            results[i].volume = 0;
+            results[i].status = prepareIntersection(pairs[2*i], pairs[2*i+1], jobs[i], count > 1);
+            if (results[i].status.code == MCG_OK && !jobs[i].left.IsNull()) { pending[n++] = i; }
+        }
+        // A threaded part may take much longer than a simple prism.
+        // Let each lane pick up another pair as soon as it becomes free.
+        if (n) {
+            std::atomic<size_t> next{0};
+            parallelLanes(std::min<size_t>(6, n), [&](size_t) {
+                while (true) {
+                    const size_t j = next.fetch_add(1, std::memory_order_relaxed);
+                    if (j >= n || (cancel && cancel(context))) { break; }
+                    const auto i = pending[j];
+                    results[i].status = intersect(jobs[i], results[i].volume);
+                }
+            });
+        }
+        return cancel && cancel(context) ? status(MCG_CANCELLED) : status();
     });
 }
 

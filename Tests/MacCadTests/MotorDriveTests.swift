@@ -441,6 +441,57 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertEqual(original.maximum, source.maximum)
     }
 
+    @MainActor func testMotionBatchesPreserveOrderAndInvalidateOnlyChangedGeometry() async throws {
+        let (_, plate, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(2, 8), thickness: 3)
+        let service = geometry
+        let source = plate.scene.solid
+        func shift(_ x: Double) -> MotorDrive.Motion {
+            .init(pivot: .zero, axis: SIMD3(0, 0, 1), angle: 0, translation: SIMD3(x, 0, 0), carrierPivot: nil)
+        }
+        var pairs = [(Solid, Solid)]()
+        for i in 1...18 {
+            let probe = try await service.interferencePose(plate, motion: shift(Double(i) / 2))
+            pairs.append((source, probe.solid))
+        }
+        let volumes = try await service.overlapVolumes(pairs)
+        for (i, result) in volumes.enumerated() {
+            XCTAssertEqual(try result.get(), max(0, 7 - Double(i + 1) / 2) * 36, accuracy: 1e-6)
+        }
+        let moved = try await service.interferencePose(plate, motion: shift(6.75))
+        let mixed = try await service.overlapVolumes([pairs[17], (source, moved.solid), pairs[0]])
+        XCTAssertEqual(try mixed[0].get(), 0)
+        XCTAssertEqual(try mixed[1].get(), 9, accuracy: 1e-6)
+        XCTAssertEqual(try mixed[2].get(), 234, accuracy: 1e-6)
+        do {
+            _ = try await service.interferencePose(plate, motion: shift(100_000))
+            XCTFail("Even a rigid location must stay inside the modeling envelope.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.kind, .invalidShape)
+        }
+
+        // Two bodies can travel together, then one can reverse into the other.
+        let (_, peer, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(10, 8), thickness: 3)
+        for (x, y, expected) in [(1.0, 1.0, 0.0), (3.0, 3.0, 0.0), (3.0, 1.0, 36.0)] {
+            let a = try await service.interferencePose(plate, motion: shift(x))
+            let b = try await service.interferencePose(peer, motion: shift(y))
+            let result = try await service.overlapVolumes([(a.solid, b.solid)])
+            XCTAssertEqual(try result[0].get(), expected, accuracy: 1e-6)
+        }
+
+        let angles = (0...32).map { Double($0) * .pi / 16 }
+        for axis in [AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1)),
+                     AssemblyAxis(origin: SIMD3(2, 4, 3), direction: SIMD3(0, 0, 1)),
+                     AssemblyAxis(origin: SIMD3(2, 4, 3), direction: SIMD3(1, 0, 0))] {
+            let grid = try await service.rotatedBounds(of: source, around: axis, angles: angles)
+            let repeated = try await service.rotatedBounds(of: source, around: axis, angles: angles)
+            for index in [1, 6, 11, 16, 32] {
+                let scalar = try await service.rotatedBounds(of: source, around: axis, angles: [angles[index]])
+                XCTAssertEqual(grid[index].minimum, scalar[0].minimum)
+                XCTAssertEqual(repeated[index].maximum, scalar[0].maximum)
+            }
+        }
+    }
+
     @MainActor func testSamplerStillChecksRigidFollowersAgainstTheFrameAndRetainsFailedPairs() async throws {
         let (history, hub, _) = try await makeStockHistory(size: Point2(4, 4), origin: Point2(-2, -2), thickness: 2)
         let arm = try Feature.rectSketch(Point2(10, -2), Point2(15, 2))

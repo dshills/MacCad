@@ -55,6 +55,28 @@ python3 Scripts/with-maccad-scratch.py /bin/bash -c '
 
 See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-test workflow.
 
+## Assembly geometry performance
+
+Use a focused background test to build the app. Then run the benchmark on an idle Mac.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh -only-testing:MacCadTests/MotorDriveTests
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Scripts/benchmark-assembly.py \
+  .build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
+
+The benchmark opens disposable copies of five assemblies. Each row gives the example number, operation, elapsed seconds and a fingerprint of the full MCP result. File loading is outside the timer. Compare the first pose, two different positions and a return to the first pose. The two bounds rows measure the full drive envelope with individual member bounds. Repeated queries must agree. Compare fingerprints across builds before comparing times, including the existing overlaps on Aurelia.
+
+On December 15, 2026, one run on an M4 Pro in Debug took **49.27 s at `8ef81f8` and 19.21 s with batched geometry**. All 30 fingerprints matched. These are summed MCP query times across Atlas, Hyperion, Aurelia, Monarch and Mintaka. The table separates the repeated envelope query because it can reuse the previous angular samples.
+
+| Work across five models | Before | After |
+| --- | ---: | ---: |
+| First assembly pose | 9.75 s | 5.49 s |
+| Three more poses per assembly | 29.28 s | 11.24 s |
+| First drive envelope | 5.11 s | 2.44 s |
+| Repeated drive envelope | 5.13 s | 0.044 s |
+
 ## Assembly viewport performance
 
 ### Benchmark Metal rendering
