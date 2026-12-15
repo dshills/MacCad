@@ -54,7 +54,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
-| [Size a pin for a full turn](#rank-designs-through-a-full-turn) | Sextans’ rotating gauge |
+| [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [inspect the motion offline](#share-a-motion-study) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
@@ -151,6 +151,22 @@ Open a copy of [83 Sextans Limit Gauge](../Examples/README.md#83-sextans-limit-g
 [![Sextans at the measured clearance shortfall](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png)
 
 A travel entry has its own name and a `travel` object. Set `motionID`, `start`, `target` and `unit` using [the motion’s coordinates](#check-assembly-travel). You can specify a secondary `axis`, minimum clearance and a body for that clearance. Use up to four ranges per request. Only a complete adaptive check with every interval clear passes. The smallest sampled shortfall excludes overlaps and can be absent. It is not a continuous minimum.
+
+### Share a motion study
+
+> Make me a file I can scrub through on the shop floor. Show where the orbit pin first comes too close to the stop, and where the sampled gap is smallest.
+
+Save [the Sextans motion study](../Examples/studies/83-sextans.html) locally and open it in a browser. Choose **Near minimum** and switch between **First violation** and **Smallest gap**. Click a plotted point, use the arrow keys or drag the slider. Each step shows a Studio render of a measured position. The steps are closer together near a possible violation.
+
+[![Sextans gap measurements near 123 degrees](../Examples/screenshots/83-sextans-travel.png)](../Examples/studies/83-sextans.html)
+
+To make your own with `maccad_export_travel` in the `motion` or `studies` catalog, use the current `document` and `revision`.
+
+1. Copy the fields inside `requirements[0].travel` from [the saved check](../Examples/requirements/83-sextans.json) into the request. Set `minimumClearanceMM` to **0.13**.
+2. Add `bodyIDs` for **Orbit pin** and **Ground stop** and an absolute `path` ending in `.html`. Choose the camera before export. Optionally supply a `title` and Studio `preset`. Set `overwrite` to true only to replace an existing file.
+3. Repeat with a different path and the ready `planId` for a **5.95 mm** pin, or a `studyID` and `index` from [the pin study](#rank-designs-through-a-full-turn). At **123.37°** the measured gap grows from **0.125** to **0.150 mm**.
+
+The badge and **First violation** cover the assembly travel check, including interference with other bodies. The graph and **Smallest gap** refer to the two selected bodies. At least one must move and the pair must include any specified clearance body. Lines join samples for orientation. They cannot establish the gap between samples. The exported file works offline and stays fixed when the model changes.
 
 ### Run saved checks from Terminal
 

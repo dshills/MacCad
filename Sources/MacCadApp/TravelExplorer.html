@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<title>MacCad travel review</title>
+<style>
+:root{color-scheme:dark;--bg:#080f18;--card:#101c2a;--line:#273648;--aqua:#70e3d5;--gold:#ffbe6d;--muted:#abbdd1}
+*{box-sizing:border-box}
+body{margin:auto;background:var(--bg);color:#f4f8ff;font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums;max-width:1420px;padding:26px clamp(14px,4vw,56px)}
+header,.row,nav,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}
+h1,h2,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.03em}
+h2{font-size:19px;font-weight:550}
+p{color:var(--muted)}
+small{font-weight:650;letter-spacing:.13em;color:var(--aqua);font-size:12px;text-transform:uppercase}
+#verdict{padding:7px 14px;border:1px solid currentColor;border-radius:24px;color:var(--aqua);font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr);gap:14px}
+article,aside,section{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+article{display:grid;align-content:center;background:#0b1420}
+img{width:100%;display:block;aspect-ratio:16/9;object-fit:contain}
+aside{display:flex;flex-direction:column;justify-content:space-between;gap:18px;padding:clamp(18px,2.3vw,34px)}
+#pair{margin-top:6px}#gap{font-size:clamp(32px,3.8vw,54px);font-weight:620;letter-spacing:-.04em}
+#angle{font-size:21px;color:#fff;font-weight:550}
+#reading{color:var(--aqua)}
+#reading.warn,#verdict.warn{color:var(--gold)}
+nav{justify-content:flex-start;gap:8px}
+button{background:#1e3046;border:1px solid #304761;color:inherit;border-radius:8px;padding:8px 13px;font:inherit;cursor:pointer;font-weight:550}
+button:is(:hover,[aria-pressed=true]){background:#235258;border-color:var(--aqua)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+section{margin:14px 0;padding:18px 23px}
+#chart{width:100%;height:182px;display:block;touch-action:pan-y;cursor:crosshair}
+#chart text{fill:var(--muted);font-size:12px}
+.keys{flex-wrap:nowrap;margin-top:4px}
+input{flex:1;min-width:60px;accent-color:var(--aqua);cursor:pointer}
+#counter{min-width:65px;text-align:right}
+footer{font-size:14px}footer p+p{margin-top:5px}
+@media(max-width:820px){main{grid-template-columns:1fr}body{padding-top:14px}aside{gap:10px}section{padding:13px}header{margin-bottom:12px}button{padding:7px 10px}.keys{gap:8px}#chart{height:152px}}
+</style>
+<header>
+  <div><small id="brand"></small><h1 id="title"></h1></div>
+  <span id="verdict"></span>
+</header>
+<main>
+  <article><img id="photo" alt=""></article>
+  <aside>
+    <div><small>Measured pair</small><h2 id="pair"></h2></div>
+    <div id="reading" aria-live="polite"><div id="angle"></div><div id="gap"></div><div id="margin"></div></div>
+    <nav aria-label="Go to a sample">
+      <button id="closest">Smallest gap</button><button id="first">First violation</button>
+    </nav>
+  </aside>
+</main>
+<section>
+  <div class="row"><h2>Sampled gap · mm</h2><button id="zoom" aria-pressed="false">Near minimum</button></div>
+  <svg id="chart" role="img" aria-label="Measured gaps along the path. Select a point or use the sample slider."></svg>
+  <div class="keys">
+    <button id="previous" aria-label="Previous sample">←</button>
+    <input id="slider" aria-label="Sample" type="range" min="0" step="1">
+    <button id="next" aria-label="Next sample">→</button><span id="counter"></span>
+  </div>
+</section>
+<footer><p id="scope"></p><p>Each point is a measured pose. Lines connect samples for orientation. The smallest sampled gap can differ from the true minimum between poses.</p></footer>
+<template id="data">__STUDY_DATA__</template>
+<script nonce="__NONCE__">
+'use strict';
+const el=id=>document.getElementById(id);
+const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(el('data').content.textContent),c=>c.charCodeAt(0))));
+const rows=data.panels, last=rows.length-1, limit=data.minimumClearanceMM;
+const angular=data.unit==='rad', deg=n=>angular?n*180/Math.PI:n;
+const num=n=>Number(n.toPrecision(7)).toString(), pos=n=>num(deg(n))+(angular?'°':' mm');
+const status={clear:'Full path clear',belowMinimum:'Below minimum',observedOverlap:'Overlap found',unresolved:'Path unresolved'};
+const first=rows.findIndex(row=>row.position===data.firstSampledViolation);
+let index=data.closestIndex,zoom=false,points=[];
+el('brand').textContent='MacCad   /   Motion study   ·   Rev '+data.revision+(data.preview?'   ·   '+data.preview:'');
+document.title=el('title').textContent=data.title;
+el('verdict').textContent=status[data.travelStatus]||'Path unverified';
+el('verdict').classList.toggle('warn',data.travelStatus!=='clear');
+el('pair').textContent=data.names.join('  ×  ');
+el('slider').max=last;
+el('first').hidden=first<0;
+el('scope').textContent='Adaptive travel from '+pos(data.start)+' to '+pos(data.target)+' across '+data.intervals.length+' intervals. '+
+  (limit?'Minimum '+num(limit)+' mm for '+(data.scope?'moving pairs involving '+data.scope:'all checked moving pairs')+'. ':'Contact permitted. ')+
+  'The path verdict includes overlap checks beyond the selected pair.';
+// Use path order, including for decreasing angles and linear travel.
+function detailBounds(){
+  const center=data.closestIndex, low=rows[center].gapMM;
+  const scale=Math.max(limit,low,.00001);
+  let left=center,right=center,max=scale*1.15;
+  while(left>0 && rows[left-1].gapMM<=max)left--;
+  while(right<last && rows[right+1].gapMM<=max)right++;
+  if(left===right){
+    left=Math.max(0,left-1);right=Math.min(last,right+1);
+    max=Math.max(max,rows[left].gapMM*1.05,rows[right].gapMM*1.05);
+  }
+  const span=rows[right].position-rows[left].position;
+  const start=left?rows[left].position-span*.08:data.start;
+  const end=right<last?rows[right].position+span*.08:data.target;
+  return {start,end,min:Math.max(0,Math.min(low,limit||low)-scale*.1),max};
+}
+const detail=detailBounds();
+const full={start:data.start,end:data.target,min:0,max:Math.max(limit,.00001,...rows.map(r=>r.gapMM))*1.07};
+function draw(){
+  const svg=el('chart'), w=svg.clientWidth, h=svg.clientHeight;
+  const a=56,b=w-16,top=17,base=h-27;
+  const {start,end,min,max}=zoom?detail:full;
+  const y=v=>base-(base-top)*(v-min)/(max-min);
+  const x=v=>a+(b-a)*(v-start)/(end-start);
+  const tag=(name,attrs,label)=>{
+    const node=document.createElementNS(svg.namespaceURI,name);
+    for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+    if(label!==undefined)node.textContent=label;
+    svg.append(node);return node;
+  };
+  const line=(x1,y1,x2,y2,stroke)=>tag('line',{x1,y1,x2,y2,stroke});
+  svg.replaceChildren();
+  const tick=v=>Number(v.toPrecision(3)).toString();
+  for(let i=0;i<=4;i++){
+    const val=min+(max-min)*i/4;
+    line(a,y(val),b,y(val),'#2a3a4d');
+    tag('text',{x:a-9,y:y(val)+4,'text-anchor':'end'},tick(val));
+  }
+  const steps=w<400?1:w<650?3:6;
+  for(let i=0;i<=steps;i++){
+    const v=start+(end-start)*i/steps;
+    tag('text',{x:x(v),y:h-6,'text-anchor':i===steps?'end':i?'middle':'start'},Number(deg(v).toPrecision(zoom?6:4))+(angular?'°':' mm'));
+  }
+  if(limit>0 && limit>=min)line(a,y(limit),b,y(limit),'#ffbe6d').setAttribute('stroke-dasharray','5 4');
+  points=rows.map(r=>[x(r.position),y(r.gapMM)]);
+  const clip=tag('clipPath',{id:'bounds'});
+  clip.append(tag('rect',{x:a-7,y:top-1,width:b-a+14,height:base-top+10}));
+  tag('polyline',{points:points.map(p=>p.join(',')).join(' '),stroke:'#86b8ce','stroke-width':1.8,fill:'none','clip-path':'url(#bounds)'});
+  const [cx,cy]=points[index];
+  line(cx,top,cx,base,'#9ab0c8');
+  points.forEach(([u,v],i)=>{
+    if(u<a||u>b||v<top)return;
+    tag('circle',{cx:u,cy:v,r:4,fill:warning(rows[i])?'#ffbe6d':'#70e3d5',stroke:'#081424'});
+  });
+  tag('circle',{cx,cy,r:6,fill:warning(rows[index])?'#ffbe6d':'#70e3d5',stroke:'white','stroke-width':2});
+  el('zoom').setAttribute('aria-pressed',String(zoom));
+}
+function warning(r){return r.overlapMM3>0||r.status==='belowMinimum'||(limit>0&&r.gapMM===0)}
+function select(i){
+  index=Math.max(0,Math.min(last,i));
+  const row=rows[index],distance=row.gapMM;
+  if(zoom && (distance>detail.max||distance<detail.min||row.position<Math.min(detail.start,detail.end)||
+              row.position>Math.max(detail.start,detail.end)))zoom=false;
+  el('photo').src='data:image/jpeg;base64,'+row.jpeg;
+  el('photo').alt=data.title+' at '+pos(row.position);
+  el('reading').classList.toggle('warn',warning(row));
+  el('angle').textContent=pos(row.position);
+  el('gap').textContent=row.overlapMM3>0?num(row.overlapMM3)+' mm³':num(distance)+' mm';
+  el('margin').textContent=row.overlapMM3>0?'Shared volume':distance===0?'Contact':!limit?'Positive gap':
+    !warning(row)&&num(distance)===num(limit)?'At minimum':
+    (warning(row)?'Below minimum by ':'Margin above minimum  ')+num(Math.abs(distance-limit))+' mm';
+  el('counter').textContent=(index+1)+' / '+rows.length;
+  el('slider').value=index;
+  el('slider').setAttribute('aria-valuetext',pos(row.position)+', '+num(distance)+' mm gap');
+  el('previous').disabled=index===0;el('next').disabled=index===last;
+  draw();
+}
+el('chart').addEventListener('click',e=>{
+  const r=el('chart').getBoundingClientRect();
+  const scores=points.map(([x,y])=>x<56||x>r.width-16||y<17?Infinity:Math.hypot(x-e.clientX+r.left,y-e.clientY+r.top));
+  select(scores.indexOf(Math.min(...scores)));
+});
+el('slider').oninput=e=>select(Number(e.target.value));
+el('previous').onclick=()=>select(index-1);el('next').onclick=()=>select(index+1);
+el('closest').onclick=()=>select(data.closestIndex);el('first').onclick=()=>select(first);
+el('zoom').onclick=()=>{zoom=!zoom;select(zoom?data.closestIndex:index)};
+document.addEventListener('keydown',e=>{
+  if(e.target===el('slider')||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(index+(e.key==='ArrowRight'?1:-1))}
+});
+window.addEventListener('resize',draw);
+select(index);
+</script>
+</html>

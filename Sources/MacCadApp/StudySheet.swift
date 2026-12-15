@@ -224,15 +224,23 @@ extension StudySheet {
     /// template reads UTF-8 JSON and inserts labels only as text nodes.
     @MainActor static func explorer(_ panels: [Panel], entries: [MacCadMCP.Object],
                                     summary: MacCadMCP.Object, view: Camera, preset: StudioSettings.Preset) async throws -> Data {
-        guard let template = Bundle.main.url(forResource: "StudyExplorer", withExtension: "html"),
-              let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map(\.mesh), fill: 0.89) else {
-            throw MCPFailure("The study template and visible geometry are required for export.")
+        var payload = summary
+        payload["captions"] = Dictionary(uniqueKeysWithValues: DesignChecks.Metric.allCases.map { ($0.rawValue, ["name": $0.label.name, "unit": $0.label.unit]) })
+        return try await offlineReport("StudyExplorer", frames: panels.map(\.bodies), entries: entries,
+                                      summary: payload, view: view, preset: preset)
+    }
+
+    @MainActor static func offlineReport(_ resource: String, frames: [[ViewportPNG.Body]], entries: [MacCadMCP.Object],
+                                         summary: MacCadMCP.Object, view: Camera, preset: StudioSettings.Preset) async throws -> Data {
+        guard frames.count == entries.count,
+              let template = Bundle.main.url(forResource: resource, withExtension: "html"),
+              let camera = view.framedForHD(meshes: frames.flatMap { $0 }.map(\.mesh), fill: 0.89) else {
+            throw MCPFailure("The report template and visible geometry are required for export.")
         }
         var payload = summary, images = entries
-        payload["captions"] = Dictionary(uniqueKeysWithValues: DesignChecks.Metric.allCases.map { ($0.rawValue, ["name": $0.label.name, "unit": $0.label.unit]) })
-        for (i, panel) in panels.enumerated() {
+        for (i, bodies) in frames.enumerated() {
             try Task.checkCancellation()
-            let frame = ViewportPNG.comparisonFrame(panel.bodies, camera: camera, preset: preset)
+            let frame = ViewportPNG.comparisonFrame(bodies, camera: camera, preset: preset)
             let image = try await ViewportPNG.image(frame, resolution: .viewport)
             guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else {
                 throw ViewportPNG.Failure.encode

@@ -11207,8 +11207,6 @@ def check_motion_requirements(client, scratch):
     tight = dict(name="Tighter clearance", travel=dict(sweep, minimumClearanceMM=.13))
     model = dict(document=opened["id"], revision=opened["revision"])
     client.call("check_travel", **model, **dict(sweep, unit="mm"), error=True)
-    reverse = client.call("check_travel", **model, **dict(sweep, start=math.tau, target=0))
-    assert reverse["travelStatus"] == "clear" and reverse["start"] == math.tau and reverse["target"] == 0
     # The proposed pose is past the critical angle. A check starting at
     # that pose would miss the violation earlier in the specified stroke.
     proposal = client.call("set_motion", **model, motionID=sweep["motionID"], target=math.pi)
@@ -11221,6 +11219,19 @@ def check_motion_requirements(client, scratch):
     assert trace["firstSampledViolation"] < detail["position"]
     assert math.isclose(math.degrees(detail["position"]), 123.37, abs_tol=.001)
     assert math.isclose(detail["distanceMM"], .125)
+    output = scratch / "Reverse travel.html"
+    title = "Sextans </template><script>throw 42</script> Ø6"
+    reverse = client.call("export_travel", **model, planId=plan, **dict(sweep, start=math.tau, target=0),
+                          path=str(output), bodyIDs=detail["bodyIDs"], title=title)
+    assert reverse["travelStatus"] == "clear" and math.isclose(reverse["minimumSampledGapMM"], .125)
+    html = output.read_text()
+    assert title not in html and "Content-Security-Policy" in html and str(scratch) not in html
+    data = json.loads(base64.b64decode(html.split('<template id="data">')[1].split('</template>')[0], validate=True))
+    assert "planId" not in data and data["preview"] == "Plan preview"
+    assert data["title"] == title and data["start"] == math.tau and data["target"] == 0
+    assert math.isclose(data["panels"][data["closestIndex"]]["gapMM"], .125)
+    assert len(data["panels"]) == len(data["intervals"]) + 1 == reverse["sampleCount"]
+    assert all(base64.b64decode(p["jpeg"], validate=True).startswith(b"\xff\xd8") for p in data["panels"])
     sheet = client.call("inspect_clearance", **model, planId=plan, pose=detail["pose"], bodyIDs=detail["bodyIDs"],
                         minimumClearanceMM=.13)
     assert sheet["status"] == "belowMinimum" and math.isclose(sheet["distanceMM"], .125)

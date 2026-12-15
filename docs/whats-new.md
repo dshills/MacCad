@@ -22,6 +22,8 @@
 
 [Check a full stroke against a proposed edit](mcp.md#require-a-clear-motion-path). On Sextans, find where the gap first falls short and inspect the smallest measured shortfall in a native section without moving the saved wheel. [Rank four pin diameters](mcp.md#rank-designs-through-a-full-turn) and pick the largest that clears the stop through the entire rotation.
 
+[Share an offline motion study](mcp.md#share-a-motion-study). Step through the measured positions in Sextans, zoom in on the gap graph and see why a pin that clears at the end of travel still fails partway around the wheel.
+
 [Zoom in on a measured clearance](mcp.md#see-a-measured-gap-in-section). A native sheet places the assembly, the cut through both parts and an enlarged view of the gap together.
 
 [Inspect a study row or a pending plan](mcp.md#review-a-proposal-and-limit-its-scope) before editing. Compare changed bodies and limit an MCP apply to the intended parts.

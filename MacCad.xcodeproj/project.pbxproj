@@ -38,6 +38,7 @@
 		AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */; };
 		3792EA19A6C84AC6B0338D08 /* MaterialComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7DEA67D7944AF0BF5BF932 /* MaterialComparison.swift */; };
 		4DEF2F4A09D0410A863CBA60 /* DesignRequirements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */; };
+		E3CE9CB45C2A46C9A9730713 /* TravelExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */; };
 		45B1C1CAE971411FA5CE629A /* ToleranceBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389BBBE079804A36A3B68296 /* ToleranceBudget.swift */; };
 		8D917431C7724E6F99AE8D67 /* StudioDecal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32AE9BF412E44AA863C87FF /* StudioDecal.swift */; };
 		A4286E0FEC0E3256A5C3F253 /* LocalFaceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */; };
@@ -197,6 +198,7 @@
 		82F45F4C24C1F7755DD52E4D /* ModelDimensionField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */; };
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
 		969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 259118934C62401E8DFE8F39 /* StudyExplorer.html */; };
+		4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
 		AE44CDB105EA5B0371D7D089 /* SketchDirectTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8BB20636F4188CAB7E5D08 /* SketchDirectTransform.swift */; };
@@ -404,6 +406,7 @@
 		463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClearanceInspection.swift; sourceTree = "<group>"; };
 		6A7DEA67D7944AF0BF5BF932 /* MaterialComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialComparison.swift; sourceTree = "<group>"; };
 		0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignRequirements.swift; sourceTree = "<group>"; };
+		AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelExplorer.swift; sourceTree = "<group>"; };
 		389BBBE079804A36A3B68296 /* ToleranceBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToleranceBudget.swift; sourceTree = "<group>"; };
 		D32AE9BF412E44AA863C87FF /* StudioDecal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDecal.swift; sourceTree = "<group>"; };
 		E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFaceEditor.swift; sourceTree = "<group>"; };
@@ -463,6 +466,7 @@
 		2125EB0C36D3283DB9258012 /* EditingSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditingSessions.swift; sourceTree = "<group>"; };
 		216D19A265F795E00E801C03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		259118934C62401E8DFE8F39 /* StudyExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StudyExplorer.html; sourceTree = "<group>"; };
+		73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TravelExplorer.html; sourceTree = "<group>"; };
 		26C482F17841222BDC3BC358 /* PartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartModel.swift; sourceTree = "<group>"; };
 		292CDD2234504673DAD8EA49 /* ViewportSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportSection.swift; sourceTree = "<group>"; };
 		37DC00F51F7019A57E341757 /* CommandSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandSearch.swift; sourceTree = "<group>"; };
@@ -959,6 +963,7 @@
 			children = (
 				216D19A265F795E00E801C03 /* Assets.xcassets */,
 				259118934C62401E8DFE8F39 /* StudyExplorer.html */,
+				73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */,
 				14D1EB0EE6871FF2222D6595 /* BlueprintDimensions.swift */,
 				15EBFE741B6BC72B225F4610 /* Camera.swift */,
 				37DC00F51F7019A57E341757 /* CommandSearch.swift */,
@@ -999,6 +1004,7 @@
 				463F738C83334C1C8291ECA7 /* ClearanceInspection.swift */,
 				6A7DEA67D7944AF0BF5BF932 /* MaterialComparison.swift */,
 				0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */,
+				AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */,
 				389BBBE079804A36A3B68296 /* ToleranceBudget.swift */,
 				D32AE9BF412E44AA863C87FF /* StudioDecal.swift */,
 				E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */,
@@ -1308,6 +1314,7 @@
 			files = (
 				85D13E6477413A22303B041A /* Assets.xcassets in Resources */,
 				969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */,
+				4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1430,6 +1437,7 @@
 				AD427FB5266144B29F0815F7 /* ClearanceInspection.swift in Sources */,
 				3792EA19A6C84AC6B0338D08 /* MaterialComparison.swift in Sources */,
 				4DEF2F4A09D0410A863CBA60 /* DesignRequirements.swift in Sources */,
+				E3CE9CB45C2A46C9A9730713 /* TravelExplorer.swift in Sources */,
 				45B1C1CAE971411FA5CE629A /* ToleranceBudget.swift in Sources */,
 				8D917431C7724E6F99AE8D67 /* StudioDecal.swift in Sources */,
 				A4286E0FEC0E3256A5C3F253 /* LocalFaceEditor.swift in Sources */,
