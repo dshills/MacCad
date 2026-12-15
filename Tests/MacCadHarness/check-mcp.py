@@ -342,6 +342,7 @@ def check(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
     check_linked_dimensions(client, scratch)
+    check_coupling(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -6037,6 +6038,48 @@ def check_recover_turning(client, scratch):
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
+
+
+def check_coupling(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(name, **kw):
+        return client.call(name, document=doc, **kw)
+
+    def apply(plan):
+        ready = wait_for_plan(client, doc, plan, "ready")
+        return call("apply_plan", planId=ready["planId"])["revision"]
+
+    steps = []
+    for index, (r, z) in enumerate(((7, -31), (9, 4))):
+        key = f"shaft{index}"
+        steps.extend([{"command": "maccad_create_sketch", "as": key,
+                       "arguments": dict(shape="circle", plane="XY", radius=r, offset=z, origin=[0, 0])},
+                      {"command": "maccad_extrude", "as": key + "stock", "arguments": dict(sketch="$" + key, distance=31)},
+                      {"command": "maccad_move_body", "arguments": dict(body="$" + key + "stock.bodyID",
+                         pivot="origin", translationMM=[45, 13, -6], rotationDegrees=[12, -32, 8])}])
+    rev = apply(call("preview_plan", revision=0, steps=steps))
+
+    def rims(row):
+        return call("get_topology", body=row["id"], kind="edge", filter=dict(curve="circle"))["items"]
+
+    a, b = [rims(row) for row in call("get_model")["document"]["bodies"]]
+    first, second = min(((x, y) for x in a for y in b), key=lambda p: math.dist(p[0]["centerMM"], p[1]["centerMM"]))
+    req = dict(first=first["selector"], second=second["selector"], engagementMM=16, radialClearanceMM=.03, wallMM=5)
+    call("design_coupling", revision=rev, **dict(req, engagementMM=32), error=True)
+    call("design_coupling", revision=rev, **dict(req, second=req["first"]), error=True)
+    call("design_coupling", revision=rev, **dict(req, radialClearanceMM=0), error=True)
+    report = call("design_coupling", revision=rev, **req)
+    assert math.isclose(report["lengthMM"], 36) and "planId" not in report
+    rev = apply(call("design_coupling", revision=rev, **req, preview=True))
+    assert len(call("get_model")["document"]["bodies"]) == 3
+    # A second sleeve clears both shafts but runs through the first sleeve.
+    duplicate = call("design_coupling", revision=rev, **req, preview=True, prefix="other")
+    assert "overlaps" in wait_for_plan(client, doc, duplicate, "failed")["message"]
+    call("history", action="undo", revision=rev)
+    assert len(call("get_model")["document"]["bodies"]) == 2
+    call("save_document", path=str(scratch / "Coupling trial.maccad"))
+    call("close_document")
 
 
 def check_linked_dimensions(client, scratch):

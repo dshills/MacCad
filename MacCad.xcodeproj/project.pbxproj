@@ -46,6 +46,7 @@
 		48B110257AD94687BD161BC7 /* MCPRecognizeTurning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */; };
 		DA2F7EF545604FC9996E503D /* MCPRecognizePlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */; };
 		370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */; };
+		6E7927F5883B43A2AC9B57FC /* MCPMechanicalParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */; };
 		959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */; };
 		B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */; };
 		3666E0DC4EAA4B06ABF8862C /* MCPDesignAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7DB689E1C34D749B8573F4 /* MCPDesignAdapter.swift */; };
@@ -445,6 +446,7 @@
 		76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRecognizeTurning.swift; sourceTree = "<group>"; };
 		B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRecognizePlate.swift; sourceTree = "<group>"; };
 		98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMatchPlate.swift; sourceTree = "<group>"; };
+		D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMechanicalParts.swift; sourceTree = "<group>"; };
 		A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDimensionLinks.swift; sourceTree = "<group>"; };
 		542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFitBoltCircle.swift; sourceTree = "<group>"; };
 		BC7DB689E1C34D749B8573F4 /* MCPDesignAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDesignAdapter.swift; sourceTree = "<group>"; };
@@ -1085,6 +1087,7 @@
 				76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */,
 				B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */,
 				98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */,
+				D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */,
 				A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */,
 				542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */,
 				BC7DB689E1C34D749B8573F4 /* MCPDesignAdapter.swift */,
@@ -1544,6 +1547,7 @@
 				48B110257AD94687BD161BC7 /* MCPRecognizeTurning.swift in Sources */,
 				DA2F7EF545604FC9996E503D /* MCPRecognizePlate.swift in Sources */,
 				370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */,
+				6E7927F5883B43A2AC9B57FC /* MCPMechanicalParts.swift in Sources */,
 				959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */,
 				B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */,
 				3666E0DC4EAA4B06ABF8862C /* MCPDesignAdapter.swift in Sources */,

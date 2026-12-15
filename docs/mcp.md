@@ -51,6 +51,7 @@ Use [MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Fit a stepped coupling to two shafts](#fit-a-coupling-to-two-shafts) | Atlas input stage in the development build |
 | [Refresh a supplier’s dimensions with a fixture check](#refresh-linked-dimensions) | Kraz and Chertan in the development build |
 | [Bridge two incompatible bolt circles](#design-an-adapter-between-two-bolt-circles) | Kraz’s turned brass adapter |
 | [Match a supplier revision and check the old fixture](#match-a-revised-step-plate) | Two revisions of Chertan |
@@ -165,6 +166,18 @@ Use the development build and open copies of [Chertan and Kraz](assembly-motion.
 4. Repeat at **80 mm**. Only **Front mounting pattern** fails. Use `maccad_inspect_fixture` to locate the obstruction and `maccad_cancel_plan` to leave Kraz unchanged.
 
 For a new connection, use `action: "link"` on an independent target with a source handle and revision and up to 64 bindings. For example, `"bindings":[{"target":"bore","source":"journal","factor":1,"offset":0.06}]` adds 0.06 mm to the journal diameter. Length offsets use mm, angles use degrees. Use `"relink"` to explicitly replace a lost source. Use `"detach"` with `"targets":["bore"]` and no source to make the last value independent. Links track parameter identities through renames. Deleting and recreating the same name cannot silently redirect a link.
+
+## Fit a coupling to two shafts
+
+> Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
+
+Use the development build with the `motion` catalog. [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
+
+1. Call `maccad_get_topology` on each body with `kind: "edge"` and `filter: {"curve":"circle"}`. Select a full outer circular edge at each facing end. Use the two returned selectors as `first` and `second`.
+2. Call `maccad_design_coupling` with the open document and revision, the two selectors, `engagementMM: 16`, `radialClearanceMM: 0.03` and `wallMM: 5`. To drive a bore from a named shaft diameter, add `diameterParameter` to that selector. Otherwise the measured size becomes a new independent dimension. Optional `prefix` defaults to `coupling`.
+3. Check the proposed **36 mm** length, **28.06 mm** outside diameter and **14.06 / 18.06 mm** bores. Repeat with `preview: true`. A **ready** plan means MacCad measured both gaps on the new solid and found no overlap with the other assembled bodies, including hidden parts. Review the proposal and use `maccad_apply_plan` or `maccad_cancel_plan`.
+
+The profile includes end chamfers and a central relief. The captured axis and end spacing describe the current pose. Recheck after moving either shaft. The blank still needs an appropriate way to retain the shafts and transmit torque.
 
 ## Design an adapter between two bolt circles
 
