@@ -2717,6 +2717,10 @@ In **Model → Parameters…**, change `arms` from **6** to **8**, then preview 
 
 [![Denebola Study showing the same drive with four different brass wheels](screenshots/213-denebola-study.png)](screenshots/213-denebola-study.png)
 
+**Point at the part.** [Pick from a top view with MCP](../docs/mcp.md#pick-a-face-from-a-picture) and measure the face under marker 2. Look for **293.926 mm²** on the brass center wheel. Use marker 3 to select the output bore edge.
+
+[![Three native visual picks on Denebola’s input, hub and output bore](screenshots/213-denebola-picks.png)](screenshots/213-denebola-picks.png)
+
 ### 214 Saros Orrery
 
 [Editable orrery](214%20Saros%20Orrery.maccad) · [Watch one Earth year in HD](videos/saros-orbit.mp4) · [Drive the mechanism](../docs/assembly-motion.md#turn-the-crank-on-saros) · [Control it with MCP](../docs/mcp.md#turn-the-saros-crank)

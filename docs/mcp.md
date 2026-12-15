@@ -41,6 +41,32 @@ Search matches a substring of a body name, component name, generating feature na
 - Bounds use assembled millimeters. Summed volumes count overlaps twice. Mass in grams requires saved densities for every match. Inspect `rebuildIssues` before relying on totals.
 - Pass an item’s `id` to [check clearances](#check-clearances-between-groups) or [trace dependencies](#trace-dependencies). Use `maccad_get_model` for the complete native manifest.
 
+## Pick a face from a picture
+
+Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP client to “show the drive from above, identify the input pinion, measure the top face of the brass hub, and select the edge at the output bore.”
+
+1. Call `maccad_visual_pick` with the document, current revision and `orientation: "Top"`. The response contains a 1280 × 720 Studio PNG and a `frameID`. Omit orientation to use the current camera direction. Both options fit the assembled model in orthographic projection. Supply `bodyIDs` to show just those parts, including hidden ones.
+2. Call the same tool with the returned token and the following points. Coordinates are fractions of the **original image** from its top-left corner. The extra legend in the response is outside the image used for picking.
+
+```json
+{
+  "document": "<document>", "revision": 4, "frameID": "<frame>",
+  "points": [
+    {"x": 0.19, "y": 0.50, "kind": "body"},
+    {"x": 0.50, "y": 0.50, "kind": "face"},
+    {"x": 0.80, "y": 0.46, "kind": "edge"}
+  ]
+}
+```
+
+[![Denebola with a numbered pin on the steel input pinion, a brass hub face and the cobalt wheel’s bore edge](../Examples/screenshots/213-denebola-picks.png)](../Examples/screenshots/213-denebola-picks.png)
+
+3. Inspect `picks` in request order. Pass the second pick’s `selection.body` and `selection.reference` to `maccad_measure` with `kind: "area"`. The face measures about **293.926 mm²**. To highlight the third pick, send its `selection` fields and document handle to `maccad_select`. The visual picker itself leaves the live camera and selection unchanged.
+
+Send one to eight points. Faces are the default. Edges and vertices snap within eight pixels of the original image. A miss returns `hit: false`. A face without a reusable reference has a body ID and a reason, with no `selection`. When present, `meshPointMM` is an approximate point on the display mesh. Use the returned reference with the measurement tools for precise values.
+
+You can reuse the same frame after rotating the view. A new capture in that document replaces it. Capture again after an edit or reopen. Set `includeImage: false` with points for a data-only response.
+
 ## Run a design study
 
 > On a copy of Mirzam, try both grips with both cases. Find the largest material volume that fits a 76.5 mm overall height. Explain every combination you ruled out. Show me the winning geometry before applying it.

@@ -20,6 +20,8 @@
 
 [Check tolerances inside a plan](mcp.md#check-tolerance-corners-inside-a-plan) to catch a proposed fit that passes at nominal size and fails at a manufacturing limit.
 
+[Pick from a native Studio image](mcp.md#pick-a-face-from-a-picture). Ask for a body, face, edge or vertex at a point and use its reference to select or measure the geometry.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.

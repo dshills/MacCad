@@ -28,6 +28,9 @@ struct MacCadMCP {
         }
     }
 
+    let visualFrames = NSMapTable<SceneDocument, MCPVisualFrame>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
     private let printReviews = NSMapTable<SceneDocument, PrintReview>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
 
@@ -188,7 +191,7 @@ struct MacCadMCP {
         tool("compare_feature", "Compare authored geometry immediately before and after one valid feature. Returns counts, body IDs and volume in cubic mm. Direct calls can request includeImages for matching native PNG thumbnails. Use numeric comparisons in plans.",
              ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
-        briefTool,
+        briefTool, visualPickTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
@@ -556,6 +559,10 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_visual_pick":
+            let response = try await visualPick(args, in: doc)
+            pngs = response.pngs
+            return response.value
         case "maccad_design_brief": return try Self.designBrief(args, part: doc.part)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in

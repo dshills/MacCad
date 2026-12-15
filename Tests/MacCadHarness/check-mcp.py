@@ -162,9 +162,12 @@ def check(client, scratch):
     (body,) = extrusion["bodies"]
     assert math.isclose(body["volumeMM3"], 6000)
     body_id = body["id"]
+    frame_id = check_visual_pick(client, document, extrusion["revision"], body_id)
     updated = client.call("set_parameters", document=document, revision=extrusion["revision"],
                           parameters=[{"name": "height", "kind": "length", "formula": {"text": "12 mm", "lengthUnit": "mm"}}])
     assert math.isclose(updated["bodies"][0]["volumeMM3"], 7200)
+    client.call("visual_pick", document=document, revision=updated["revision"], frameID=frame_id,
+                points=[dict(x=.5, y=.5)], error=True)
 
     topo = client.call("get_topology", document=document, body=body_id, kind="face", limit=2)
     assert topo["total"] == 6 and len(topo["items"]) == 2
@@ -387,6 +390,36 @@ def check(client, scratch):
     # that MacCad exits instead of waiting for a manual draft confirmation.
     motor_doc = client.call("open_document", path=str(scratch / "Motor.maccad"))["id"]
     assert client.call("motor", document=motor_doc, action="show", fraction=0.25)["shown"]
+
+
+def check_visual_pick(client, document, revision, body):
+    def pick(**options):
+        args = dict(document=document, revision=revision, **options)
+        return client.request("tools/call", name="maccad_visual_pick", arguments=args)["result"]
+
+    # A 30 × 20 plate, looking down the extrusion axis at 87% frame height.
+    frame = pick(orientation="Top", bodyIDs=[body])
+    token = frame["structuredContent"]["frameID"]
+    assert struct.unpack(">II", base64.b64decode(frame["content"][1]["data"])[16:24]) == (1280, 720)
+    client.call("set_view", document=document, orientation="Right")
+    before = client.call("get_model", document=document)["manifest"]
+    x = .5 - .87 * 720 * 1.5 / (2 * 1280)
+    points = [dict(x=.5, y=.5), dict(x=.5, y=.065, kind="edge"), dict(x=x, y=.065, kind="vertex"),
+              dict(x=.5, y=.5, kind="body"), dict(x=.01, y=.1)]
+    result = pick(frameID=token, points=points)
+    assert struct.unpack(">II", base64.b64decode(result["content"][1]["data"])[16:24]) == (1680, 720)
+    hits = result["structuredContent"]["picks"]
+    assert math.dist(hits[0]["meshPointMM"], [15, 10, 10]) < .0001
+    assert not hits[-1]["hit"] and "selection" not in hits[-1]
+    for item in hits[:4]:
+        assert item["bodyID"] == body and item["selection"]["body"] == body
+        client.call("select", document=document, **item["selection"])
+    assert client.call("get_model", document=document)["manifest"] == before
+    compact = pick(frameID=token, points=points[:1], includeImage=False)
+    assert len(compact["content"]) == 1 and compact["structuredContent"]["picks"] == hits[:1]
+    second = pick(orientation="Top")["structuredContent"]["frameID"]
+    assert second != token and pick(frameID=token, points=points)["isError"]
+    return second
 
 
 def check_engraved_shots(client, scratch):
