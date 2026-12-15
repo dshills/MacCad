@@ -183,6 +183,7 @@ struct DesignChecksSheet: View {
     }
     private static func initialSample(_ row: Object) -> Int { samples(row).firstIndex { !passed($0) } ?? 0 }
     private static func kind(_ input: Object) -> String {
+        if let drive = input["drive"] as? Object, drive["adaptive"] as? Bool == true { return "Motor clearance" }
         for (key, label) in [("assembly", "Assembly interference"), ("removal", "Removal sequence"),
                              ("drive", "Motor samples"), ("travel", "Travel"), ("envelope", "Motion envelope"),
                              ("fixture", "Pin fixture"), ("stack", "Material stack"), ("clearancePair", "Clearance")] where input[key] != nil { return label }
@@ -244,7 +245,8 @@ struct DesignChecksSheet: View {
         if let scan = reading["drive"] as? Object {
             if let issue = scan["problem"] as? String { return issue }
             if let pair = scan["tightest"] as? Object, let mm = pair["distanceMM"] as? Double {
-                return "Smallest sampled gap   \(StudySheet.number(mm)) mm"
+                let prefix = scan["driveStatus"] as? String == "clear" ? "Travel clear. " : ""
+                return prefix + "Smallest sampled gap   \(StudySheet.number(mm)) mm"
             }
         }
         if let scan = reading["travel"] as? Object, let status = scan["travelStatus"] as? String {

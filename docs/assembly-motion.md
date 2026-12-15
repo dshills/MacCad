@@ -197,6 +197,20 @@ Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive
 
 [Measure clearance during a drive](mcp.md#check-a-running-gear-mesh) through MCP. Choose two bodies and a time range, or check one tooth pitch on a saved gear pair. Use the returned motor position to inspect the closest sampled gap.
 
+### Find a tight spot during a turn
+
+Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge) in the development build. Its steel pin passes a rounded corner less than a quarter millimeter away.
+
+1. Choose **Motion → Edit Motor Drive → Clearance**. Pyxis recalls **Orbit pin** and **Radius stop** from the saved full-turn check. The 0.10 mm minimum clears.
+2. Enter **0.13** in **Min mm** and choose **Check Full Drive**. The motor pauses near 98.44° with a measured gap of about 0.12532 mm. This misses the requested minimum while still leaving space between the parts.
+3. Choose **Widest** to see where the parts separate, then **Tightest** to return. Click anywhere on the graph to visit the nearest measurement. Close the panel to restore the original pose. Changing these limits in the inspector leaves the document’s saved checks intact.
+
+![The native Clearance tab showing the saved Pyxis check over a full turn](screenshots/pyxis-motor-clearance.png)
+
+The graph shows measured gaps across the selected travel. The line connects the samples for orientation. The strip beneath it marks verified intervals in green, intervals touching failed measurements in red and unresolved intervals in orange. Use **Check first unresolved interval** to spend another 61 measurements on that portion alone. A result for a smaller range only describes that range.
+
+**Stages → Check for Collisions** samples the entire assembly for overlapping material. **Clearance** follows one pair between positions and treats contact as a failure. Select a moving part or a follower, then any other body, including a hidden one. Leave **Max mm** blank to check just the lower limit. To enforce limits on a proposed change, [save an adaptive drive requirement through MCP](mcp.md#check-clearance-between-motor-positions).
+
 ### Follow the power feed
 
 These playback controls require MacCad 0.8.0 or later. For the 0.7.0 controls, see [Find the motion commands](#find-the-motion-commands).

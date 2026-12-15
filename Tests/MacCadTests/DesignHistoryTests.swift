@@ -256,6 +256,52 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 860, height: 570), path: shot)
     }
 
+    @MainActor func testPyxisSavedMotorRuleAndBetweenSampleFailureReplay() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "91 Pyxis Corner Gauge.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let part = doc.part, manifest = part.package.manifest
+        let motion = try XCTUnwrap(manifest.motorDrive).resolve(in: part)
+        let rule = try XCTUnwrap(MacCadMCP.storedChecks(manifest).first?["drive"] as? MacCadMCP.Object)
+        let ids: [CADID] = try MacCadMCP.Arguments(values: rule).required("bodyIDs")
+        let bodies = ids.compactMap { part.active[$0].flatMap(part.assembledBody) }
+        XCTAssertEqual(bodies.count, 2)
+        let saved = try DesignRequirements(.init(values: ["requirements": MacCadMCP.storedChecks(manifest)]))
+        let source = MacCadMCP.InspectionSource(part: part, details: [:], validate: {})
+        let verified = try await saved.evaluate(source, geometry: doc.geometry, requirePass: true)
+        XCTAssertTrue(verified.failed.isEmpty)
+        XCTAssertTrue(DesignChecksSheet.summary(try XCTUnwrap(verified.rows.first)).contains("Travel clear"))
+        let result = try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
+            start: 0, end: 1, minimum: 0.13, maximum: nil, count: 61, adaptive: true, geometry: doc.geometry, validate: {})
+        XCTAssertEqual(result.status, "violation")
+        XCTAssertEqual(result.low.gap.distance, 0.12532, accuracy: 0.00001)
+        XCTAssertEqual(result.low.degrees, 98.4375, accuracy: 0.0001)
+        XCTAssertEqual(result.intervals.map(\.range.lowerBound), result.samples.dropLast().map(\.fraction))
+        XCTAssertEqual(result.intervals.map(\.range.upperBound), result.samples.dropFirst().map(\.fraction))
+        doc.beginMotor()
+        defer { doc.closeMotor() }
+        doc.positionMotor(motion, at: result.worst.fraction)
+        XCTAssertEqual(doc.motorFraction, result.low.fraction)
+        let cancelled = Task { @MainActor in
+            try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
+                start: 0, end: 1, minimum: 0, maximum: nil, count: 61, adaptive: true,
+                geometry: doc.geometry, validate: { throw CancellationError() })
+        }
+        do { _ = try await cancelled.value; XCTFail("Expected cancelled scan") } catch is CancellationError {}
+        doc.positionMotor(motion, at: 0.75)
+        XCTAssertEqual(doc.motorFraction, 0.75)
+        XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_GAP_SHOT"] {
+            let panel = MotorEditor(document: doc, checkingGap: true)
+                .frame(width: 304, height: 760)
+                .background(Color(nsColor: .windowBackgroundColor))
+            try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)
+        }
+    }
+
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "233 Chertan Fixture Plate.maccad"

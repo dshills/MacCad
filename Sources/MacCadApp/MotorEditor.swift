@@ -116,10 +116,12 @@ struct MotorEditor: View {
     @State private var filter = ""
     @State private var scan: Task<Void, Never>?
     @State private var samples = 9
+    @State private var checkingGap = false
     @State private var resolved: Result<MotorDrive.Resolved, Error>
 
-    init(document: SceneDocument) {
+    init(document: SceneDocument, checkingGap: Bool = false) {
         self.document = document
+        _checkingGap = State(initialValue: checkingGap)
         let first = document.selectedBody ?? document.part.assembledBodies.first?.id ?? CADID()
         let drive = document.part.package.manifest.motorDrive ??
             MotorDrive(rpm: 15, turns: 1, stages: [.init(body: first, kind: .motor, axis: .z)])
@@ -194,74 +196,18 @@ struct MotorEditor: View {
             }
             .disabled(motion == nil || scan != nil)
             .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            HStack {
-                field("RPM", $draft.rpm).help("Speed in revolutions per minute. Use a negative number to run backwards.")
-                field("Turns", $draft.turns).help("Total revolutions of the motor.")
+            Picker("Motor controls", selection: $checkingGap) {
+                Text("Stages").tag(false)
+                Text("Clearance").tag(true)
             }
-            HStack {
-                Picker("Stage", selection: $selected) {
-                    ForEach(draft.stages.indices, id: \.self) { i in
-                        Text("\(i + 1) · \(name(draft.stages[i].body))").tag(i)
-                    }
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
+            .disabled(scan != nil || motion == nil || document.part.active.count < 2)
+            if checkingGap, let motion {
+                ScrollView {
+                    MotorGapPanel(document: document, motion: motion, scan: $scan)
                 }
-                Button {
-                    guard let next = free.first, let source = draft.stages.last(where: { $0.kind.canDrive }) else { return }
-                    draft.stages.append(.init(body: next, kind: .gear, axis: source.axis, driver: source.body))
-                    selected = draft.stages.count - 1
-                } label: { Image(systemName: "plus") }.disabled(free.isEmpty || draft.stages.count >= 100).help("Add driven body")
-                Button {
-                    selected = 0
-                    draft.stages.removeLast()
-                } label: { Image(systemName: "minus") }.disabled(draft.stages.count < 2).help("Remove last stage")
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 9) {
-                    if selected == 0 {
-                        Text("Choose the body that turns first and its axis. Use + to connect another moving part.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    } else if let stage = motion?.steps.dropFirst(selected).first,
-                              stage.stage.kind == .carrier || stage.stage.kind == .planet {
-                        HStack {
-                            Image(systemName: "gearshape.2.fill").foregroundStyle(.tint)
-                            Text(stage.stage.kind == .carrier ? "Carrier speed" : "Planet spin")
-                            Spacer()
-                            Text((stage.ratio * draft.rpm).formatted(.number.precision(.fractionLength(0...3))) + " rpm")
-                                .fontWeight(.medium).monospacedDigit()
-                        }
-                        .padding(8).background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        Text("Link a driven wheel or choose a rotation or slide track to time motion independently.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
-                    if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
-                    if let motion {
-                        Divider()
-                        ForEach(motion.steps, id: \.stage.body) { step in
-                            HStack {
-                                Text(name(step.stage.body)).lineLimit(1)
-                                Spacer()
-                                if let track = step.stage.track {
-                                    Text("\(track.keys.count) keys × \(track.cycles)")
-                                } else {
-                                    let speed = step.ratio * draft.rpm
-                                    Text(speed.formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
-                                        .monospacedDigit()
-                                }
-                            }.font(.caption)
-                        }
-                        Divider()
-                        Stepper("\(samples) sample positions", value: $samples, in: 2...61)
-                        Button(scan == nil ? "Check for Collisions" : "Stop Checking") {
-                            if scan != nil { scan?.cancel(); scan = nil; message = nil }
-                            else { check(motion) }
-                        }
-                        Text("Stops at the first detected overlap. Contact between samples can be missed.")
-                            .foregroundStyle(.secondary).font(.caption)
-                    }
-                    if let message { Text(message).font(.callout) }
-                    if let error = document.error { Text(error).foregroundStyle(.red) }
-                }
+            } else {
+                stageControls(motion)
             }
             if draft == document.part.package.manifest.motorDrive {
                 Button("Export Animation…", systemImage: "film") {
@@ -277,7 +223,7 @@ struct MotorEditor: View {
             HStack {
                 Button("Close", action: document.closeMotor).keyboardShortcut(.cancelAction)
                 if document.part.package.manifest.motorDrive != nil {
-                    Button("Remove") { save(nil) }
+                    Button("Remove") { save(nil) }.disabled(scan != nil)
                 }
                 Spacer()
                 Button("Save Drive") { save(draft) }.buttonStyle(.borderedProminent)
@@ -295,6 +241,78 @@ struct MotorEditor: View {
         }
         .onChange(of: selected) { _, _ in filter = "" }
         .onDisappear { scan?.cancel() }
+    }
+
+    @ViewBuilder private func stageControls(_ motion: MotorDrive.Resolved?) -> some View {
+        HStack {
+            field("RPM", $draft.rpm).help("Speed in revolutions per minute. Use a negative number to run backwards.")
+            field("Turns", $draft.turns).help("Total revolutions of the motor.")
+        }
+        HStack {
+            Picker("Stage", selection: $selected) {
+                ForEach(draft.stages.indices, id: \.self) { i in
+                    Text("\(i + 1) · \(name(draft.stages[i].body))").tag(i)
+                }
+            }
+            Button {
+                guard let next = free.first, let source = draft.stages.last(where: { $0.kind.canDrive }) else { return }
+                draft.stages.append(.init(body: next, kind: .gear, axis: source.axis, driver: source.body))
+                selected = draft.stages.count - 1
+            } label: { Image(systemName: "plus") }.disabled(free.isEmpty || draft.stages.count >= 100).help("Add driven body")
+            Button {
+                selected = 0
+                draft.stages.removeLast()
+            } label: { Image(systemName: "minus") }.disabled(draft.stages.count < 2).help("Remove last stage")
+        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 9) {
+                if selected == 0 {
+                    Text("Choose the body that turns first and its axis. Use + to connect another moving part.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if let stage = motion?.steps.dropFirst(selected).first,
+                          stage.stage.kind == .carrier || stage.stage.kind == .planet {
+                    HStack {
+                        Image(systemName: "gearshape.2.fill").foregroundStyle(.tint)
+                        Text(stage.stage.kind == .carrier ? "Carrier speed" : "Planet spin")
+                        Spacer()
+                        Text((stage.ratio * draft.rpm).formatted(.number.precision(.fractionLength(0...3))) + " rpm")
+                            .fontWeight(.medium).monospacedDigit()
+                    }
+                    .padding(8).background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                } else {
+                    Text("Link a driven wheel or choose a rotation or slide track to time motion independently.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if draft.stages.indices.contains(selected) { stageEditor($draft.stages[selected]).id(selected) }
+                if case .failure(let error) = resolved { Text(error.localizedDescription).foregroundStyle(.red) }
+                if let motion {
+                    Divider()
+                    ForEach(motion.steps, id: \.stage.body) { step in
+                        HStack {
+                            Text(name(step.stage.body)).lineLimit(1)
+                            Spacer()
+                            if let track = step.stage.track {
+                                Text("\(track.keys.count) keys × \(track.cycles)")
+                            } else {
+                                let speed = step.ratio * draft.rpm
+                                Text(speed.formatted(.number.precision(.fractionLength(0...3))) + (step.stage.kind.linear ? " mm/min" : " rpm"))
+                                    .monospacedDigit()
+                            }
+                        }.font(.caption)
+                    }
+                    Divider()
+                    Stepper("\(samples) sample positions", value: $samples, in: 2...61)
+                    Button(scan == nil ? "Check for Collisions" : "Stop Checking") {
+                        if scan != nil { scan?.cancel(); scan = nil; message = nil }
+                        else { check(motion) }
+                    }
+                    Text("Stops at the first detected overlap. Contact between samples can be missed.")
+                        .foregroundStyle(.secondary).font(.caption)
+                }
+                if let message { Text(message).font(.callout) }
+                if let error = document.error { Text(error).foregroundStyle(.red) }
+            }
+        }
     }
 
     private func save(_ drive: MotorDrive?) {
@@ -443,6 +461,254 @@ struct MotorEditor: View {
                 message = "No overlap at the \(count) sampled positions."
             } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
+    }
+}
+
+
+/// Checks the current drive draft without saving or replacing its definition.
+struct MotorGapPanel: View {
+    @ObservedObject var document: SceneDocument
+    let motion: MotorDrive.Resolved
+    @Binding var scan: Task<Void, Never>?
+    @State private var pair: [CADID] = []
+    @State private var minimum = "0"
+    @State private var maximum = ""
+    @State private var error: String?
+    @State private var reading: DriveClearanceScan?
+    @State private var range = 0.0...1.0
+    private var moving: [CADID] { motion.steps.flatMap(\.stage.members) }
+    private var available: [CADID] { document.part.assembledBodies.map(\.id) }
+
+    private func initialPair() {
+        let active = available, driven = moving
+        // Recall the first full-run rule for this mechanism, including a follower as input.
+        if let rules = try? MacCadMCP.storedChecks(document.part.package.manifest) {
+            for rule in rules {
+                guard let drive = rule["drive"] as? MacCadMCP.Object, drive["adaptive"] as? Bool == true,
+                      drive["oneTooth"] as? Bool != true, drive["startFraction"] == nil, drive["endFraction"] == nil,
+                      let ids = drive["bodyIDs"] as? [String], ids.count == 2,
+                      let a = driven.first(where: { $0.description == ids[0] }),
+                      let b = active.first(where: { $0.description == ids[1] }), a != b else { continue }
+                pair = [a, b]
+                minimum = (drive["minimumClearanceMM"] as? NSNumber)?.stringValue ?? "0"
+                maximum = (drive["maximumClearanceMM"] as? NSNumber)?.stringValue ?? ""
+                run(0...1)
+                return
+            }
+        }
+        let selection = document.selectedBody
+        guard let a = driven.first(where: { $0 == selection }) ?? driven.first,
+              let b = active.first(where: { $0 != a && $0 == selection }) ??
+                active.first(where: { !driven.contains($0) }) ?? active.first(where: { $0 != a }) else { return }
+        pair = [a, b]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if pair.count == 2 {
+                Group {
+                    picker("Moving", candidates: moving, index: 0)
+                    picker("Against", candidates: available.filter { $0 != pair[0] }, index: 1)
+                    HStack {
+                        limit("Min mm", text: $minimum, hint: "0")
+                        limit("Max mm", text: $maximum, hint: "None")
+                    }
+                }.disabled(scan != nil)
+                HStack {
+                    if scan != nil {
+                        ProgressView().controlSize(.small)
+                        Button("Stop Checking") { scan?.cancel(); scan = nil }
+                    } else {
+                        Button("Check Full Drive", systemImage: "waveform.path.ecg") { run(0...1) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                if let reading {
+                    MotorGapResult(reading: reading, range: range, fraction: document.motorFraction,
+                                   show: show, refine: run)
+                } else {
+                    Text("Checks one pair between positions using up to 61 measurements. Contact fails even at a zero minimum.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { if pair.isEmpty { initialPair() } }
+        .onChange(of: pair) { invalidate() }
+        .onChange(of: minimum) { invalidate() }
+        .onChange(of: maximum) { invalidate() }
+    }
+
+    private func picker(_ label: String, candidates: [CADID], index: Int) -> some View {
+        Picker(label, selection: Binding(get: { pair[index] }, set: { next in
+            if pair[1 - index] == next { pair.swapAt(0, 1) }
+            else { pair[index] = next }
+        })) {
+            ForEach(candidates, id: \.self) { id in
+                Text(document.bodyDisplayNames.label(for: id, includingVisibility: true)).tag(id)
+            }
+        }
+    }
+
+    private func limit(_ label: String, text: Binding<String>, hint: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField(hint, text: text).textFieldStyle(.roundedBorder).accessibilityLabel(label)
+                .onSubmit { if scan == nil { run(0...1) } }
+        }
+    }
+
+    private func invalidate() { reading = nil; error = nil }
+
+    private func show(_ position: Double) {
+        document.pauseMotor()
+        document.positionMotor(motion, at: position)
+    }
+
+    private func run(_ domain: ClosedRange<Double>) {
+        invalidate()
+        func parse(_ text: String) -> Double? {
+            Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+        }
+        let high = parse(maximum)
+        guard let low = parse(minimum), low.isFinite, low >= 0,
+              maximum.isEmpty || high.map({ $0.isFinite && $0 >= low }) == true else {
+            error = "Enter a nonnegative minimum. Leave the maximum empty or set it at least as high."
+            return
+        }
+        let part = document.part, editor = document.motorEditorID
+        let bodies = pair.compactMap { part.active[$0].flatMap(part.assembledBody) }
+        guard bodies.count == 2, part.rebuildIssues.isEmpty else {
+            error = "Repair the assembly before checking this pair."
+            return
+        }
+        document.pauseMotor()
+        range = domain
+        scan = Task { @MainActor in
+            defer { if !Task.isCancelled { scan = nil } }
+            do {
+                let result = try await DriveClearanceScan.run(motor: motion, first: bodies[0], second: bodies[1],
+                    start: domain.lowerBound, end: domain.upperBound, minimum: low, maximum: high,
+                    count: 61, adaptive: true, geometry: document.geometry) {
+                    try Task.checkCancellation()
+                    guard document.motorEditorID == editor, document.part.evaluationID == part.evaluationID else {
+                        throw CancellationError()
+                    }
+                }
+                reading = result
+                show(result.worst.fraction)
+            } catch is CancellationError { return }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+struct MotorGapResult: View {
+    let reading: DriveClearanceScan
+    let range: ClosedRange<Double>
+    let fraction: Double
+    let show: (Double) -> Void
+    let refine: (ClosedRange<Double>) -> Void
+
+    private var color: Color {
+        switch reading.status {
+        case "clear": .green
+        case "violation": .red
+        default: .orange
+        }
+    }
+
+    private var title: String {
+        switch reading.worst.status {
+        case "belowMinimum": "Below minimum"
+        case "aboveMaximum": "Above maximum"
+        case "overlap": "Interference"
+        case "contact": "In contact"
+        default: reading.unresolved.isEmpty ? (range == 0...1 ? "Travel clear" : "Interval clear") : "Travel unresolved"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(title, systemImage: reading.status == "clear" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.headline).foregroundStyle(color)
+            Text("\(reading.samples.count) measurements · \(percent(range.lowerBound))–\(percent(range.upperBound))")
+                .font(.caption).foregroundStyle(.secondary)
+            plot
+            if range != 0...1 {
+                Text("This result covers only the range shown.").font(.caption).foregroundStyle(.secondary)
+            }
+            poseButton("Tightest", reading.low)
+            poseButton("Widest", reading.high)
+            if let span = reading.unresolved.first {
+                Text("\(reading.unresolved.count) intervals need more measurements.").font(.caption)
+                Button("Check first unresolved interval") { refine(span) }
+                    .disabled(span.lowerBound.nextUp >= span.upperBound)
+            }
+        }
+        .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func percent(_ fraction: Double) -> String {
+        fraction.formatted(.percent.precision(.fractionLength(0...4)))
+    }
+
+    private func poseButton(_ label: String, _ sample: DriveClearanceScan.Sample) -> some View {
+        Button { show(sample.fraction) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.caption).foregroundStyle(.secondary)
+                    Text(StudySheet.number(sample.gap.distance) + " mm").fontWeight(.medium)
+                }
+                Spacer()
+                Text(StudySheet.number(sample.degrees) + "°")
+                Image(systemName: "scope").foregroundStyle(.tint)
+            }
+            .monospacedDigit().contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Show this measured position")
+    }
+
+    private var plot: some View {
+        Canvas { context, size in
+            let width = size.width - 10, height = size.height - 18
+            let span = range.upperBound - range.lowerBound
+            func x(_ f: Double) -> CGFloat { 5 + width * ((f - range.lowerBound) / span) }
+            let peak = max(1e-12, reading.high.gap.distance)
+            for interval in reading.intervals {
+                let a = x(interval.range.lowerBound), b = x(interval.range.upperBound)
+                let tint: Color = interval.status == "clear" ? .green : interval.status == "violation" ? .red : .orange
+                context.fill(Path(CGRect(x: a, y: size.height - 5, width: max(1, b - a), height: 4)), with: .color(tint))
+            }
+            var path = Path()
+            for (i, sample) in reading.samples.enumerated() {
+                let p = CGPoint(x: x(sample.fraction), y: 5 + height * (1 - sample.gap.distance / peak))
+                if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+            context.stroke(path, with: .color(.accentColor), lineWidth: 1.5)
+            for sample in reading.samples {
+                let radius: CGFloat = sample.status == "clear" ? 2 : 4
+                let point = CGRect(x: x(sample.fraction) - radius, y: 5 + height * (1 - sample.gap.distance / peak) - radius,
+                                   width: 2 * radius, height: 2 * radius)
+                context.fill(Path(ellipseIn: point), with: .color(sample.status == "clear" ? .accentColor : .red))
+            }
+            if range.contains(fraction) {
+                context.fill(Path(CGRect(x: x(fraction) - 0.5, y: 0, width: 1, height: size.height - 7)), with: .color(.primary.opacity(0.6)))
+            }
+        }
+        .frame(height: 84)
+        .overlay {
+            GeometryReader { proxy in
+                Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                    let t = (point.x - 5) / max(1, proxy.size.width - 10)
+                    let target = range.lowerBound + t * (range.upperBound - range.lowerBound)
+                    if let nearest = reading.samples.min(by: { abs($0.fraction - target) < abs($1.fraction - target) }) {
+                        show(nearest.fraction)
+                    }
+                }
+            }
+        }
+        .accessibilityLabel("Measured clearance versus motor position")
+        .help("Click to inspect a measurement. Green intervals cleared, red touch a failed sample, orange need more checks.")
     }
 }
 

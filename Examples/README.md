@@ -1261,7 +1261,7 @@ Change **Parameters → vane_width** to **36 mm**. Move a Z section from the cir
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Radius stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **98.37°** the pin clears the 4 mm corner fillet by **0.125 mm**.
 
-In the development build, choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Raise the requirement to 0.13 mm through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
+In the development build, choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
 
 ### 92 Alhena Control Pod
 
