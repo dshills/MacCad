@@ -142,9 +142,10 @@ struct ReviewExport: Sendable {
         data.withUnsafeMutableBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
             for i in stride(from: 0, to: bytes.count, by: 4) {
-                let remaining = Float(255 - bytes[i+3])
+                let ink = Float(mark.opacity / 100)
+                let remaining = 255 - ink * Float(bytes[i+3])
                 for c in 0..<3 {
-                    bytes[i+c] = UInt8(clamping: Int((Float(bytes[i+c]) + remaining * color[c]).rounded()))
+                    bytes[i+c] = UInt8(clamping: Int((ink * Float(bytes[i+c]) + remaining * color[c]).rounded()))
                 }
                 bytes[i+3] = 255
             }

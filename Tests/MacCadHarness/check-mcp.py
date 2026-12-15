@@ -10433,7 +10433,14 @@ def check_studio_review(client, scratch):
     with ZipFile(scratch / "Capella.usdz") as archive:
         assert archive.read("Decal.png") == data[start:start+image["byteLength"]]
     assert call("studio", action="status") == state
-    assert call("studio", action="show", decal=dict(angle=180, offsetY=22))["decal"]["angle"] == 180
+    assert state["settings"]["filmStrength"] == 0 and mark["finish"] == "inherit" and mark["opacity"] == 100
+    cinema = call("studio", action="show", preset="cinema", decal=dict(finish="foil", opacity=76, angle=180, offsetY=22))
+    assert cinema["preset"] == "cinema" and cinema["settings"]["environment"] == "atelier" and cinema["settings"]["filmStrength"] > 0
+    assert cinema["decal"]["angle"] == 180 and cinema["decal"]["finish"] == "foil" and cinema["decal"]["opacity"] == 76
+    for bad in [dict(settings=dict(filmStrength=101)), dict(decal=dict(opacity=-1)), dict(decal=dict(finish="unknown"))]:
+        invalid = client.request("tools/call", name="maccad_studio", arguments=dict(document=model["id"], action="show", **bad))
+        assert invalid["error"]["code"] == -32602
+    assert call("studio", action="status") == cinema
     assert not call("studio", action="show", removeDecal=True)["decal"]
     call("close_document")
 

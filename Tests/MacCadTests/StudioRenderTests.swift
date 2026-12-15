@@ -47,6 +47,23 @@ final class StudioRenderTests: XCTestCase {
         let marked = try await render(reopened, body: id)
         let other = try await render(reopened, body: CADID())
         XCTAssertGreaterThan(marked.center.x, other.center.x)
+        var printed = reopened
+        printed.decal?.finish = .matte
+        let matte = try await render(printed, body: id)
+        printed.decal?.finish = .foil
+        let foil = try await render(printed, body: id)
+        XCTAssertNotEqual(foil.center, matte.center)
+        printed.decal?.opacity = 0
+        let hidden = try await render(printed, body: id)
+        XCTAssertEqual(hidden.bytes, other.bytes)
+        printed.decal?.opacity = 45
+        let faded = try await render(printed, body: id)
+        XCTAssertNotEqual(faded.center, foil.center)
+        XCTAssertNotEqual(faded.center, other.center)
+        let fadedData = try JSONEncoder().encode(printed.snapshot())
+        XCTAssertEqual(try JSONDecoder().decode(SavedCameraView.Studio.self, from: fadedData).decal, printed.decal)
+        printed.decal?.opacity = -1
+        XCTAssertThrowsError(try printed.snapshot())
         studio.decal?.offsetX = 9
         let shifted = try await render(studio, body: id)
         XCTAssertEqual(shifted.center, other.center)
@@ -76,6 +93,36 @@ final class StudioRenderTests: XCTestCase {
         }
         studio.decal?.widthMM = 0
         XCTAssertThrowsError(try studio.snapshot())
+    }
+
+    @MainActor func testCinemaFilmAndDomeControlIndependentSurfaceResponses() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.isometric.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var photo = StudioSettings.Preset.cinema.settings
+        XCTAssertEqual(photo.environment, .atelier)
+        let data = try JSONEncoder().encode(photo.snapshot())
+        XCTAssertEqual(try StudioSettings(saved: JSONDecoder().decode(SavedCameraView.Studio.self, from: data)), photo)
+        func capture(_ settings: StudioSettings) async throws -> Raster {
+            let shot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh, preset: .polishedSteel)], camera: camera,
+                                            viewportSize: CGSize(width: 192, height: 144), studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+        }
+        let original = try await capture(photo)
+        photo.filmStrength = 0
+        let neutral = try await capture(photo)
+        XCTAssertNotEqual(neutral.center, original.center)
+        photo.environmentRotation = -85
+        let rotated = try await capture(photo)
+        XCTAssertNotEqual(neutral.bytes, rotated.bytes)
+        photo.environmentIntensity = 0
+        let disabled = try await capture(photo)
+        photo.environment = .off
+        let off = try await capture(photo)
+        XCTAssertEqual(disabled.bytes, off.bytes)
+        photo.filmStrength = 101
+        XCTAssertThrowsError(try photo.snapshot())
     }
 
     @MainActor func testMotorRotationKeepsStudioShadowsOcclusionAndTracingInSync() async throws {
@@ -498,6 +545,12 @@ final class StudioRenderTests: XCTestCase {
         let red = try await mirror(SIMD3(1, 0, 0)), green = try await mirror(SIMD3(0, 1, 0))
         XCTAssertGreaterThan(Int(red.x) - Int(green.x), 20)
         XCTAssertGreaterThan(Int(green.y) - Int(red.y), 20)
+        // An opaque mirror hit hides the dome. Light from the dome must
+        // still reach the offscreen solid before returning to the camera.
+        studio.environment = .atelier
+        studio.environmentIntensity = 280
+        let litRed = try await mirror(SIMD3(1, 0, 0))
+        XCTAssertGreaterThan(litRed.x, red.x)
         studio.reflections = 0
         let noRed = try await mirror(SIMD3(1, 0, 0)), noGreen = try await mirror(SIMD3(0, 1, 0))
         XCTAssertEqual(noRed, noGreen)

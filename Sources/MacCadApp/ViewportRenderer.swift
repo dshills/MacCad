@@ -274,7 +274,13 @@ final class ViewportRenderer {
     private var decalCache: (UUID, StudioDecal, StudioDecalPlacement, MTLTexture)?
 
     private func decalSurface(_ decal: StudioDecal, mesh: DisplayMesh) -> (StudioDecalPlacement, MTLTexture)? {
-        if let cache = decalCache, cache.0 == mesh.bufferID, cache.1 == decal { return (cache.2, cache.3) }
+        if let cache = decalCache, cache.0 == mesh.bufferID {
+            // Changing the print finish or opacity only updates shader constants.
+            var artwork = cache.1
+            artwork.finish = decal.finish
+            artwork.opacity = decal.opacity
+            if artwork == decal { return (cache.2, cache.3) }
+        }
         guard let placement = StudioDecalPlacement(decal, mesh: mesh) else { return nil }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
             width: decal.width, height: decal.height, mipmapped: false)

@@ -7,7 +7,7 @@ import simd
 
 struct StudioSettings: Equatable, Sendable {
     enum Preset: String, CaseIterable, Sendable {
-        case showcase, gallery, precision, workshop, classic
+        case showcase, gallery, cinema, precision, workshop, classic
 
         var settings: StudioSettings {
             switch self {
@@ -24,6 +24,22 @@ struct StudioSettings: Equatable, Sendable {
                 photo.shadowSoftness = 80
                 photo.reflectionQuality = .standard
                 return photo
+            case .cinema:
+                var photo = Self.gallery.settings
+                photo.environment = .atelier
+                photo.environmentIntensity = 90
+                photo.environmentRotation = 25
+                photo.filmStrength = 85
+                photo.exposure = -0.35
+                photo.gradientStart = OpaqueSRGB(4, 6, 13)
+                photo.gradientEnd = OpaqueSRGB(37, 55, 78)
+                photo.gradientAngle = 32
+                photo.softboxShape = .strip
+                photo.softboxSize = 105
+                photo.fillIntensity = 55
+                photo.rimIntensity = 150
+                photo.focalLengthMM = 75
+                return photo
             case .precision:
                 return StudioSettings(lightRig: .rim, lightRotation: -25, backdrop: .paper,
                                showsModelEdges: true, showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 50)
@@ -36,8 +52,23 @@ struct StudioSettings: Equatable, Sendable {
         }
     }
 
+    // Lighting presets and inspection settings are independent.
+    func applying(_ preset: Preset) -> StudioSettings {
+        var settings = preset.settings
+        settings.zebraCount = zebraCount
+        settings.zebraAngle = zebraAngle
+        settings.draftDirection = draftDirection
+        settings.draftAngle = draftAngle
+        settings.explodedPercent = explodedPercent
+        settings.environmentMap = environmentMap
+        settings.decal = decal
+        settings.matchEnvironment = matchEnvironment
+        return settings
+    }
+
     typealias Environment = SavedCameraView.Studio.Environment
     var environment = Environment.off
+    var filmStrength = 0.0
     var environmentIntensity = 100.0
     var environmentRotation = 0.0
     private var probe: Data?
@@ -125,6 +156,7 @@ struct StudioSettings: Equatable, Sendable {
                   showsModelEdges: saved.showsModelEdges, showsGroundShadow: saved.showsGroundShadow,
                   showsAmbientOcclusion: saved.showsAmbientOcclusion, reflections: saved.reflections)
         environment = saved.environment
+        filmStrength = saved.filmStrength
         environmentRotation = saved.environmentRotation
         environmentIntensity = saved.environmentIntensity
         environmentMap = saved.environmentMap
@@ -180,7 +212,7 @@ struct StudioSettings: Equatable, Sendable {
                   draftAnalysis: draftAnalysis, draftDirection: draftDirection, draftAngle: draftAngle,
                   environment: environment, environmentIntensity: environmentIntensity,
                   environmentRotation: environmentRotation, environmentMap: environmentMap,
-                  matchEnvironment: matchEnvironment, decal: decal,
+                  matchEnvironment: matchEnvironment, decal: decal, filmStrength: filmStrength,
                   focalLengthMM: focalLengthMM, depthOfField: depthOfField, aperture: aperture,
                   focusOffsetMM: focusOffsetMM, explodedPercent: explodedPercent)
     }
@@ -365,6 +397,7 @@ struct StudioSettings: Equatable, Sendable {
         // Camera-relative center and inverse diagonal of the Gallery setup.
         var gallery = SIMD4<Float>.zero
         var environment = SIMD4<Float>.zero
+        var printResponse = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {
@@ -412,6 +445,8 @@ struct StudioSettings: Equatable, Sendable {
         let angle = Float(environmentRotation * .pi / 180)
         let dome = SIMD4(cos(angle), sin(angle), Float(environmentIntensity / 100 * (environment == .imported && matchEnvironment ? exposureGain : 1)),
                          Float(Environment.allCases.firstIndex(of: environment) ?? 0))
+        let printResponse = SIMD4<Float>(Float(filmStrength / 100), Float((decal?.opacity ?? 100) / 100),
+            Float(StudioDecal.Finish.allCases.firstIndex(of: decal?.finish ?? .inherit) ?? 0), 0)
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key, keyIntensity, keyFilter), fillTint: tint(fill, fillIntensity, fillFilter),
                         rimTint: tint(rim, rimIntensity, rimFilter),
@@ -421,7 +456,8 @@ struct StudioSettings: Equatable, Sendable {
                         occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
                         colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0,
                         reflectedShadowSamples: reflectionShadows ? (shadowSoftness == 0 ? 1 : max(1, samples / reflectionSamples)) : 0,
-                        softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card, environment: dome)
+                        softboxExtents: extents * Float(softboxSize / 100), softboxDirection: card, environment: dome,
+                        printResponse: printResponse)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

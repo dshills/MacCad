@@ -131,7 +131,7 @@ struct MacCadMCP {
     private static let studioTool: Tool = {
         let settings: Object = [
             "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
-            "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
+            "filmStrength": range(0...100), "environment": choice(StudioSettings.Environment.allCases.map(\.rawValue)),
             "matchEnvironment": boolean, "environmentIntensity": range(0...300), "environmentRotation": range(-180...180),
             "focalLengthMM": range(SavedCameraView.Studio.lensRange), "aperture": range(SavedCameraView.Studio.apertureRange),
             "focusOffsetMM": range(SavedCameraView.Studio.focusRange), "depthOfField": boolean, "explodedPercent": range(0...100),
@@ -160,11 +160,12 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm and angle in degrees. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96), "environmentPath": string,
                      "removeDecal": boolean,
                      "decal": modelingObject(["body": string, "reference": string, "path": string,
+                         "finish": choice(StudioDecal.Finish.allCases.map(\.rawValue)), "opacity": range(0...100),
                          "widthMM": range(0.01...100000), "offsetX": number, "offsetY": number,
                          "angle": range(-360...360)], requiring: []),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
@@ -2797,10 +2798,7 @@ struct MacCadMCP {
             let projection = try args.choice("projection", as: Camera.Projection.self)
             let orientation = try args.choice("orientation", as: Camera.Orientation.self)
             let angles = try orbitAngles(args)
-            var settings = preset?.settings ?? doc.studioSettings
-            settings.decal = doc.studioSettings.decal
-            settings.environmentMap = doc.studioSettings.environmentMap
-            settings.matchEnvironment = doc.studioSettings.matchEnvironment
+            var settings = preset.map { doc.studioSettings.applying($0) } ?? doc.studioSettings
             if try args.optional("removeDecal") ?? false {
                 guard args.values["decal"] == nil else { throw MCPFailure("Choose either decal or removeDecal.") }
                 settings.decal = nil
@@ -2819,6 +2817,8 @@ struct MacCadMCP {
                 }
                 mark.widthMM = try input.optional("widthMM") ?? mark.widthMM
                 mark.angle = try input.optional("angle") ?? mark.angle
+                mark.finish = try input.choice("finish", as: StudioDecal.Finish.self) ?? mark.finish
+                mark.opacity = try input.optional("opacity") ?? mark.opacity
                 mark.offsetX = try input.optional("offsetX") ?? mark.offsetX
                 mark.offsetY = try input.optional("offsetY") ?? mark.offsetY
                 try mark.validate()
@@ -2878,7 +2878,7 @@ struct MacCadMCP {
         default: throw MCPFailure("Choose status, show, or model.")
         }
         let settings = doc.studioSettings
-        let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
+        let preset = StudioSettings.Preset.allCases.first { settings.applying($0) == settings }?.rawValue ?? "custom"
         var values = try json(settings.snapshot()) as? Object ?? [:]
         values.removeValue(forKey: "environmentMap")
         var mark = values.removeValue(forKey: "decal") as? Object

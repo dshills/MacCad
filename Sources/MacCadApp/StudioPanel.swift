@@ -8,22 +8,8 @@ struct StudioPanel: View {
     @State private var shots = false
     private var inspecting: Bool { document.studioSettings.inspectingSurface }
 
-    // Lighting presets and inspection settings are independent.
-    private func settings(for preset: StudioSettings.Preset) -> StudioSettings {
-        var settings = preset.settings
-        settings.zebraCount = document.studioSettings.zebraCount
-        settings.zebraAngle = document.studioSettings.zebraAngle
-        settings.draftDirection = document.studioSettings.draftDirection
-        settings.draftAngle = document.studioSettings.draftAngle
-        settings.explodedPercent = document.studioSettings.explodedPercent
-        settings.environmentMap = document.studioSettings.environmentMap
-        settings.decal = document.studioSettings.decal
-        settings.matchEnvironment = document.studioSettings.matchEnvironment
-        return settings
-    }
-
     private var presetName: String {
-        StudioSettings.Preset.allCases.first { settings(for: $0) == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+        StudioSettings.Preset.allCases.first { document.studioSettings.applying($0) == document.studioSettings }?.rawValue.capitalized ?? "Custom"
     }
 
     private var surfacePicker: some View {
@@ -56,8 +42,8 @@ struct StudioPanel: View {
             case .off:
                 Menu {
                     ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
-                        Button { document.studioSettings = settings(for: preset) } label: {
-                            if document.studioSettings == settings(for: preset) {
+                        Button { document.studioSettings = document.studioSettings.applying(preset) } label: {
+                            if document.studioSettings == document.studioSettings.applying(preset) {
                                 Label(preset.rawValue.capitalized, systemImage: "checkmark")
                             } else { Text(preset.rawValue.capitalized) }
                         }
@@ -203,6 +189,12 @@ struct StudioPanel: View {
                 } else {
                     Label("Decal face unavailable", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
+                Picker("Ink finish", selection: mark.finish) {
+                    ForEach(StudioDecal.Finish.allCases, id: \.self) { finish in
+                        Text(finish == .inherit ? "Match body" : finish.rawValue.capitalized).tag(finish)
+                    }
+                }
+                slider("Opacity", value: mark.opacity, in: 0...100, step: 1, suffix: "%", fractionalDigits: 0)
                 decalField("Width", mark.widthMM, range: 0.01...100000)
                 decalField("Horizontal", mark.offsetX)
                 decalField("Vertical", mark.offsetY)
@@ -342,6 +334,9 @@ struct StudioPanel: View {
                in: StudioSettings.softboxLiftRange, step: 5, suffix: "°", fractionalDigits: 0)
             .disabled(document.studioSettings.reflections == 0)
             .help("Raise the highlights toward the crown of a curved part, or lower them into a bore.")
+        slider("Film curve", value: $document.studioSettings.filmStrength,
+               in: 0...100, step: 1, suffix: "%", fractionalDigits: 0)
+            .help("Deepen shadows and roll bright reflections toward white. Set to zero for the original Studio response.")
         slider("Exposure", value: $document.studioSettings.exposure,
                in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
     }

@@ -4104,6 +4104,27 @@ Recall **Nocturne** and call `maccad_export_animation` with mode `motor`, 24 fps
 
 Use a copy of [Capella Bearing Carrier](../Examples/README.md#217-capella-bearing-carrier). Pass the open document handle to each tool. Use `maccad_saved_view` with action `list`, then action `recall` with the `viewID` for **Capella • North light**. Call `maccad_studio` with action `status`. Check `settings.matchEnvironment`, the linear `environmentGain` multiplier and the top-level `decal`. The status omits the image bytes.
 
+For [Capella in Cinema](inspection-and-exchange.md#shoot-capella-in-cinema), call `maccad_studio` after recalling the shot.
+
+~~~json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "preset": "cinema",
+  "cameraAngles": { "azimuth": -54, "elevation": 38 },
+  "projection": "Perspective",
+  "frameFill": 0.87,
+  "decal": { "finish": "foil", "opacity": 95 },
+  "settings": {
+    "exposure": 0.2, "rayTracing": true, "reflectionDepth": 2,
+    "reflectionQuality": "fine", "reflectionShadows": true,
+    "shadowQuality": "fine", "occlusionRadiusMM": 6, "colorBounce": 40
+  }
+}
+~~~
+
+If `rayTracingSupported` is false, omit the `settings` object for a faster preview. Set `settings.environment` to `atelier` on its own to try the warm strip lights without changing the rest of the rig. Set `settings.filmStrength` from 0 to 100 percent for the film curve. Decal finishes are `inherit` (the body finish), `matte`, `enamel` and `foil`. Opacity ranges from 0 to 100 percent. Changing only the finish or opacity keeps the original PNG and its placement.
+
 Move the artwork to the other side with `maccad_studio`.
 
 ~~~json
@@ -4154,7 +4175,7 @@ Set `frameFill` to a fraction from 0.50 through 0.96 to center visible geometry 
 
 For product photography, pass `"preset": "gallery"` to `maccad_studio` with `"action": "show"`. To keep the current background and exposure, pass `"settings": {"lightRig": "gallery"}` instead. Adjust `lightRotation` to move the panel reflection across the part.
 
-Presets are `showcase`, `gallery`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `gradientStart`, `gradientEnd`, `gradientAngle`, `keyIntensity`, `fillIntensity`, `rimIntensity`, `keyFilter`, `fillFilter`, `rimFilter`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `occlusionRadiusMM` (0 to 100), `colorBounce` (0 to 100 percent), `rayTracing`, `reflectionDepth` (1 or 2), `reflectionShadows`, `reflectionQuality` (`mirror`, `standard` or `fine`), `shadowSoftness` (0 to 200 percent), `shadowQuality` (`fast`, `standard` or `fine`), `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
+Presets are `showcase`, `gallery`, `cinema`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `gradientStart`, `gradientEnd`, `gradientAngle`, `keyIntensity`, `fillIntensity`, `rimIntensity`, `keyFilter`, `fillFilter`, `rimFilter`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `occlusionRadiusMM` (0 to 100), `colorBounce` (0 to 100 percent), `rayTracing`, `reflectionDepth` (1 or 2), `reflectionShadows`, `reflectionQuality` (`mirror`, `standard` or `fine`), `shadowSoftness` (0 to 200 percent), `shadowQuality` (`fast`, `standard` or `fine`), `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
 
 For direct shadows and reflections, check `rayTracingSupported` in the `maccad_studio` result. When true, call the tool again with the same document, `action: "show"` and `settings: {"rayTracing": true, "reflectionDepth": 2}`. Use `1` for a single reflection (the default) or `2` to follow another reflection at the next metallic surface. Set `reflections` above zero. Try recalling the two front views in [Iris](../Examples/README.md#60-iris-reflection-bench). This affects the preview and exported Studio PNG. A new preset turns tracing off unless overridden in the same call. Setting `reflections` to 0 retains the traced shadows. Unsupported Macs reject requests to enable tracing.
 

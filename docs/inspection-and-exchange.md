@@ -185,7 +185,7 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 Choose **Studio** in the adaptive workspace or **Views → Photo Studio** in the Solid toolbar. For a repeatable image, choose a preset, position the camera, adjust the lights and save the view. A [custom body finish](solid-modeling.md#solid-appearance) stays with its solid.
 
-The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
+The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **[Cinema](#shoot-capella-in-cinema)** lights the model with an HDR dome and narrow strips against a midnight gradient. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 
 Use **Softbox**, **Gallery**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
@@ -213,11 +213,22 @@ Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.mac
 3. To place your own artwork, return to **Model**, select just the broad blue top face and switch to **Studio → Face Decal → Place PNG…**. Choose a transparent PNG up to 4096 × 4096 and 10 MB. Set **Width** to **18 mm**, **Horizontal** to **0**, **Vertical** to **−22 mm** and **Rotation** to **0°**. A new decal starts at the face’s area center, which can fall inside the bore. Offsets move the center along the face before rotation. Holes and edges clip the image.
 4. Choose **Saved Views → Save Current View…** for a variation or **Update from Current View** on the existing shot, then save the document. Each Studio view holds one planar decal, scaled to fit 510 × 510 pixels, and its own lighting. Both travel with the document. **Remove Decal** clears the current shot. If the face disappears during modeling, select a new face and place the artwork again.
 
+### Shoot Capella in Cinema
+
+[![Capella in the Atelier environment with a foil face decal](../Examples/screenshots/217-capella-cinema.png)](../Examples/README.md#217-capella-bearing-carrier)
+
+1. Recall **Capella • North light** as above, then choose **Preset → Cinema**. The lights change while the decal stays on its face.
+2. In **Face Decal**, change **Ink finish** from **Match body** to **Foil**. Try **Matte** for soft lettering, or **Enamel** for a glossy print. Reduce **Opacity** to 40% to see the cobalt underneath. Return to **Foil** at 95%.
+3. In **HDR Environment**, rotate **Atelier** from 25° to −35°. Look for three narrow, warm reflections and a broad, cool one sliding around the spindle. The dome illuminates matte surfaces too. With **Ray Tracing**, parts visible in other parts’ reflections receive the dome light.
+4. Compare **Film curve** at 0% and 85%. Higher values deepen shadows and soften highlights toward white. This affects the lit model and leaves the gradient alone. Save the shot as a new view to recall the print finish, film curve and lighting together.
+
+The photograph uses **Perspective**, azimuth −54°, elevation 38° and +0.2 EV with ray tracing. [Recreate the exact setup through MCP](mcp.md#share-a-branded-assembly).
+
 ### Share a 3D review
 
 Keep the saved Studio shot active to include its decal. Choose **File → Export USDZ…** for [Quick Look](../Examples/exchange/Capella.usdz) or **File → Export GLB…** for a [glTF 2.0 web viewer](../Examples/exchange/Capella.glb). In Finder, select the USDZ and press Space. Orbit toward the top face and check the lettering between the brass flange and the bolt circle. The carrier is 84 mm across.
 
-Both files contain the visible assembled display meshes in meters, with Y up. They preserve the committed assembly pose and body colors. Temporary motion, exploded offsets, section cuts and Studio lighting stay in MacCad. The marked face uses an embedded color texture. Other finishes use base color, metallic response, roughness and approximate opacity. Turning marks, grain, knurling and the extra layer of clearcoat depend on MacCad’s renderer. Use **Export Studio PNG** for those details and **STEP** for exact solids.
+Both files contain the visible assembled display meshes in meters, with Y up. They preserve the committed assembly pose and body colors. Temporary motion, exploded offsets, section cuts and Studio lighting stay in MacCad. The marked face uses an embedded color texture with decal opacity baked in. Its separate ink finish stays in Studio. Other finishes use base color, metallic response, roughness and approximate opacity. Turning marks, grain, knurling and the extra layer of clearcoat depend on MacCad’s renderer. Use **Export Studio PNG** for those details and **STEP** for exact solids.
 
 ### Inspect zebra stripes
 

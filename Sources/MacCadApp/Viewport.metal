@@ -50,6 +50,7 @@ struct StudioLighting {
     float4 draft;
     float4 gallery;
     float4 environment; // azimuth cosine/sine, radiance multiplier, dome
+    float4 printResponse; // film curve, decal density, ink finish, reserved
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -129,9 +130,12 @@ static float3 clearcoat(float3 paint, float3 ray, float grazing, float3 local,
     return mix(paint, mix(coat, scene.rgb, scene.a), lighting.reflections * fresnel);
 }
 
+static float3 domeLight(float3 normal, float3 eye, float3 base, float2 surface, float4 dome,
+                        float reflectionWeight, texture2d<half> probe);
+
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 response,
                              constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
-                             float3 cameraRelative, float3 indirect = float3(0)) {
+                             float3 cameraRelative, texture2d<half> probe, float3 indirect = float3(0)) {
     const float2 surface = response.xy;
     float3 base = linearFromSRGB(saturate(color));
     if (response.w == 5.0) {
@@ -180,10 +184,25 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float4 res
             shaded = clearcoat(shaded, ray, grazing, local, lighting, visibility, reflectedScene);
         }
     }
+    // Keep environment lighting in scene-linear space through both reflected
+    // hits. The direct view and reflected materials see the same rotated dome.
+    if (lighting.environment.w > 0 && lighting.environment.z > 0) {
+        shaded += visibility.w * domeLight(normal, eye, base, surface, lighting.environment,
+                                             lighting.reflections * (1 - reflectedScene.a), probe);
+    }
     return shaded;
 }
 
-static float3 studioDisplayColor(float3 shaded) {
+static float3 studioDisplayColor(float3 shaded, float film) {
+    // Compress the toe while keeping the midtones close to the original
+    // exposure. A gradual shoulder bleaches only very bright specular lights.
+    float3 print = 0;
+    if (film > 0) {
+        const float3 x = max(shaded, float3(0));
+        print = (x * (2.1 * x + 0.08)) / (x * (2.1 * x + 0.80) + 0.16);
+        const float peak = max3(x.r, x.g, x.b);
+        print = mix(print, float3(1), 0.33 * smoothstep(1.8, 8.0, peak));
+    }
     // Compress highlights without independently clipping the color channels.
     const float peak = max(shaded.r, max(shaded.g, shaded.b));
     const float knee = 0.75;
@@ -192,7 +211,7 @@ static float3 studioDisplayColor(float3 shaded) {
         const float compressed = knee + (1.0 - knee) * excess / (excess + 1.0 - knee);
         shaded *= compressed / peak;
     }
-    return srgbFromLinear(saturate(shaded));
+    return srgbFromLinear(mix(saturate(shaded), print, film));
 }
 
 static float3 rotatePreview(float3 vector, float4 rotation) {
@@ -364,6 +383,24 @@ static float3 incidentLight(float3 direction, float blur, float4 dome, texture2d
         const float2 uv = float2(atan2(d.y, d.x) * (0.5 / M_PI_F) + 0.5, asin(clamp(d.z,-1.f,1.f)) / M_PI_F + 0.5);
         return float3(probe.sample(linearHDR, uv, level(blur * 5.2)).rgb);
     }
+    if (dome.w == 5.0) {
+        // Atelier. A blue cyclorama, warm light through three tall slits,
+        // and a suspended silk. Broaden the narrow lamps with roughness
+        // while conserving their integrated energy across the band.
+        const float3 floor = float3(0.027, 0.033, 0.055);
+        const float3 sweep = mix(floor, float3(0.21, 0.32, 0.52), smoothstep(-0.3, 0.9, d.z));
+        const float w = 0.029 + 0.30 * blur;
+        const float3 slit = (d.x - float3(-0.52, -0.32, -0.12)) / w;
+        const float warm = dot(exp(-slit * slit), float3(6.0, 14.0, 4.0)) * (0.029 / w)
+                         * saturate(-2.0 * d.y) * exp(-2.8 * (d.z - 0.16) * (d.z - 0.16));
+        const float cool = saturate(dot(d, normalize(float3(0.72, 0.96, 0.26))));
+        const float p = 1.0 / (0.013 + blur * 0.45);
+        const float silk = saturate(dot(d, normalize(float3(-0.3, 0.2, 1.0))));
+        const float q = 1.0 / (0.07 + blur * 0.5);
+        return sweep + warm * float3(1.0, 0.64, 0.29)
+            + float3(0.40, 0.68, 1.00) * (0.16 * p * powr(cool, p))
+            + float3(1.00, 0.95, 0.88) * (0.24 * q * powr(silk, q));
+    }
     const float width = 0.01 + 0.36 * blur;
     const float sky = smoothstep(-width, width, d.z);
     if (dome.w == 3.0) {
@@ -383,6 +420,32 @@ static float3 incidentLight(float3 direction, float blur, float4 dome, texture2d
            lamp * window * mix(mullion, 0.86, blur) * (d.y < 0 ? 1.0 : 0.32);
 }
 
+// Low-order cosine-weighted quadrature. Use a continuous orthogonal basis
+// away from the south pole so a moving part does not switch sampling axes.
+static float3 domeLight(float3 n, float3 eye, float3 base, float2 surface, float4 dome,
+                        float reflectionWeight, texture2d<half> probe) {
+    float3 illumination = 0;
+    if (surface.x < 1) {
+        const float a = 1.0 / max(1.e-6, 1.0 + n.z);
+        const float3 u = n.z < -0.99999 ? float3(1,0,0) : float3(1 - n.x*n.x*a, -n.x*n.y*a, -n.x);
+        const float3 v = cross(n, u);
+        float3 diffuse = 2.0 * incidentLight(n, 0.84, dome, probe);
+        for (uint i = 0; i < 6; ++i) {
+            const float angle = float(i) * (M_PI_F / 3.0);
+            const float3 direction = 0.6 * n + 0.8 * (cos(angle) * u + sin(angle) * v);
+            diffuse += incidentLight(direction, 0.84, dome, probe);
+        }
+        illumination = (0.26 / 8.0) * diffuse * base * (1.0 - surface.x);
+    }
+    if (reflectionWeight > 0) {
+        const float3 specular = incidentLight(reflect(-eye, n), surface.y * surface.y, dome, probe);
+        const float grazing = 1 - saturate(dot(n, eye));
+        const float3 fresnel = mix(mix(float3(0.04), base, surface.x), float3(1), powr(grazing, 5.f));
+        illumination += 0.52 * reflectionWeight * specular * fresnel;
+    }
+    return dome.z * illumination;
+}
+
 // Height derivatives in millimeters perturb the shading normal without changing
 // the part silhouette, picks, dimensions, or the triangle mesh sent to export.
 static float3 relief(float3 p, float3 n, float height) {
@@ -390,6 +453,21 @@ static float3 relief(float3 p, float3 n, float height) {
     const float det = dot(dfdx(p), u);
     const float3 grad = (dfdx(height) * u + dfdy(height) * v) * (sign(det) / max(1e-10, abs(det)));
     return normalize(n - grad);
+}
+
+// Average over the projected footprint to keep small type from sparkling
+// when a marked face tilts in a turntable shot.
+static float4 decalInk(float3 local, constant SurfaceStyle &style, texture2d<half> logo, float opacity) {
+    if (opacity == 0 || all(style.decalU.xyz == 0) || is_null_texture(logo)) return 0;
+    const float2 uv = float2(dot(float4(local, 1), style.decalU), dot(float4(local, 1), style.decalV));
+    const float2 dx = dfdx(uv), dy = dfdy(uv);
+    constexpr sampler inkSampler(filter::linear, address::clamp_to_edge);
+    if (any((abs(dx) + abs(dy)) * float2(logo.get_width(), logo.get_height()) > 1.2)) {
+        const float2 a = 0.25 * (dx + dy), b = 0.25 * (dx - dy);
+        return (0.25 * opacity) * float4(logo.sample(inkSampler, uv - a) + logo.sample(inkSampler, uv + a)
+                                       + logo.sample(inkSampler, uv - b) + logo.sample(inkSampler, uv + b));
+    }
+    return float4(logo.sample(inkSampler, uv)) * opacity;
 }
 
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
@@ -498,30 +576,27 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         color *= mix(1.0, 0.71 + 0.32 * smoothstep(0.0, 0.19, crest), side);
         normal = relief(v.color.rgb, normal, side * 0.38 * min(0.40, crest));
     }
-    if (any(style.decalU.xyz != 0) && !is_null_texture(logo)) {
-        const float4 local = float4(v.color.rgb, 1);
-        const float2 uv = float2(dot(local, style.decalU), dot(local, style.decalV));
-        constexpr sampler inkSampler(filter::linear, address::clamp_to_edge);
-        const float4 ink = float4(logo.sample(inkSampler, uv));
-        color = ink.rgb + color * (1 - ink.a);
-    }
+    const float4 ink = decalInk(v.color.rgb, style, logo, lighting.printResponse.y);
+    if (lighting.printResponse.z == 0) color = ink.rgb + color * (1 - ink.a);
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         float3 radiance = studioRadiance(color, normal, towardEye, float4(surface, style.response.zw),
-                                         lighting, visibility, reflectedScene, v.cameraRelative, indirect);
+                                         lighting, visibility, reflectedScene, v.cameraRelative, probe, indirect);
         if (style.response.w == 4.0 || style.response.w == 6.0 || style.response.w == 7.0) {
             radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
                                         lighting, visibility, reflectedScene.a, style.response.w);
         }
         const float grazing = 1.0 - saturate(dot(normal, towardEye));
-        const float4 dome = lighting.environment;
-        if (dome.w > 0.0 && dome.z > 0.0) {
-            const float3 base = linearFromSRGB(color);
-            const float3 diffuse = incidentLight(normal, 1.0, dome, probe);
-            const float3 specular = incidentLight(reflect(-towardEye, normal), surface.y * surface.y, dome, probe);
-            const float3 fresnel = mix(mix(float3(0.04), base, surface.x), float3(1), powr(grazing, 5.f));
-            radiance += dome.z * visibility.w * (0.26 * diffuse * base * (1.0 - surface.x)
-                + 0.52 * lighting.reflections * specular * fresnel * (1 - reflectedScene.a));
+        const float finish = lighting.printResponse.z;
+        if (ink.a > 0 && finish > 0) {
+            // Premultiplied artwork masks a second BRDF. Mix radiances,
+            // keeping the parent metal out of matte lettering and edge texels.
+            const float4 response = finish == 1 ? float4(0, 0.86, 0, 0)
+                                  : finish == 2 ? float4(0.05, 0.24, 0, 0)
+                                                : float4(0.97, 0.18, 0, 0);
+            const float3 pigment = studioRadiance(ink.rgb / ink.a, normal, towardEye, response, lighting,
+                                                   visibility, reflectedScene, v.cameraRelative, probe, indirect);
+            radiance = mix(radiance, pigment, ink.a);
         }
         float alpha = v.color.a;
         if (style.response.w == 12.0 || style.response.w == 13.0) {
@@ -530,9 +605,11 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
             const float edge = powr(grazing, 3.0);
             const float glint = saturate(max3(radiance.x, radiance.y, radiance.z) - 0.72);
             alpha = saturate((acrylic ? 0.36 : 0.14) + 0.86 * edge + 0.5 * glint);
-            radiance += float3(0.76, 0.92, 1.0) * edge;
+            const float coverage = finish > 0 ? ink.a : 0;
+            alpha = mix(alpha, 1.0, coverage);
+            radiance += float3(0.76, 0.92, 1.0) * (edge * (1.0 - coverage));
         }
-        return float4(studioDisplayColor(radiance * lighting.exposure), alpha);
+        return float4(studioDisplayColor(radiance * lighting.exposure, lighting.printResponse.x), alpha);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
@@ -703,14 +780,17 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         indirect *= lighting.colorBounce / float(count);
     }
     float4 bounce = 0;
-    if (lighting.reflections > 0 && style.response.x > 0) {
+    const float glossInk = lighting.printResponse.z >= 2
+        ? decalInk(v.color.rgb, style, logo, lighting.printResponse.y).a : 0;
+    if (lighting.reflections > 0 && (style.response.x > 0 || glossInk > 0)) {
         tracer.accept_any_intersection(false);
         const float3 axis = reflect(-towardEye, n);
         const float3 u = normalize(cross(axis, abs(axis.z) < 0.95 ? float3(0, 0, 1) : float3(0, 1, 0)));
         const float3 w = cross(axis, u);
         const uint count = lighting.reflectionSamples;
         // Trace the outer interface of coated paint.
-        const float roughness = style.response.w == 5.0 ? 0.10 : style.response.y;
+        const float roughness = mix(style.response.w == 5.0 ? 0.10 : style.response.y,
+                                    lighting.printResponse.z == 2 ? 0.24 : 0.18, glossInk);
         const float spread = roughness * roughness;
         float valid = 0;
         for (uint j = 0; j < count; ++j) {
@@ -753,13 +833,13 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                         const float4 visible3 = studioLightVisibility(scene, lighting, normal2, origin3, plane3,
                                                                       bias3, shadowPhase + 1.618, lighting.reflectedShadowSamples);
                         nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response,
-                                                      lighting, visible3, float4(0), point3 - relativeOrigin.xyz), 1);
+                                                      lighting, visible3, float4(0), point3 - relativeOrigin.xyz, probe), 1);
                     }
                 }
                 // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
                 // Exposure and display mapping happen only at the camera.
                 bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response, lighting,
-                                               visible2, nested, point2 - relativeOrigin.xyz), 1);
+                                               visible2, nested, point2 - relativeOrigin.xyz, probe), 1);
             }
         }
         // Only hits contribute scene radiance. Misses retain the analytic
