@@ -1,0 +1,23 @@
+{
+  "requirements": [
+    {
+      "name": "Withdraw slide",
+      "removal": {
+        "bodyIDs": [
+          "28b76a5d-cb9d-47ec-8e60-16db4d9ad7c5"
+        ],
+        "removableBodyIDs": [
+          "b3aec38b-9d89-43f8-8e18-87bd32df0a0b",
+          "5a348dd3-3d75-4a1f-9c68-c57583ca11bc"
+        ]
+      },
+      "deviations": [
+        {
+          "name": "key_width",
+          "lower": -0.15,
+          "upper": 0.15
+        }
+      ]
+    }
+  ]
+}

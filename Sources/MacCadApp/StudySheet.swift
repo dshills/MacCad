@@ -29,7 +29,7 @@ struct StudySheet {
 
     @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
         guard (2...4).contains(panels.count),
-              let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map(\.mesh), fill: 0.89) else {
+              let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
             throw MCPFailure("Choose two to four views with visible geometry.")
         }
         let columns = panels.count == 4 ? 2 : panels.count
@@ -234,7 +234,7 @@ extension StudySheet {
                                          summary: MacCadMCP.Object, view: Camera, preset: StudioSettings.Preset) async throws -> Data {
         guard frames.count == entries.count,
               let template = Bundle.main.url(forResource: resource, withExtension: "html"),
-              let camera = view.framedForHD(meshes: frames.flatMap { $0 }.map(\.mesh), fill: 0.89) else {
+              let camera = view.framedForHD(meshes: frames.flatMap { $0 }.map({ ($0.mesh, $0.offset) }), fill: 0.89) else {
             throw MCPFailure("The report template and visible geometry are required for export.")
         }
         var payload = summary, images = entries

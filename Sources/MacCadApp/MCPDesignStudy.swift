@@ -125,7 +125,7 @@ private extension ParameterValue {
             throw MCPFailure("Use at most 32 line probes across study rows and corners.")
         }
         guard (requirements?.assemblyCount ?? 0) * grid.count <= 8 else {
-            throw MCPFailure("Use at most eight assembly checks across study rows and tolerance corners.")
+            throw MCPFailure("Use at most eight assembly or removal checks across study rows and tolerance corners.")
         }
         guard (requirements?.driveSamples ?? 0) * grid.count <= 64 else {
             throw MCPFailure("Use at most 64 drive positions across study rows and tolerance corners.")

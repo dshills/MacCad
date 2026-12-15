@@ -169,17 +169,17 @@ struct Camera: Equatable {
     }
 
     /// Studio studies keep only display meshes between measuring and rendering.
-    func framedForHD(meshes: [DisplayMesh], fill: Double) -> Camera? {
+    func framedForHD(meshes: [(DisplayMesh, SIMD3<Double>)], fill: Double) -> Camera? {
         framed([], offsets: [:], section: nil, fill: fill, aspect: 16.0 / 9, includeTravel: false, meshes: meshes)
     }
 
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                         section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
                         rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:],
-                        meshes: [DisplayMesh] = []) -> Camera? {
+                        meshes: [(DisplayMesh, SIMD3<Double>)] = []) -> Camera? {
         guard (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
-        guard let origin = bodies.first.map({ $0.scene.mesh.origin + (offsets[$0.id] ?? .zero) }) ?? meshes.first?.origin else {
+        guard let origin = bodies.first.map({ $0.scene.mesh.origin + (offsets[$0.id] ?? .zero) }) ?? meshes.first.map({ $0.0.origin + $0.1 }) else {
             return nil
         }
         let axes = basis
@@ -229,7 +229,7 @@ struct Camera: Equatable {
             for vertex in mesh.vertices { include(base + vertex.position) }
             for point in mesh.edgePoints { include(base + point) }
         }
-        for mesh in meshes { includeMesh(mesh, at: mesh.origin) }
+        for (mesh, offset) in meshes { includeMesh(mesh, at: mesh.origin + offset) }
         for body in bodies {
             let mesh = body.scene.mesh
             if includeTravel {

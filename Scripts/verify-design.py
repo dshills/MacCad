@@ -91,11 +91,20 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
-        if "fit" in row or "stack" in row or "drive" in row or "assembly" in row:
+        if "fit" in row or "stack" in row or "drive" in row or "assembly" in row or "removal" in row:
             for check in [row] + row.get("corners", []):
-                label = f"Corner {check['index']}  " if "index" in check else ""
+                label = ""
+                if "index" in check:
+                    inputs = ", ".join(f"{name} = {value:.9g}" for name, value in zip(row["axes"], check["values"]))
+                    label = f"Corner {check['index']}  {inputs}  "
                 if "error" in check:
                     print(f"    {label}{check['error']}")
+                    continue
+                if "removal" in check:
+                    plan = check["removal"]
+                    steps = " → ".join(f"{' + '.join(s['names'])} {s['direction'].upper()} {s['distanceMM']:g} mm"
+                                       for s in plan["steps"])
+                    print(f"    {label}{plan['status']}  {steps or ', '.join(check['problems'])}")
                     continue
                 if "assembly" in check:
                     scan = check["assembly"]

@@ -3231,6 +3231,11 @@ def check_group_clearances(client, scratch):
     assert [item["bodyID"] for item in trial["obstacles"] if item["hidden"]] == [d]
     clear = edit("plan_removal", planId=hidden["planId"], bodyIDs=[c], directions=["-x"], offsetMM=1)
     assert clear["passed"] and clear["steps"][0]["translationMM"] == [-11, 0, 0]
+    access = [dict(name="Right exit", removal=dict(bodyIDs=[c], directions=["+x"]))]
+    failed = edit("verify_design", planId=hidden["planId"], requirements=access, includeSamples=False)
+    assert failed["failed"] == ["Right exit"] and failed["results"][0]["removal"]["status"] == "blocked"
+    call("apply_plan", planId=hidden["planId"], requirements=access, error=True)
+    assert call("get_model")["manifest"] == initial["manifest"]
     edit("plan_removal", bodyIDs=[c], removableBodyIDs=[c], error=True)
     edit("plan_removal", bodyIDs=[str(uuid4())], error=True)
     call("cancel_plan", planId=hidden["planId"])

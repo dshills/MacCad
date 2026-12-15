@@ -41,9 +41,9 @@ import MacCadCore
                     throw MCPFailure("Use at most four motion ranges and eight motion checks including tolerance corners.")
                 }
             }
-            if object["assembly"] != nil {
+            if object["assembly"] != nil || object["removal"] != nil {
                 assemblies += 1 + endpoints
-                guard assemblies <= 8 else { throw MCPFailure("Use up to eight assembly checks including tolerance corners.") }
+                guard assemblies <= 8 else { throw MCPFailure("Use up to eight assembly or removal checks including tolerance corners.") }
             }
             if object["drive"] != nil {
                 let scan = MacCadMCP.Arguments(values: try item.object("drive"))
@@ -83,7 +83,7 @@ import MacCadCore
             try source.validate()
             var row: Object
             do {
-                if let key = ["travel", "envelope", "stack", "drive", "assembly"].first(where: { input.values[$0] != nil }) {
+                if let key = ["travel", "envelope", "stack", "drive", "assembly", "removal"].first(where: { input.values[$0] != nil }) {
                     row = try await checkPath(input, key: key, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
@@ -171,6 +171,17 @@ import MacCadCore
             try source.validate()
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking the path.") }
             let posed = MacCadMCP.InspectionSource(part: part, details: source.details, validate: source.validate)
+            if key == "removal" {
+                let plan = try await MacCadMCP.removalPlan(args, source: posed, geometry: geometry)
+                let report = MacCadMCP.removalReport(plan, in: part, detailed: detail == .full)
+                var problems = [String]()
+                switch plan.status {
+                case .blocked: problems.append("No straight removal sequence with the allowed parts and directions.")
+                case .unresolved: problems.append("A possible removal sequence could not be verified.")
+                case .clear: break
+                }
+                return (["removal": report, "problems": problems], problems)
+            }
             if key == "assembly" {
                 let scan = try await MacCadMCP.assemblyReport(args, source: posed, geometry: geometry,
                                                              limit: detail == .full ? 12 : 1)
@@ -282,6 +293,9 @@ extension MacCadMCP {
             modelingObject(["name": string, "stack": stackRequirement,
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 4] as Object],
                            requiring: ["name", "stack"]),
+            modelingObject(["name": string, "removal": modelingObject(removalProperties, requiring: ["bodyIDs"]),
+                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
+                           requiring: ["name", "removal"]),
             modelingObject(["name": string, "assembly": modelingObject(assemblyProperties, requiring: []),
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
                            requiring: ["name", "assembly"]),
@@ -336,7 +350,7 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps in a single pose including hidden bodies (up to eight checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementList, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

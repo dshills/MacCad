@@ -860,9 +860,9 @@ struct MacCadMCP {
             return report
         case "maccad_export_travel": return try await exportTravel(args, in: window)
         case "maccad_plan_removal":
-            let source = try await variedInspection(args, in: doc)
-            let report = try await Self.removalReport(args, source: source, geometry: doc.geometry)
-            return source.details.merging(report) { _, value in value }
+            let (report, images) = try await planRemoval(args, in: doc)
+            pngs = images
+            return report
         case "maccad_check_assembly":
             let source = try await variedInspection(args, in: doc)
             let scan = try await Self.assemblyReport(args, source: source, geometry: doc.geometry, limit: args.optional("limit") ?? 12)
@@ -2634,7 +2634,7 @@ struct MacCadMCP {
         return ["azimuth": angles.x, "elevation": angles.y]
     }
 
-    private func orbitAngles(_ args: Arguments) throws -> SIMD2<Float>? {
+    func orbitAngles(_ args: Arguments) throws -> SIMD2<Float>? {
         guard args.values["cameraAngles"] != nil else { return nil }
         guard args.values["orientation"] == nil else { throw MCPFailure("Choose orientation or cameraAngles.") }
         let pair = try Arguments(values: args.object("cameraAngles"))

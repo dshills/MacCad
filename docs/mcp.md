@@ -168,6 +168,18 @@ Repeat with `variation: [{"name":"key_width","value":15}]`. Both widths pass [th
 - **Result** — Only `clear` supplies verified steps. MacCad minimizes the number of pulls and then the total travel among verified routes. `blocked` rules out those straight pulls with the allowed parts. `unresolved` means a possible route still needs verification. Unsupported sweeps, kernel errors and the 1,024 pair probe limit can leave paths unverified.
 - **Limits** — MacCad checks a moving solid against stationary obstacles over the entire translation. It allows contact. A sampled collision can prove a blockage. Samples alone never establish a clear path. Check the starting assembly separately for existing interference, including between members of a rigid group. Joints, threaded engagement, tools, lifting forces, rotations and bent paths are outside this check.
 
+### Keep a part removable after an edit
+
+Add `includeImage: true` to the removal request. For the sheet below, use `cameraAngles: {"azimuth":-58,"elevation":43}`. MacCad shows the start and up to three verified pulls per page. Each part disappears after its step. Request `page` 2 or 3 for longer sequences. A blocked or unverified route has no sequence image.
+
+[![Native Studio panels showing the key, pin and brass slide coming out in order](../Examples/screenshots/230-janus-sequence.png)](../Examples/screenshots/230-janus-sequence.png)
+
+1. Load [Janus’s requirement](../Examples/requirements/230-janus.json) into `maccad_verify_design`. It checks the nominal key width and both ±0.15 mm limits. The same parts may be set aside at each width. The path can differ at each limit.
+2. Pass the same `requirements` array to `maccad_design_study`. Use `axes: [{"name":"key_width","values":[14.3,14.4]}]`, `objective: "volumeMM3"` and `direction: "maximize"`. Select the red key in `bodyIDs`.
+3. Both nominal sizes pass. At **14.55 mm**, the larger design fails. Only **14.3 mm** qualifies. Preview index 0 and supply the requirements again to `maccad_apply_plan` to enforce them before changing the model.
+
+Up to eight removal and assembly checks may run in total across rows, nominal sizes and tolerance corners. The [Terminal verifier](#run-saved-checks-from-terminal) also prints each pull.
+
 ## Check a running gear mesh
 
 > Check both pairs in Alrescha at nine positions over a tooth pitch. Show me the smallest sampled gap and the input angle where you found it. Leave the model unchanged.
