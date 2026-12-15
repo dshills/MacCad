@@ -1,11 +1,27 @@
-<h1 align="center">
-<a href="Examples/videos/244-tourbillon.mp4">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-tourbillon.png">
-    <img width="1008" src="docs/assets/maccad-tourbillon.gif" alt="MacCad · Make Beautiful Things. The Tourbillon’s gold cage turns and its balance oscillates inside a blue enamel dial. The movement has 325 editable bodies.">
-  </picture>
-</a>
-</h1>
+<h1 align="center">MacCad · Make Beautiful Things</h1>
+
+<table>
+  <tr>
+    <td width="67%" rowspan="2">
+      <a href="Examples/videos/245-imperial.mp4">
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/245-imperial-turret.png">
+          <img width="100%" src="docs/assets/maccad-imperial.gif" alt="Imperial indexes the lathe turret by 60°, cuts away the toolholders to reveal the drive, then lifts the assembly apart.">
+        </picture>
+      </a>
+    </td>
+    <td width="33%"><a href="Examples/screenshots/245-imperial-exploded.png"><img width="100%" src="Examples/screenshots/245-imperial-exploded.png" alt="Imperial exploded view with six cartridges lifted above the carrier and brass Geneva wheel."></a></td>
+  </tr>
+  <tr>
+    <td><a href="Examples/screenshots/245-imperial-cutaway.png"><img width="100%" src="Examples/screenshots/245-imperial-cutaway.png" alt="Imperial cutaway showing the sectioned toolholders, translucent carrier and reduction gears."></a></td>
+  </tr>
+</table>
+
+<p align="center">
+  <strong><a href="Examples/README.md#245-imperial-turret">Imperial</a></strong> · <a href="Examples/videos/245-imperial.mp4">1080p film</a> ·
+  <a href="Examples/screenshots/245-imperial-exploded.png">Exploded view</a> ·
+  <a href="Examples/screenshots/245-imperial-cutaway.png">Cutaway</a>
+</p>
 
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
@@ -16,29 +32,19 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## Ten seconds inside the Tourbillon
-
-[Watch the movement in 1080p](Examples/videos/244-tourbillon.mp4). In one turn of the cage, the escape pinion spins twice and the balance swings through 20 cycles. MacCad drives **131 moving parts** and renders the film with Photo Studio’s [**Cinema** lighting](docs/inspection-and-exchange.md#shoot-capella-in-cinema).
-
-| [Dial](Examples/screenshots/244-dial.png) · Follow the gear train | [Flight](Examples/screenshots/244-flight.png) · Look under the bridge |
-| :--- | :--- |
-| [![Overhead Cinema view of the four wheels around the Tourbillon cage](Examples/screenshots/244-dial.png)](Examples/screenshots/244-dial.png) | [![Low Cinema view across the raised bridge, ruby pivots and balance spring](Examples/screenshots/244-flight.png)](Examples/screenshots/244-flight.png) |
-
-**[Try it in MacCad 0.14.0](docs/whats-new.md#maccad-0140)** · Open [Tourbillon](Examples/README.md#244-tourbillon) and choose **Motion → Play Drive**. Recall [Midnight](Examples/screenshots/244-tourbillon.png) for a ray-traced still or [measure the 0.07 mm gap](docs/assembly-motion.md#check-the-hand-gap) beneath the minute hand.
-
 ## One cartridge, six stations
 
-[![Imperial turns through one station, reveals the Geneva drive in section and lifts its six cartridges](docs/assets/maccad-imperial.gif)](Examples/videos/245-imperial.mp4)
+The locking pin drops, the crank turns the turret **60°** and the pin seats in the next hole. [Imperial](Examples/README.md#245-imperial-turret) packs **399 bodies** into a working lathe turret. [Edit one cartridge](docs/assembly-motion.md#link-all-six-imperial-cartridges) and preview the change at all six stations before you apply it.
 
-**[Watch Imperial in 1080p](Examples/videos/245-imperial.mp4)** · The lock drops, the crank indexes the turret 60° and the pin seats again. Open the [399-body lathe turret](Examples/README.md#245-imperial-turret) in a build from this checkout. [Change one cartridge](docs/assembly-motion.md#link-all-six-imperial-cartridges) and see the change at all six stations before you accept it.
-
-Through [MCP](docs/mcp.md#refresh-the-imperial-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
+Imperial requires a [build from this checkout](docs/development.md). With the signed 0.14.0 release, try the [Tourbillon](Examples/README.md#244-tourbillon) and [watch its 131 moving parts](Examples/videos/244-tourbillon.mp4).
 
 <a name="ai-automation-with-mcp"></a>
 
 ## Give your AI a CAD workbench
 
 MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [227 tools in this checkout](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+
+Through [MCP](docs/mcp.md#refresh-the-imperial-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 
 **[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer)** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Take it apart](Examples/videos/238-atlas-exploded.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
 
