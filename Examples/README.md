@@ -3065,6 +3065,8 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 ### 230 Janus Captive Slide
 
+[Watch the automatic installation](videos/230-janus-install.mp4). Choose **Model → Assembly Lens → Assembly order** and select **Captive slide**. Leave all parts free. Use **Export Installation…** for the three captioned steps. Now fix the foot and bed to see how that changes the [order](../docs/mechanical-design.md#see-inside-an-assembly).
+
 [Compare branches](screenshots/230-janus-branches.png) · [Replay and merge with MCP](../docs/mcp.md#replay-and-merge-a-branch). Try 14.3 and 14.4 mm against the same withdrawal check. Only the narrower key clears at both limits.
 
 [Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [12-second movie](videos/230-janus.mp4) · [Removal sheet](screenshots/230-janus-sequence.png) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
@@ -3082,6 +3084,8 @@ Try **14.4 mm** on a copy. Only the widest allowed key jams. [Find a repair in D
 [Try a controlled trim](../docs/mcp.md#restrict-cuts-to-permitted-zones) on the original **14 mm** key. Preview **13.9 mm** with the [two allowed edge zones](limits/230-janus-trim.json). Check the [two strips of removed material](screenshots/230-janus-trim.png), then try **13.8 mm** to see the limit block the edit.
 
 ### 231 Proxima Spindle
+
+[See shaft stress](screenshots/231-shaft-stress.png) · [Read the stress map](../docs/mechanical-design.md#read-a-shaft-stress-map). On the [STEP spindle](exchange/231-proxima.step) choose **Model → Assembly Lens → Shaft stress**. Set load position to **40%** and torque to **0**. Doubling the transverse load from 1,000 to 2,000 N doubles the indicated peak from 6.35 to 12.71 MPa at the 65 mm shoulder.
 
 [Editable model](231%20Proxima%20Spindle.maccad) · [Original STEP](exchange/231-proxima.step) · [Interactive section](studies/231-proxima.html) · [Shop drawing and turning schedule](drawings/231-proxima-turning.pdf) · [Rebuild from STEP with MCP](../docs/mcp.md#recover-an-editable-turning-from-step)
 

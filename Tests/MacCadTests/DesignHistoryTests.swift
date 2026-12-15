@@ -8,6 +8,20 @@ import XCTest
 @testable import MacCad
 
 final class DesignHistoryTests: XCTestCase {
+    func testShaftStressVerifiesBothSidesOfShoulderAndPeakOnHollowCylinder() throws {
+        let shaft = [Point2(0,5), Point2(100,5), Point2(100,10), Point2(0,10)]
+        let map = try ShaftStress(points:shaft,frame:.init(.xy),loadN:1000,torqueNm:10,loadFraction:0.4)
+        XCTAssertEqual(map.peak.stationMM, 40)
+        let i = Double.pi * (10000-625)/4
+        XCTAssertEqual(map.peak.bendingMPa, 240000/i, accuracy:1e-8)
+        XCTAssertEqual(map.peak.shearMPa, 50000/i, accuracy:1e-8)
+        let step = Array(shaft.prefix(3)) + [Point2(30,10), Point2(30,7), Point2(0,7)]
+        let result = try ShaftStress(points:step,frame:.init(.xy),loadN:1000,torqueNm:10,loadFraction:0.4)
+        XCTAssertEqual(result.peak.stationMM, 30)
+        XCTAssertEqual(result.samples.filter { $0.stationMM == 30 }.map(\.outsideMM), [14,20])
+        XCTAssertThrowsError(try ShaftStress(points:shaft,frame:.init(.xy),loadN:1000,torqueNm:-1,loadFraction:0.4))
+    }
+
     @MainActor func testBranchGeometryMergesIndependentChangesAndRejectsDivergence() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 3)
         let base = history.current.package

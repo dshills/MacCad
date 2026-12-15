@@ -117,7 +117,8 @@ Open [Dione](../Examples/README.md#237-dione-linear-stage). Choose **Model → A
 | Clearance | Select **Stepped coupling** in [Atlas Input](../Examples/README.md#235-atlas-input-coupling). Enter 0.05 mm. Both journals have 0.03 mm radial gaps. The color represents each body's nearest gap to the reference. Red denotes positive overlap volume. |
 | Power flow | Open [Alrescha](../Examples/README.md#228-alrescha-reduction-drive). Follow the animated pulses along the saved motor links. Followers share a color. Pulses indicate transmission order, independent of speed. Reduce Motion disables animation. |
 | Dependencies | Choose a named dimension to highlight its downstream bodies. The list includes the last dependency in each path. |
-| Assembly order | Select **Captive slide** in [Janus](../Examples/README.md#230-janus-captive-slide). Right-click **Foot** and **Lapped bed** to keep them fixed. Follow the reverse of a verified removal path. Steps assume other loose parts are set aside. The search may miss paths requiring rotation or more than three discovered blockers. |
+| Shaft stress | Select a turned solid to [map its nominal bending and torsional stresses](#read-a-shaft-stress-map). |
+| Assembly order | Select **Captive slide** in [Janus](../Examples/README.md#230-janus-captive-slide). Right-click **Foot** and **Lapped bed** to keep them fixed. Follow the reverse of a verified removal path. Choose **Export Installation…** for an annotated movie when the sequence is clear. Steps assume other loose parts are set aside. The search may miss paths requiring rotation or more than three discovered blockers. |
 
 Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of the following argument sets. The response includes body IDs, a caption, rows and a native PNG. Add `includeImage:false` for data alone or a ready `planId` to compare a proposal. For live travel use [motion checks](mcp.md#check-assembly-travel).
 
@@ -126,6 +127,16 @@ Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of 
 - `mode:"dependencies"` with `parameter:"lift"`.
 - `mode:"power"` with optional `phase` from 0 to 1.
 - `mode:"assembly"` with `bodyIDs` and optional `fixedBodyIDs`. Check for `status:"clear"` before using the step translations.
+
+## Read a shaft stress map
+
+![Proxima with a stress maximum at the stepped section](../Examples/screenshots/231-shaft-stress.png)
+
+Open [the Proxima STEP file](../Examples/exchange/231-proxima.step). Choose **Model → Assembly Lens → Shaft stress** and select the spindle. Enter **1,000 N** and **0 N·m**, with the load **40%** along the shaft. The 144 mm span places the load at 57.6 mm. The 38 mm outside diameter around the 20 mm bore makes the 65 mm shoulder the peak at **6.35 MPa**. Double the load for **12.71 MPa**. The scale resets to the peak for each case.
+
+MacCad revolves and compares the section against the source, assumes simple supports at its ends and samples each cylindrical or tapered segment, both sides of steps and the point of loading. At each station it combines outer-fibre bending and steady torsional shear using the von Mises equation. Blue represents zero, red the highest sampled value around any section. The color applies to a whole section. Local stress concentration, transverse shear, bearing contact, fatigue and material strength require separate analysis.
+
+Through MCP use `maccad_assembly_lens` with `mode:"stress"`, one body in `bodyIDs`, `loadN:1000`, `torqueNm:0` and `loadFraction:0.4`. Inspect `stress.peak` and `stress.stations` with `originMM` and `axis` in the assembled frame.
 
 ## Insert a component
 

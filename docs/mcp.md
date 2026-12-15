@@ -171,7 +171,7 @@ For a new connection, use `action: "link"` on an independent target with a sourc
 
 [Resize the Atlas servo](mechanical-design.md#resize-the-atlas-servo) to try a worm motor, three fit checks, a 23-body withdrawal and a drawing update on a copy. Use `maccad_design_motion_enclosure` to [build around a moving branch](mechanical-design.md#build-an-enclosure-around-a-motion). For a [complete motor drive](mechanical-design.md#build-the-case-through-mcp), use `motor: true` with optional `checkName` to keep a cavity check linked to the generated body.
 
-Call `maccad_assembly_lens` to [reveal components, gaps, drive paths, dependencies and assembly order](mechanical-design.md#see-inside-an-assembly). Use `maccad_engineering` for [mechanical estimates and their assumptions](mechanical-design.md#estimate-a-mechanism). For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
+For a turned part, [plot nominal shaft stress](mechanical-design.md#read-a-shaft-stress-map) against the actual stepped profile. Call `maccad_assembly_lens` to [reveal components, gaps, drive paths, dependencies and assembly order](mechanical-design.md#see-inside-an-assembly). Use `maccad_engineering` for [mechanical estimates and their assumptions](mechanical-design.md#estimate-a-mechanism). For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
 
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
 
@@ -4432,6 +4432,8 @@ On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with T
 3. Extract the [fabrication package](solid-modeling.md#export-one-configuration-for-fabrication) and open `project.maccad`. The exported cooler has 16 fins and 20 solids. The original still has 32 fins and 36 solids. Check the flange section in `drawing.svg` and match the IDs in `manifest.json` with the STEP, STL and CSV entries.
 
 ### Run a motor and export a movie
+
+Use `mode:"cinematicCutaway"` on `maccad_export_animation` for a motor-driven section with a camera arc, shifting focus and moving reflections. Add `ghostBodyIDs` with distinct visible body IDs to temporarily render covers as glass in any movie except removal. For a verified installation, use [a removal movie](#make-an-assembly-or-removal-movie) with `sequence:"install"`.
 
 Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-monarch-change-gear-train) with `maccad_open_document`. Use its ID for `document` in each call.
 

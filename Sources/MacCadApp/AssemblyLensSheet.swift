@@ -12,6 +12,9 @@ struct AssemblyLensSheet: View {
     @State private var parameter = ""
     @State private var angle = -55.0
     @State private var threshold = "1"
+    @State private var load = 1000.0
+    @State private var torque = 0.0
+    @State private var position = 0.5
     @State private var report: AssemblyLens?
     @State private var picture: AssemblyLens.Picture?
     @State private var image: NSImage?
@@ -30,10 +33,10 @@ struct AssemblyLensSheet: View {
         let mode: AssemblyLens.Mode
         let ids, fixed: [CADID]
         let parameter, threshold: String
-        let angle: Double
+        let angle, load, torque, position: Double
     }
     private var request: Request {
-        Request(evaluation:document.part.evaluationID,mode:mode,ids:ids,fixed:fixed,parameter:parameter,threshold:threshold,angle:angle)
+        Request(evaluation:document.part.evaluationID,mode:mode,ids:ids,fixed:fixed,parameter:parameter,threshold:threshold,angle:angle,load:load,torque:torque,position:position)
     }
 
     private func load(_ input: Request) async {
@@ -44,7 +47,7 @@ struct AssemblyLensSheet: View {
             let raw = input.threshold.replacingOccurrences(of:Locale.current.decimalSeparator ?? ".",with:".")
             let gap = mode == .clearance ? Double(raw) ?? -1 : 1
             let lens = try await AssemblyLens.analyze(part,mode:input.mode,bodyIDs:input.ids,fixed:input.mode == .assembly ? input.fixed : [],parameter:input.parameter,
-                                                      threshold:gap,using:document.geometry)
+                                                      threshold:gap, loadN:input.load, torqueNm:input.torque, loadFraction:input.position, using:document.geometry)
             try Task.checkCancellation()
             let work = Task.detached(priority:.userInitiated) {
                 try lens.draw(part.assembledBodies,azimuth:input.angle,phase:0)
@@ -60,7 +63,7 @@ struct AssemblyLensSheet: View {
         }
     }
 
-    private var needsBodies: Bool { mode == .xray || mode == .clearance || mode == .assembly }
+    private var needsBodies: Bool { mode == .xray || mode == .clearance || mode == .assembly || mode == .stress }
 
     var body: some View {
         VStack(spacing:0) {
@@ -69,7 +72,7 @@ struct AssemblyLensSheet: View {
                 Spacer()
                 Picker("View",selection:$mode) {
                     ForEach(AssemblyLens.Mode.allCases,id:\.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:560)
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:690)
             }.padding(16)
             Divider()
             HStack(spacing:0) {
@@ -89,6 +92,15 @@ struct AssemblyLensSheet: View {
                 VStack(alignment:.leading,spacing:12) {
                     controls
                     if let report {
+                        if let map = report.stress {
+                            LinearGradient(colors: ShaftStress.palette.map { Color(red:$0.x,green:$0.y,blue:$0.z) },
+                                           startPoint:.leading,endPoint:.trailing).frame(height:8).clipShape(Capsule())
+                            HStack {
+                                Text("0")
+                                Spacer()
+                                Text("\(map.peak.equivalentMPa, format: .number.precision(.significantDigits(1...4))) MPa")
+                            }.font(.caption.monospacedDigit())
+                        }
                         Text(report.caption).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         Divider()
                         ScrollView {
@@ -115,6 +127,11 @@ struct AssemblyLensSheet: View {
                 Button { angle += 30 } label: { Image(systemName:"rotate.right") }.help("Rotate right 30°")
                 Button("Reset view") { angle = -55 }
                 Spacer()
+                if let report, !report.installation.isEmpty {
+                    Button("Export Installation…", systemImage: "film") {
+                        document.chooseMovie(installation: report.installation)
+                    }.disabled(!document.canExportMovie)
+                }
                 Button("Copy Image") {
                     if let picture {
                         NSPasteboard.general.clearContents()
@@ -179,6 +196,14 @@ struct AssemblyLensSheet: View {
             }
             if mode == .assembly {
                 Text("Right-click a body to keep it fixed. \(fixed.count) fixed.").font(.caption)
+            }
+            if mode == .stress {
+                Grid(alignment: .leading) {
+                    GridRow { Text("Load (N)"); TextField("Force", value:$load, format:.number) }
+                    GridRow { Text("Torque (N·m)"); TextField("Torque", value:$torque, format:.number) }
+                }.textFieldStyle(.roundedBorder)
+                Text("Load position · \(position, format:.percent.precision(.fractionLength(0)))")
+                Slider(value:$position,in:0.01...0.99,step:0.01).accessibilityLabel("Load position")
             }
             if mode == .clearance {
                 HStack {

@@ -121,7 +121,8 @@ enum PartLibraryThumbnail {
     }
 
     static func shade(_ mesh: DisplayMesh, color: SIMD3<Double>, projected: [SIMD3<Double>], light: SIMD3<Double>,
-                              pixels: inout [UInt8], depth: inout [Double], remainingSamples: inout Int, size: Int = PartLibraryThumbnail.size) throws -> Bool {
+                              pixels: inout [UInt8], depth: inout [Double], remainingSamples: inout Int, size: Int = PartLibraryThumbnail.size,
+                              stress: ShaftStress? = nil) throws -> Bool {
         for index in stride(from: 0, to: mesh.indices.count, by: 3) {
             if index.isMultiple(of: 1536) { try Task.checkCancellation() }
             let ai = Int(mesh.indices[index]), bi = Int(mesh.indices[index + 1]), ci = Int(mesh.indices[index + 2])
@@ -134,6 +135,9 @@ enum PartLibraryThumbnail {
             guard x0 <= x1, y0 <= y1 else { continue }
             remainingSamples -= (x1 - x0 + 1) * (y1 - y0 + 1)
             guard remainingSamples >= 0 else { return false }
+            let stations = stress.map { map in
+                [ai, bi, ci].map { simd_dot(mesh.worldPoint(mesh.vertices[$0].position) - map.frame.origin, map.frame.xDirection) }
+            }
             let normals = [ai, bi, ci].map { SIMD3<Double>(mesh.vertices[$0].normal) }
             let diffuse = normals.map { simd_dot($0, light) }
             for y in y0...y1 {
@@ -147,7 +151,12 @@ enum PartLibraryThumbnail {
                     guard z > depth[pixel] else { continue }
                     depth[pixel] = z
                     let shading = 0.49 + 0.51 * max(0, diffuse[0] * (1 - u - v) + diffuse[1] * u + diffuse[2] * v)
-                    for channel in 0..<3 { pixels[pixel * 4 + channel] = UInt8(min(255, 255 * color[channel] * shading)) }
+                    var tint = color
+                    if let stress, let stations {
+                        let station = stations[0] * (1-u-v) + stations[1] * u + stations[2] * v
+                        tint = stress.color(at: station)
+                    }
+                    for channel in 0..<3 { pixels[pixel * 4 + channel] = UInt8(min(255, 255 * tint[channel] * shading)) }
                     pixels[pixel * 4 + 3] = 255
                 }
             }

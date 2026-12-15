@@ -417,7 +417,8 @@ With a saved drive, use **Export Animation…** in the motor editor. To use a sp
 - **Motor drive** uses the saved turns and RPM. Keep the duration between 0.25 and 60 seconds. For the [Monarch movie](../Examples/videos/monarch-power-feed.mp4), recall **Power feed** first.
 - **Turntable** orbits the subject once and keeps the Studio separation. [Watch Spica rotate](../Examples/videos/spica-turntable.mp4).
 - **Cinematic orbit** moves the camera through a return arc with a focus pull and moving reflections. Choose a Photo Studio rig first or use the Gallery default.
+- **Cinematic cutaway** combines the section sweep with a moving camera, reflections and a focus pull. Select a housing before opening Export Animation and check **Ghost selected body** to render it as glass for the movie. The body keeps its original finish afterwards.
 - **Section sweep** cuts into the assembled model and returns to the outside, playing the saved motor when present. Start above the model for a horizontal cut. Start from the front or side for a vertical cut. MacCad rebuilds the section at each frame.
 - **Explode and assemble** follows the [saved layout](inspection-and-exchange.md#exploded-views) out and back. [Watch Spica come apart](../Examples/videos/spica-exploded.mp4).
 
-The two camera and assembly exports default to six seconds. [MCP](mcp.md#run-a-motor-and-export-a-movie) can override timing and frame rate. The Spica movies use five and four seconds respectively.
+For captioned installation steps, choose **Model → Assembly Lens → Assembly order** and select a target. A clear route enables **Export Installation…**. [Watch Janus](../Examples/videos/230-janus-install.mp4). Camera and layout exports default to six seconds. [MCP](mcp.md#run-a-motor-and-export-a-movie) can override timing and frame rate. The Spica movies use five and four seconds respectively.

@@ -670,6 +670,13 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertNil(sweep.sweepPlane(1))
         let cut = try await sweep.image(at: 3)
         XCTAssertEqual(cut.width, 1920)
+        let originalPresets = doc.viewportAppearancePresets
+        let shell = try XCTUnwrap(doc.visibleGeometry.first?.id)
+        let ghost = try MotionMovie(document: doc, mode: .cinematicCutaway, seconds: 0.5, fps: 12, ghostBodyIDs: [shell])
+        XCTAssertNotNil(ghost.sweepPlane(0.5))
+        _ = try await ghost.image(at: 3)
+        XCTAssertEqual(doc.viewportAppearancePresets, originalPresets)
+        XCTAssertThrowsError(try MotionMovie(document: doc, mode: .turntable, seconds: 1, fps: 24, ghostBodyIDs: [CADID()]))
         let orbit = try MotionMovie(document: doc, mode: .cinematic, seconds: 0.5, fps: 12)
         XCTAssertEqual(orbit.cinematicPose(0).0, orbit.cinematicPose(1).0)
         XCTAssertNotEqual(orbit.cinematicPose(0).0, orbit.cinematicPose(0.5).0)

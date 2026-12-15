@@ -10,13 +10,15 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case motor, turntable, cinematic, cutaway, exploded, removal
+        case motor, turntable, cinematic, cutaway, cinematicCutaway, exploded, removal
+        var sections: Bool { self == .cutaway || self == .cinematicCutaway }
         var title: String {
             switch self {
             case .motor: "Motor drive"
             case .turntable: "Turntable"
             case .cinematic: "Cinematic orbit"
             case .cutaway: "Section sweep"
+            case .cinematicCutaway: "Cinematic cutaway"
             case .exploded: "Explode and assemble"
             case .removal: "Removal sequence"
             }
@@ -36,7 +38,7 @@ struct MotionMovie {
     let light: Bool
     let removal: RemovalMovie?
 
-    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil) throws {
+    init(document: SceneDocument, mode: Mode, seconds: Double?, fps: Int, removal: RemovalMovie? = nil, ghostBodyIDs: [CADID] = []) throws {
         guard (mode == .removal) == (removal != nil), removal?.steps.isEmpty != true else {
             throw SketchError.invalid("Provide a verified removal sequence.")
         }
@@ -45,7 +47,7 @@ struct MotionMovie {
         geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        let motor = (mode == .motor || mode == .cutaway) ? try manifest.motorDrive?.resolve(in: document.part) : nil
+        let motor = (mode == .motor || mode.sections) ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
         let duration = seconds ?? motor?.duration ?? removal.map { Double($0.segmentCount) * 2 } ?? 6
@@ -59,8 +61,13 @@ struct MotionMovie {
         frameCount = Int((duration * Double(fps)).rounded())
         bodies = removal == nil ? document.visibleGeometry : document.part.assembledBodies
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
+        let ghosts = Set(ghostBodyIDs)
+        guard ghosts.count == ghostBodyIDs.count, ghosts.isSubset(of: Set(bodies.map(\.id))),
+              ghosts.isEmpty || removal == nil else {
+            throw SketchError.invalid("Choose distinct visible bodies to ghost outside removal sequences.")
+        }
         var settings = document.effectiveStudioSettings
-        if removal != nil || mode == .cinematic || mode == .cutaway, settings == nil { settings = StudioSettings.Preset.gallery.settings }
+        if !ghosts.isEmpty || removal != nil || mode == .cinematic || mode.sections, settings == nil { settings = StudioSettings.Preset.gallery.settings }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
@@ -71,7 +78,7 @@ struct MotionMovie {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
             offsets = layout.offsets
             camera = lens.framedForExplosion(bodies, offsets: offsets, viewport: CGSize(width: 1920, height: 1080)) ?? lens
-        } else if mode == .cutaway {
+        } else if mode.sections {
             offsets = [:]
             camera = motor.flatMap { [bodies] in lens.framedForMotor(bodies, travel: $0.pose(at: 1),
                 aspect: 1920.0 / 1080, trackExtrema: $0.trackExtrema) } ?? lens.framedForTurntable(bodies, offsets: [:])
@@ -89,7 +96,9 @@ struct MotionMovie {
         let viewport = try ViewportRenderer()
         light = WorkspaceTheme.systemIsLight
         renderer = viewport
-        try load(bodies, presets: document.viewportAppearancePresets, tangents: document.viewportShowsTangentEdges)
+        var presets = document.viewportAppearancePresets
+        for id in ghosts { presets[id] = .glass }
+        try load(bodies, presets: presets, tangents: document.viewportShowsTangentEdges)
     }
 
     private func load(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset], tangents: Bool) throws {
@@ -174,11 +183,11 @@ struct MotionMovie {
         }
         var view = camera
         var lighting = studio
-        if mode == .cinematic { (view, lighting) = cinematicPose(position) }
-        let plane = mode == .cutaway ? sweepPlane(position) : nil
+        if mode == .cinematic || mode == .cinematicCutaway { (view, lighting) = cinematicPose(position) }
+        let plane = mode.sections ? sweepPlane(position) : nil
         if let plane {
             try renderer.setSection(try await caps(plane, motions: motions))
-        } else if mode == .cutaway {
+        } else if mode.sections {
             try renderer.setSection(nil)
         }
         if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
@@ -266,32 +275,51 @@ extension SceneDocument {
             try await movie.encode(to: staged, ticket: ticket) { self.movieProgress = $0 }
         }
     }
-    func chooseMovie() {
+    func chooseMovie(installation: [RemovalPlanner.Pull] = []) {
         guard canExportMovie else { return }
         let panel = NSSavePanel()
         let manifest = part.package.manifest
-        let modes = MotionMovie.Mode.allCases.filter {
-            switch $0 {
+        let evaluation = part.evaluationID
+        let modes = MotionMovie.Mode.allCases.filter { mode in
+            if !installation.isEmpty { return mode == .removal }
+            return switch mode {
             case .motor: manifest.motorDrive != nil
-            case .turntable, .cinematic, .cutaway: true
-            case .removal: false // Requires a planned route supplied by MCP.
+            case .turntable, .cinematic, .cutaway, .cinematicCutaway: true
+            case .removal: false
             case .exploded: manifest.explodedView != nil
             }
         }
         let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 28))
         picker.addItems(withTitles: modes.map(\.title))
-        panel.accessoryView = picker
+        let ghostID = selectedBody.flatMap { id in visibleGeometry.contains(where: { $0.id == id }) ? id : nil }
+        let ghost = NSButton(checkboxWithTitle: "Ghost selected body", target: nil, action: nil)
+        if installation.isEmpty {
+            if ghostID != nil {
+                let stack = NSStackView(views: [picker, ghost])
+                stack.orientation = .vertical
+                stack.frame.size = NSSize(width: 255, height: 62)
+                panel.accessoryView = stack
+            } else { panel.accessoryView = picker }
+        }
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.title = "Export Animation"
         panel.message = "Full HD · 24 fps · Motor speed or six seconds for camera and layout moves"
         panel.nameFieldStringValue = "MacCad Animation.mp4"
+        if !installation.isEmpty {
+            panel.message = "Verified installation · 1080p · 24 fps · Two seconds per step"
+            panel.nameFieldStringValue = "Installation.mp4"
+        }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let mode = modes[picker.indexOfSelectedItem]
         movieTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.movieTask = nil }
             do {
-                let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24)
+                guard self.part.evaluationID == evaluation else { throw SketchError.invalid("The model changed. Review the route again.") }
+                let route = installation.isEmpty ? nil : RemovalMovie(steps: installation, sequence: .install,
+                    records: Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0) }))
+                let movie = try MotionMovie(document: self, mode: mode, seconds: nil, fps: 24, removal: route,
+                                            ghostBodyIDs: ghost.state == .on ? [ghostID].compactMap { $0 } : [])
                 try await self.writeMovie(movie, to: url, overwrite: true, ticket: ShopDrawingExportTicket())
             } catch is CancellationError {} catch { self.report(error) }
         }

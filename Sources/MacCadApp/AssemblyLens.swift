@@ -11,7 +11,7 @@ import simd
 struct AssemblyLens: Sendable {
     typealias V = SIMD3<Double>
     enum Mode: String, CaseIterable, Sendable {
-        case xray, clearance, power, dependencies, assembly
+        case xray, clearance, power, dependencies, assembly, stress
         var title: String {
             switch self {
             case .xray: "X-ray"
@@ -19,6 +19,7 @@ struct AssemblyLens: Sendable {
             case .power: "Power flow"
             case .dependencies: "Dependencies"
             case .assembly: "Assembly order"
+            case .stress: "Shaft stress"
             }
         }
     }
@@ -48,10 +49,13 @@ struct AssemblyLens: Sendable {
     let mode: Mode
     let caption: String
     let rows: [Row]
+    var stress: ShaftStress?
+    var installation = [RemovalPlanner.Pull]()
     var status: String?
     var highlights: [CADID:Color] = [:]
 
     static func analyze(_ part: PartEvaluation, mode: Mode, bodyIDs: [CADID], fixed: [CADID] = [], parameter: String?, threshold: Double,
+                        loadN: Double = 1000, torqueNm: Double = 0, loadFraction: Double = 0.5,
                         using geometry: GeometryService) async throws -> Self {
         let bodies = part.assembledBodies
         let active = Set(bodies.map(\.id))
@@ -69,6 +73,17 @@ struct AssemblyLens: Sendable {
             guard !ids.isEmpty else { throw MCPFailure("Choose at least one body to reveal.") }
             return Self(mode:mode, caption:"Selected solids in cyan. Faint edges include hidden parts.",
                         rows:bodyIDs.map { Row(id:$0,name:name($0),color:.cyan,detail:"Revealed") })
+        case .stress:
+            guard ids.count == 1, let target = bodies.first(where: { ids.contains($0.id) }) else {
+                throw MCPFailure("Choose one straight-sided turned shaft for the stress map.")
+            }
+            let turning = try await geometry.recognizeTurning(target.scene.solid)
+            let map = try ShaftStress(points: turning.points, frame: turning.frame, loadN: loadN,
+                                      torqueNm: torqueNm, loadFraction: loadFraction)
+            func value(_ v: Double) -> String { v.formatted(.number.precision(.significantDigits(1...4))) }
+            let detail = "\(value(map.peak.equivalentMPa)) MPa at \(value(map.peak.stationMM)) mm · Ø\(value(map.peak.outsideMM))"
+            let caption = "Peak outer-fibre von Mises by station. End supports, transverse load at \(value(map.positionMM)) mm and steady torque. Excludes notches, transverse shear and fatigue."
+            return Self(mode: mode, caption: caption, rows: [Row(id: target.id, name: name(target.id), color: .red, detail: detail)], stress: map)
         case .clearance:
             guard ids.count == 1, let target = bodies.first(where:{ ids.contains($0.id) }) else {
                 throw MCPFailure("Choose one reference body for the clearance map.")
@@ -140,7 +155,7 @@ struct AssemblyLens: Sendable {
             }
             let caption = plan.status == .clear ? "Reverse of verified straight pulls. Keep other loose parts aside until their step."
                 : "No verified straight assembly order found within the search limits. Inspect removal for obstructions."
-            return Self(mode:mode,caption:caption,rows:rows,status:plan.status.rawValue)
+            return Self(mode:mode,caption:caption,rows:rows,installation:plan.status == .clear ? plan.steps : [],status:plan.status.rawValue)
         }
     }
 }
@@ -216,7 +231,7 @@ extension AssemblyLens {
             if let color {
                 let points = mesh.vertices.map { screen(mesh.worldPoint($0.position)) }
                 guard try PartLibraryThumbnail.shade(mesh,color:color.rgb,projected:points,light:light,pixels:&pixels,
-                                                     depth:&depth,remainingSamples:&remaining,size:size) else {
+                                                     depth:&depth,remainingSamples:&remaining,size:size,stress:stress) else {
                     throw MCPFailure("Too many surfaces to display together. Choose fewer bodies.")
                 }
                 let box = body.scene.properties
@@ -269,9 +284,9 @@ extension AssemblyLens {
 
 extension MacCadMCP {
     static var assemblyLensTool: Tool {
-        tool("assembly_lens", "Inspect assembled geometry including hidden parts. Modes xray and assembly need bodyIDs. clearance needs exactly one reference and optional thresholdMM (1 by default). dependencies needs a parameter name. power reads saved motor stages and optional phase 0–1 for the flow marker. assembly reverses verified removal with up to three discovered obstacles. Use fixedBodyIDs to hold parts in place. Returns colored body rows and a PNG unless includeImage is false. Optional azimuthDegrees. Supports a ready plan, design study or temporary variation.",
+        tool("assembly_lens", "Inspect assembled geometry including hidden parts. Modes xray and assembly need bodyIDs. stress needs one verified turned shaft, loadN (default 1000), torqueNm (default 0) and loadFraction (default 0.5). Nominal outer-fibre envelope with end supports. clearance needs exactly one reference and optional thresholdMM (1 by default). dependencies needs a parameter name. power reads saved motor stages and optional phase 0–1 for the flow marker. assembly reverses verified removal with up to three discovered obstacles. Use fixedBodyIDs to hold parts in place. Returns colored body rows and a PNG unless includeImage is false. Optional azimuthDegrees. Supports a ready plan, design study or temporary variation.",
              ["revision":integer,"mode":choice(AssemblyLens.Mode.allCases.map(\.rawValue)),"bodyIDs":strings,"fixedBodyIDs":strings,"parameter":string,
-              "thresholdMM":number,"phase":number,"azimuthDegrees":number,"includeImage":boolean,
+              "loadN":number,"torqueNm":number,"loadFraction":number,"thresholdMM":number,"phase":number,"azimuthDegrees":number,"includeImage":boolean,
               "planId":string,"studyID":string,"index":integer,"cornerIndex":integer,"configurationID":string,"variation":variationSchema],
              requiring:["revision","mode"],readOnly:true)
     }
@@ -285,13 +300,16 @@ extension MacCadMCP {
         let angle: Double = try args.optional("azimuthDegrees") ?? -55
         let threshold: Double = try args.optional("thresholdMM") ?? 1
         let phase: Double = try args.optional("phase") ?? 0
-        guard mode == .assembly || fixed.isEmpty, (0...1).contains(phase), abs(angle) <= 360, (mode == .power || args.values["phase"] == nil),
+        guard mode == .stress || ["loadN", "torqueNm", "loadFraction"].allSatisfy({ args.values[$0] == nil }),
+              mode == .assembly || fixed.isEmpty, (0...1).contains(phase), abs(angle) <= 360, (mode == .power || args.values["phase"] == nil),
               (mode == .clearance || args.values["thresholdMM"] == nil), (mode == .dependencies || parameter == nil),
               (mode != .dependencies && mode != .power || ids.isEmpty) else {
             throw MCPFailure("Check the view arguments. Use phase from 0 to 1 and azimuth within ±360°.")
         }
         try source.validate()
-        let lens = try await AssemblyLens.analyze(source.part,mode:mode,bodyIDs:ids,fixed:fixed,parameter:parameter,threshold:threshold,using:doc.geometry)
+        let lens = try await AssemblyLens.analyze(source.part,mode:mode,bodyIDs:ids,fixed:fixed,parameter:parameter,threshold:threshold,
+                                                 loadN:args.optional("loadN") ?? 1000, torqueNm:args.optional("torqueNm") ?? 0,
+                                                 loadFraction:args.optional("loadFraction") ?? 0.5, using:doc.geometry)
         let rows: [Object] = lens.rows.map { row in
             var item: Object = ["bodyID":row.id.description,"name":row.name,"color":row.color.rawValue,"detail":row.detail]
             item["gapMM"] = row.gapMM
@@ -303,6 +321,12 @@ extension MacCadMCP {
         }
         var result = source.details
         result["rows"] = rows
+        if let map = lens.stress {
+            result["stress"] = ["peak": try json(map.peak), "stations": try json(map.samples),
+                                "spanMM": map.spanMM, "loadN": map.loadN, "positionMM": map.positionMM, "torqueNm": map.torqueNm,
+                                "originMM": vector(map.frame.origin), "axis": vector(map.frame.xDirection),
+                                "scale": "Blue 0 to red peak nominal equivalent MPa"] as Object
+        }
         result["caption"] = lens.caption
         result["mode"] = mode.rawValue
         result["status"] = lens.status
@@ -317,4 +341,75 @@ extension MacCadMCP {
         try source.validate()
         return (result,images)
     }
+}
+
+/// Nominal outer-fibre envelope at each axial station of a verified turning.
+/// A surface colour is the maximum around that cross-section, not a local
+/// stress tensor. Sample each side of every abrupt diameter change.
+struct ShaftStress: Sendable {
+    struct Sample: Codable, Sendable {
+        let stationMM, outsideMM, boreMM, bendingMPa, shearMPa, equivalentMPa: Double
+    }
+    let frame: SketchFrame
+    let samples: [Sample]
+    let peak: Sample
+    let loadN, torqueNm, positionMM, spanMM: Double
+
+    init(points: [Point2], frame: SketchFrame, loadN: Double, torqueNm: Double, loadFraction: Double) throws {
+        let stops = Set(points.map(\.x)).sorted()
+        guard let length = stops.last, stops.first == 0, length > 0,
+              (0...1e9).contains(loadN), (0...1e9).contains(torqueNm), loadN + torqueNm > 0,
+              (0.001...0.999).contains(loadFraction) else {
+            throw MCPFailure("Use nonnegative loads up to 10⁹, at least one positive, with the load between 0.1 and 99.9% of the span.")
+        }
+        let a = length * loadFraction
+        var rows = [Sample]()
+        for (lo, hi) in zip(stops, stops.dropFirst()) {
+            let middle = (lo + hi) / 2
+            let edges = points.indices.compactMap { i -> (Point2, Point2)? in
+                let p = points[i], q = points[(i + 1) % points.count]
+                return min(p.x,q.x) < middle && max(p.x,q.x) > middle ? (p,q) : nil
+            }
+            guard edges.count == 2 else { throw MCPFailure("Each shaft station needs one solid or annular cross-section.") }
+            let count = max(8, Int(ceil(256 * (hi - lo) / length)))
+            var stations = (0...count).map { lo + (hi-lo) * Double($0) / Double(count) }
+            if a > lo && a < hi { stations.append(a) }
+            for x in Set(stations).sorted() {
+                let r = edges.map { p, q in p.y + (q.y-p.y) * ((x-p.x)/(q.x-p.x)) }.sorted()
+                guard r[0] >= -1e-8, r[1] > r[0] + 1e-8 else { throw MCPFailure("Check the shaft wall at the end of the profile.") }
+                let inertia = Double.pi * (pow(r[1],4) - pow(r[0],4)) / 4
+                let moment = loadN * min(x * (1 - loadFraction), (length-x) * loadFraction)
+                let bending = moment * r[1] / inertia
+                let shear = torqueNm * 1000 * r[1] / (2 * inertia)
+                rows.append(Sample(stationMM:x, outsideMM:r[1]*2, boreMM:2*max(0,r[0]), bendingMPa:bending,
+                                   shearMPa:shear, equivalentMPa:hypot(bending,sqrt(3)*shear)))
+            }
+        }
+        guard let highest = rows.max(by: { $0.equivalentMPa < $1.equivalentMPa }),
+              highest.equivalentMPa.isFinite, highest.equivalentMPa > 0 else { throw MCPFailure("Check the load and section.") }
+        self.frame = frame
+        self.loadN = loadN
+        self.torqueNm = torqueNm
+        positionMM = a
+        spanMM = length
+        peak = highest
+        samples = rows
+    }
+
+    func color(at x: Double) -> SIMD3<Double> {
+        var lo = 0, hi = samples.count - 1
+        while hi - lo > 1 {
+            let m = (lo + hi) / 2
+            if x < samples[m].stationMM { hi = m } else { lo = m }
+        }
+        let left = samples[lo], right = samples[hi]
+        let t = min(1,max(0,(x-left.stationMM) / max(1e-12,right.stationMM-left.stationMM)))
+        let fraction = (left.equivalentMPa * (1-t) + right.equivalentMPa * t) / peak.equivalentMPa
+        let band = min(3, max(0, 3*fraction))
+        let i = min(2, Int(band))
+        let palette = Self.palette
+        return palette[i] + (palette[i+1]-palette[i]) * (band-Double(i))
+    }
+    static let palette = [SIMD3<Double>(0.19,0.38,0.95), SIMD3<Double>(0.13,0.96,0.89),
+                          SIMD3<Double>(1,0.81,0.19), SIMD3<Double>(1,0.15,0.09)]
 }
