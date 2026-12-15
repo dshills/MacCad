@@ -120,8 +120,8 @@ enum PartLibraryThumbnail {
         return encode(pixels)
     }
 
-    private static func shade(_ mesh: DisplayMesh, color: SIMD3<Double>, projected: [SIMD3<Double>], light: SIMD3<Double>,
-                              pixels: inout [UInt8], depth: inout [Double], remainingSamples: inout Int) throws -> Bool {
+    static func shade(_ mesh: DisplayMesh, color: SIMD3<Double>, projected: [SIMD3<Double>], light: SIMD3<Double>,
+                              pixels: inout [UInt8], depth: inout [Double], remainingSamples: inout Int, size: Int = PartLibraryThumbnail.size) throws -> Bool {
         for index in stride(from: 0, to: mesh.indices.count, by: 3) {
             if index.isMultiple(of: 1536) { try Task.checkCancellation() }
             let ai = Int(mesh.indices[index]), bi = Int(mesh.indices[index + 1]), ci = Int(mesh.indices[index + 2])

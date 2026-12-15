@@ -4,6 +4,8 @@
 
 ## Intelligent assemblies · local preview
 
+[Look through an assembly](mechanical-design.md#see-inside-an-assembly) to reveal interior parts, measure nearby gaps, animate the drive path, trace a parameter or plan installation.
+
 [Choose a component and estimate its performance](mechanical-design.md). Try [Dione’s twin-screw slide](../Examples/README.md#237-dione-linear-stage) at two lift heights, then calculate the pulley spacing for a longer belt.
 
 [Build an editable bearing cartridge](mechanical-design.md#build-a-bearing-cartridge) with a pair of opposed bearings and dimensioned carriers. Try the new [Atlas cartridge](../Examples/README.md#236-atlas-bearing-cartridge).

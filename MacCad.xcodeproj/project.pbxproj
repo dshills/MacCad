@@ -62,6 +62,7 @@
 		4DEF2F4A09D0410A863CBA60 /* DesignRequirements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */; };
 		E3CE9CB45C2A46C9A9730713 /* TravelExplorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */; };
 		FD566140F05843B38DD83424 /* MotionMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2575CA09EE4EDCA9E746BE /* MotionMap.swift */; };
+		FC1699FA30F343BEB8C3C436 /* AssemblyLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026356BF3F2439E81915BC0 /* AssemblyLens.swift */; };
 		45B1C1CAE971411FA5CE629A /* ToleranceBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389BBBE079804A36A3B68296 /* ToleranceBudget.swift */; };
 		8D917431C7724E6F99AE8D67 /* StudioDecal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32AE9BF412E44AA863C87FF /* StudioDecal.swift */; };
 		A4286E0FEC0E3256A5C3F253 /* LocalFaceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */; };
@@ -76,6 +77,7 @@
 		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */; };
 		8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */; };
+		581CF2B77CE3447C8CCBFF79 /* AssemblyLensSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */; };
 		17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */; };
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
 		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
@@ -466,6 +468,7 @@
 		0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignRequirements.swift; sourceTree = "<group>"; };
 		AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelExplorer.swift; sourceTree = "<group>"; };
 		CA2575CA09EE4EDCA9E746BE /* MotionMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMap.swift; sourceTree = "<group>"; };
+		B026356BF3F2439E81915BC0 /* AssemblyLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyLens.swift; sourceTree = "<group>"; };
 		389BBBE079804A36A3B68296 /* ToleranceBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToleranceBudget.swift; sourceTree = "<group>"; };
 		D32AE9BF412E44AA863C87FF /* StudioDecal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDecal.swift; sourceTree = "<group>"; };
 		E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFaceEditor.swift; sourceTree = "<group>"; };
@@ -480,6 +483,7 @@
 		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionsSheet.swift; sourceTree = "<group>"; };
 		684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalDesignSheet.swift; sourceTree = "<group>"; };
+		981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyLensSheet.swift; sourceTree = "<group>"; };
 		3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationRepairReview.swift; sourceTree = "<group>"; };
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
 		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
@@ -1055,6 +1059,7 @@
 				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */,
 				684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */,
+				981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */,
 				3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */,
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
 				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
@@ -1112,6 +1117,7 @@
 				0EA712A6526B42F2B0BEA91D /* DesignRequirements.swift */,
 				AEF2B0D9F2EC432CAC7353F9 /* TravelExplorer.swift */,
 				CA2575CA09EE4EDCA9E746BE /* MotionMap.swift */,
+				B026356BF3F2439E81915BC0 /* AssemblyLens.swift */,
 				389BBBE079804A36A3B68296 /* ToleranceBudget.swift */,
 				D32AE9BF412E44AA863C87FF /* StudioDecal.swift */,
 				E175E99233F80E3BDF985815 /* LocalFaceEditor.swift */,
@@ -1519,6 +1525,7 @@
 				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */,
 				8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */,
+				581CF2B77CE3447C8CCBFF79 /* AssemblyLensSheet.swift in Sources */,
 				17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */,
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
 				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
@@ -1576,6 +1583,7 @@
 				4DEF2F4A09D0410A863CBA60 /* DesignRequirements.swift in Sources */,
 				E3CE9CB45C2A46C9A9730713 /* TravelExplorer.swift in Sources */,
 				FD566140F05843B38DD83424 /* MotionMap.swift in Sources */,
+				FC1699FA30F343BEB8C3C436 /* AssemblyLens.swift in Sources */,
 				45B1C1CAE971411FA5CE629A /* ToleranceBudget.swift in Sources */,
 				8D917431C7724E6F99AE8D67 /* StudioDecal.swift in Sources */,
 				A4286E0FEC0E3256A5C3F253 /* LocalFaceEditor.swift in Sources */,

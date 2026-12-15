@@ -342,6 +342,7 @@ def check(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
     check_linked_dimensions(client, scratch)
+    check_assembly_lens(client, scratch)
     check_engineering(client)
     check_drive_stock(client, scratch)
     check_bearing_carrier(client, scratch)
@@ -6041,6 +6042,38 @@ def check_recover_turning(client, scratch):
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
+
+
+def check_assembly_lens(client, scratch):
+    scratch = scratch / 'Lens'
+    scratch.mkdir()
+    examples = Path(__file__).resolve().parents[2] / "Examples"
+
+    def inspect(number, mode, **args):
+        path = next(examples.glob(f"{number} *.maccad"))
+        doc = client.call("open_document", path=str(shutil.copytree(path, scratch / path.name)), compact=True)
+        ids = {b["name"]: b["id"] for b in client.call("get_model", document=doc["id"])["manifest"]["bodies"]}
+        if "names" in args:
+            args["bodyIDs"] = [ids[name] for name in args.pop("names")]
+        if "fixed" in args:
+            args["fixedBodyIDs"] = [ids[name] for name in args.pop("fixed")]
+        image = mode == "dependencies"
+        reply = client.call_with_content("assembly_lens", document=doc["id"], revision=doc["revision"],
+                                         mode=mode, includeImage=image, **args)
+        if image:
+            png, = [b["data"] for b in reply["content"] if b["type"] == "image"]
+            assert base64.b64decode(png)[:8] == b"\x89PNG\r\n\x1a\n"
+        client.call("close_document", document=doc["id"])
+        return reply["structuredContent"]["rows"]
+
+    assert len(inspect(237, "dependencies", parameter="lift")) == 10
+    gaps = inspect(235, "clearance", names=["Stepped coupling"], thresholdMM=0.1)
+    shafts = [row for row in gaps if "journal" in row["name"]]
+    assert len(shafts) == 2 and all(math.isclose(row["gapMM"], .03, abs_tol=1e-5) for row in shafts)
+    stages = inspect(228, "power")
+    assert len(stages) == 3 and stages[1]["driver"] == stages[0]["bodyID"]
+    order = inspect(230, "assembly", names=["Captive slide"], fixed=["Foot", "Lapped bed"])
+    assert order[0]["name"] == "Captive slide" and "Cross key" in [row["name"] for row in order]
 
 
 def check_engineering(client):

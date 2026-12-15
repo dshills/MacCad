@@ -3139,4 +3139,4 @@ Recall **Thrust face** in the development build. On a copy, change `front_wall` 
 
 [![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.png)](screenshots/237-dione.png)
 
-In the development build, recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.
+Choose **Model → Assembly Lens → Dependencies** in the development build to [see all ten linked parts](../docs/mechanical-design.md#see-inside-an-assembly). Close the view and recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.

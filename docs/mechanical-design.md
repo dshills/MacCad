@@ -2,6 +2,28 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## See inside an assembly
+
+Open [Dione](../Examples/README.md#237-dione-linear-stage) in the development build. Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.
+
+![The ten moving Dione bodies](screenshots/assembly-lens.png)
+
+| View | Try it |
+| --- | --- |
+| X-ray | In [Atlas](../Examples/README.md#236-atlas-bearing-cartridge), clear the selection and select the spindle and inner races to show them through the carriers. |
+| Clearance | Select **Stepped coupling** in [Atlas Input](../Examples/README.md#235-atlas-input-coupling). Enter 0.05 mm. Both journals have 0.03 mm radial gaps. The color represents each body's nearest gap to the reference. Red denotes positive overlap volume. |
+| Power flow | Open [Alrescha](../Examples/README.md#228-alrescha-reduction-drive). Follow the animated pulses along the saved motor links. Followers share a color. Pulses indicate transmission order, independent of speed. Reduce Motion disables animation. |
+| Dependencies | Choose a named dimension to highlight its downstream bodies. The list includes the last dependency in each path. |
+| Assembly order | Select **Captive slide** in [Janus](../Examples/README.md#230-janus-captive-slide). Right-click **Foot** and **Lapped bed** to keep them fixed. Follow the reverse of a verified removal path. Steps assume other loose parts are set aside. The search may miss paths requiring rotation or more than three discovered blockers. |
+
+Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of the following argument sets. The response includes body IDs, a caption, rows and a native PNG. Add `includeImage:false` for data alone or a ready `planId` to compare a proposal. For live travel use [motion checks](mcp.md#check-assembly-travel).
+
+- `mode:"xray"` with `bodyIDs`.
+- `mode:"clearance"` with one ID in `bodyIDs` and `thresholdMM`.
+- `mode:"dependencies"` with `parameter:"lift"`.
+- `mode:"power"` with optional `phase` from 0 to 1.
+- `mode:"assembly"` with `bodyIDs` and optional `fixedBodyIDs`. Check for `status:"clear"` before using the step translations.
+
 ## Insert a component
 
 Choose **Model → Mechanical Design…** in the development build. Search by code, name or bearing bore. Choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
