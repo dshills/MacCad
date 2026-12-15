@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 235 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 236 editable models](Examples/README.md)
 
 <a href="Examples/videos/218-aurelia.mp4">
   <picture>
@@ -50,7 +50,7 @@ MacCad can also [design a reducer from a ratio](docs/mcp.md#design-a-gear-train-
 | Task | Guides |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>Start | [First part](docs/getting-started.md) · [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Example gallery](Examples/README.md) |
-| Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
+| Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Mechanical design](docs/mechanical-design.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
 | <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Move a joint](docs/assembly-motion.md#move-a-joint-by-hand) · [Inspection and exchange](docs/inspection-and-exchange.md) |
 | Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Assembly drawings](docs/shop-drawings.md#draw-an-assembly) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |

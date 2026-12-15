@@ -342,6 +342,7 @@ def check(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
     check_linked_dimensions(client, scratch)
+    check_bearing_carrier(client, scratch)
     check_coupling(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
@@ -6037,6 +6038,44 @@ def check_recover_turning(client, scratch):
     assert len(lands) == 3 and changed["volumeMM3"] > rebuilt["volumeMM3"]
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
+    client.call("close_document", document=doc)
+
+
+def check_bearing_carrier(client, scratch):
+    row, = client.call("mechanical_catalog", query="angular", boreMM=40)["items"]
+    assert row["code"] == "7208BW" and row["maxHousingAbutmentMM"] == 73
+    doc = client.call("new_document")["id"]
+    rev = 0
+
+    def call(name, **kw):
+        return client.call(name, document=doc, revision=rev, **kw)
+
+    def apply(plan):
+        ready = wait_for_plan(client, doc, plan, "ready")
+        return client.call("apply_plan", document=doc, planId=ready["planId"])["revision"]
+
+    rev = apply(call("preview_plan", steps=[
+        {"command": "maccad_create_sketch", "as": "rim", "arguments":
+         dict(shape="circle", plane="YZ", radius=20, offset=-10, origin=[23, -5])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$rim", distance=26)}]))
+    body, = client.call("get_model", document=doc)["document"]["bodies"]
+    edges = client.call("get_topology", document=doc, body=body["id"], kind="edge", filter=dict(curve="circle"))
+    rim = min(edges["items"], key=lambda e: e["centerMM"][0])
+    req = dict(code=row["code"], part="detailed", shaftEnd=rim["selector"], insetMM=4)
+    call("insert_mechanical_part", **dict(req, code="6204"), error=True)
+    call("insert_mechanical_part", **dict(req, insetMM=9), error=True)
+    report = call("insert_mechanical_part", **req)
+    assert "planId" not in report and math.dist(report["centerMM"], [3, 23, -5]) < 1e-6
+    rev = apply(call("insert_mechanical_part", **req, preview=True))
+    carrier = call("insert_mechanical_part", code="7208BW", centerMM=[3, 23, -5], axis="x",
+                   part="housing", reverse=True, wallMM=7, preview=True)
+    assert math.isclose(carrier["seatDiameterMM"], 80.04)
+    rev = apply(carrier)
+    report = call("check_assembly")
+    assert report["passed"] and report["bodyCount"] == 20
+    duplicate = call("insert_mechanical_part", **dict(req, part="envelope"), preview=True)
+    assert "overlaps" in wait_for_plan(client, doc, duplicate, "failed")["message"]
+    client.call("save_document", document=doc, path=str(scratch / "Bearing trial.maccad"))
     client.call("close_document", document=doc)
 
 

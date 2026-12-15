@@ -18,6 +18,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Mount opposed bearings | [Atlas Bearing Cartridge](#236-atlas-bearing-cartridge) | [Generate a carrier](../docs/mechanical-design.md#fit-a-bearing-through-mcp) |
 | Fit a sleeve between shaft ends | [Atlas Input Coupling](#235-atlas-input-coupling) | [Generate a coupling from two rims](../docs/mcp.md#fit-a-coupling-to-two-shafts) |
 | Join two incompatible bolt circles | [Kraz Adapter](#234-kraz-adapter) | [Design an adapter](../docs/mcp.md#design-an-adapter-between-two-bolt-circles) |
 | Recover a drilled plate and resize its bolt circle | [Chertan Fixture Plate](#233-chertan-fixture-plate) | [Recover a plate from STEP](../docs/mcp.md#recover-a-drilled-plate-from-step) |
@@ -3122,3 +3123,11 @@ On a copy, open **Model → Parameters…** and increase `center_bore` from 52 t
 Open a copy in the development build and recall **Worm end**. In **Model → Parameters…**, increase `servo_diameter` from 14 to 15 mm. The motor bore grows to 15.06 mm while the other bore stays at 18.06 mm. Run **Model → Design Checks…**. Both radial gaps stay at 0.03 mm. Changing `coupling_clearance` to 0.04 mm fails both checks.
 
 The 46 solids illustrate the input stack and the stepped sleeve blank before retention features. The model checks geometry and clearances. It has no torque rating.
+
+### 236 Atlas Bearing Cartridge
+
+[Editable cartridge](236%20Atlas%20Bearing%20Cartridge.maccad) · [Build a bearing cartridge](../docs/mechanical-design.md#build-a-bearing-cartridge)
+
+[![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.png)](screenshots/236-atlas-cartridge.png)
+
+Recall **Thrust face** in the development build. On a copy, change `front_wall` in **Model → Parameters…** from 7 to 6 mm and run the assembly interference check. All 146 bodies clear one another. Try 8 mm instead to find six overlaps, including the front flange. The rolling elements illustrate the bearing layout.

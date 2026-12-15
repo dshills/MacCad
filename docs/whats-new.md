@@ -4,6 +4,8 @@
 
 ## Intelligent assemblies · local preview
 
+[Build an editable bearing cartridge](mechanical-design.md#build-a-bearing-cartridge) with a pair of opposed bearings and dimensioned carriers. Try the new [Atlas cartridge](../Examples/README.md#236-atlas-bearing-cartridge).
+
 [Fit a stepped coupling to two shafts](mcp.md#fit-a-coupling-to-two-shafts). [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) demonstrates two independently driven bores, a center relief and saved checks for both running gaps.
 
 [Link selected dimensions between documents](assembly-motion.md#link-dimensions-between-designs). Change a supplier’s bolt circle in Chertan and preview the changes in Kraz. [Refresh through MCP](mcp.md#refresh-linked-dimensions) to verify the proposed geometry against both mounting fixtures before accepting it.

@@ -169,6 +169,8 @@ For a new connection, use `action: "link"` on an independent target with a sourc
 
 ## Fit a coupling to two shafts
 
+For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
+
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
 
 Use the development build with the `motion` catalog. [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
