@@ -38,6 +38,7 @@
 		D3DC1B8596D94A85AAB943FC /* MCPToolset.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */; };
 		AB4526A8DC6247CD9B0D05A5 /* DesignProbes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */; };
 		5F33693150924274AD54AA17 /* PairedGoal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48355098A1654DFAB058A684 /* PairedGoal.swift */; };
+		BCD1D633FD1F4FB29CDDBE95 /* RepairSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50AD3BABDE5541F4B1EA12C4 /* RepairSearch.swift */; };
 		106E5C594F2A41C2B63F432B /* MCPVisualPick.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCAC5217340D47478CBAF77F /* MCPVisualPick.swift */; };
 		6EB6A0E305C24FBFBF7584FB /* MCPMaterialStack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1362C237BBF34D1C9F581722 /* MCPMaterialStack.swift */; };
 		F95EB684A4294124869EE08E /* PassageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8A6121DD42B466F91EC7D4A /* PassageSearch.swift */; };
@@ -421,6 +422,7 @@
 		A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPToolset.swift; sourceTree = "<group>"; };
 		1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignProbes.swift; sourceTree = "<group>"; };
 		48355098A1654DFAB058A684 /* PairedGoal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairedGoal.swift; sourceTree = "<group>"; };
+		50AD3BABDE5541F4B1EA12C4 /* RepairSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepairSearch.swift; sourceTree = "<group>"; };
 		FCAC5217340D47478CBAF77F /* MCPVisualPick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPVisualPick.swift; sourceTree = "<group>"; };
 		1362C237BBF34D1C9F581722 /* MCPMaterialStack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMaterialStack.swift; sourceTree = "<group>"; };
 		B8A6121DD42B466F91EC7D4A /* PassageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageSearch.swift; sourceTree = "<group>"; };
@@ -1037,6 +1039,7 @@
 				A4AC6E28F7894CA79EA1E5E6 /* MCPToolset.swift */,
 				1D8E207DAC1A4FA9B9EC5DF7 /* DesignProbes.swift */,
 				48355098A1654DFAB058A684 /* PairedGoal.swift */,
+				50AD3BABDE5541F4B1EA12C4 /* RepairSearch.swift */,
 				FCAC5217340D47478CBAF77F /* MCPVisualPick.swift */,
 				1362C237BBF34D1C9F581722 /* MCPMaterialStack.swift */,
 				B8A6121DD42B466F91EC7D4A /* PassageSearch.swift */,
@@ -1482,6 +1485,7 @@
 				D3DC1B8596D94A85AAB943FC /* MCPToolset.swift in Sources */,
 				AB4526A8DC6247CD9B0D05A5 /* DesignProbes.swift in Sources */,
 				5F33693150924274AD54AA17 /* PairedGoal.swift in Sources */,
+				BCD1D633FD1F4FB29CDDBE95 /* RepairSearch.swift in Sources */,
 				106E5C594F2A41C2B63F432B /* MCPVisualPick.swift in Sources */,
 				6EB6A0E305C24FBFBF7584FB /* MCPMaterialStack.swift in Sources */,
 				F95EB684A4294124869EE08E /* PassageSearch.swift in Sources */,

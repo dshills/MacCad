@@ -6,7 +6,7 @@
 
 [Can you take Janus apart?](../Examples/README.md#230-janus-captive-slide) [Watch a key, a keeper pin and a brass slide](../Examples/videos/230-janus.mp4) come out in order and slide back into place. [Ask MCP for the sequence](mcp.md#plan-a-removal-sequence), then widen the key to see a design that fits when assembled but traps the slide.
 
-[Review tolerance limits in Model → Design Checks](assembly-motion.md#review-design-checks). [Save the design checks inside a model](mcp.md#carry-design-checks-with-the-model). Open Janus in a new session and run its withdrawal test without a separate file. Use the same checks to rank edits and protect the final change.
+[Review tolerance limits in Model → Design Checks](assembly-motion.md#review-design-checks). [Save the design checks inside a model](mcp.md#carry-design-checks-with-the-model). Open Janus in a new session and run its withdrawal test without a separate file. Use the same checks to rank edits and protect the final change. [Find the smallest permitted repair](mcp.md#find-the-smallest-permitted-repair) and [review the result offline](../Examples/studies/230-janus.html).
 
 [Watch Hyperion’s five planets](../Examples/videos/229-hyperion.mp4) turn inside a fixed ring. Select a gear and [open the motor editor](assembly-motion.md#drive-a-planet-carrier) to see its speed. The new carrier and planet links calculate the orbit and spin from the gear sizes. [Build the transmission through MCP](mcp.md#design-a-planetary-reducer) from a target ratio and housing diameter.
 

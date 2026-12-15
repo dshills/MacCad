@@ -5,6 +5,34 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testRepairPrefersFewerStepsThenFewerEditsWithinCheckBudget() throws {
+        typealias Object = MacCadMCP.Object
+        var m = PartManifest(occt: "tests")
+        let names = ["width", "pitch", "depth"]
+        m.setParameters(try names.map { DocumentParameter(name: $0, kind: .length, formula: try .init("10 mm", unit: .mm)) })
+        let checks = try DesignRequirements(.init(values: ["requirements": [["name": "Fit", "assembly": [:]] as Object]]))
+        let drivers = names.map { ["name": $0, "step": 0.25, "decrease": 2, "increase": 2] as Object }
+        func search(_ inputs: [Object]) throws -> RepairSearch {
+            try RepairSearch(.init(values: ["drivers": inputs, "maxTrials": 32]), in: m, checks: checks)
+        }
+        let r = try search(drivers)
+        XCTAssertEqual(r.space, 125)
+        XCTAssertEqual(r.candidates.map(\.offsets), [[0,0,0], [-1,0,0], [1,0,0], [0,-1,0], [0,1,0], [0,0,-1], [0,0,1], [-2,0,0]])
+        let joint = try search([["name": "depth", "step": 0.4, "increase": 0, "decrease": 1],
+                                ["name": "width", "step": 0.1, "increase": 1, "decrease": 0]])
+        XCTAssertEqual(joint.candidates.last?.values, [9.6, 10.1])
+        XCTAssertEqual(joint.candidates.last?.steps, 2)
+        XCTAssertTrue(r.edits(at: 0).isEmpty)
+        XCTAssertEqual(r.edits(at: 7).first?["to"] as? Double, 9.5)
+        for (key, value) in [("increase", 17.0), ("decrease", -1.0), ("step", 0.0), ("step", 1e-22)] {
+            var bad = drivers[0]
+            bad[key] = value
+            XCTAssertThrowsError(try search([bad]))
+        }
+        XCTAssertThrowsError(try search([drivers[0], drivers[0]]))
+        XCTAssertThrowsError(try search([["name": "width", "step": 1, "decrease": 0, "increase": 0]]))
+    }
+
     @MainActor func testStoredDesignChecksFollowParameterIdentityAndRejectUnknownFields() throws {
         var part = PartManifest(occt: "tests")
         let width = DocumentParameter(name: "width", kind: .length, formula: try .init("14 mm", unit: .mm))

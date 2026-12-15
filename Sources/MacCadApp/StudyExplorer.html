@@ -118,6 +118,7 @@ const el = id => document.getElementById(id)
 const study = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(el('data').content.textContent), c => c.charCodeAt(0))))
 el('data').remove()
 const {panels, captions, objective, tradeoff} = study
+if(objective==='editSteps') captions.editSteps={name:'Edit distance',unit:'steps'}
 const caption = k => captions[k].name+' · '+captions[k].unit
 const number = n => Number(n.toPrecision(7)).toString()
 const format = (n, key) => key.startsWith('center') && n && Math.abs(n)<1e-10 ? '≈ 0' : number(n)
@@ -134,7 +135,7 @@ function verdict(p) {
  if (p.status !== 'feasible') return 'Rejected'
  if (p.onFrontier === true) return 'Frontier'
  if (p.onFrontier === false) return 'Dominated'
- if (p.index === study.best) return 'First ranked'
+ if (p.index !== undefined && p.index === study.best) return objective === 'editSteps' ? 'Verified edit' : 'First ranked'
  return 'Feasible'
 }
 const id = p => p.index === undefined ? 'Base' : 'Row ' + p.index
@@ -146,13 +147,14 @@ const buttons = panels.map((p, i) => {
  const info = add(b,'div','')
  add(info,'b',p.inputs)
  add(info,'div',verdict(p),flagged(p) ? 'warn' : p.onFrontier || p.index === study.best ? 'good' : '')
- add(b,'em',format(p.metrics[objective],objective)+' '+captions[objective].unit)
+ const unit = objective==='editSteps' && p.metrics[objective]===1 ? 'step' : captions[objective].unit
+ add(b,'em',format(p.metrics[objective],objective)+' '+unit)
  b.onclick = () => select(i)
  return b
 })
 document.title = study.title + ' · MacCad'
 el('name').textContent = study.title
-el('meta').textContent = 'Revision '+study.revision+'   /   '+(panels.length-1)+' samples'
+el('meta').textContent = 'Revision '+study.revision+'   /   '+(panels.length-1)+(panels.length===2?' sample':' samples')
 el('scope').textContent = study.scope
 el('choose').max = panels.length-1
 el('ref').src = image(panels[0])

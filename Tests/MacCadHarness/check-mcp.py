@@ -6828,7 +6828,7 @@ def check_tolerance_study(client, scratch):
 def check_study_catalog(client, scratch):
     initialize(client)
     names = {t["name"] for t in client.request("tools/list")["result"]["tools"]}
-    assert {"maccad_probe_drivers", "maccad_goal_seek", "maccad_preview_plan", "maccad_export_study"} <= names
+    assert {"maccad_repair_design", "maccad_probe_drivers", "maccad_goal_seek", "maccad_preview_plan", "maccad_export_study"} <= names
     assert not {"maccad_hole", "maccad_new_document", "maccad_studio"} & names
     assert client.request("tools/call", name="maccad_new_document", arguments={})["error"]["code"] == -32602
     steps = [dict(command="maccad_hole", arguments={})]
@@ -6866,6 +6866,20 @@ def check_goal_seek(client, scratch):
     empty = client.request("tools/call", name="maccad_check_design",
                            arguments=dict(document=doc, revision=revision, constraints=[]))
     assert empty["error"]["code"] == -32602
+
+    repair = dict(revision=revision, requirements=[dict(name="Balance", **limits)],
+                  drivers=[dict(name="slider", step=16.8, decrease=2, increase=0)])
+    limited = wait_for_study(call, call("repair_design", maxTrials=2, **repair))
+    assert limited["termination"] == "trialLimit" and not limited["rankedIndices"]
+    fixed = wait_for_study(call, call("repair_design", **repair))
+    assert fixed["termination"] == "verifiedEdit" and fixed["rankedIndices"] == [2]
+    assert fixed["edits"][0]["steps"] == -2 and math.isclose(fixed["edits"][0]["to"], 50.4)
+    selected = dict(studyID=fixed["studyID"], revision=revision)
+    call("preview_study", index=1, error=True, **selected)
+    proposed = wait_for_plan(client, doc, call("preview_study", index=2, **selected), "ready")
+    assert proposed["results"][0]["requirements"][0]["passed"]
+    call("cancel_plan", planId=proposed["planId"])
+    assert call("get_model")["manifest"] == before
 
     def guarded(slider, expected, **opts):
         steps = [

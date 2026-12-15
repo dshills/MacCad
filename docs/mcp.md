@@ -49,6 +49,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Find the smallest permitted repair](#find-the-smallest-permitted-repair) | Janus’s captive cross key |
 | [Find interference across an assembly](#find-interference-across-an-assembly) | Achernar’s spindle and liner |
 | [Design a planetary reducer](#design-a-planetary-reducer) | Hyperion’s five orbiting gears |
 | [Build a gear train from a speed ratio](#design-a-gear-train-from-a-ratio) and [check the moving teeth](#check-a-running-gear-mesh) | Alrescha’s coaxial reducer |
@@ -453,6 +454,33 @@ To run the checks from Terminal, omit the second file argument. [More verifier o
 ```sh
 python3 Scripts/verify-design.py "Examples/230 Janus Captive Slide.maccad"
 ```
+
+### Find the smallest permitted repair
+
+> The cross key fits, but the slide can get trapped. Reduce only the key width in 0.1 mm steps. Keep the widest key that passes all saved checks. Show me what would change before applying it.
+
+On a **copy** of [Janus](../Examples/README.md#230-janus-captive-slide), set `key_width` to **14.4 mm**. The nominal key comes out. At the high limit of **14.55 mm** it catches the guide lips. Run `maccad_verify_design` with `requirements: "saved"` and `includeFailureImage: true` to [locate the obstruction](#find-where-a-pull-stops).
+
+Send the current document and revision to `maccad_repair_design` with these fields.
+
+```json
+{
+  "requirements": "saved",
+  "drivers": [
+    {"name": "key_width", "step": 0.1, "decrease": 3, "increase": 0}
+  ]
+}
+```
+
+1. Poll `maccad_study_status` with the returned `studyID`. Row 0 is the unchanged design. Row 1 reduces the key to **14.3 mm** and passes at **14.15**, **14.3** and **14.45 mm**. Inspect `edits` and `rankedIndices` even when requesting a compact report with `includeRows: false`.
+2. [Compare the results offline](../Examples/studies/230-janus.html) or send `indices: [1]` to `maccad_render_study`. The baseline is included automatically. Use `maccad_material_difference` on **Cross key** to isolate the removed strips.
+3. Send `index: 1` to `maccad_preview_study`. Wait for a ready plan. Check `maccad_review_changes`, then apply with `requirements: "saved"` and just the key’s ID in `allowedBodyIDs`. Undo restores the 14.4 mm input. The search itself leaves the model unchanged.
+
+Use one to three unlocked, independent parameters. Set each positive step in millimeters, degrees or unitless numbers. Each direction allows 0–16 increments and defaults to one. MacCad tries the fewest total increments first. Ties favor fewer edited parameters, then larger changes to earlier drivers, then decreases. Set each step to the increment that matters in your shop.
+
+The first passing edit gives `verifiedEdit`. If the current model passes, expect `alreadyPasses` with no proposed edit. `trialLimit` leaves combinations untested. `exhausted` means no tested combination passed. Check `failedIndices` for rebuild errors and each row for check errors before drawing conclusions. This search covers the permitted increments only. A failed evaluation cannot certify a fit.
+
+`maxTrials` includes the baseline and defaults to 16 (range 2–32). The study budgets can lower it. Janus uses three removal checks per row, so the eight-check limit allows two rows. The same tool accepts an explicit [requirements list](#reuse-design-requirements) instead of `"saved"`.
 
 ### Measure the space a mechanism needs
 
