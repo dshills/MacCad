@@ -22,6 +22,20 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertGreaterThan(coarse.sampled.size.x, coarse.start.including(coarse.end).size.x + 1)
         XCTAssertEqual(coarse.curvatureAllowance.z, 0, accuracy: 1e-8)
         XCTAssertEqual(coarse.curvatureAllowance.x, fine.curvatureAllowance.x * 4, accuracy: 1e-8)
+        func fit(_ x: Double) throws -> MotionFit {
+            let args = MacCadMCP.Arguments(values: ["inside": ["minimumMM": [-100.0, -100, -100], "maximumMM": [x, 200, 200]]])
+            return try MotionFit(inside: XCTUnwrap(MotionSpace(args)), rows: forward, margin: 3)
+        }
+        let snug = try fit(coarse.envelope.maximum.x + 3)
+        XCTAssertEqual(snug.status, "contained")
+        XCTAssertEqual(snug.slack, 0)
+        let uncertain = try fit(coarse.sampled.maximum.x + 3)
+        XCTAssertEqual(uncertain.status, "unresolved")
+        XCTAssertEqual(uncertain.slack, -coarse.curvatureAllowance.x, accuracy: 1e-9)
+        let miss = try fit(coarse.sampled.maximum.x + 2)
+        XCTAssertEqual(miss.status, "outside")
+        XCTAssertEqual(miss.face, "+X")
+        XCTAssertEqual(miss.sampledSlack, -1, accuracy: 1e-9)
         for value in [0.0, 0.51, -2.12] {
             let solved = try await PartEvaluator(geometry: doc.geometry).positioning(motion.configuration(at: value), in: part)
             let body = try XCTUnwrap(solved.assembledBodies.first { $0.id == grip.id })

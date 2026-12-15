@@ -31,11 +31,11 @@ import MacCadCore
                 corners += endpoints
                 guard corners <= 32 else { throw MCPFailure("Check at most 32 tolerance corners across all requirements.") }
             }
-            if object["travel"] != nil {
+            if object["travel"] != nil || object["envelope"] != nil {
                 paths += 1
                 travels += 1 + endpoints
                 guard paths <= 4, travels <= 8 else {
-                    throw MCPFailure("Use at most four travel ranges and eight travel checks including tolerance corners.")
+                    throw MCPFailure("Use at most four motion ranges and eight motion checks including tolerance corners.")
                 }
             }
             return (name, item)
@@ -64,8 +64,8 @@ import MacCadCore
             try source.validate()
             var row: Object
             do {
-                if input.values["travel"] != nil {
-                    row = try await checkTravel(input, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
+                if input.values["travel"] != nil || input.values["envelope"] != nil {
+                    row = try await checkMotion(input, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
                     let checks = try DesignChecks(input, in: part)
@@ -89,7 +89,7 @@ import MacCadCore
                 row = ["passed": false, "error": message]
                 failed.append(name)
             }
-            if !requirePass, row["passed"] as? Bool == false { Self.attachGapInspections(to: &row, input: input) }
+            if !requirePass, row["passed"] as? Bool == false { Self.attachInspections(to: &row, input: input) }
             row["name"] = name
             results.append(row)
         }
@@ -97,7 +97,7 @@ import MacCadCore
         return (results, failed)
     }
 
-    private static func attachGapInspections(to row: inout Object, input: MacCadMCP.Arguments) {
+    private static func attachInspections(to row: inout Object, input: MacCadMCP.Arguments) {
         func request(_ reading: Object) -> Object? {
             let path = reading["travel"] as? Object ?? reading
             if let gap = path["smallestSampledShortfall"] as? Object, let mm = gap["distanceMM"] as? Double, mm > 0 {
@@ -122,21 +122,44 @@ import MacCadCore
         row["inspection"] = request(row)
         if let names = row["axes"] as? [String], var corners = row["corners"] as? [Object] {
             for i in corners.indices {
-                guard let values = corners[i]["values"] as? [Double], var inspection = request(corners[i]) else { continue }
-                inspection["variation"] = zip(names, values).map { ["name": $0, "value": $1] as Object }
-                corners[i]["inspection"] = inspection
+                guard let values = corners[i]["values"] as? [Double] else { continue }
+                let variation = zip(names, values).map { ["name": $0, "value": $1] as Object }
+                if var inspection = request(corners[i]) {
+                    inspection["variation"] = variation
+                    corners[i]["inspection"] = inspection
+                }
+                if var envelope = corners[i]["envelopeInspection"] as? Object {
+                    envelope["variation"] = variation
+                    corners[i]["envelopeInspection"] = envelope
+                }
             }
             row["corners"] = corners
         }
     }
 
-    private func checkTravel(_ input: MacCadMCP.Arguments, source: MacCadMCP.InspectionSource, geometry: GeometryService,
+    private func checkMotion(_ input: MacCadMCP.Arguments, source: MacCadMCP.InspectionSource, geometry: GeometryService,
                              requirePass: Bool, detail: Detail) async throws -> Object {
-        let args = MacCadMCP.Arguments(values: try input.object("travel"))
+        let envelope = input.values["envelope"] != nil
+        let args = MacCadMCP.Arguments(values: try input.object(envelope ? "envelope" : "travel"))
         func run(_ part: PartEvaluation) async throws -> (Object, [String]) {
             try source.validate()
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking motion.") }
             let posed = MacCadMCP.InspectionSource(part: part, details: source.details, validate: source.validate)
+            if envelope {
+                let (info, map) = try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
+                guard let fit = map.fit, let data = info["fit"] as? Object else {
+                    throw MCPFailure("An envelope check requires the allocated space in inside.")
+                }
+                let problems = fit.status == "contained" ? [] :
+                    ["Envelope \(fit.status) at \(fit.face) with \(StudySheet.number(fit.slack)) mm margin."]
+                var record: Object = ["fit": data]
+                if detail != .study {
+                    record["guardInterior"] = info["guardInterior"]
+                    record["interferenceChecked"] = false
+                    if !problems.isEmpty { record["envelopeInspection"] = args.values }
+                }
+                return (record, problems)
+            }
             var travel = try await MacCadMCP.travelReport(args, source: posed, geometry: geometry)
             let status = travel["travelStatus"] as? String ?? "unresolved"
             let passed = status == "clear" && travel["samplesComplete"] as? Bool == true
@@ -200,11 +223,16 @@ extension MacCadMCP {
     static var requirementList: Object {
         var properties = checkProperties
         properties["name"] = string
-        let travel = modelingObject(travelProperties, requiring: ["motionID", "start", "target", "unit"])
+        func motion(_ key: String, _ fields: Object, _ extra: [String] = []) -> Object {
+            let path = modelingObject(fields, requiring: ["motionID", "start", "target", "unit"] + extra)
+            return modelingObject(["name": string, key: path,
+                                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
+                                  requiring: ["name", key])
+        }
         let item: Object = ["anyOf": [
             modelingObject(properties, requiring: ["name", "constraints"]),
-            modelingObject(["name": string, "travel": travel,
-                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object], requiring: ["name", "travel"])
+            motion("travel", travelProperties),
+            motion("envelope", envelopeProperties, ["inside"])
         ]]
         return ["type": "array", "items": item, "minItems": 1, "maxItems": 16]
     }
@@ -220,15 +248,18 @@ extension MacCadMCP {
         // original numerical failure or turn it into a transport error.
         for row in report["results"] as? [Object] ?? [] {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
-                guard let inspection = check["inspection"] as? Object else { continue }
-                var selected: Object = ["inspection": inspection]
+                let map = check["envelopeInspection"] != nil
+                let key = map ? "envelopeInspection" : "inspection"
+                guard let inspection = check[key] as? Object else { continue }
+                var selected: Object = [key: inspection]
                 selected["requirement"] = row["name"]
                 selected["cornerIndex"] = check["index"]
                 report["failureImage"] = selected
                 do {
                     try source.validate()
                     let inputs = source.details.merging(inspection) { old, _ in old }
-                    let (detail, frames) = try await inspectClearance(.init(values: inputs), in: doc)
+                    let request = Arguments(values: inputs)
+                    let (detail, frames) = map ? try await motionEnvelope(request, in: doc) : try await inspectClearance(request, in: doc)
                     try source.validate()
                     report["imageUnavailable"] = detail["imageUnavailable"]
                     return (report, frames)
@@ -240,12 +271,12 @@ extension MacCadMCP {
                 }
             }
         }
-        report["imageUnavailable"] = "No measured positive gap failed its clearance limits."
+        report["imageUnavailable"] = "No failed gap or motion envelope was available to illustrate."
         return (report, [])
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, or travel with explicit start, target and unit. Travel also accepts deviations beside travel for 1–2 parameters. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total travel checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a native section of the first measurable gap violation. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, travel for interference or envelope for reserved space. Both motion checks require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a native section of the first measurable gap or a motion map of the first envelope failure. Reuse the same requirements on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementList, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

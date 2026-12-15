@@ -55,7 +55,7 @@ def verify(executable, model, path, failure_image=None, include_samples=True):
                         raise ValueError("Invalid failure image.")
                     with failure_image.open("xb") as out:
                         out.write(png)
-                    print(f"Saved failure section to {failure_image}", file=sys.stderr)
+                    print(f"Saved failure image to {failure_image}", file=sys.stderr)
                 else:
                     print(report.get("imageUnavailable", "No gap section available."), file=sys.stderr)
             return report, recipe["requirements"]
@@ -91,6 +91,15 @@ def describe(report, requirements):
         if "error" in row:
             print("    " + row["error"])
             continue
+        if "fit" in row:
+            for check in [row] + row.get("corners", []):
+                label = f"Corner {check['index']}  " if "index" in check else ""
+                if "error" in check:
+                    print(f"    {label}{check['error']}")
+                    continue
+                fit = check["fit"]
+                print(f"    {label}{fit['status']}  {fit['body']}  {fit['limitingFace']} margin {fit['slackMM']:.9g} mm")
+            continue
         if "travel" in row:
             path = row["travel"]
             print(f"    {path['start']:.9g} to {path['target']:.9g} {path['unit']}  ({travel_summary(path)})")
@@ -122,7 +131,7 @@ def main():
     parser.add_argument("checks", type=Path)
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
-    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section for the first measurable gap failure")
+    parser.add_argument("--failure-image", type=Path, help="Write a new PNG section or motion map for the first illustrated failure")
     parser.add_argument("--json", action="store_true", help="Print the complete MCP report")
     args = parser.parse_args()
     try:

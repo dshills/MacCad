@@ -4,19 +4,28 @@ import MacCadSketch
 import simd
 
 extension MacCadMCP {
-    static var motionEnvelopeTool: Tool {
+    static var envelopeProperties: Object {
         var fields = travelProperties
         fields.removeValue(forKey: "minimumClearanceMM")
         fields.removeValue(forKey: "clearanceBodyID")
+        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        fields["inside"] = modelingObject(["minimumMM": xyz, "maximumMM": xyz], requiring: ["minimumMM", "maximumMM"])
+        fields["bodyIDs"] = strings
+        fields["intervals"] = integer
+        fields["clearanceMM"] = number
+        return fields
+    }
+
+    static var motionEnvelopeTool: Tool {
+        var fields = envelopeProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "variation": variationSchema, "bodyIDs": strings, "clearanceMM": number, "includeImage": boolean,
-                      "projection": choice(["xy", "xz", "yz"]), "intervals": integer]) { _, new in new }
-        return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
+                      "variation": variationSchema, "includeImage": boolean,
+                      "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
+        return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Supply inside with minimumMM and maximumMM XYZ corners to check allocated space. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
                     fields, requiring: ["revision", "motionID", "target"], readOnly: true)
     }
 
-    func motionEnvelope(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
-        let source = try await variedInspection(args, in: doc)
+    static func measureEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService) async throws -> (Object, MotionMap) {
         let part = source.part
         let motion = try InteractiveMotion(id: args.required("motionID"), in: part, coordinate: args.optional("axis"))
         let from = try args.optional("start") ?? motion.saved
@@ -31,20 +40,22 @@ extension MacCadMCP {
             throw MCPFailure("Use \(unit), a clearance of 0–100000 mm and distinct moving body IDs from the selected motion.")
         }
         let count: Int = try args.optional("intervals") ?? (motion.angular ? 64 : 1)
-        let camera = doc.camera
+        let space = try MotionSpace(args)
         let rows = try await motion.occupancy(in: part, from: from, to: to, selecting: included,
-                                               intervals: count, using: doc.geometry)
+                                               intervals: count, using: geometry)
         try source.validate()
         let box = rows.dropFirst().reduce(rows[0].envelope) { $0.including($1.envelope) }
         let endpoints = rows.reduce(rows[0].start) { $0.including($1.start).including($1.end) }
         let guardBox = box.expanded(by: SIMD3(repeating: margin))
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+        func vector(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }
         func dimensions(_ bounds: InteractiveMotion.Box) -> Object {
             ["minimumMM": vector(bounds.minimum), "maximumMM": vector(bounds.maximum),
              "centerMM": vector(bounds.center), "sizeMM": vector(bounds.size)]
         }
-        let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(guardBox.size)
-        let map = MotionMap(motion: motion, start: from, target: to, bounds: guardBox, clearance: margin, projection: projection)
+        let fit = space.map { MotionFit(inside: $0, rows: rows, margin: margin) }
+        let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(guardBox.size, including: fit?.axis)
+        let map = MotionMap(motion: motion, start: from, target: to, bounds: guardBox, clearance: margin, projection: projection, fit: fit)
         var info = source.details
         info["motionID"] = motion.id.description
         info["name"] = motion.name
@@ -63,8 +74,24 @@ extension MacCadMCP {
              "intervals": row.intervals, "curvatureAllowanceMM": vector(row.curvatureAllowance),
              "sampled": dimensions(row.sampled), "sweptBounds": dimensions(row.envelope)]
         }
-        guard try args.optional("includeImage") ?? true else { return (info, []) }
+        if let fit {
+            var result = fit.object
+            result["body"] = records[fit.bodyID]?.name ?? fit.bodyID.description
+            info["fit"] = result
+        }
+        return (info, map)
+    }
+
+    func motionEnvelope(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+        let source = try await variedInspection(args, in: doc)
+        let camera = doc.camera
+        let (report, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
+        guard try args.optional("includeImage") ?? true else { return (report, []) }
+        var info = report
         do {
+            let part = source.part
+            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+            let included = Set(try args.optional("bodyIDs") ?? Array(map.motion.members))
             let members = part.assembledBodies.filter { included.contains($0.id) }
             let visible = part.assembledBodies.filter { included.contains($0.id) || records[$0.id]?.visible == true }
             guard let view = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.88) else {
@@ -87,21 +114,95 @@ extension MacCadMCP {
     }
 }
 
-private struct MotionMap: Sendable {
+struct MotionSpace: Sendable {
+    let low, high: SIMD3<Double>
+
+    @MainActor init?(_ args: MacCadMCP.Arguments) throws {
+        guard args.values["inside"] != nil else { return nil }
+        let box = MacCadMCP.Arguments(values: try args.object("inside"))
+        let a: [Double] = try box.required("minimumMM"), b: [Double] = try box.required("maximumMM")
+        guard a.count == 3, b.count == 3, zip(a, b).allSatisfy({ abs($0) <= 1e9 && abs($1) <= 1e9 && $0 < $1 }) else {
+            throw MCPFailure("Use two XYZ corners within ±1 billion mm. Each minimum must be less than its maximum.")
+        }
+        low = SIMD3(a)
+        high = SIMD3(b)
+    }
+}
+
+/// A padded bound crossing a wall is inconclusive unless a measured pose
+/// also crosses it. Keep the worst measured and conservative margins apart.
+struct MotionFit: Sendable {
+    let space: MotionSpace
+    let axis: Int
+    let upper: Bool
+    let bodyID: CADID
+    let slack, sampledSlack: Double
+    let margins: [Double]
+    var face: String { (upper ? "+" : "-") + ["X", "Y", "Z"][axis] }
+    var status: String { slack >= 0 ? "contained" : sampledSlack < 0 ? "outside" : "unresolved" }
+
+    init(inside: MotionSpace, rows: [InteractiveMotion.Occupancy], margin: Double) {
+        space = inside
+        var gaps = Array(repeating: Double.infinity, count: 6)
+        var worst = Double.infinity, observed = Double.infinity
+        var index = 0, id = rows[0].id
+        for row in rows {
+            for i in 0..<6 {
+                let n = i / 2
+                func gap(_ box: InteractiveMotion.Box) -> Double {
+                    // Sub-picometre residuals arise from the assembly transforms
+                    // even at a nominally exact contact with a box face.
+                    let delta = i.isMultiple(of: 2) ? (box.minimum[n] - margin) - inside.low[n] : inside.high[n] - (box.maximum[n] + margin)
+                    return abs(delta) < 1e-10 ? 0 : delta
+                }
+                let distance = gap(row.envelope)
+                gaps[i] = min(distance, gaps[i])
+                observed = min(observed, gap(row.sampled))
+                if distance < worst {
+                    worst = distance
+                    index = i
+                    id = row.id
+                }
+            }
+        }
+        slack = worst
+        sampledSlack = observed
+        axis = index / 2
+        upper = !index.isMultiple(of: 2)
+        bodyID = id
+        margins = gaps
+    }
+
+    @MainActor var object: MacCadMCP.Object {
+        ["status": status, "limitingFace": face, "bodyID": bodyID.description, "slackMM": slack,
+         "sampledSlackMM": sampledSlack, "faceMarginsMM": Dictionary(uniqueKeysWithValues: zip(["-X","+X","-Y","+Y","-Z","+Z"], margins))]
+    }
+}
+
+struct MotionMap: Sendable {
     let motion: InteractiveMotion
     let start, target: Double
     let bounds: InteractiveMotion.Box
     let clearance: Double
     let projection: String
 
-    static func bestPlane(_ size: SIMD3<Double>) -> String {
+    let fit: MotionFit?
+
+    static func bestPlane(_ size: SIMD3<Double>, including axis: Int? = nil) -> String {
+        if axis == 2 { return size.x >= size.y ? "xz" : "yz" }
+        if axis == 1 { return size.x >= size.z ? "xy" : "yz" }
+        if axis == 0 { return size.y >= size.z ? "xy" : "xz" }
         if size.z <= min(size.x, size.y) { return "xy" }
         return size.x < size.y ? "yz" : "xz"
     }
 
     private var horizontal: Int { projection == "yz" ? 1 : 0 }
     private var vertical: Int { projection == "xy" ? 1 : 2 }
-    private var factor: Double { min(620 / bounds.size[horizontal], 682 / bounds.size[vertical]) }
+    private var extent: SIMD3<Double> {
+        guard let space = fit?.space else { return bounds.size }
+        return simd_max(bounds.size, simd_max(bounds.center - space.low, space.high - bounds.center) * 2)
+    }
+    private var factor: Double { min(620 / extent[horizontal], 682 / extent[vertical]) }
     private func project(_ p: SIMD3<Double>) -> CGPoint {
         let delta = (p - bounds.center) * factor
         return CGPoint(x: 406 + delta[horizontal], y: 400 + delta[vertical])
@@ -168,6 +269,23 @@ private struct MotionMap: Sendable {
             c.endTransparencyLayer()
             c.restoreGState()
         }
+        if let fit {
+            let lower = project(fit.space.low), upper = project(fit.space.high)
+            let rect = CGRect(x: lower.x, y: lower.y, width: upper.x-lower.x, height: upper.y-lower.y)
+            c.setStrokeColor(red: 0.33, green: 0.91, blue: 0.84, alpha: 0.85)
+            c.setLineWidth(2)
+            c.stroke(rect)
+            c.setLineWidth(5)
+            for (offset, axis) in [horizontal, vertical].enumerated() {
+                for side in 0...1 where fit.margins[axis * 2 + side] < 0 {
+                    c.setStrokeColor(red: 1, green: 0.4, blue: 0.3, alpha: 1)
+                    let p = side == 0 ? lower : upper
+                    c.move(to: offset == 0 ? CGPoint(x: p.x, y: lower.y) : CGPoint(x: lower.x, y: p.y))
+                    c.addLine(to: offset == 0 ? CGPoint(x: p.x, y: upper.y) : CGPoint(x: upper.x, y: p.y))
+                    c.strokePath()
+                }
+            }
+        }
         guard let image = c.makeImage() else { throw ViewportPNG.Failure.encode }
         return image
     }
@@ -209,7 +327,7 @@ private struct MotionMap: Sendable {
         label(title, 32, 961, 818, min(48, max(28, 48 * 808 / max(titleWidth, 1))), .white)
         label(scope, 876, 1017, 812, 24, muted, .right)
         label(position(start) + "    →    " + position(target), 876, 954, 812, 38, .white, .right)
-        label("Guard interior", 60, 379, 350, 34, .white)
+        label(fit == nil ? "Guard interior" : "Required space", 60, 379, 350, 34, .white)
         label(value(clearance) + " mm per side", 402, 384, 426, 25, muted, .right)
         let columns = [60.0, 166, 398, 633]
         for (i, name) in ["Axis", "Min · mm", "Max · mm", "Size · mm"].enumerated() {
@@ -222,17 +340,23 @@ private struct MotionMap: Sendable {
             label(value(bounds.maximum[i]), columns[2], y, 226, 28, .white)
             label(value(bounds.size[i]), columns[3], y, 202, 28, aqua)
         }
-        label("Full stroke    ·    Check travel separately for collisions.", 60, 58, 764, 21, muted)
+        let note = fit == nil ? "Full stroke    ·    Check travel separately for collisions." : "Dashed line    /    Required space including clearance"
+        label(note, 60, 58, 764, 21, muted)
         label(projection.uppercased() + "   /   PROJECTED PATH", 904, 891, 460, 21, muted)
         let closed = motion.angular && abs((target-start).remainder(dividingBy: 2 * .pi)) < 1e-10
             && abs(motion.axialPosition(target) - motion.axialPosition(start)) < 1e-9
-        if closed {
+        if let fit {
+            let state = fit.status == "contained" ? "Fits" : fit.status == "outside" ? "Outside" : "Unresolved"
+            let color = fit.slack >= 0 ? aqua : NSColor(srgbRed: 1, green: 0.46, blue: 0.35, alpha: 1)
+            label(state + "   /   " + fit.face + " margin   " + value(fit.slack) + " mm", 904, 51, 756, 24, color, .center)
+        } else if closed {
             label("Start and end coincide", 904, 51, 756, 24, gold, .center)
         } else {
             label("Start   " + position(start), 904, 51, 344, 24, aqua)
             label("End   " + position(target), 1316, 51, 344, 24, gold, .right)
         }
-        let w = bounds.size[horizontal] * factor, h = bounds.size[vertical] * factor
+        let w = extent[horizontal] * factor, h = extent[vertical] * factor
+        if fit != nil { label("Solid line   /   allocated space", 1286, 891, 373, 21, aqua, .right) }
         label(value(bounds.size[horizontal]) + " mm", 1032, 507 + h / 2, 500, 24, .white, .center)
         c.saveGState()
         c.translateBy(x: 1271 - w / 2, y: 501)

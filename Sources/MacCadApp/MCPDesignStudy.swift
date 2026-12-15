@@ -122,7 +122,7 @@ private extension ParameterValue {
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
         requirements = args.values["requirements"] != nil ? try DesignRequirements(args) : nil
         guard (requirements?.travelCount ?? 0) * grid.count <= 8 else {
-            throw MCPFailure("Use at most eight travel checks across the study. Reduce grid values or travel ranges.")
+            throw MCPFailure("Use at most eight motion checks across the study. Reduce grid values or motion ranges.")
         }
         guard (checks.cornerCount + (requirements?.cornerCount ?? 0)) * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
@@ -991,7 +991,7 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Optional verify_design requirements must pass on each ranked row and again in preview. At most 8 travel checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
+            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Optional verify_design requirements must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,

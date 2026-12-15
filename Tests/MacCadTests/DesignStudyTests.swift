@@ -76,6 +76,12 @@ final class DesignStudyTests: XCTestCase {
             apply.accepts(["document": "doc", "planId": "id", "requirements": [first, row]])
         }
         XCTAssertTrue(accepts(motion))
+        let inside = ["minimumMM": [-1, -1, 0], "maximumMM": [1, 1, 10]]
+        let envelope = path.merging(["inside": inside]) { _, value in value }
+        XCTAssertTrue(accepts(["name": "Stroke", "envelope": envelope]))
+        XCTAssertFalse(accepts(["name": "Stroke", "envelope": path]))
+        XCTAssertFalse(accepts(["name": "Stroke", "travel": envelope]))
+        XCTAssertFalse(accepts(["name": "Stroke", "envelope": envelope, "travel": path]))
         let pathWithBands = motion.merging(["deviations": Array(bands.prefix(2))]) { _, v in v }
         XCTAssertTrue(accepts(pathWithBands))
         XCTAssertFalse(accepts(motion.merging(["deviations": Array(bands.prefix(3))]) { _, v in v }))

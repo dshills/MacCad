@@ -1,0 +1,31 @@
+{
+  "requirements": [
+    {
+      "name": "Grip stays in the access window",
+      "envelope": {
+        "motionID": "52d3eb8f-805e-4e84-a0c4-63f5393fd8cb",
+        "start": -14,
+        "target": 14,
+        "unit": "mm",
+        "clearanceMM": 3,
+        "inside": {
+          "minimumMM": [
+            -31,
+            -17,
+            36
+          ],
+          "maximumMM": [
+            31,
+            17,
+            66
+          ]
+        },
+        "bodyIDs": [
+          "0656bec7-236a-40f9-8320-80ef6eb31691",
+          "f07e3f3a-432b-44e5-b4cd-8488542b3dfd",
+          "9481e432-6ab8-448a-b0da-5eb21ba20e98"
+        ]
+      }
+    }
+  ]
+}

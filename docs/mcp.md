@@ -137,7 +137,7 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 2. [Solve for 0.075 mm](#find-the-dimension-that-controls-a-gap). Repeat the verification with the winning `studyID` and `index`, then replace both fields with the ready `planId`. The roller now measures **0.071 and 0.079 mm** at the two specified limits. Both fall inside **0.070–0.080 mm**. The shaft fit stays unchanged.
 3. Send `document`, `planId` and the same `requirements` to `maccad_apply_plan`. MacCad reruns the checks against the preview. The first failure blocks application and identifies the requirement. The plan stays available for inspection. Save the successful edit, reopen the copy and run step 1 again with its new document handle and revision.
 
-Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
+Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [space to stay inside](#reserve-space-for-moving-parts), a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
 
 ### Measure the space a mechanism needs
 
@@ -172,6 +172,28 @@ For a complete turn, use `start: -3.141592653589793` and `target: 3.141592653589
 Open a copy of **227**. Pass the [two rail checks](../Examples/requirements/227-saros.json) to `maccad_verify_design` with the document and revision. Both pass. Preview changing `clear_opening` to **96 mm** with `maccad_edit_parameter`. Repeat the checks with the ready `planId`, `includeFailureImage: true` and `includeSamples: false`. At 148°, the handle comes within **2.757 mm** of the upper rail. The lower rail check is unresolved. Passing the same `requirements` to `maccad_apply_plan` blocks the edit. Cancel the plan to keep the original.
 
 Try [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) with **Crank throw**, `unit: "mm"`, `start: -14`, `target: 14` and the same clearance. Its eight moving bodies need an interior **58 × 30 × 60.5 mm**.
+
+### Reserve space for moving parts
+
+> The grip has to stay inside the access window, with 3 mm to spare at every position. Show which part breaks that rule and exclude the design from the shortlist.
+
+Open a copy of [224 Mirzam](../Examples/README.md#224-mirzam-slotted-crank). The [saved requirement](../Examples/requirements/224-mirzam.json) selects the free sleeve and both cuffs. The shaft and stop screw extend through the window, so checking the entire assembly would answer a different question.
+
+1. Send `requirements` to `maccad_verify_design` on the original document. The top cuff leaves **1 mm** beyond the required 3 mm.
+2. Run the [four-option study](#run-a-design-study) and preview row **2**. Verify its ready `planId` with the same requirement and `includeFailureImage: true`. The long grip puts the upper cuff **5 mm** beyond the allowed limit. In the map, the solid rectangle marks the window. The dashed rectangle includes the clearance.
+3. Pass the requirement to `maccad_apply_plan` to see the refusal. Cancel the plan. Repeat the study with `requirements` in the study request. Only rows **0 and 1** qualify.
+
+[![MacCad shows the upper cuff exceeding the reserved space on the positive Z side](../Examples/screenshots/224-mirzam-limit.png)](../Examples/screenshots/224-mirzam-limit.png)
+
+To test a different window, pass the fields inside `envelope` directly to `maccad_motion_envelope` with the document and revision. Set `inside.minimumMM` and `inside.maximumMM` to world XYZ corners. Raise the top Z limit from **66 to 72 mm** to give the long grip the same extra 1 mm. For a known failure, replay `failureImage.envelopeInspection` on the same source.
+
+Read `fit.faceMarginsMM` for all six faces. `slackMM` is the smallest margin after clearance and the curvature allowance. `body` and `limitingFace` identify the limiting bound.
+
+- **contained** passes. The padded path fits.
+- **outside** means at least one sampled pose with clearance extends past a face. `sampledSlackMM` gives the worst measured margin.
+- **unresolved** means the curvature allowance reaches beyond the box even though the sampled poses fit. Increase `intervals` up to 128 and check again. An unresolved result blocks application.
+
+Use `travel` separately to check physical interference. Both types of motion requirement need explicit `start`, `target` and `unit`. Each can include one or two [toleranced inputs](#check-motion-at-manufacturing-limits). They share the limits of four ranges and eight checks including corners.
 
 ### Require a clear motion path
 
@@ -211,7 +233,7 @@ Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both be
 
 [![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.png)](../Examples/screenshots/210-spica-failure.png)
 
-MacCad looks for the first measured positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
+MacCad looks for a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
 
 For motion checks, set `includeSamples: false` to keep counts, verdicts, the first violation and the tightest sampled shortfall while omitting the arrays of poses and intervals. This changes only the returned detail. The same adaptive checks run. With [Sextans at its diameter limits](#check-motion-at-manufacturing-limits) the first failed fit is corner **1**, at **6.02 mm**.
 
@@ -231,7 +253,7 @@ python3 Scripts/verify-design.py 'Examples/210 Spica Bearing Showcase.maccad' Ex
 
 Read `failed` to see **Roller running clearance** and open **Spica.png** to see the section. The shaft still passes. A client can repeat this check on a saved design after solving the fit.
 
-The optional `--failure-image` needs a new PNG path outside any model package. A passing design or a failure without a measurable gap produces no PNG.
+The optional `--failure-image` needs a new PNG path outside any model package. The first failed envelope or measurable gap can produce a PNG. A passing design produces none.
 
 Use `--app /path/to/MacCad.app` for another build. The default is `.build/DerivedData/Build/Products/Debug/MacCad.app`. Exit code **0** means all checks passed, **1** means one or more checks failed, and **2** means the command could not run the checks. With `--json`, read the complete report on standard output and diagnostics on standard error.
 
@@ -291,7 +313,7 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 | --- | --- |
 | [![Original pin with 0.125 mm clearance](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png) | [![Selected pin with 0.150 mm clearance](../Examples/screenshots/83-sextans-ranked.png)](../Examples/screenshots/83-sextans-ranked.png) |
 
-Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight travel checks and 32 tolerance corners across the grid. Each requirement has its own dimensions and tolerances. A travel check without deviations tests the candidate’s nominal geometry. To check one of the study’s top-level tolerance corners separately, pass its `cornerIndex` with the study row to `maccad_check_travel`.
+Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight motion checks and 32 tolerance corners across the grid. Each requirement has its own dimensions and tolerances. A travel check without deviations tests the candidate’s nominal geometry. To check one of the study’s top-level tolerance corners separately, pass its `cornerIndex` with the study row to `maccad_check_travel`.
 
 ### Check motion at manufacturing limits
 
@@ -305,7 +327,7 @@ Start with the **6.00 mm** pin in Sextans. Run `maccad_verify_design` with [the 
 
 [![Sextans pin sizes compared after checking both endpoints](../Examples/screenshots/83-sextans-limits.png)](../Examples/studies/83-sextans-limits.html)
 
-Supply one or two unlocked parameters with signed deviations. Each travel requirement runs once at nominal size and at both endpoints or all four endpoint combinations. Two rows with one toleranced input cost six travel checks. Use at most four ranges and eight travel checks per request or study. The 32-corner budget includes these endpoints. These samples do not guarantee clearance at intermediate sizes.
+Supply one or two unlocked parameters with signed deviations. Each travel requirement runs once at nominal size and at both endpoints or all four endpoint combinations. Two rows with one toleranced input cost six travel checks. Use at most four ranges and eight motion checks per request or study. The 32-corner budget includes these endpoints. These samples do not guarantee clearance at intermediate sizes.
 
 ### Replay a failed clearance check
 

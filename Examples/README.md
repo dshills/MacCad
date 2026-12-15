@@ -2907,6 +2907,12 @@ In **File → Design History…**, save **Long throw** before changing **Crank t
 
 [![Mirzam carriage and grip sliding between both ends of the stroke](screenshots/224-mirzam-envelope.png)](screenshots/224-mirzam-envelope.png)
 
+[Test the grip against an access window](../docs/mcp.md#reserve-space-for-moving-parts) with the [Mirzam requirements](requirements/224-mirzam.json). Compare the standard grip with the long grip and deep case. After allowing 3 mm around the moving sleeve and both cuffs, the standard grip has 1 mm left. The long grip needs 5 mm more room at the top.
+
+| Standard grip | Long grip |
+| --- | --- |
+| [![Grip path inside the window with a 1 mm margin](screenshots/224-mirzam-fit.png)](screenshots/224-mirzam-fit.png) | [![Upper cuff beyond the top of the window, highlighted in red](screenshots/224-mirzam-limit.png)](screenshots/224-mirzam-limit.png) |
+
 ### 225 Achernar Spindle
 
 [Editable spindle](225%20Achernar%20Spindle.maccad) · [Test manufacturing limits with MCP](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model)

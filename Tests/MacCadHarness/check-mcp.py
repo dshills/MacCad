@@ -6741,6 +6741,9 @@ def check_design_history(client, scratch):
     request = dict(revision=revision, objective="volumeMM3", direction="maximize",
                    axes=[dict(name="long_grip", values=[0, 1]), dict(name="shallow_case", values=[0, 1])],
                    constraints=[dict(metric="heightMM", maximum=76.5)])
+    checks = json.loads((source.parent / "requirements/224-mirzam.json").read_text())
+    nominal = call("verify_design", revision=revision, **checks)
+    assert nominal["passed"] and math.isclose(nominal["results"][0]["fit"]["slackMM"], 1)
     job = call("design_study", **request)
     report = wait_for_study(call, job)
     assert report["state"] == "completed" and report["rankedIndices"] == [2, 0, 1], report
@@ -6750,6 +6753,15 @@ def check_design_history(client, scratch):
     call("render_study", indices=[3], error=True, **selection)
     ready = wait_for_plan(client, doc, call("preview_study", index=2, **selection), "ready")
     assert math.isclose(ready["results"][0]["metrics"]["volumeMM3"], report["rows"][2]["metrics"]["volumeMM3"])
+    image = client.call_with_content("verify_design", document=doc, revision=revision, planId=ready["planId"],
+                                     includeFailureImage=True, **checks)
+    result = image["structuredContent"]
+    fit = result["results"][0]["fit"]
+    assert not result["passed"] and fit["status"] == "outside" and fit["limitingFace"] == "+Z"
+    assert math.isclose(fit["slackMM"], -5) and fit["body"] == "Upper cuff"
+    assert image["content"][1]["mimeType"] == "image/png"
+    assert result["failureImage"]["envelopeInspection"] == checks["requirements"][0]["envelope"]
+    assert "+Z" in call("apply_plan", planId=ready["planId"], error=True, **checks)
     call("cancel_plan", planId=ready["planId"])
     assert call("get_model")["manifest"] == initial
     saved = call("capture_snapshot", revision=revision, name="Long throw")
