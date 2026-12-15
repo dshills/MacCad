@@ -606,7 +606,7 @@ struct MacCadMCP {
             let response = try await visualPick(args, in: doc)
             pngs = response.pngs
             return response.value
-        case "maccad_design_brief": return try Self.designBrief(args, part: doc.part)
+        case "maccad_design_brief": return try await designOverview(args, in: doc)
         case "maccad_get_model":
             let features = doc.part.package.manifest.features.map { feature -> Object in
                 let state = doc.part.states[feature.id]

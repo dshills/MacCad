@@ -170,6 +170,48 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
+    @MainActor func testDiagnosticsMeasureCatalogJournalsOnAssembledAtlas() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = try temporaryFolder().appendingPathComponent("236 Atlas Bearing Cartridge.maccad")
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + url.lastPathComponent), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let screen = try await DesignDiagnostics.evaluate(doc.part, previous: nil)
+        XCTAssertEqual(screen.interfacesChecked, 2)
+        XCTAssertFalse(screen.findings.isEmpty)
+        XCTAssertTrue(screen.findings.allSatisfy { $0.kind == "extrusionThickness" && ($0.measuredMM ?? 1) < 1 })
+        let custom = try await DesignDiagnostics.evaluate(doc.part, previous: nil, minimumWall: 0.1).findings
+        XCTAssertTrue(custom.isEmpty)
+        XCTAssertTrue(doc.saveAssemblyDrawing(AssemblyDrawingSettings()))
+        let baseline = doc.part
+        let first = try XCTUnwrap(baseline.package.manifest.features.first)
+        guard case .sketch(let sketch) = first.parameters else { return XCTFail("Expected shaft profile") }
+        let radius = try XCTUnwrap(sketch.constraints.first { $0.kind == .radius })
+        let edit: MacCadMCP.Object = ["type": "setDimension", "constraint": radius.id.description,
+                                      "field": "scalar", "value": 17.5]
+        let args: MacCadMCP.Object = ["sketch": first.id.description, "edits": [edit]]
+        let plan = try MacCadModelingPlan(label: "Resize spindle", objects: [
+            ["command": "maccad_edit_sketch_geometry", "arguments": args]
+        ])
+        let client = MacCadMCP(application: Application())
+        try client.beginPlan(plan, in: doc, revision: baseline.package.manifest.revision)
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase == .ready }
+        let id = try XCTUnwrap(doc.modelingPlan?.id)
+        let proposal = try await client.designOverview(.init(values: [
+            "revision": baseline.package.manifest.revision, "planId": id.uuidString, "diagnostics": true, "minimumWallMM": 0.1
+        ]), in: doc)
+        let alerts = try XCTUnwrap(proposal["diagnostics"] as? MacCadMCP.Object)
+        XCTAssertEqual((alerts["findings"] as? [MacCadMCP.Object])?.count, 2)
+        XCTAssertEqual(doc.part.evaluationID, baseline.evaluationID)
+        try doc.applyModelingPlan(id: id)
+        let changed = try await DesignDiagnostics.evaluate(doc.part, previous: doc.previousEvaluation)
+        XCTAssertEqual(changed.findings.filter { $0.kind == "journal" }.map(\.alternatives), [["6207"], ["6207"]])
+        XCTAssertEqual(changed.drawingReview, ["Assembly · Overview", "Section A–A"])
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_ADVISORY_SHOT"] {
+            try await captureSheet(DiagnosticReview(report: changed), size: NSSize(width: 350, height: 420), path: shot)
+        }
+    }
+
     @MainActor func testJanusRepairFindsPassingEditWithoutApplyingIt() async throws {
         let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "230 Janus Captive Slide.maccad"

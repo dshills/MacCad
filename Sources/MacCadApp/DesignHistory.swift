@@ -48,6 +48,7 @@ struct DesignComparison: Sendable {
 
     private static func difference(_ a: EvaluatedBody, _ b: EvaluatedBody) throws -> Difference {
         let x = a.scene.mesh, y = b.scene.mesh
+        if x.id == y.id { return .unchanged }
         let p = a.scene.properties, q = b.scene.properties
         guard p.solidCount == q.solidCount, abs(p.volume - q.volume) <= max(1e-9, abs(p.volume) * 1e-10),
               x.vertices.count == y.vertices.count, x.indices == y.indices else { return .geometry }

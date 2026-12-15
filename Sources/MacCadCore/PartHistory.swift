@@ -37,6 +37,7 @@ public final class PartHistory {
     public let sessionId = CADID()
     public private(set) var current: PartEvaluation
     private var past: [PartEvaluation] = []
+    public var previousEvaluation: PartEvaluation? { past.last }
     private var future: [PartEvaluation] = []
     private let evaluator: PartEvaluator
     private let retainsUndoHistory: Bool

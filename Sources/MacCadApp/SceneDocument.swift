@@ -747,6 +747,7 @@ final class SceneDocument: ObservableObject {
     private var massInputs: [MassInput]?
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     private var waitingForInitialContents = false
+    var previousEvaluation: PartEvaluation? { history.previousEvaluation }
     private let history: PartHistory, sketchSolver: SketchSolver
     private let automaticSketchPreviewTimeout: Duration
     private var automaticSketchPreviewRequest: UUID?, automaticSketchPreviewDeadline: Task<Void, Never>?

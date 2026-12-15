@@ -929,7 +929,7 @@ struct WorkspaceView: View {
                     .foregroundStyle(recording == nil ? style.linear : .red)
                     .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            if document.part.package.manifest.designRequirements != nil {
+            if !document.part.active.isEmpty || document.part.package.manifest.designRequirements != nil {
                 LiveDesignChecks(document: document)
             }
             if let status = currentLedgerStatus, document.editingGear == nil {

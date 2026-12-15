@@ -32,6 +32,16 @@ To create your own link, choose an independent dimension on the left, select a s
 
 Updates require a refresh. Opening a model uses the last accepted values and never opens external files. Keep a copy for older releases. A linked dimension is locked against ordinary edits. Choose an input outside configuration overrides and avoid circular dependencies between documents.
 
+## Review design advisories
+
+Change a journal and see which bearing seats and drawings need attention. The sidebar scans after edits even if the document has no saved checks. Click the advisory line to review nominal fits, thin stock, rebuild issues and associated drawings. The switch pauses automatic checks in all windows. You can still run **Model → Design Checks** manually.
+
+Try [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) on a copy. Save an assembly drawing, edit the first sketch and change the spindle’s outer radius from 20 to 17.5 mm. Two 40 mm bearings now surround a 35 mm spindle. A 6207 has a matching bore, but a different outside diameter, width and load rating. Check the housing and application before substituting it. Undo to restore the cartridge.
+
+![Two journal warnings and two drawing views to review on Atlas](screenshots/atlas-diagnostics.png)
+
+The advisory screen checks labeled catalog bores on coaxial cylindrical journals and authored wall and stock dimensions. It groups thin extrusions separately so thin washers and trim stay out of the way. Use [MCP to inspect a pending plan](mcp.md#check-fit-and-drawing-impact-before-applying-a-plan) and choose specific thresholds. Use saved checks below to enforce design requirements.
+
 ## Review design checks
 
 Before changing a part, see which fits and motions the model needs to preserve. Open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.

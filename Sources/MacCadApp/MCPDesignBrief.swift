@@ -34,10 +34,33 @@ struct DesignMetrics {
 }
 
 extension MacCadMCP {
-    static let briefTool = tool("design_brief", "Inspect the committed design without loading the manifest. Search body names, IDs, component names, generating feature names and appearance by substring. Results include hidden bodies by default. Page with offset and revision. Scope totals cover all matches, including hidden bodies unless visibleOnly. Volume sums occurrences. Mass requires saved densities.",
+    static let briefTool = tool("design_brief", "Inspect the committed design without loading the manifest. Search body names, IDs, component names, generating feature names and appearance by substring. Results include hidden bodies by default. Page with offset and revision. Scope totals cover all matches, including hidden bodies unless visibleOnly. Volume sums occurrences. Mass requires saved densities. With diagnostics and revision screen the whole design for wall, journal and drawing review. Optional planId compares a ready preview to current geometry. Defaults to 1 mm walls and 0.05 mm nominal diameter tolerance.",
         ["query": string, "visibleOnly": boolean, "order": choice(["model", "largest"]),
          "offset": integer, "limit": ["type": "integer", "minimum": 1.0, "maximum": 50.0] as Object,
-         "revision": integer], readOnly: true)
+         "revision": integer, "diagnostics": boolean, "planId": string, "minimumWallMM": number, "nominalToleranceMM": number], readOnly: true)
+
+    func designOverview(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        guard try args.optional("diagnostics") == true else {
+            guard ["planId", "minimumWallMM", "nominalToleranceMM"].allSatisfy({ args.values[$0] == nil }) else {
+                throw MCPFailure("Enable diagnostics to specify a preview or thresholds.")
+            }
+            return try Self.designBrief(args, part: doc.part)
+        }
+        let source = try await inspectionSource(args, in: doc)
+        let wall: Double = try args.optional("minimumWallMM") ?? 1
+        let tolerance: Double = try args.optional("nominalToleranceMM") ?? 0.05
+        guard tolerance.isFinite, tolerance >= 0 else { throw MCPFailure("Use a nonnegative nominal tolerance.") }
+        var values = args.values
+        values["revision"] = source.part.package.manifest.revision
+        var response = try Self.designBrief(.init(values: values), part: source.part)
+        let previous = args.values["planId"] == nil ? doc.previousEvaluation : doc.part
+        let diagnostics = try await DesignDiagnostics.evaluate(source.part, previous: previous,
+                                                                minimumWall: wall, tolerance: tolerance)
+        try source.validate()
+        response["diagnostics"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(diagnostics))
+        response["planId"] = args.values["planId"]
+        return response
+    }
 
     func compactSummary(_ window: DocumentWindow) -> Object {
         let doc = window.sceneDocument

@@ -163,6 +163,24 @@ public enum ManufacturingChecks {
         return result
     }
 
+    /// Screen authored dimensions without launching full pairwise interference or projection work.
+    public static func authoredScreen(_ model: PartEvaluation, minimumWall: Double) throws -> [Finding] {
+        var settings = Settings.defaults(for: .cnc)
+        settings.minimumWall = minimumWall
+        try settings.validate()
+        let live = Set(model.active.keys)
+        var found = [Finding]()
+        for feature in model.package.manifest.features where feature.enabled && model.states[feature.id] == .valid {
+            try Task.checkCancellation()
+            switch feature.parameters {
+            case .fittedPart, .extrude:
+                found += authoredFindings(for: feature, in: model, live: live, settings: settings)
+            default: break
+            }
+        }
+        return found
+    }
+
     private static func authoredFindings(for feature: Feature, in model: PartEvaluation, live: Set<CADID>, settings: Settings) -> [Finding] {
         let created = feature.outputs.filter { $0.disposition == .create && live.contains($0.bodyId) }.map(\.bodyId)
         switch feature.parameters {

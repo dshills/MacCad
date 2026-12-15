@@ -654,6 +654,14 @@ Search matches a substring of a body name, component name, generating feature na
 - Bounds use assembled millimeters. Summed volumes count overlaps twice. Mass in grams requires saved densities for every match. Inspect `rebuildIssues` before relying on totals.
 - Pass an item’s `id` to [check clearances](#check-clearances-between-groups) or [trace dependencies](#trace-dependencies). Use `maccad_get_model` for the complete native manifest.
 
+### Check fit and drawing impact before applying a plan
+
+Open a disposable copy of [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) and save an assembly drawing. Call `maccad_design_brief` with the current `revision`, `diagnostics: true` and `minimumWallMM: 0.1`. The report should show two checked journals. Read the first sketch with `maccad_get_model` and locate its 20 mm radius constraint. Preview a change to 17.5 mm with `maccad_edit_sketch_geometry`. Send the ready `planId` with the same brief request. The unchanged design is the reference for a plan. Without a plan MacCad compares against the last available undo entry.
+
+Look for two `journal` findings, both listing **6207** as a nominal bore match. The housing size, bearing type and load capacity need separate review. `drawingReview` identifies associated layouts to revisit. Cancel the plan and repeat the original brief to confirm the journals fit again.
+
+The screen covers all bodies even when the brief is filtered. It uses the dimensions of fitted parts, unmodified extrusion stock and shells, plus coaxial journals through recognized catalog parts at the bore midpoint. Keep the catalog body names intact. Defaults are 1 mm for `minimumWallMM` and 0.05 mm for `nominalToleranceMM` on diameter. Use saved requirements for precise acceptance limits and interference checks for the rest of the assembly.
+
 ## Pick a face from a picture
 
 Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP client to “show the drive from above, identify the input pinion, measure the top face of the brass hub, and select the edge at the output bore.”

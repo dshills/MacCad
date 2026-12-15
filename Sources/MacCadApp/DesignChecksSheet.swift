@@ -403,13 +403,17 @@ extension SceneDocument {
     }
 }
 
-/// Only saved requirements run automatically. A transient preview must never
+/// Advisory findings and saved requirements are independent. A transient preview must never
 /// inherit the green light from an earlier evaluation, even after Undo.
 @MainActor
 struct LiveDesignChecks: View {
     @ObservedObject var document: SceneDocument
     @AppStorage("MacCad.liveDesignChecks") private var enabled = true
     @State private var result: Result?
+    @State private var report: DesignDiagnostics?
+    @State private var reportID: UUID?
+    @State private var reportError: String?
+    @State private var showReview = false
 
     struct Result {
         let evaluation: UUID
@@ -439,29 +443,59 @@ struct LiveDesignChecks: View {
     }
 
     var body: some View {
-        let target = enabled && document.canReviewChecks ? document.part.evaluationID : nil
+        let target = enabled && document.canReviewDesign ? document.part.evaluationID : nil
         let current = result?.evaluation == target ? result : nil
-        HStack(spacing: 6) {
-            Button {
-                (NSApp.delegate as? Application)?.showDesignChecks()
-            } label: {
-                Label(current?.title ?? (target == nil ? "Checks paused" : "Checking design…"),
-                      systemImage: current.map { $0.passed ? "checkmark.circle" : "exclamationmark.triangle.fill" } ?? "checklist")
-                    .lineLimit(1).foregroundStyle(current?.passed == false ? Color.orange : Color.accentColor)
+        let saved = document.part.package.manifest.designRequirements != nil
+        let review = reportID == target ? report : nil
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if saved {
+                    Button {
+                        (NSApp.delegate as? Application)?.showDesignChecks()
+                    } label: {
+                        Label(current?.title ?? (target == nil ? "Checks paused" : "Checking design…"),
+                              systemImage: current.map { $0.passed ? "checkmark.circle" : "exclamationmark.triangle.fill" } ?? "checklist")
+                            .lineLimit(1).foregroundStyle(current?.passed == false ? Color.orange : Color.accentColor)
+                    }
+                    .buttonStyle(.plain).disabled(!document.canReviewChecks)
+                    .help(current?.explanation ?? "Review the saved design checks")
+                } else if let review {
+                    advisoryButton(review)
+                } else {
+                    Text(reportError ?? (target == nil ? "Checks paused" : "Scanning design…"))
+                        .lineLimit(1).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Toggle("Automatic design checks", isOn: $enabled)
+                    .toggleStyle(.switch).controlSize(.mini).labelsHidden().help("Check dimensions and saved requirements after edits in all windows")
             }
-            .buttonStyle(.plain).disabled(!document.canReviewChecks)
-            .help(current?.explanation ?? "Review the saved design checks")
-            Spacer(minLength: 0)
-            Toggle("Automatic design checks", isOn: $enabled)
-                .toggleStyle(.switch).controlSize(.mini).labelsHidden().help("Run saved checks after edits in all windows")
+            if saved {
+                if let review, !review.findings.isEmpty || !review.drawingReview.isEmpty {
+                    advisoryButton(review)
+                } else if let reportError {
+                    Text(reportError).foregroundStyle(.secondary)
+                }
+            }
         }
         .font(.caption.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
         .task(id: target, priority: .utility) {
             result = nil
+            showReview = false
+            report = nil
+            reportError = nil
+            reportID = nil
             guard let target else { return }
             do {
                 try await Task.sleep(for: .milliseconds(800))
-                result = try await Self.evaluate(document, expected: target)
+                do {
+                    let screen = try await DesignDiagnostics.evaluate(document.part, previous: document.previousEvaluation)
+                    try Task.checkCancellation()
+                    guard document.part.evaluationID == target else { return }
+                    report = screen
+                    reportID = target
+                } catch is CancellationError { return }
+                catch { reportError = "Advisories unavailable" }
+                if saved { result = try await Self.evaluate(document, expected: target) }
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled, document.part.evaluationID == target else { return }
@@ -470,6 +504,61 @@ struct LiveDesignChecks: View {
             }
         }
     }
+
+    private func advisoryButton(_ screen: DesignDiagnostics) -> some View {
+        let n = screen.warnings.count
+        let count = screen.drawingReview.count
+        let label = n > 0 ? "Review design · \(n)" : count > 0 ? "Drawing review · \(count)" :
+            screen.stock.isEmpty ? "Design advisories" : "Thin stock · \(screen.stock.count)"
+        return Button { showReview = true } label: {
+            Label(label, systemImage: n > 0 ? "exclamationmark.triangle.fill" : "doc.text.magnifyingglass")
+                .lineLimit(1).foregroundStyle(n > 0 ? Color.orange : Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showReview) { DiagnosticReview(report: screen) }
+    }
+}
+
+struct DiagnosticReview: View {
+    let report: DesignDiagnostics
+
+    var body: some View {
+        let warnings = report.warnings
+        let stock = report.stock
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Design advisories", systemImage: "doc.text.magnifyingglass").font(.title3.bold())
+            Text("Wall ≥ 1 mm   ·   Nominal diameter ±0.05 mm").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Fit & stock").font(.headline)
+                    Text("\(report.interfacesChecked) journal interfaces checked").foregroundStyle(.secondary)
+                    if report.findings.isEmpty { Text("No warnings in the screened features.") }
+                    ForEach(warnings.indices, id: \.self) { i in
+                        Label(warnings[i].message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !report.drawingReview.isEmpty {
+                        Divider()
+                        Text("Drawings to review").font(.headline)
+                        ForEach(report.drawingReview.indices, id: \.self) { i in
+                            Label(report.drawingReview[i], systemImage: "doc.richtext")
+                        }
+                    }
+                    if !stock.isEmpty {
+                        DisclosureGroup("Thin stock · \(stock.count)") {
+                            ForEach(stock.indices, id: \.self) { i in
+                                Text(stock[i].message).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    Divider()
+                    Text(report.scope).foregroundStyle(.secondary).font(.caption)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.font(.body).padding(18).frame(width: 350, height: 420).background(Color(nsColor: .windowBackgroundColor))
+    }
+
 }
 
 /// Use a private study so checking a possible repair never replaces an MCP
