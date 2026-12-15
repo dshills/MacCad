@@ -4,7 +4,7 @@
 
 [Download the 234 models for 0.11.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development build** · [Drive Atlas](#238-atlas-rotary-indexer), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). Use the checkout for examples 235–239.
+**Development build** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). Use the checkout for examples 235–240.
 
 **New in 0.11.0** · [Spin five planet gears](#229-hyperion-planetary-drive), [find the key that traps a slide](#230-janus-captive-slide) or [recover a spindle from STEP](#231-proxima-spindle). Models 225–234 also include a [mandrel family](#232-shaula-mandrel-family) and [an adapter for two bolt circles](#234-kraz-adapter). [Try the ten new examples](../docs/whats-new.md#maccad-0110).
 
@@ -3168,3 +3168,11 @@ On a copy, set `servo_diameter` to 16 mm, `servo_flange` to 60 mm and `servo_pit
 [![Pyxis index wheel and clamp inside a cobalt open-top case](screenshots/239-pyxis-enclosure.png)](screenshots/239-pyxis-enclosure.png)
 
 Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under **Model → Parameters…**. The housing grows from 168 to 172 mm wide. The interior stays 164 mm wide and all 16 bodies clear at the saved pose.
+
+### 240 Mintaka Travel Case
+
+[Editable rack mechanism](240%20Mintaka%20Travel%20Case.maccad) · [Size a case around a motor drive](../docs/mechanical-design.md#size-a-case-around-a-motor-drive)
+
+[![Twin racks and gold pinion inside a cobalt case with a brass rim and cooling fins](screenshots/240-mintaka.png)](screenshots/240-mintaka.png)
+
+Open a copy in the development build, recall **Opposed racks** and choose **Play Drive**. The two racks move 18.85 mm in opposite directions. Finish playback. Set `stroke` to **0.5 mm** in **Model → Parameters…**, apply and run **Model → Design Checks…**. The racks have 0.5 mm to spare beyond the required 1 mm gap. Set `stroke` to **2 mm** and run the check again. The end positions fall short by 1 mm even though the starting position fits.

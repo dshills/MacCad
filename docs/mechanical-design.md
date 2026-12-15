@@ -55,6 +55,22 @@ Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) 
 3. Repeat with `preview:true`. When ready, inspect and apply the plan. Use **Model → Parameters…** to change `guard_wall` to 4 mm. The outside becomes 172 × 172 × 48.8 mm. The interior stays put.
 4. The enclosure records the sizing result as editable dimensions. Run sizing again after changing the mechanism. The insertion checks the current pose. Check actual travel separately with [`maccad_check_travel`](mcp.md#check-assembly-travel). This is a layout model with no safety rating.
 
+### Size a case around a motor drive
+
+[Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case) houses two racks, a drive pinion and its followers. A check of the seven moving bodies covers both ends of travel and the positions in between.
+
+[![Mintaka in its ribbed travel case](../Examples/screenshots/240-mintaka.png)](../Examples/240%20Mintaka%20Travel%20Case.maccad)
+
+To build the basic shell, start with the [uncased mechanism](../Examples/README.md#144-mintaka-opposed-racks) in the development build. Include the open document and revision in these MCP calls.
+
+1. Call `maccad_drive_envelope` with `clearanceMM: 2` and `includeMembers: true`. The moving parts alone need a **167.363 × 73 × 27 mm** space including clearance. Use `bodyIDs` to inspect selected moving bodies, or omit it to include every motor stage and its followers.
+2. Call `maccad_design_motion_enclosure` with `motor: true`, `clearanceMM: 2` and `wallMM: 4`. Omit joint fields. Stationary rails and the base increase the interior to **167.363 × 90 × 33 mm**. Repeat with `preview: true` and review the ready plan before applying. The example adds feet, trim, heat sinks and a scale to this open-top shell.
+3. Open a copy of the finished example and run `maccad_verify_design` with `requirements: "saved"`. The saved `driveEnvelope` rule reserves a 1 mm gap around the moving parts. Preview a `stroke` of 2 mm and check the plan again. Both X margins read −1 mm. Supplying the saved requirements on `maccad_apply_plan` rejects the proposal and keeps the original geometry.
+
+For your own check, pass an `inside` object with `minimumMM` and `maximumMM` XYZ corners to `maccad_drive_envelope`. The same fields go inside a named `driveEnvelope` requirement. Use the actual cavity coordinates. The stored box stays fixed when you change the case. Update it if you resize or move the cavity.
+
+A slide uses its full stroke, including intermediate keys. For rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
+
 ## See inside an assembly
 
 Open [Dione](../Examples/README.md#237-dione-linear-stage) in the development build. Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.

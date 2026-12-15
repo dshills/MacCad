@@ -417,7 +417,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        checkTravelTool, checkDriveTool, checkAssemblyTool, assemblyLensTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, motionGuardTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
+        checkTravelTool, checkDriveTool, checkAssemblyTool, assemblyLensTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, driveEnvelopeTool, motionGuardTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
               requiring: ["diameterMM", "pair"], readOnly: true),
@@ -882,6 +882,9 @@ struct MacCadMCP {
             let (report, images) = try await assemblyLens(args, in: doc)
             pngs = images
             return report
+        case "maccad_drive_envelope":
+            let source = try await variedInspection(args, in: doc)
+            return try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry).0
         case "maccad_motion_envelope":
             let (report, images) = try await motionEnvelope(args, in: doc)
             pngs = images

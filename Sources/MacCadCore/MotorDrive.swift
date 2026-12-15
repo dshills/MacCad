@@ -460,3 +460,81 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         return Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
     }
 }
+
+extension MotorDrive.Resolved {
+    /// World-aligned bounds for the full run. Key interpolation is monotone on each leg,
+    /// so a track sweeps exactly the positions between its smallest and largest key.
+    public func occupancy(in part: PartEvaluation, selecting ids: Set<CADID>,
+                          intervals: Int? = nil, using geometry: GeometryService) async throws -> [InteractiveMotion.Occupancy] {
+        guard evaluationID == part.evaluationID, part.rebuildIssues.isEmpty else {
+            throw SketchError.invalid("Resolve the motor on a fully rebuilt assembly.")
+        }
+        let stages = Dictionary(uniqueKeysWithValues: steps.flatMap { step in step.stage.members.map { ($0, step) } })
+        let bodies = part.assembledBodies.filter { ids.contains($0.id) }
+        guard !ids.isEmpty, bodies.count == ids.count, ids.isSubset(of: stages.keys) else {
+            throw SketchError.invalid("Select active moving bodies and followers from the motor.")
+        }
+        let spinning = ids.filter { stages[$0]?.stage.kind.linear == false }.count
+        let count = intervals ?? min(32, 4096 / max(1, spinning) - 2)
+        guard (1...128).contains(count), spinning * (count + 2) <= 4096 else {
+            throw SketchError.invalid("Use 1–128 intervals within 4,096 rotated bounds. Omit intervals for automatic sizing.")
+        }
+        typealias Box = InteractiveMotion.Box
+        let finish = pose(at: 1)
+        var rows = [InteractiveMotion.Occupancy]()
+        for body in bodies {
+            try Task.checkCancellation()
+            guard let step = stages[body.id], let final = finish[body.id] else {
+                throw SketchError.invalid("The selected body has no final motor pose.")
+            }
+            let props = body.scene.properties
+            let initial = Box(minimum: props.minimum, maximum: props.maximum)
+            let axis = step.stage.axis.vector
+            func shifted(_ box: Box, by offset: SIMD3<Double>) -> Box {
+                Box(minimum: box.minimum + offset, maximum: box.maximum + offset)
+            }
+            if step.stage.kind.linear {
+                let end = shifted(initial, by: final.translation)
+                var box = initial.including(end)
+                for key in step.stage.track?.keys ?? [] {
+                    box = box.including(shifted(initial, by: axis * (step.ratio * key.value)))
+                }
+                rows.append(.init(id: body.id, start: initial, end: end, sampled: box, envelope: box,
+                                  curvatureAllowance: .zero, intervals: 1))
+                continue
+            }
+            let angles = step.stage.track?.keys.map { $0.value * step.ratio * .pi / 180 } ?? [0, final.angle]
+            let low = angles.min() ?? 0, high = angles.max() ?? 0
+            // A fixed pivot repeats after one turn. For a moving pivot keep orbital
+            // phase and absolute spin synchronized, including counter-rotation.
+            let orbit = step.carrier.map { steps[$0] }
+            let origin = orbit?.pivot ?? step.pivot
+            let offset = step.pivot - origin
+            let carrierAngle = (orbit?.ratio ?? 0) * (drive.rpm < 0 ? -1 : 1) * drive.turns * 2 * .pi
+            let span = orbit == nil ? min(high - low, 2 * .pi) : final.angle
+            let start = orbit == nil ? low : 0
+            let positions = (0...count).map { Double($0) / Double(count) }
+            let rotations = positions.map { start + span * $0 } + [final.angle]
+            let boxes = try await geometry.rotatedBounds(of: body.scene.solid,
+                around: AssemblyAxis(origin: step.pivot, direction: axis),
+                angles: rotations.map { $0.remainder(dividingBy: 2 * .pi) })
+            let end = shifted(boxes[count + 1], by: final.translation)
+            var sampled = initial.including(end)
+            for (box, t) in zip(boxes, positions) {
+                let delta = simd_quatd(angle: carrierAngle * t, axis: axis).act(offset) - offset
+                sampled = sampled.including(shifted(box, by: delta))
+            }
+            // The maximum coordinate error from the chord is bounded by |x''|h²/8.
+            // For very fast stages, the entire radial diameter is also a valid bound.
+            let extent = simd_max(simd_abs(props.minimum - step.pivot), simd_abs(props.maximum - step.pivot))
+            func allowance(_ vector: SIMD3<Double>, _ angle: Double) -> Double {
+                let h = angle / Double(count)
+                return simd_length(simd_cross(vector, axis)) * min(2, h * h / 8)
+            }
+            let pad = (SIMD3<Double>(repeating: 1) - axis) * (allowance(extent, span) + allowance(offset, carrierAngle))
+            rows.append(.init(id: body.id, start: initial, end: end, sampled: sampled, envelope: sampled.expanded(by: pad),
+                              curvatureAllowance: pad, intervals: count))
+        }
+        return rows
+    }
+}

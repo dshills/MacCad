@@ -36,7 +36,7 @@ import MacCadSketch
                 corners += endpoints
                 guard corners <= 32 else { throw MCPFailure("Check at most 32 tolerance corners across all requirements.") }
             }
-            if object["travel"] != nil || object["envelope"] != nil {
+            if object["travel"] != nil || object["envelope"] != nil || object["driveEnvelope"] != nil {
                 paths += 1
                 travels += 1 + endpoints
                 guard paths <= 4, travels <= 8 else {
@@ -91,7 +91,7 @@ import MacCadSketch
             try source.validate()
             var row: Object
             do {
-                if let key = ["travel", "envelope", "stack", "fixture", "drive", "assembly", "removal"].first(where: { input.values[$0] != nil }) {
+                if let key = ["travel", "envelope", "driveEnvelope", "stack", "fixture", "drive", "assembly", "removal"].first(where: { input.values[$0] != nil }) {
                     row = try await checkPath(input, key: key, source: source, geometry: geometry, requirePass: requirePass, detail: detail)
                     if row["passed"] as? Bool != true { failed.append(name) }
                 } else {
@@ -252,9 +252,16 @@ import MacCadSketch
             if key == "stack" {
                 return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
             }
-            if key == "envelope" {
-                let (info, map) = try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
-                guard let fit = map.fit, let data = info["fit"] as? Object else {
+            if key == "envelope" || key == "driveEnvelope" {
+                let info: Object, measuredFit: MotionFit?
+                if key == "driveEnvelope" {
+                    (info, _, measuredFit) = try await MacCadMCP.measureDriveEnvelope(args, source: posed, geometry: geometry)
+                } else {
+                    let (report, map) = try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
+                    info = report
+                    measuredFit = map.fit
+                }
+                guard let fit = measuredFit, let data = info["fit"] as? Object else {
                     throw MCPFailure("An envelope check requires the allocated space in inside.")
                 }
                 let problems = fit.status == "contained" ? [] :
@@ -263,7 +270,7 @@ import MacCadSketch
                 if detail != .study {
                     record["guardInterior"] = info["guardInterior"]
                     record["interferenceChecked"] = false
-                    if !problems.isEmpty { record["envelopeInspection"] = args.values }
+                    if key == "envelope", !problems.isEmpty { record["envelopeInspection"] = args.values }
                 }
                 return (record, problems)
             }
@@ -350,6 +357,9 @@ extension MacCadMCP {
             modelingObject(["name": string, "assembly": modelingObject(assemblyProperties, requiring: []),
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
                            requiring: ["name", "assembly"]),
+            modelingObject(["name": string, "driveEnvelope": modelingObject(driveEnvelopeProperties, requiring: ["inside"]),
+                            "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
+                           requiring: ["name", "driveEnvelope"]),
             modelingObject(["name": string, "drive": modelingObject(driveProperties, requiring: ["bodyIDs"]),
                             "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 2] as Object],
                            requiring: ["name", "drive"]),
@@ -507,7 +517,7 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, a fixture from capture_fixture to keep pins clear and lands solid, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners). Set adaptive true inside drive to require bounded clear travel between samples. Unresolved intervals fail. Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, pin fixture, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, a fixture from capture_fixture to keep pins clear and lands solid, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners). Set adaptive true inside drive to require bounded clear travel between samples. Unresolved intervals fail. Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Use driveEnvelope for a full saved motor. Both envelope types require inside XYZ corners and pass only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, pin fixture, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. A plan repairing one size always checks that size as well. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "requirements": requirementSource, "configurations": configurationSelection, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }

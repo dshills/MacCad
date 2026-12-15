@@ -185,7 +185,7 @@ struct DesignChecksSheet: View {
     private static func kind(_ input: Object) -> String {
         if let drive = input["drive"] as? Object, drive["adaptive"] as? Bool == true { return "Motor clearance" }
         for (key, label) in [("assembly", "Assembly interference"), ("removal", "Removal sequence"),
-                             ("drive", "Motor samples"), ("travel", "Travel"), ("envelope", "Motion envelope"),
+                             ("drive", "Motor samples"), ("driveEnvelope", "Motor envelope"), ("travel", "Travel"), ("envelope", "Motion envelope"),
                              ("fixture", "Pin fixture"), ("stack", "Material stack"), ("clearancePair", "Clearance")] where input[key] != nil { return label }
         return "Design limits"
     }

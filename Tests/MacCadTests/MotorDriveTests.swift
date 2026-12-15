@@ -43,6 +43,14 @@ final class MotorDriveTests: XCTestCase {
         // A repeated rotation and a returning slide have nonzero travel despite identical endpoints.
         let complete = motion.gapTravelBound(between: arm, and: slideBody, in: 0...1)
         XCTAssertGreaterThan(complete, 40)
+        let spaces = try await motion.occupancy(in: restored.part, selecting: [slideBody.id, pin.id], using: restored.geometry)
+        let stroke = try XCTUnwrap(spaces.first { $0.id == slideBody.id })
+        XCTAssertEqual(stroke.start.minimum, stroke.end.minimum)
+        XCTAssertEqual(stroke.envelope.minimum.x, stroke.start.minimum.x - 20, accuracy: 1e-8)
+        XCTAssertEqual(stroke.envelope.maximum, stroke.start.maximum)
+        let swing = try XCTUnwrap(spaces.first { $0.id == pin.id })
+        XCTAssertGreaterThan(swing.envelope.size.x, swing.start.size.x)
+        XCTAssertEqual(swing.curvatureAllowance.z, 0)
         XCTAssertLessThan(motion.gapTravelBound(between: arm, and: slideBody, in: 0.25...0.5), complete / 2)
         drive.stages[1].track?.keys[2].value = 45
         XCTAssertThrowsError(try drive.validate())
@@ -118,6 +126,17 @@ final class MotorDriveTests: XCTestCase {
         let position = try XCTUnwrap(motion.pose(at: 1.0 / 12)[moon])
         assertXY(position.pivot + position.translation, 0, -10)
         XCTAssertEqual(position.angle, -.pi, accuracy: 1e-10)
+        let path = try await motion.occupancy(in: doc.part, selecting: [moon], intervals: 47, using: doc.geometry)
+        let space = try XCTUnwrap(path.first).envelope
+        for f in [0.047, 0.165, 0.315, 0.612, 0.816] {
+            let pose = try XCTUnwrap(motion.pose(at: f)[moon])
+            let body = try XCTUnwrap(doc.part.assembledBodies.first { $0.id == moon })
+            let placed = try await doc.geometry.interferencePose(body, motion: pose)
+            for axis in 0..<3 {
+                XCTAssertLessThanOrEqual(space.minimum[axis], placed.properties.minimum[axis] + 1e-8)
+                XCTAssertGreaterThanOrEqual(space.maximum[axis], placed.properties.maximum[axis] - 1e-8)
+            }
+        }
         let moonBody = try XCTUnwrap(doc.part.assembledBodies.first { $0.id == moon })
         let camera = try XCTUnwrap(doc.camera.framedForMotor([moonBody], travel: motion.pose(at: 1), aspect: 1))
         let matrix = camera.matrix(aspect: 1, relativeTo: camera.center)

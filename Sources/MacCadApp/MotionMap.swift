@@ -44,6 +44,56 @@ extension MacCadMCP {
         let rows = try await motion.occupancy(in: part, from: from, to: to, selecting: included,
                                                intervals: count, using: geometry)
         try source.validate()
+        var (info, guardBox, fit) = envelopeReport(source, rows: rows, margin: margin, space: space)
+        let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(guardBox.size, including: fit?.axis)
+        let map = MotionMap(motion: motion, start: from, target: to, bounds: guardBox, clearance: margin, projection: projection, fit: fit)
+        info["motionID"] = motion.id.description
+        info["name"] = motion.name
+        info["axis"] = motion.coordinate?.rawValue ?? "primary"
+        info["unit"] = unit
+        info["start"] = from
+        info["target"] = to
+        info["projection"] = projection
+        return (info, map)
+    }
+
+    static var driveEnvelopeProperties: Object {
+        envelopeProperties.filter { ["bodyIDs", "inside", "clearanceMM", "intervals"].contains($0.key) }
+    }
+
+    static var driveEnvelopeTool: Tool {
+        var fields = driveEnvelopeProperties
+        fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
+                      "configurationID": string, "variation": variationSchema, "includeMembers": boolean]) { _, new in new }
+        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Supply inside minimumMM and maximumMM to test containment. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
+                    fields, requiring: ["revision"], readOnly: true)
+    }
+
+    static func measureDriveEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService)
+        async throws -> (Object, InteractiveMotion.Box, MotionFit?) {
+        let part = source.part
+        guard let drive = part.package.manifest.motorDrive else { throw MCPFailure("Save a motor first.") }
+        let motion = try drive.resolve(in: part)
+        let margin: Double = try args.optional("clearanceMM") ?? 0
+        let ids: [CADID] = try args.optional("bodyIDs") ?? drive.stages.flatMap(\.members)
+        guard (0...100_000).contains(margin), !ids.isEmpty, ids.count == Set(ids).count else {
+            throw MCPFailure("Use 0–100000 mm clearance and distinct moving body IDs.")
+        }
+        let space = try MotionSpace(args)
+        let rows = try await motion.occupancy(in: part, selecting: Set(ids), intervals: args.optional("intervals"), using: geometry)
+        try source.validate()
+        var (info, bounds, fit) = envelopeReport(source, rows: rows, margin: margin, space: space,
+                                                 members: try args.optional("includeMembers") ?? false)
+        info["movingBodyCount"] = rows.count
+        info["durationSeconds"] = motion.duration
+        info["inputTurns"] = drive.turns
+        return (info, bounds, fit)
+    }
+
+    private static func envelopeReport(_ source: InspectionSource, rows: [InteractiveMotion.Occupancy],
+                                       margin: Double, space: MotionSpace?, members: Bool = true)
+        -> (Object, InteractiveMotion.Box, MotionFit?) {
+        let part = source.part
         let box = rows.dropFirst().reduce(rows[0].envelope) { $0.including($1.envelope) }
         let endpoints = rows.reduce(rows[0].start) { $0.including($1.start).including($1.end) }
         let guardBox = box.expanded(by: SIMD3(repeating: margin))
@@ -54,32 +104,25 @@ extension MacCadMCP {
              "centerMM": vector(bounds.center), "sizeMM": vector(bounds.size)]
         }
         let fit = space.map { MotionFit(inside: $0, rows: rows, margin: margin) }
-        let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(guardBox.size, including: fit?.axis)
-        let map = MotionMap(motion: motion, start: from, target: to, bounds: guardBox, clearance: margin, projection: projection, fit: fit)
         var info = source.details
-        info["motionID"] = motion.id.description
-        info["name"] = motion.name
-        info["axis"] = motion.coordinate?.rawValue ?? "primary"
-        info["unit"] = unit
-        info["start"] = from
-        info["target"] = to
-        info["projection"] = projection
         info["clearanceMM"] = margin
         info["endpoints"] = dimensions(endpoints)
         info["sweptBounds"] = dimensions(box)
         info["guardInterior"] = dimensions(guardBox)
         info["interferenceChecked"] = false
-        info["members"] = rows.map { row -> Object in
-            ["bodyID": row.id.description, "name": records[row.id]?.name ?? row.id.description,
-             "intervals": row.intervals, "curvatureAllowanceMM": vector(row.curvatureAllowance),
-             "sampled": dimensions(row.sampled), "sweptBounds": dimensions(row.envelope)]
+        if members {
+            info["members"] = rows.map { row -> Object in
+                ["bodyID": row.id.description, "name": records[row.id]?.name ?? row.id.description,
+                 "intervals": row.intervals, "curvatureAllowanceMM": vector(row.curvatureAllowance),
+                 "sampled": dimensions(row.sampled), "sweptBounds": dimensions(row.envelope)]
+            }
         }
         if let fit {
             var result = fit.object
             result["body"] = records[fit.bodyID]?.name ?? fit.bodyID.description
             info["fit"] = result
         }
-        return (info, map)
+        return (info, guardBox, fit)
     }
 
     func motionEnvelope(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
@@ -375,9 +418,9 @@ extension MacCadMCP {
         fields.removeValue(forKey:"minimumClearanceMM")
         fields.removeValue(forKey:"clearanceBodyID")
         fields.merge(["revision":integer,"wallMM":number,"clearanceMM":number,"intervals":integer,
-                      "prefix":string,"preview":boolean]) { _, new in new }
-        return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke. Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks the enclosure at the current pose. Verify travel separately. Rerun sizing after edits to the mechanism.",
-                    fields,requiring:["revision","motionID","target","wallMM","clearanceMM"])
+                      "prefix":string,"preview":boolean,"motor":boolean]) { _, new in new }
+        return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke (motionID and target) or the full saved motor (motor true, omit joint fields). Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks the enclosure at the current pose. Verify travel separately. Rerun sizing after edits to the mechanism.",
+                    fields,requiring:["revision","wallMM","clearanceMM"])
     }
 
     func designMotionEnclosure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
@@ -388,8 +431,21 @@ extension MacCadMCP {
             throw MCPFailure("Choose 0.1–500 mm walls and 0.001–1000 mm clearance.")
         }
         let source = try await variedInspection(args,in:doc)
-        let (measured,map) = try await Self.measureEnvelope(args,source:source,geometry:doc.geometry)
-        var lo = map.bounds.minimum, hi = map.bounds.maximum
+        let measured: Object, bounds: InteractiveMotion.Box
+        if try args.optional("motor") == true {
+            guard ["motionID", "axis", "start", "target", "unit"].allSatisfy({ args.values[$0] == nil }) else {
+                throw MCPFailure("Use motor alone for the full drive. Omit the joint ID, axis, unit and positions.")
+            }
+            (measured, bounds, _) = try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
+        } else {
+            let (report, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
+            measured = report
+            bounds = map.bounds
+        }
+        guard source.part.assembledBodies.count == source.part.active.count else {
+            throw MCPFailure("Repair unavailable bodies before sizing an enclosure.")
+        }
+        var lo = bounds.minimum, hi = bounds.maximum
         for body in source.part.assembledBodies {
             lo = simd_min(lo,body.scene.properties.minimum - SIMD3(repeating:margin))
             hi = simd_max(hi,body.scene.properties.maximum + SIMD3(repeating:margin))

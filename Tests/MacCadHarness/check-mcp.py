@@ -7040,6 +7040,17 @@ def check_gear_train(client, scratch):
     assert math.isclose(scan["samples"][-1]["inputDegrees"], 45)
     client.call("check_drive", **context, revision=doc["revision"], **pair, endFraction=1, error=True)
     client.call("check_drive", **context, revision=doc["revision"], **dict(pair, bodyIDs=ids[:1] + [ready["results"][0]["bodyID"]]), error=True)
+    # The proposed motor only exists on the ready plan. A tight case must block applying it.
+    run = dict(context, revision=doc["revision"], bodyIDs=ids, intervals=8)
+    space = client.call("drive_envelope", **run, clearanceMM=2, includeMembers=True)
+    assert space["movingBodyCount"] == len(space["members"]) == 2 and not space["interferenceChecked"]
+    inside = {key: space["guardInterior"][key] for key in ("minimumMM", "maximumMM")}
+    envelope = dict(inside=inside, bodyIDs=ids, intervals=8, clearanceMM=2)
+    fits = client.call("verify_design", **context, revision=doc["revision"],
+                       requirements=[dict(name="Travel", driveEnvelope=envelope)])
+    assert fits["passed"] and fits["results"][0]["fit"]["status"] == "contained"
+    client.call("apply_plan", **context, requirements=[
+        dict(name="Travel", driveEnvelope=dict(envelope, clearanceMM=12))], error=True)
     strict = [dict(name="Running fit", drive=dict(pair, minimumClearanceMM=.071))]
     summary = client.call("verify_design", **context, revision=doc["revision"], requirements=strict, includeSamples=False)
     assert summary["failed"] == ["Running fit"] and "samples" not in summary["results"][0]["drive"]
