@@ -23,7 +23,7 @@ def unique_keys(items):
     return result
 
 
-def verify(executable, model, path, failure_image=None, include_samples=True):
+def verify(executable, model, path, failure_image=None, include_samples=True, all_configurations=False):
     if model.suffix.lower() != ".maccad" or not model.is_dir():
         raise ValueError("Choose a .maccad document package.")
     recipe = {"requirements": "saved"} if path is None else json.loads(
@@ -49,6 +49,8 @@ def verify(executable, model, path, failure_image=None, include_samples=True):
                 requirements = client.call("get_requirements", document=document["id"])["requirements"]
                 if not requirements:
                     raise ValueError("No design checks are saved in this document. Supply a requirements file.")
+            if all_configurations:
+                recipe["configurations"] = "all"
             result = client.call_with_content("verify_design", document=document["id"], revision=document["revision"],
                                               includeFailureImage=failure_image is not None, includeSamples=include_samples, **recipe)
             report = result["structuredContent"]
@@ -91,8 +93,25 @@ def travel_summary(path):
 
 def describe(report, requirements):
     count = len(report["results"])
-    print(f"Revision {report['revision']}  ·  {count} {'check' if count == 1 else 'checks'}  ·  {len(report['failed'])} failed")
-    for row, rule in zip(report["results"], requirements):
+    if "configurations" in report:
+        sizes = len(report["configurations"])
+        print(f"Revision {report['revision']}  ·  {count} checks per model  ·  {sizes} saved configurations  ·  {len(report['failed'])} failed")
+        print("Current model")
+    else:
+        print(f"Revision {report['revision']}  ·  {count} {'check' if count == 1 else 'checks'}  ·  {len(report['failed'])} failed")
+    describe_rows(report["results"], requirements)
+    if "configurations" in report:
+        rules = {rule["name"].strip(): rule for rule in requirements}
+        for size in report["configurations"]:
+            print("PASS" if size["passed"] else "FAIL", "Configuration", size["name"])
+            if "error" in size:
+                print("    " + size["error"])
+            rows = size.get("results", [])
+            describe_rows(rows, [rules[row["name"]] for row in rows])
+
+
+def describe_rows(rows, requirements):
+    for row, rule in zip(rows, requirements):
         print("PASS" if row["passed"] else "FAIL", row["name"])
         if "error" in row:
             print("    " + row["error"])
@@ -172,11 +191,13 @@ def main():
     parser.add_argument("--app", type=Path, default=Path(__file__).resolve().parents[1] /
                         ".build/DerivedData/Build/Products/Debug/MacCad.app", help="MacCad.app or executable")
     parser.add_argument("--failure-image", type=Path, help="Write a new PNG section, line probe or motion map for the first illustrated failure")
+    parser.add_argument("--all-configurations", action="store_true",
+                        help="Also run each check on every saved Product Configuration")
     parser.add_argument("--json", action="store_true", help="Print the complete MCP report")
     args = parser.parse_args()
     try:
         report, requirements = verify(args.app.resolve(), args.model.resolve(), args.checks,
-                                      args.failure_image, include_samples=args.json)
+                                      args.failure_image, include_samples=args.json, all_configurations=args.all_configurations)
         if args.json:
             print(json.dumps(report, ensure_ascii=False, allow_nan=False))
         else:

@@ -6,7 +6,7 @@ extension MacCadMCP {
     static var inspectPullTool: Tool {
         tool("inspect_pull", "Locate the first obstruction along one straight world-axis pull of a single body. Hidden parts remain obstacles. setAsideBodyIDs assumes up to eight other parts already removed, without proving their removal. Checks swept prefixes to resolutionMM (default 0.01). clearThroughMM is a proven bound, hitByMM indicates a collision somewhere by that distance. Only localized narrows the first hit to the requested resolution. Optional includeImage inspects one blocking pair just before the stop. No edits.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "variation": variationSchema, "bodyID": string, "direction": choice(RemovalPlanner.Direction.allCases.map(\.rawValue)),
+              "configurationID": string, "variation": variationSchema, "bodyID": string, "direction": choice(RemovalPlanner.Direction.allCases.map(\.rawValue)),
               "setAsideBodyIDs": ["type": "array", "items": string, "maxItems": 8, "uniqueItems": true] as Object,
               "resolutionMM": range(0.0001...1), "includeImage": boolean],
              requiring: ["revision", "bodyID", "direction"], readOnly: true)

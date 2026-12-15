@@ -11,7 +11,7 @@ extension MacCadMCP {
     static var checkAssemblyTool: Tool {
         var fields = assemblyProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "variation": variationSchema, "limit": ["type": "integer", "minimum": 1, "maximum": 100] as Object]) { a, _ in a }
+                      "configurationID": string, "variation": variationSchema, "limit": ["type": "integer", "minimum": 1, "maximum": 100] as Object]) { a, _ in a }
         return tool("check_assembly", "Find positive overlap volumes in one assembled pose, including hidden bodies. Omit bodyIDs to check all pairs. Supply bodyIDs to check every pair involving any selected body, including against unselected parts. Optional motorFraction poses the saved drive. Accepts a ready planId, studyID with index, or temporary variation. Reports the largest overlaps first (limit 12 by default), with inspection fields for inspect_clearance. Touching is allowed. Only passed verifies the selected scope. A kernel issue or more than 4096 solid probes leaves the check incomplete.",
                     fields, requiring: ["revision"], readOnly: true)
     }

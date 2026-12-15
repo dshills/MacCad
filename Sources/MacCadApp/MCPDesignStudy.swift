@@ -1060,7 +1060,13 @@ extension MacCadMCP {
     /// The live part, a proposed edit or a study row is the reference for this
     /// temporary rebuild. Never install the result in document history.
     func variedInspection(_ args: Arguments, in doc: SceneDocument) async throws -> InspectionSource {
-        let source = try await inspectionSource(args, in: doc)
+        var source = try await inspectionSource(args, in: doc)
+        if let id: CADID = try args.optional("configurationID") {
+            guard let size = source.part.package.manifest.configurations.first(where: { $0.id == id }) else {
+                throw MCPFailure("Choose a saved product configuration.")
+            }
+            source = try await Self.inspecting(size, from: source, geometry: doc.geometry)
+        }
         guard args.values["variation"] != nil else { return source }
         struct Input: Decodable { let name: String; let value: Double }
         let inputs: [Input] = try args.required("variation")

@@ -540,7 +540,7 @@ public final class PartHistory {
                 try package.manifest.applyConfiguration(selection.id)
                 let candidate = try await prepareParameterEdit(package)
                 try checkConfigurationComparison(request: request, generation: preparing)
-                try validateConfigurationResult(candidate.result)
+                try Self.validateConfigurationResult(candidate.result)
                 try budget.retain(candidate.result)
                 let names = Dictionary(uniqueKeysWithValues: candidate.result.package.manifest.bodies.map { ($0.id, $0.name) })
                 let bodies = candidate.result.assembledBodies.map { ConfigurationBody(body: $0, name: names[$0.id] ?? "Body") }
@@ -577,7 +577,19 @@ public final class PartHistory {
         guard generation == preparing, configurationComparisonRequest == request else { throw CancellationError() }
     }
 
-    private func validateConfigurationResult(_ result: PartEvaluation) throws {
+    /// Rebuild one saved size without creating or invalidating the document's
+    /// interactive comparison. This also supports uncommitted plan candidates.
+    public static func evaluateConfiguration(_ id: CADID, from part: PartEvaluation,
+                                             geometry: GeometryService) async throws -> PartEvaluation {
+        var manifest = part.package.manifest
+        try manifest.applyConfiguration(id)
+        let result = manifest == part.package.manifest ? part : try await evaluateParameters(manifest, from: part, geometry: geometry)
+        try Task.checkCancellation()
+        try validateConfigurationResult(result)
+        return result
+    }
+
+    private static func validateConfigurationResult(_ result: PartEvaluation) throws {
         for feature in result.package.manifest.features {
             if let failure = result.states[feature.id]?.message {
                 throw SketchError.invalid("\(feature.name): \(failure)")

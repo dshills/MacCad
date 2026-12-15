@@ -13,7 +13,7 @@ extension MacCadMCP {
     static var checkDriveTool: Tool {
         var fields = driveProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
-                      "cornerIndex": integer, "variation": variationSchema]) { old, _ in old }
+                      "cornerIndex": integer, "configurationID": string, "variation": variationSchema]) { old, _ in old }
         return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. No guarantee between samples or for other bodies. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }

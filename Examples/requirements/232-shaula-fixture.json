@@ -1,0 +1,41 @@
+{
+  "requirements": [
+    {
+      "name": "Length limit",
+      "constraints": [
+        {
+          "metric": "widthMM",
+          "maximum": 110
+        }
+      ]
+    },
+    {
+      "name": "Rear seat",
+      "stack": {
+        "toMM": [
+          64,
+          32,
+          0
+        ],
+        "expected": [
+          {
+            "bodyID": "dde825e8-6b2b-45b7-a9cc-54058303ab31",
+            "exitMM": 28,
+            "entryMM": 20
+          },
+          {
+            "entryMM": 36,
+            "bodyID": "dde825e8-6b2b-45b7-a9cc-54058303ab31",
+            "exitMM": 44
+          }
+        ],
+        "fromMM": [
+          64,
+          -32,
+          0
+        ],
+        "toleranceMM": 0.1
+      }
+    }
+  ]
+}

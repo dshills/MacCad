@@ -133,6 +133,29 @@ Supply 1–4 variants with distinct names and shapes. The base name defaults to 
 
 Read `inferredFormulas` before applying. Shaula returns eight formulas. Six hold the tail together, including `station_29 = station_35 - 26 mm`. Two preserve the chamfers, including `corner_diameter_8 = land_diameter_8 - 2 mm`. From Standard, preview **108 mm** for `station_35`. The shoulder at 67 mm stays fixed. The last seven positions become **82, 91, 94, 95, 97, 107 and 108 mm**. The net volume increase is **2,450.442 mm³**. A constant offset in the samples may be coincidental. Omit `inferOffsets` to keep the stations and corners independently editable.
 
+### Check every saved configuration before applying
+
+> Does every mandrel fit a 110 mm fixture with a Ø24 rear seat? Show the first mismatched surface. Preserve the current parameters, Standard and Heavy. Adjust only Extended and rerun the original checks before applying.
+
+Use a copy of [Shaula](../Examples/README.md#232-shaula-mandrel-family) and the [fixture requirements](../Examples/requirements/232-shaula-fixture.json). The fixture is an exercise. Its limits are deliberately narrower than the family. The probe references the example’s body ID. Capture a new [line probe](#preserve-a-passage-through-an-edit) for a newly recovered copy.
+
+1. Send the file’s `requirements` array to `maccad_verify_design` with the document, revision, `configurations: "all"` and `includeFailureImage: true`. The active part passes. The overall result fails. **Extended** is 114 mm long, and the line at X = 64 mm sees a 2 mm inward shift on each side of the rear seat.
+2. Read `maccad_list_configurations`. Use `maccad_edit_configuration` on Extended with two `overrides`. Use the returned `parameterID` for `station_35` with `formula: {"text":"108 mm","lengthUnit":"mm"}` and the ID for `land_diameter_8` with the value **24 mm**.
+3. Wait for the plan to be ready. Verify again with the same checks, `configurations: "all"` and `planId`. Expect every size to pass. Repeat the requirements and configuration selection on `maccad_apply_plan`. A failure leaves the preview open for inspection or cancellation.
+
+[![MacCad probe through Extended with the failed rear surface marked](../Examples/screenshots/232-shaula-seat.png)](../Examples/screenshots/232-shaula-seat.png)
+
+`primaryPassed` covers the current model, plan or study row. `passed` also requires all requested saved sizes to pass. Each entry in `configurations` identifies a size and any failed checks or rebuild error. Use `requirements: "saved"` for checks stored with the document. Omit `configurations` for the primary model alone. The selection `"all"` uses the candidate’s saved sizes. To require particular configurations to still exist, supply their IDs as an array instead. Missing IDs, duplicates and empty selections fail.
+
+To replay a failed inspection, include its `configurationID` along with the original document, revision and any plan or study reference. A single `configurationID` also works with world-coordinate probes, clearance inspections, assembly and drive checks, motion ranges, motion envelopes, travel reports and removal checks. MacCad rebuilds the chosen size privately before applying any temporary variation.
+
+Run the example from the repository with a current Debug build. Expect exit code **1** on the unmodified family. The PNG destination must be new.
+
+```sh
+python3 Scripts/verify-design.py 'Examples/232 Shaula Mandrel Family.maccad' \
+  Examples/requirements/232-shaula-fixture.json --all-configurations --failure-image Shaula.png
+```
+
 ### Explore a turning in a browser
 
 [Download Proxima’s interactive section](../Examples/studies/231-proxima.html) and open it locally in a browser. Choose **Outer land 7** in the dimension list. Change **Try mm** from 66 to 67. The amber highlights track all three ribs. The dashed outline traces the source. The estimated net volume grows by **936.195 mm³**.

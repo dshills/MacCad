@@ -331,8 +331,8 @@ struct MacCadMCP {
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,
               "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema], requiring: ["revision"], readOnly: true),
         verifyDesignTool, getRequirementsTool, setRequirementsTool, toleranceBudgetTool,
-        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Repeat materialLimits from review_changes to enforce stock limits and permitted zones per body. Supply requirements from verify_design or the string saved to block the edit if any named check fails.",
-             ["planId": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema, "requirements": requirementSource], requiring: ["planId"]),
+        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Repeat materialLimits from review_changes to enforce stock limits and permitted zones per body. Supply requirements from verify_design or the string saved to block the edit if any named check fails. With requirements, add configurations as all or a list of IDs to guard saved sizes too.",
+             ["planId": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema, "requirements": requirementSource, "configurations": configurationSelection], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
         tool("stop_workflow_recording", "Stop recording and return the editable workflow draft."),
@@ -729,10 +729,10 @@ struct MacCadMCP {
                 _ = try await limits.verify(from: doc.part, to: source, geometry: doc.geometry, requirePass: true)
                 try source.validate()
             }
-            if args.values["requirements"] != nil {
+            if args.values["requirements"] != nil || args.values["configurations"] != nil {
+                guard args.values["requirements"] != nil else { throw MCPFailure("Supply requirements to check saved configurations.") }
                 let source = try inspectedPlan(id, in: doc)
-                let tests = try Self.requirements(args, in: source.part.package.manifest)
-                _ = try await tests.verify(source, geometry: doc.geometry, requirePass: true)
+                _ = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: true)
                 try source.validate()
             }
             try doc.applyModelingPlan(id: id)

@@ -126,7 +126,7 @@ extension MacCadMCP {
         let options: Object = ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
                                "allBodies": boolean, "includeImage": boolean, "planId": string,
                                "searchRadiusMM": range(0.001...100_000),
-                               "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema]
+                               "studyID": string, "index": integer, "cornerIndex": integer, "configurationID": string, "variation": variationSchema]
         return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Instead of counting layers, use diameterMM to test a round-ended gauge along the segment, returning its limiting diameter and radial margin. With diameterMM, add searchRadiusMM to maximize clearance by moving the segment parallel to itself within a perpendicular disk (up to 24 probes). Check alignment.converged. The returned requirement locks the best measured axis. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
                     stackFields.merging(options) { _, value in value },
                     requiring: ["revision"], readOnly: true)
@@ -279,7 +279,7 @@ extension MacCadMCP {
             throw MCPFailure("Compare the original world segment using expected and toleranceMM. Omit allBodies and frameID.")
         }
         if token != nil {
-            guard ["fromMM", "toMM", "bodyIDs", "allBodies", "planId", "studyID", "index", "cornerIndex", "variation"].allSatisfy({ args.values[$0] == nil }) else {
+            guard ["fromMM", "toMM", "bodyIDs", "allBodies", "planId", "studyID", "index", "cornerIndex", "configurationID", "variation"].allSatisfy({ args.values[$0] == nil }) else {
                 throw MCPFailure("Use frameID with x and y only. Replay fromMM and toMM to probe a proposal.")
             }
         } else if args.values["x"] != nil || args.values["y"] != nil {
@@ -366,7 +366,7 @@ extension MacCadMCP {
             let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
             let snapshot = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(bodies, records), camera: view)
             let photo = try await ViewportPNG.image(snapshot, resolution: .viewport)
-            let png = try stack.sheet(photo, view: view, issue: message, mark: mark)
+            let png = try stack.sheet(photo, view: view, issue: message, mark: mark, context: source.inspectionLabel)
             try source.validate()
             return (info, [png])
         } catch is CancellationError { throw CancellationError() }
@@ -379,7 +379,7 @@ extension MacCadMCP {
 }
 
 private extension MaterialStack {
-    @MainActor func sheet(_ photo: CGImage, view: Camera, issue: String?, mark: Double?) throws -> Data {
+    @MainActor func sheet(_ photo: CGImage, view: Camera, issue: String?, mark: Double?, context: String?) throws -> Data {
         guard let c = CGContext(data: nil, width: 1920, height: 1180, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
@@ -411,7 +411,7 @@ private extension MaterialStack {
         block(40, 318, 1096, 710, card)
         block(1160, 318, 720, 710, card)
         block(40, 40, 1840, 254, card)
-        label("MACCAD    /    SOLID INSPECTION", 40, 1106, 940, 22, aqua)
+        label("MACCAD    /    SOLID INSPECTION" + (context.map { "    /    " + $0 } ?? ""), 40, 1106, 940, 22, aqua)
         let title = alignment == nil ? "Passage diameter" : "Passage alignment"
         label(passage == nil ? "Material along the probe" : title, 40, 1039, 1040, 48, .white)
         let totalGap = gaps.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }

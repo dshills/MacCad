@@ -6061,7 +6061,15 @@ def check_recover_family(client, scratch):
     assert plan["configurations"][2]["changesMM"]["land_diameter_1"] == 28
     doc = plan["id"]
     wait_for_plan(client, doc, plan, "ready")
-    rev = client.call("apply_plan", document=doc, planId=plan["planId"])["revision"]
+    # The base fits. A different saved configuration in the preview is too long.
+    limits = [dict(name="Fixture", constraints=[dict(metric="widthMM", maximum=110)])]
+    gate = dict(document=doc, planId=plan["planId"], configurations="all", requirements=limits)
+    report = client.call("verify_design", revision=0, **gate)
+    assert report["primaryPassed"] and report["failed"] == ["Extended / Fixture"]
+    assert "Extended" in client.call("apply_plan", error=True, **gate)
+    assert client.call("plan_status", document=doc, compact=True)["status"] == "ready"
+    limits[0]["constraints"][0]["maximum"] = 115
+    rev = client.call("apply_plan", **gate)["revision"]
     configurations = client.call("list_configurations", document=doc)["configurations"]
     assert [row["name"] for row in configurations] == labels
     rows = client.call("compare_configurations", document=doc, revision=rev,
@@ -11818,6 +11826,12 @@ def check_design_command(executable):
                             timeout=90, text=True, stdout=subprocess.PIPE)
     assert failed.returncode == 1 and json.loads(failed.stdout)["failed"] == ["Roller running clearance"]
     assert proof.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+    family = subprocess.run([*command, "--all-configurations", examples / "232 Shaula Mandrel Family.maccad",
+                             examples / "requirements/232-shaula-fixture.json"],
+                            timeout=90, text=True, stdout=subprocess.PIPE)
+    assert family.returncode == 1 and "FAIL Configuration Extended" in family.stdout
+    assert "PASS Configuration Heavy" in family.stdout and "widthMM 114 above 110" in family.stdout
 
 
 if __name__ == "__main__":

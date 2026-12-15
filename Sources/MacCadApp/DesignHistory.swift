@@ -455,6 +455,11 @@ extension MacCadMCP {
         let part: PartEvaluation
         let details: Object
         let validate: @MainActor () throws -> Void
+
+        var inspectionLabel: String? {
+            let labels = ["configurationName", "variationLabel"].compactMap { details[$0] as? String }
+            return labels.isEmpty ? nil : labels.joined(separator: "   /   ")
+        }
     }
 
     func inspectedPlan(_ id: UUID, in doc: SceneDocument) throws -> InspectionSource {

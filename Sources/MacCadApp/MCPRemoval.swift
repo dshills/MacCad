@@ -16,7 +16,7 @@ extension MacCadMCP {
     static var removalTool: Tool {
         var fields = removalProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
-                      "cornerIndex": integer, "variation": variationSchema, "includeImage": boolean,
+                      "cornerIndex": integer, "configurationID": string, "variation": variationSchema, "includeImage": boolean,
                       "cameraAngles": cameraAngles, "page": ["type": "integer", "minimum": 1, "maximum": 3] as Object]) { a, _ in a }
         return tool("plan_removal", "Find the fewest verified straight pulls to extract bodyIDs together. Optional directions restrict the final pull only. Each removableBodyID may be set aside individually along any world axis first. Alternatively set discoverUpTo (1–8) to find prerequisites automatically, optionally reserving fixedBodyIDs. Check searchLimited before comparing routes. Each pull clears the original bounds by offsetMM (default 2). Checks continuous solid sweeps including hidden obstacles. Contact is allowed. No joint, thread or tool simulation. Only clear gives a verified sequence. Supports pending plans, studies and variation. Use includeImage for a native illustrated sequence, three pulls per page, starting at page 1. Optional cameraAngles.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
@@ -83,7 +83,7 @@ extension MacCadMCP {
         result["pageCount"] = pages
         guard image, !plan.steps.isEmpty else { return (result, []) }
         do {
-            let png = try await Self.removalSheet(plan, in: source.part, page: page, camera: camera)
+            let png = try await Self.removalSheet(plan, in: source.part, page: page, camera: camera, context: source.inspectionLabel)
             try source.validate()
             result["page"] = page
             return (result, [png])
@@ -97,7 +97,7 @@ extension MacCadMCP {
     }
 
     static func removalSheet(_ plan: RemovalPlanner.Plan, in part: PartEvaluation,
-                                     page: Int, camera: Camera) async throws -> Data {
+                                     page: Int, camera: Camera, context: String? = nil) async throws -> Data {
         let start = (page - 1) * 3
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
         var gone = Set(plan.steps.prefix(start).flatMap(\.bodies))
@@ -106,7 +106,7 @@ extension MacCadMCP {
             throw MCPFailure("The assembly is too detailed to illustrate.")
         }
         let bodies = ViewportPNG.comparisonBodies(visible, records)
-        var panels = [StudySheet.Panel(bodies: bodies, label: "Removal sequence", dimensions: start == 0 ? "Assembled" : "Before step \(start + 1)",
+        var panels = [StudySheet.Panel(bodies: bodies, label: context ?? "Removal sequence", dimensions: start == 0 ? "Assembled" : "Before step \(start + 1)",
                                        measurement: "\(visible.count) bodies", flagged: false)]
         for (index, pull) in plan.steps.enumerated().dropFirst(start).prefix(3) {
             let moving = Set(pull.bodies)

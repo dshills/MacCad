@@ -58,7 +58,8 @@ final class ModelConfigurationTests: XCTestCase {
             ["command": "maccad_preview_configuration", "arguments": ["configurationID": "$thick"]]
         ]
         let plan = try MacCadModelingPlan(label: "Stock options", objects: steps)
-        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        let client = MacCadMCP(application: Application())
+        try client.beginPlan(plan, in: document, revision: baseline.revision)
         try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
         let ready = try XCTUnwrap(document.modelingPlan)
         guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Configuration preview failed") }
@@ -68,6 +69,15 @@ final class ModelConfigurationTests: XCTestCase {
         document.setReviewView(.proposed)
         let preview = try XCTUnwrap(document.visibleGeometry.first { $0.id == plate.id })
         XCTAssertEqual(preview.scene.properties.maximum.z, 12.7, accuracy: 1e-7)
+        let inputs: MacCadMCP.Object = [
+            "revision": baseline.revision, "planId": ready.id.uuidString, "configurations": "all",
+            "requirements": [["name": "Stock", "constraints": [["metric": "heightMM", "minimum": 6]]]]]
+        let (check, _) = try await client.verifyDesign(.init(values: inputs), in: document)
+        XCTAssertEqual(check["primaryPassed"] as? Bool, true)
+        XCTAssertEqual(check["failed"] as? [String], ["Thin / Stock"])
+        XCTAssertEqual(check["passed"] as? Bool, false)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.modelingPlan?.phase, .ready)
         try document.applyModelingPlan(id: ready.id)
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         XCTAssertEqual(document.productConfigurations.count, 2)

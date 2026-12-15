@@ -7,7 +7,7 @@ extension MacCadMCP {
     static var inspectClearanceTool: Tool {
         tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Overlap shows the shared material in red. translationMM moves only the first part temporarily in XYZ and isolates the pair. Use it separately from pose and motorFraction. Contact or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
+              "configurationID": string, "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
                                       "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
               "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
               "translationMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
@@ -87,7 +87,7 @@ extension MacCadMCP {
             result["firstPointMM"] = vector(reading.firstPoint)
             result["secondPointMM"] = vector(reading.secondPoint)
         }
-        if let label = source.details["variationLabel"] as? String { positionLabel += "    /    " + label }
+        if let label = source.inspectionLabel { positionLabel += "    /    " + label }
         if reading.overlapVolume > 0 {
             guard let overlap = reading.overlapMesh else {
                 result["imageUnavailable"] = "The shared volume could not be meshed."

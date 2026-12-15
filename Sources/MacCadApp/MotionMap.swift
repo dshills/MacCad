@@ -19,7 +19,7 @@ extension MacCadMCP {
     static var motionEnvelopeTool: Tool {
         var fields = envelopeProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "variation": variationSchema, "includeImage": boolean,
+                      "configurationID": string, "variation": variationSchema, "includeImage": boolean,
                       "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
         return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Supply inside with minimumMM and maximumMM XYZ corners to check allocated space. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
                     fields, requiring: ["revision", "motionID", "target"], readOnly: true)
@@ -102,7 +102,7 @@ extension MacCadMCP {
             let trace = try await map.trace(members)
             try source.validate()
             let scope = members.count == 1 ? records[members[0].id]?.name ?? "Moving body" : "\(members.count) moving bodies"
-            let label = (source.details["variationLabel"] as? String).map { "   /   " + $0 } ?? ""
+            let label = (source.inspectionLabel).map { "   /   " + $0 } ?? ""
             let png = try map.sheet(photo, trace: trace, scope: scope + label)
             return (info, [png])
         } catch is CancellationError { throw CancellationError() }

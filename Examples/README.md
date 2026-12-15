@@ -3067,3 +3067,5 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 1. Choose **Model → Product Configurations…**. Compare the three sizes. Preview **Extended** to lengthen the part from **96 to 114 mm** and reduce the rear seats from **Ø24 to Ø20**. **Heavy** keeps the original length and enlarges the front seats to **Ø28**.
 2. Return to **Standard**. Preview **Model → Parameters → land_diameter_8** at **23 mm**. The two rear seats shrink together and the end chamfer follows. Both front seats stay at **Ø24**.
 3. Cancel that edit. Set **station_35** to **108 mm**. The six preceding stations move **12 mm** with the end. The shoulder at X = 67 mm stays put. Inspect **station_29** to see the inferred formula `station_35 - 26 mm`.
+
+[Check the family against a fixture](../docs/mcp.md#check-every-saved-configuration-before-applying). The **110 mm** length limit and rear seat check pass on Standard. See [where Extended misses the fixture](screenshots/232-shaula-seat.png) and correct that size without changing the others.

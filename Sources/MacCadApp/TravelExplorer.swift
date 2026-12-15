@@ -12,6 +12,7 @@ extension MacCadMCP {
         properties["studyID"] = string
         properties["index"] = integer
         properties["cornerIndex"] = integer
+        properties["configurationID"] = string
         properties["variation"] = variationSchema
         properties["path"] = string
         properties["overwrite"] = boolean
@@ -84,6 +85,9 @@ extension MacCadMCP {
             var summary = report.filter { !["samples", "smallestSampledShortfall", "planId", "studyID"].contains($0.key) }
             if report["planId"] != nil { summary["preview"] = "Plan preview" }
             if report["studyID"] != nil { summary["preview"] = "Study preview" }
+            if let name = report["configurationName"] as? String {
+                summary["preview"] = [summary["preview"] as? String, name].compactMap { $0 }.joined(separator: " · ")
+            }
             summary["title"] = title
             summary["names"] = ids.map { records[$0]?.name ?? $0.description }
             summary["closestIndex"] = closestIndex

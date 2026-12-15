@@ -341,26 +341,108 @@ extension MacCadMCP {
         return ["type": "array", "items": item, "minItems": 1, "maxItems": 16]
     }
 
+    static var configurationSelection: Object {
+        let identifiers: Object = ["type": "array", "items": string, "minItems": 1, "maxItems": ModelConfiguration.maximumCount]
+        return ["anyOf": [choice(["all"]), identifiers]]
+    }
+
+    static func inspecting(_ configuration: ModelConfiguration, from source: InspectionSource,
+                           geometry: GeometryService) async throws -> InspectionSource {
+        try source.validate()
+        let result = try await PartHistory.evaluateConfiguration(configuration.id, from: source.part, geometry: geometry)
+        try source.validate()
+        var details = source.details
+        details["configurationID"] = configuration.id.description
+        details["configurationName"] = configuration.name
+        return InspectionSource(part: result, details: details, validate: source.validate)
+    }
+
+    /// Always check the candidate itself, even if none of the saved sizes
+    /// describes its current values. Keep at most one extra rebuild alive.
+    static func verifySizes(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
+                            requirePass: Bool) async throws -> Object {
+        let manifest = source.part.package.manifest
+        let tests = try requirements(args, in: manifest)
+        let samples = try args.optional("includeSamples") ?? true
+        let selected: [ModelConfiguration]
+        if args.values["configurations"] as? String == "all" {
+            selected = manifest.configurations
+        } else if args.values["configurations"] != nil {
+            let ids: [CADID] = try args.required("configurations")
+            guard !ids.isEmpty, Set(ids).count == ids.count else { throw MCPFailure("Choose distinct configuration IDs.") }
+            selected = try ids.map { id in
+                guard let size = manifest.configurations.first(where: { $0.id == id }) else {
+                    throw MCPFailure("A selected configuration is missing. Check the candidate's saved sizes.")
+                }
+                return size
+            }
+        } else {
+            return try await tests.verify(source, geometry: geometry, requirePass: requirePass, includeSamples: samples)
+        }
+        guard !selected.isEmpty else { throw MCPFailure("The candidate has no saved product configurations.") }
+        var report = try await tests.verify(source, geometry: geometry, requirePass: requirePass, includeSamples: samples)
+        var failures = report["failed"] as? [String] ?? []
+        report["primaryPassed"] = failures.isEmpty
+        var sizes = [Object]()
+        for size in selected {
+            try source.validate()
+            var row: Object = ["configurationID": size.id.description, "name": size.name]
+            do {
+                let sample = try await inspecting(size, from: source, geometry: geometry)
+                let result = try await tests.evaluate(sample, geometry: geometry, requirePass: requirePass, detail: .summary)
+                row["passed"] = result.failed.isEmpty
+                row["failed"] = result.failed
+                if !result.failed.isEmpty {
+                    failures += result.failed.map { "\(size.name) / \($0)" }
+                    row["results"] = result.rows.filter { $0["passed"] as? Bool != true }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try source.validate()
+                let message = String(error.localizedDescription.prefix(512))
+                if requirePass { throw MCPFailure("\(size.name) / \(message)") }
+                row["passed"] = false
+                row["error"] = message
+                failures.append("\(size.name) / Rebuild")
+            }
+            sizes.append(row)
+        }
+        try source.validate()
+        if requirePass, let first = failures.first { throw MCPFailure("Failed design check: \(first)") }
+        report["configurations"] = sizes
+        report["failed"] = failures
+        report["passed"] = failures.isEmpty
+        return report
+    }
+
     func verifyDesign(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
         let source = try await inspectionSource(args, in: doc)
-        let tests = try Self.requirements(args, in: source.part.package.manifest)
-        let samples = try args.optional("includeSamples") ?? true
         let image = try args.optional("includeFailureImage") ?? false
-        var report = try await tests.verify(source, geometry: doc.geometry, requirePass: false, includeSamples: samples)
+        var report = try await Self.verifySizes(args, source: source, geometry: doc.geometry, requirePass: false)
         guard image, report["passed"] as? Bool == false else { return (report, []) }
         // Inspect in input order. An unavailable section must not hide the
         // original numerical failure or turn it into a transport error.
-        for row in report["results"] as? [Object] ?? [] {
+        let reports = [report] + (report["configurations"] as? [Object] ?? [])
+        let rows = reports.flatMap { entry in
+            (entry["results"] as? [Object] ?? []).map { (entry["configurationID"] as? String, $0) }
+        }
+        for (configuration, row) in rows {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
                 guard let key = ["inspection", "envelopeInspection", "stackInspection", "pullInspection"].first(where: { check[$0] != nil }),
                       let inspection = check[key] as? Object else { continue }
                 var selected: Object = [key: inspection]
+                selected["configurationID"] = configuration
+                selected["configurationName"] = (report["configurations"] as? [Object])?.first {
+                    $0["configurationID"] as? String == configuration
+                }?["name"]
                 selected["requirement"] = row["name"]
                 selected["cornerIndex"] = check["index"]
                 report["failureImage"] = selected
                 do {
                     try source.validate()
-                    let inputs = source.details.merging(inspection) { old, _ in old }
+                    var inputs = source.details.merging(inspection) { old, _ in old }
+                    inputs["configurationID"] = configuration
                     let request = Arguments(values: inputs)
                     let (detail, frames) = switch key {
                     case "pullInspection": try await inspectPull(request, in: doc)
@@ -385,8 +467,8 @@ extension MacCadMCP {
     }
 
     static var verifyDesignTool: Tool {
-        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Reuse the same requirements on apply_plan to enforce them.",
+        tool("verify_design", "Run 1–16 named requirements (or the string saved for document checks) on the current assembly, ready planId or studyID with index and optional cornerIndex. Use check_design limits with optional deviations, a stack from probe_stack to preserve material boundaries, travel for interference or envelope for reserved space. Use assembly to reject positive overlaps or removal to require a verified pull sequence (up to eight combined checks with corners). Use drive to test a pair at saved motor samples (up to 64 poses across all checks and corners, no between-sample guarantee). Travel and envelope require start, target and unit and accept deviations for 1–2 parameters. Envelope requires inside XYZ corners and passes only if contained. All adaptive intervals must clear at nominal and every corner. Up to 32 corners, 4 ranges and 8 total motion checks. Set includeSamples false to omit per-pose traces or includeFailureImage true for a section, material stack or motion map of the first illustrated failure. Add configurations as all or a list of IDs to check saved sizes too. Failed sizes include details. Repeat requirements and configurations on apply_plan to enforce them.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "requirements": requirementSource, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
+              "requirements": requirementSource, "configurations": configurationSelection, "includeSamples": boolean, "includeFailureImage": boolean], requiring: ["revision", "requirements"], readOnly: true)
     }
 }
