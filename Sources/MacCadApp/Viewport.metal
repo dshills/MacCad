@@ -583,13 +583,15 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
         color *= 1.0 + 0.18 * cos((2 * M_PI_F * optical) / float3(650, 530, 460));
         normal = relief(v.color.rgb, normal, 0.024 * wave);
     } else if (style.response.w == 21.0) {
-        const float patina = volumeGrain(grainPoint * 0.38);
-        const float pitting = smoothstep(0.25, 0.78, volumeGrain(grainPoint * 3.6) + patina * 0.6);
-        const float t = v.grainCoordinate * 8 + patina * 0.8;
-        const float wear = smoothstep(-0.27, 0.48, patina + 0.68 * brushedGrain(t, fwidth(t)));
-        color *= mix(float3(0.83, 0.77, 0.71), float3(1.37, 1.41, 1.45), wear) * (1 - 0.39 * pitting);
-        surface.y = 0.6 - 0.36 * wear + 0.2 * pitting;
-        normal = relief(v.color.rgb, normal, -0.014 * pitting + 0.005 * wear);
+        // Keep a satin substrate at assembly scale. Long wiped spots and
+        // isolated pinholes appear only as their grain becomes resolvable.
+        const float patina = volumeGrain(grainPoint * float3(0.055, 0.85, 0.43));
+        const float pits = smoothstep(0.52, 0.85, volumeGrain(grainPoint * 4.2) - patina * 0.18);
+        const float t = v.grainCoordinate * 7 + patina * 0.35;
+        const float polish = 0.54 * patina + 0.8 * brushedGrain(t, fwidth(t));
+        color *= float3(1.035, 1.055, 1.08) + 0.082 * polish - 0.16 * pits;
+        surface.y = 0.385 - 0.055 * polish + 0.125 * pits;
+        normal = relief(v.color.rgb, normal, -0.005 * pits + 0.0018 * polish);
     } else if (style.response.w == 22.0 || style.response.w == 23.0) {
         // Project onto the dominant local face, including the side walls.
         const float3 axis = abs(cross(dfdx(grainPoint), dfdy(grainPoint)));
