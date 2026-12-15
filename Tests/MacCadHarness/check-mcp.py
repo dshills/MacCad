@@ -6797,6 +6797,19 @@ def check_tolerance_study(client, scratch):
     info = review["structuredContent"]
     assert info["withinBodyScope"] and [item["id"] for item in info["changes"]] == ids[1:]
     assert info["imageFrames"] == ["before", "proposed"] and len(review["content"]) == 3
+    stock = dict(body=ids[1], maximumAddedMM3=0, maximumRemovedMM3=110)
+    limited = call("review_changes", **plan, materialLimits=[stock])
+    material, = limited["materialChecks"]
+    assert limited["withinMaterialLimits"] and material["passed"]
+    assert math.isclose(material["removedMM3"], math.pi * 84 * (40.08**2 - 40.06**2) / 4)
+    assert material["addedRegions"] == [] and len(material["removedRegions"]) == 1
+    stock["zones"] = material["removedRegions"]
+    narrow = dict(minimumMM=[-1,-1,-1], maximumMM=[1,1,1])
+    outside = [dict(stock, zones=[narrow])]
+    assert not call("review_changes", **plan, materialLimits=outside)["withinMaterialLimits"]
+    for invalid in [outside, [dict(stock, maximumRemovedMM3=100)], [stock, stock], [dict(body=ids[1])]]:
+        call("apply_plan", planId=ready["planId"], materialLimits=invalid, error=True)
+    assert call("plan_status")["status"] == "ready" and call("get_model")["manifest"] == manifest
     call("inspect_clearance", bodyIDs=ids, detailWidthMM=.04, error=True, **plan)
     gap = call("inspect_clearance", bodyIDs=ids, minimumClearanceMM=.035, detailWidthMM=.18, **plan)
     assert gap["detailWidthMM"] == .18
@@ -6816,7 +6829,7 @@ def check_tolerance_study(client, scratch):
     call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[:1], error=True)
     assert call("plan_status")["status"] == "ready" and call("get_model")["manifest"] == manifest
     applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:],
-                   requirements=[liner, *revised["requirements"]])
+                   materialLimits=[stock], requirements=[liner, *revised["requirements"]])
     call("review_changes", **plan, error=True)
     assert math.isclose(call("check_clearances", bodyIDs=ids, revision=applied["revision"])["minimumDistanceMM"], .04)
     call("history", action="undo", revision=applied["revision"])

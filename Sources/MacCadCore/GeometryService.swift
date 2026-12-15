@@ -107,6 +107,11 @@ public struct SolidProperties: Sendable {
 }
 
 public struct MaterialDifference: Sendable {
+    public struct Bounds: Sendable {
+        public let minimum, maximum: SIMD3<Double>
+    }
+    /// For complex results a single conservative box keeps reports bounded.
+    public let regions: [Bounds]
     public let properties: SolidProperties?
     public let mesh: DisplayMesh?
     public var volume: Double { properties?.volume ?? 0 }
@@ -2553,12 +2558,25 @@ public final class GeometryService: Sendable {
             defer { if let region { mcg_release_shape(region) } }
             try Self.check(mcg_material_difference(source.pointer, other.pointer, &properties, &region))
             try cancellation()
-            guard let region else { return MaterialDifference(properties: nil, mesh: nil) }
+            guard let region else { return MaterialDifference(regions: [], properties: nil, mesh: nil) }
+            let pieces: [MaterialDifference.Bounds]
+            if (2...64).contains(properties.solidCount) {
+                var corners = Array(repeating: MCGPoint(), count: 2 * properties.solidCount)
+                try corners.withUnsafeMutableBufferPointer {
+                    try Self.check(mcg_material_region_bounds(region, $0.baseAddress, $0.count))
+                }
+                pieces = stride(from: 0, to: corners.count, by: 2).map {
+                    .init(minimum: corners[$0].vector, maximum: corners[$0 + 1].vector)
+                }
+            } else {
+                pieces = [.init(minimum: properties.minimum.vector, maximum: properties.maximum.vector)]
+            }
+            try cancellation()
             let mesh = includeMesh ? try? self.buildDisplayMesh(region, linear: 0.04, angular: 0.15,
                 includesReferences: false, buildPickIndex: false,
                 limit: .init(maximumTriangleCount: 500_000, cancellation: cancellation)) : nil
             try cancellation()
-            return MaterialDifference(properties: SolidProperties(properties), mesh: mesh)
+            return MaterialDifference(regions: pieces, properties: SolidProperties(properties), mesh: mesh)
         }
     }
 

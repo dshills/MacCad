@@ -254,9 +254,14 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(ends.volume, 144, accuracy: 1e-7)
         XCTAssertEqual(ends.properties?.solidCount, 2)
         XCTAssertNotNil(ends.mesh)
+        let pieces = ends.regions.sorted { $0.minimum.x < $1.minimum.x }
+        XCTAssertEqual(pieces.count, 2)
+        XCTAssertEqual(try XCTUnwrap(pieces.first).maximum.x, 4, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(pieces.last).minimum.x, 6, accuracy: 1e-7)
         for shape in [middle, block] {
             let empty = try await service.materialDifference(shape, minus: block, includeMesh: true)
             XCTAssertEqual(empty.volume, 0)
+            XCTAssertTrue(empty.regions.isEmpty)
             XCTAssertNil(empty.mesh)
         }
         let moved = try await service.transform(block, by: .init(translation: SIMD3(100, 0, 0)))

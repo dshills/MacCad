@@ -998,6 +998,35 @@ The preview checks the proposed nominal dimensions. The same ±0.020 mm deviatio
 
 The body list applies to the call that supplies it. Repeat it on apply to enforce the limit. The comparison includes hidden bodies and detects additions, removals, changes in display geometry or placement, finish, name, visibility and density. Use IDs from either the live or proposed model. An empty list allows no detected body changes. The list does not restrict changes to document settings, parameters, drawings or feature history. Review those in `sections` and use [design checks](#require-a-design-check-before-applying-edits) for numeric requirements.
 
+### Restrict cuts to permitted zones
+
+> Trim the red key on Janus by 0.05 mm on each side. Leave the holes and center slot alone. Take off at most 11 mm³, add nothing and check that the slide still comes out.
+
+Open a fresh copy of [Janus](../Examples/README.md#230-janus-captive-slide) and preview a change from **14 to 13.9 mm** for `key_width`. Use the [example limits](../Examples/limits/230-janus-trim.json) or substitute the **Cross key** ID below. The boxes describe the allowed cuts in assembled XYZ coordinates. Each strip curves around a 2.4 mm corner radius, so its box reaches 2.45 mm inward from the original straight edge.
+
+```json
+{
+  "allowedBodyIDs": ["<key>"],
+  "materialLimits": [{
+    "body": "<key>",
+    "maximumAddedMM3": 0,
+    "maximumRemovedMM3": 11,
+    "zones": [
+      {"minimumMM": [-7, -21, 26.2], "maximumMM": [-4.55, 17, 29]},
+      {"minimumMM": [4.55, -21, 26.2], "maximumMM": [7, 17, 29]}
+    ]
+  }]
+}
+```
+
+1. Include both fields when calling `maccad_review_changes` with the document, revision and ready `planId`. Check `withinBodyScope`, `withinMaterialLimits` and the individual `materialChecks`. The two removed strips total **10.64 mm³**. Inspect the strips with `maccad_material_difference`.
+2. Repeat both fields on `maccad_apply_plan` with the document, plan ID and `requirements: "saved"` to enforce the cut limits and [verify withdrawal](#carry-design-checks-with-the-model). Rejected plans stay ready for inspection or cancellation.
+3. From the original dimensions, try **13.8 mm**. Both cuts extend beyond their boxes and remove too much stock. At **14.1 mm**, the plan adds material. Both edits affect only the allowed body and fail the material checks.
+
+[![MacCad comparison of the original key, trimmed key and two removed strips](../Examples/screenshots/230-janus-trim.png)](../Examples/screenshots/230-janus-trim.png)
+
+The limits apply to the listed bodies only. Supply `allowedBodyIDs` separately to restrict other changes. Choose up to eight bodies present in both designs. For each, set a volume cap, one to eight boxes, or both. Additions and removals are measured separately, including changes caused by moving a body. Each connected solid’s bounds must fit entirely within one box. Above 64 solids in either direction, MacCad checks the combined bounds for that direction. A cut spanning adjacent boxes can therefore fail even if their union covers it. A geometry comparison error blocks a guarded apply.
+
 ## Check tolerance corners inside a plan
 
 To check a proposed nominal change before applying it, add `deviations` to the final `maccad_check_design` step. MacCad rebuilds each corner from the proposed dimensions. The preview retains only the nominal edit.

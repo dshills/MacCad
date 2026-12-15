@@ -585,6 +585,9 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
 // Release the returned region if non-null. No editable topology is produced.
 MCGStatus mcg_material_difference(const MCGShape *source, const MCGShape *other,
                                   MCGProperties *out, MCGShape **region);
+// One pair of minimum/maximum points per disconnected solid in a difference.
+// pointCount must equal twice the reported solid count.
+MCGStatus mcg_material_region_bounds(const MCGShape *region, MCGPoint *points, size_t pointCount);
 // A fraction of zero means the closest approach is already covered by an endpoint.
 // A negative fraction indicates an unsupported pair.
 MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint travel, double *fraction);

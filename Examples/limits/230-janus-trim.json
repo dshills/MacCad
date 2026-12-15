@@ -1,0 +1,38 @@
+{
+  "allowedBodyIDs": [
+    "5a348dd3-3d75-4a1f-9c68-c57583ca11bc"
+  ],
+  "materialLimits": [
+    {
+      "body": "5a348dd3-3d75-4a1f-9c68-c57583ca11bc",
+      "maximumAddedMM3": 0,
+      "maximumRemovedMM3": 11,
+      "zones": [
+        {
+          "minimumMM": [
+            -7,
+            -21,
+            26.2
+          ],
+          "maximumMM": [
+            -4.55,
+            17,
+            29
+          ]
+        },
+        {
+          "minimumMM": [
+            4.55,
+            -21,
+            26.2
+          ],
+          "maximumMM": [
+            7,
+            17,
+            29
+          ]
+        }
+      ]
+    }
+  ]
+}

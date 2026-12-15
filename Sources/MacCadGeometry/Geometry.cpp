@@ -1588,6 +1588,28 @@ MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axi
     });
 }
 
+MCGStatus mcg_material_region_bounds(const MCGShape *region, MCGPoint *points, size_t pointCount) {
+    if (!region || !points || !pointCount) { return status(MCG_INVALID_INPUT, "Missing difference or bounds buffer."); }
+    return guarded([&] {
+        const auto solids = mapShapes(region->solid, TopAbs_SOLID);
+        if (pointCount != 2 * static_cast<size_t>(solids.Extent())) {
+            return status(MCG_INVALID_INPUT, "Unexpected material region count.");
+        }
+        for (int i = 1; i <= solids.Extent(); ++i) {
+            const auto box = solidGeometryBounds(solids(i));
+            if (box.IsVoid() || box.IsOpen()) { return status(MCG_INVALID_SHAPE, "Unbounded material region."); }
+            const auto low = toPoint(box.CornerMin()), high = toPoint(box.CornerMax());
+            if (!inEnvelope(low, kEnvelopeLimit) || !inEnvelope(high, kEnvelopeLimit)) {
+                return status(MCG_INVALID_SHAPE, "Invalid material region bounds.");
+            }
+            const auto offset = 2 * static_cast<size_t>(i - 1);
+            points[offset] = low;
+            points[offset + 1] = high;
+        }
+        return status();
+    });
+}
+
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {
     if (!shape || !out) { return status(MCG_INVALID_INPUT, "A shape and property output are required."); }
     return guarded([&] { return properties(*shape, *out, MCG_INVALID_SHAPE); });

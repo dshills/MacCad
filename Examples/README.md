@@ -3037,3 +3037,5 @@ Choose [Model → Design Checks](../docs/assembly-motion.md#review-design-checks
 Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key. [Trace the stop](../docs/mcp.md#find-where-a-pull-stops) to measure the first obstruction about **2.2835 mm** into the pull. [Try automatic discovery](../docs/mcp.md#discover-which-parts-must-move) with the base fixed to find another way out.
 
 Try **14.4 mm** on a copy. Only the widest allowed key jams. [Ask MCP to repair the fit](../docs/mcp.md#find-the-smallest-permitted-repair) in 0.1 mm steps. The first edit passes at both limits. [Compare 14.4 and 14.3 mm](studies/230-janus.html) and select **Base** to see where the withdrawal check fails.
+
+[Try a controlled trim](../docs/mcp.md#restrict-cuts-to-permitted-zones) on the original **14 mm** key. Preview **13.9 mm** with the [two allowed edge zones](limits/230-janus-trim.json). Check the [two strips of removed material](screenshots/230-janus-trim.png), then try **13.8 mm** to see the limit block the edit.

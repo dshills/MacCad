@@ -327,12 +327,12 @@ struct MacCadMCP {
              requiring: ["revision", "unit"]),
         previewPlanTool(),
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
-        tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. includeImages adds matched Studio PNGs. No changes.",
+        tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. materialLimits checks 1–8 existing bodies individually. Limit removed or added mm³ or give 1–8 XYZ boxes per body. Each changed solid must fit one zone in assembled coordinates. Other bodies remain unrestricted unless allowedBodyIDs is supplied. includeImages adds matched Studio PNGs. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,
-              "allowedBodyIDs": strings], requiring: ["revision"], readOnly: true),
+              "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema], requiring: ["revision"], readOnly: true),
         verifyDesignTool, getRequirementsTool, setRequirementsTool, toleranceBudgetTool,
-        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Supply requirements from verify_design or the string saved to block the edit if any named check fails.",
-             ["planId": string, "allowedBodyIDs": strings, "requirements": requirementSource], requiring: ["planId"]),
+        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Repeat materialLimits from review_changes to enforce stock limits and permitted zones per body. Supply requirements from verify_design or the string saved to block the edit if any named check fails.",
+             ["planId": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema, "requirements": requirementSource], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
         tool("stop_workflow_recording", "Stop recording and return the editable workflow draft."),
@@ -720,6 +720,11 @@ struct MacCadMCP {
             let id: UUID = try args.required("planId")
             if args.values["allowedBodyIDs"] != nil {
                 try await verifyPlanScope(id, args: args, in: doc)
+            }
+            if let limits = try MaterialLimits(args) {
+                let source = try inspectedPlan(id, in: doc)
+                _ = try await limits.verify(from: doc.part, to: source, geometry: doc.geometry, requirePass: true)
+                try source.validate()
             }
             if args.values["requirements"] != nil {
                 let source = try inspectedPlan(id, in: doc)

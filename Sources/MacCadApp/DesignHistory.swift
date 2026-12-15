@@ -552,6 +552,11 @@ extension MacCadMCP {
             info["unexpectedBodyIDs"] = extra.map { $0.id.description }
             info["withinBodyScope"] = extra.isEmpty
         }
+        if let limits = try MaterialLimits(args) {
+            let material = try await limits.verify(from: before, to: source, geometry: doc.geometry, requirePass: false)
+            info["materialChecks"] = material.rows
+            info["withinMaterialLimits"] = material.problems.isEmpty
+        }
         let pngs = try await review.pngs()
         try source.validate()
         info["imageFrames"] = pngs.isEmpty ? [] : ["before", "proposed"]
