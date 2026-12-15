@@ -91,6 +91,8 @@ On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. T
 
 Give the red sleeve of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) a 4.8 mm lift. A harmonic cam brings the sleeve to rest at both ends. A linear spring pulls it back toward its neutral position.
 
+[![Mirzam’s sleeve at the 6 mm stop with a live cam trace, −24 N spring force and 0.0576 J stored energy](../Examples/screenshots/224-mirzam-follower.png)](../Examples/screenshots/224-mirzam-follower.png)
+
 1. In **Model → Assembly Motion…** select **Grip lift**. Keep the stops at **1.2** and **6 mm**. Turn on **Cam follower**. Start with a 120° rise, a 60° high dwell and a 120° return. The remaining 60° hold the sleeve at the lower stop.
 2. Enable **Return spring**. Enter **5 N/mm** for the rate and **1.2 mm** for neutral. Enter **60°** under **Cam angle**, then choose **Set from angle**. The sleeve moves to **3.6 mm**. Preview and apply.
 3. Choose **Model → Move Joint → Grip lift → Slide** and press **Cycle**. Follow the orange dot through one revolution. The sleeve holds at 6 mm from 120° through 180°. The spring exerts **−24 N** and stores **0.0576 J**. Cancel to return to 3.6 mm.
