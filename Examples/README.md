@@ -2915,6 +2915,8 @@ Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** a
 
 ### 224 Mirzam Slotted Crank
 
+[Drive a cam follower](../docs/assembly-motion.md#drive-a-cam-follower). Select **Model → Assembly Motion… → Grip lift**. Enable the cam and return spring, set **5 N/mm** and a **1.2 mm** neutral position, then preview and apply. In **Move Joint → Grip lift → Slide**, press **Cycle**. The sleeve rises to 6 mm, holds against a −24 N spring force and returns.
+
 **Ask MCP to explore the options.** [Run a four-row study](../docs/mcp.md#run-a-design-study) of `long_grip` and `shallow_case`. Three combinations work. Preview row 2 to see the taller grip with 25 mm of headroom, then cancel to keep the original.
 
 [Editable crank](224%20Mirzam%20Slotted%20Crank.maccad) · [Independent motion](../docs/assembly-motion.md#move-the-mirzam-crank) · [Compatibility rules](../docs/solid-modeling.md#check-product-options)

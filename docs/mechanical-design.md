@@ -229,6 +229,8 @@ NSK nominal bore × outside diameter × width in mm. Each record also returns mi
 
 Open [Porrima](../Examples/README.md#226-porrima-inertia-wheel). In **Model → Mechanical Design… → Calculations → Motor spin-up**, click **X** to measure the visible wheel’s inertia about its center of mass. Show only the rigid load and assign a physical density to every visible component before measuring. The input is a snapshot. Measure again after edits.
 
+![Porrima motor speed rising in the native spin-up calculator](screenshots/porrima-spin-up.png)
+
 With the sample 3∶1 drive and 0.6 N·m opposing load, the output reaches about **543 rpm in 0.5 s**. Increase **Output load** to **4 N·m**. The start margin goes negative and the wheel stalls. Reset and double the load inertia instead. The wheel approaches the same steady speed more slowly.
 
 Via MCP, use `maccad_measure` with `kind:"mass"`, `visible:true` and `useBodyDensities:true`. Take X, Y or Z from `inertiaDiagonalKgM2`. Call `maccad_engineering` with `calculation:"spinUp"` to discover the inputs. Copy the sample values by key into `inputs`, replace `loadInertiaKgM2` with the measurement and repeat the call. Inspect `stalled`, `results` and the 101-point `trace` for speed, torque, acceleration, power and stored energy.
