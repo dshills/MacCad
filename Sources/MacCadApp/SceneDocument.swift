@@ -406,6 +406,10 @@ final class SceneDocument: ObservableObject {
     private var explosionTask: Task<Void, Never>?
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
+    @Published var simulationDrive: MotorDrive.Resolved?
+    @Published var simulationTrail: CADID?
+    @Published var simulationGhosts = true
+    @Published var simulationGapMM: Double?
     @Published var motorEditorID: UUID?
     // Playback controls are ephemeral. The editor and automation retain their own behavior.
     @Published var playbackDrive: MotorDrive.Resolved?
