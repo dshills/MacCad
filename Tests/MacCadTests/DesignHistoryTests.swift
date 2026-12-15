@@ -170,6 +170,40 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
+    @MainActor func testJanusRepairFindsPassingEditWithoutApplyingIt() async throws {
+        let root = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "230 Janus Captive Slide.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at:root.appendingPathComponent("Examples/" + name),to:url)
+        let doc = try await openDocument(at:url)
+        defer { doc.cancelOperations() }
+        let client = MacCadMCP(application:Application())
+        let edit: MacCadMCP.Object = ["action":"set","name":"key_width","formula":["text":"14.4 mm","lengthUnit":"mm"]]
+        let plan = try MacCadModelingPlan(label:"Widen", objects:[["command":"maccad_edit_parameter","arguments":edit]])
+        try client.beginPlan(plan,in:doc,revision:doc.part.package.manifest.revision)
+        try await waitUntil(iterations:600) { doc.modelingPlan?.phase == .ready }
+        try doc.applyModelingPlan(id:XCTUnwrap(doc.modelingPlan?.id))
+        let baseline = doc.part.package.manifest
+        let review = try await LiveDesignChecks.evaluate(doc,expected:doc.part.evaluationID)
+        XCTAssertFalse(review.passed)
+        XCTAssertEqual(RepairSuggestions.drivers(in: baseline).map(\.name), ["key_width"])
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_REPAIR_SHOT"] {
+            let view = DesignChecksSheet(document: doc, client: client) {}
+            try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
+        }
+        let study = try RepairSuggestions.search(doc,driver:"key_width",step:0.1)
+        study.start(in:doc)
+        await study.task?.value
+        let receipt = study.receipt(in:doc.part)
+        let editResult = try XCTUnwrap((receipt["edits"] as? [MacCadMCP.Object])?.first)
+        XCTAssertEqual(editResult["to"] as? Double,14.3)
+        try study.preview(XCTUnwrap((receipt["rankedIndices"] as? [Int])?.first),in:doc)
+        try await waitUntil(iterations:600) { doc.modelingPlan?.phase == .ready }
+        XCTAssertEqual(doc.part.package.manifest,baseline)
+        doc.cancelEditing()
+        XCTAssertEqual(doc.part.package.manifest,baseline)
+    }
+
     @MainActor func testSavedFixtureRejectsBothPinObstructionsAndLostSurroundingStock() async throws {
         typealias Object = MacCadMCP.Object
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

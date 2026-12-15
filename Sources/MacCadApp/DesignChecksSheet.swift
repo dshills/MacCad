@@ -92,6 +92,9 @@ struct DesignChecksSheet: View {
                     }
                 }
             }
+            if saved && failed > 0 && current {
+                RepairSuggestions(document:document,close:close).id(refresh)
+            }
             if !saved {
                 Text("Test every active body for interference, including hidden parts. Touching is allowed.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -450,5 +453,89 @@ struct LiveDesignChecks: View {
                                 explanation: error.localizedDescription, passed: false)
             }
         }
+    }
+}
+
+/// Use a private study so checking a possible repair never replaces an MCP
+/// client's study. The chosen result is rebuilt as a normal preview plan.
+@MainActor
+struct RepairSuggestions: View {
+    @ObservedObject var document: SceneDocument
+    let close: () -> Void
+    @State private var driver = ""
+    @State private var step = 0.1
+    @State private var pending: DesignStudy?
+    @State private var result: (study: DesignStudy, row: Int, value: Double)?
+    @State private var issue: String?
+
+    static func search(_ document: SceneDocument, driver: String, step: Double) throws -> DesignStudy {
+        let input: MacCadMCP.Object = ["name":driver, "step":step, "increase":3, "decrease":3]
+        let args: MacCadMCP.Object = ["requirements":"saved","drivers":[input],"maxTrials":7]
+        return try DesignStudy(.init(values:args),part:document.part,repairing:true)
+    }
+
+    static func drivers(in manifest: PartManifest) -> [DocumentParameter] {
+        (manifest.parameters ?? []).filter { item in
+            !manifest.isParameterLocked(item.name) && (try? item.formula.references().isEmpty) == true
+        }
+    }
+
+    var body: some View {
+        let dimensions = Self.drivers(in: document.part.package.manifest)
+        if let first = dimensions.first {
+            let current = dimensions.first { $0.name == driver } ?? first
+            let selection = Binding(get: { current.name }, set: { driver = $0 })
+            VStack(alignment:.leading, spacing:7) {
+                Divider()
+                Label("Find a repair",systemImage:"wrench.adjustable").font(.headline)
+                Picker("Dimension",selection:selection) {
+                    ForEach(dimensions,id:\.name) { item in Text(item.name).tag(item.name) }
+                }.labelsHidden().disabled(pending != nil)
+                HStack {
+                    Text(current.kind == .length ? "Step (mm)" : current.kind == .angle ? "Step (°)" : "Step")
+                    TextField("Step",value:$step,format:.number).textFieldStyle(.roundedBorder)
+                        .disabled(pending != nil)
+                }
+                if let pending {
+                    Button("Stop search") { pending.cancel() }
+                } else if let result {
+                    Button("Preview \(result.value.formatted(.number.precision(.fractionLength(0...6))))") {
+                        do {
+                            try result.study.preview(result.row,in:document)
+                            close()
+                        } catch { issue = error.localizedDescription }
+                    }
+                } else {
+                    Button("Try up to ±3 steps") { run(current.name) }.disabled(step <= 0)
+                }
+                if let issue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+            }
+            .onChange(of:driver) { result = nil; issue = nil }
+            .onChange(of:step) { result = nil; issue = nil }
+            .onDisappear { pending?.cancel() }
+        }
+    }
+
+    private func run(_ name: String) {
+        do {
+            issue = nil
+            let study = try Self.search(document,driver:name,step:step)
+            pending = study
+            study.start(in:document)
+            Task {
+                await study.task?.value
+                guard pending === study else { return }
+                pending = nil
+                let summary = study.receipt(in:document.part)
+                guard summary["state"] as? String != "canceled" else { return }
+                if let row = (summary["rankedIndices"] as? [Int])?.first,
+                   let edit = (summary["edits"] as? [MacCadMCP.Object])?.first,
+                   let value = edit["to"] as? Double {
+                    result = (study,row,value)
+                } else {
+                    issue = summary["error"] as? String ?? "No passing change found in the tested range."
+                }
+            }
+        } catch { issue = error.localizedDescription }
     }
 }
