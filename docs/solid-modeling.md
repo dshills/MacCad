@@ -614,6 +614,8 @@ Build an editable spindle from a single imported solid. MacCad cuts an axial sec
 
 Choose a single solid with a closed half section of 3–64 straight edges. Steps, bores and straight tapers work. Fillets, threads, cross holes and keyways prevent exact recovery. Check the intended fit, material and tolerances separately. See [how to run the same recovery through MCP](mcp.md#recover-an-editable-turning-from-step) or [compare the finished example](../Examples/README.md#231-proxima-spindle).
 
+Have several sizes of one part? [Recover a family through MCP](mcp.md#recover-a-family-from-step-samples) and use [Product Configurations](#compare-product-configurations) to move between them.
+
 ## Choose an axis for Revolve
 
 1. Finish a closed profile or a [thin wall path](#revolve-a-thin-wall) and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.

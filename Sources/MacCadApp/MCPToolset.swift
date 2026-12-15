@@ -47,7 +47,8 @@ extension MacCadMCP {
             case .turning:
                 return plans.union(["new_document", "import_step", "recognize_turning", "recover_turning", "export_turning", "set_parameters", "edit_parameter",
                                     "create_sketch_geometry", "revolve", "set_body", "get_sketch", "get_topology", "measure",
-                                    "shop_drawing", "shaft_fit", "iso_fit", "check_design", "material_difference", "export_model"])
+                                    "shop_drawing", "shaft_fit", "iso_fit", "check_design", "material_difference", "export_model",
+                                    "capture_configuration", "compare_configurations", "preview_configuration"])
             case .motion:
                 return plans.union(["design_gear_train", "design_planetary", "new_document", "create_sketch_geometry", "extrude", "spur_gear", "set_body", "move_body", "motor", "export_animation", "list_motions", "set_motion", "list_joints", "suggest_joints",
                                     "get_joint_edges", "create_joint", "edit_joint", "remove_joint", "joint_playback",

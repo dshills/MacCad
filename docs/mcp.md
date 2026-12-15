@@ -50,6 +50,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Recover a family from several STEP sizes](#recover-a-family-from-step-samples) | Shaula’s independent bearing seats |
 | [Rebuild a STEP turning as an editable part](#recover-an-editable-turning-from-step) | Proxima’s hollow spindle |
 | [Find the smallest permitted repair](#find-the-smallest-permitted-repair) | Janus’s captive cross key |
 | [Find interference across an assembly](#find-interference-across-an-assembly) | Achernar’s spindle and liner |
@@ -93,6 +94,39 @@ Start with the [STEP file](../Examples/exchange/231-proxima.step). In the app, t
 A **land** is a cylindrical portion of the outside surface. Equal outer lands share a diameter by default. Equal cylindrical bores share their own diameter. Corners stay independent. Set `linkEqualLands: false` to give each continuous cylindrical run its own diameter. The segment fields `fromDiameter`, `toDiameter`, `fromStation` and `toStation` name the proposed parameters. Zero coordinates are fixed. These are inferred relationships. Review them before editing.
 
 Choose a single coaxial turning with a simple closed half section of 3–64 straight segments. Cylinders, shoulders, straight tapers, chamfers and straight-sided grooves work. Fillet arcs, threads, cross holes, flats, keyways and other non-rotational details are outside this tool’s scope. The recipe reconstructs shape. Original assembly placement, feature history, finishes, tolerances and design intent need separate review.
+
+### Recover a family from STEP samples
+
+> Compare three mandrels. Show which equal diameters need independent controls. Recover one editable part with three configurations, then check each size against its STEP source before saving.
+
+Import [Standard](../Examples/exchange/232-shaula-standard.step), [Extended](../Examples/exchange/232-shaula-extended.step) and [Heavy](../Examples/exchange/232-shaula-heavy.step) into separate empty documents. Keep all three open. Call `maccad_recover_turning` with their current handles, revisions and body IDs.
+
+```json
+{
+  "document": "<standard handle>",
+  "revision": 1,
+  "body": "<standard solid>",
+  "baseName": "Standard",
+  "variants": [
+    {"document": "<extended handle>", "revision": 1, "body": "<extended solid>", "name": "Extended"},
+    {"document": "<heavy handle>", "revision": 1, "body": "<heavy solid>", "name": "Heavy"}
+  ]
+}
+```
+
+The base has four Ø24 runs. Compare the two ends across all three sizes and a different pattern emerges.
+
+| Configuration | Length | Front pair · `land_diameter_1` | Rear pair · `land_diameter_8` |
+| --- | ---: | ---: | ---: |
+| Standard | 96 mm | 24 mm | 24 mm |
+| Extended | 114 mm | 24 mm | 20 mm |
+| Heavy | 96 mm | 28 mm | 24 mm |
+
+- Read `splitDiameters` to see which single-sample groups split. Each configuration’s `changesMM` gives its **new values** relative to the base. The recovered Shaula model has 58 parameters. Use `maccad_list_parameters` in that copy for the actual driver names. Recognizing Standard alone would group all four runs again.
+- Use the **new** document ID and matching plan ID to review and apply the family in one undoable operation. The base size stays active. Read `maccad_list_configurations`, then pass the saved IDs to `maccad_compare_configurations`. Check each row’s body size and volume against its import.
+- For a profile check, use `maccad_preview_configuration` and apply each size in the copy. Call `maccad_recognize_turning` with `linkEqualLands: false` on the copy and its source. Compare the 55 segment endpoints. Return to Standard before saving. [Try the finished family](../Examples/README.md#232-shaula-mandrel-family).
+
+Supply 1–4 variants with distinct names and shapes. The base name defaults to **Original**. The ordered stations, shoulders, cylindrical runs and taper directions must correspond. When a part faces the opposite way, confirm the orientation and set `reverseAxis: true` on that variant. Compare its section from the other end. MacCad links matching outer runs or matching bore runs only when they agree in every sample. Set `linkEqualLands: false` to keep each run independent. Check the proposed links against the intended fit.
 
 ### Explore a turning in a browser
 

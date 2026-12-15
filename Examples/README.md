@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Recover related sizes as one editable family | [Shaula Mandrel Family](#232-shaula-mandrel-family) | [Compare three STEP files](../docs/mcp.md#recover-a-family-from-step-samples) |
 | Turn a STEP spindle back into a parametric model | [Proxima Spindle](#231-proxima-spindle) | [Recover a turning](../docs/mcp.md#recover-an-editable-turning-from-step) |
 | Find the order to remove a captive part | [Janus Captive Slide](#230-janus-captive-slide) | [Plan removal](../docs/mcp.md#plan-a-removal-sequence) |
 | Drive five planets inside a fixed ring | [Hyperion Planetary Drive](#229-hyperion-planetary-drive) | [Drive a planet carrier](../docs/assembly-motion.md#drive-a-planet-carrier) |
@@ -3054,3 +3055,14 @@ Recall **Foundry** for the warm reflections, **Softbox** for the turned finish o
 On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to **67 mm**. All three cooling ribs grow together. In the [turning schedule](../docs/shop-drawings.md#draw-a-turning-schedule), check the diameters at X = 39, 41, 47, 49, 55 and 57 mm. The chamfer at X = 23 mm keeps its original 66 mm diameter.
 
 [Open the interactive section](studies/231-proxima.html) in a browser. **Outer land 7** highlights all three ribs. Enter **67**, then choose **Copy request** to [preview the edit with MCP](../docs/mcp.md#explore-a-turning-in-a-browser).
+
+### 232 Shaula Mandrel Family
+
+[Editable family](232%20Shaula%20Mandrel%20Family.maccad) · [Standard STEP](exchange/232-shaula-standard.step) · [Extended STEP](exchange/232-shaula-extended.step) · [Heavy STEP](exchange/232-shaula-heavy.step) · [Recover the family with MCP](../docs/mcp.md#recover-a-family-from-step-samples)
+
+[![Standard, Extended and Heavy mandrels rendered side by side in MacCad Photo Studio](screenshots/232-shaula.png)](screenshots/232-shaula.png)
+
+The three mandrels came from separate STEP files. The comparison shows **Standard**, **Extended** and **Heavy** from left to right in different finishes. The editable document has one brass part with three [Product Configurations](../docs/solid-modeling.md#compare-product-configurations). Recall **Nose** for a close view of the stepped bore.
+
+1. Choose **Model → Product Configurations…**. Compare the three sizes. Preview **Extended** to lengthen the part from **96 to 114 mm** and reduce the rear seats from **Ø24 to Ø20**. **Heavy** keeps the original length and enlarges the front seats to **Ø28**.
+2. Return to **Standard**. Preview **Model → Parameters → land_diameter_8** at **23 mm**. Only the two rear seats shrink. The two front seats stay at **Ø24** even though all four started at the same size.

@@ -338,6 +338,7 @@ def check(client, scratch):
     check_configurations(client, scratch)
     check_turning_fit(client, scratch)
     check_recover_turning(client, scratch)
+    check_recover_family(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -6033,6 +6034,42 @@ def check_recover_turning(client, scratch):
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
+
+
+def check_recover_family(client, scratch):
+    root = Path(__file__).resolve().parents[2] / "Examples/exchange"
+    labels = ["Standard", "Extended", "Heavy"]
+    sources, volumes = [], []
+    for name in labels:
+        doc = client.call("new_document")["id"]
+        path = root / f"232-shaula-{name.lower()}.step"
+        part = client.call("import_step", document=doc, revision=0, path=str(path))
+        request = dict(document=doc, revision=part["revision"], body=part["bodies"][0]["id"])
+        volumes.append(client.call("recognize_turning", **request)["volumeMM3"])
+        sources.append(request)
+        client.call("save_document", document=doc, path=str(scratch / f"Shaula {name}.maccad"))
+
+    before = client.call("list_documents", compact=True)
+    variants = [dict(doc, name=label) for doc, label in zip(sources[1:], labels[1:])]
+    client.call("recover_turning", **sources[0], variants=[dict(variants[0], revision=0)], error=True)
+    assert client.call("list_documents", compact=True) == before
+    plan = client.call("recover_turning", **sources[0], baseName=labels[0], variants=variants)
+    assert plan["splitDiameters"] == {"land_diameter_1": ["land_diameter_1", "land_diameter_8"]}
+    assert plan["configurations"][1]["changesMM"]["land_diameter_8"] == 20
+    assert plan["configurations"][2]["changesMM"]["land_diameter_1"] == 28
+    doc = plan["id"]
+    wait_for_plan(client, doc, plan, "ready")
+    rev = client.call("apply_plan", document=doc, planId=plan["planId"])["revision"]
+    configurations = client.call("list_configurations", document=doc)["configurations"]
+    assert [row["name"] for row in configurations] == labels
+    rows = client.call("compare_configurations", document=doc, revision=rev,
+                       configurationIDs=[row["id"] for row in configurations])["rows"]
+    assert len(rows) == 3 and all(math.isclose(row["bodies"][0]["volumeMM3"], v) for row, v in zip(rows, volumes))
+    client.call("save_document", document=doc, path=str(scratch / "Shaula family.maccad"))
+    client.call("close_document", document=doc)
+    assert client.call("list_documents", compact=True) == before
+    for source in sources:
+        client.call("close_document", document=source["document"])
 
 
 def check_turning_fit(client, scratch):

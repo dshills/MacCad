@@ -192,6 +192,27 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1030, height: 660), path: shot)
     }
 
+    func testFamilySeparatesCoincidentSizesAndRejectsAmbiguousOrIncompatibleSections() throws {
+        func part(_ radius: Double, _ length: Double) -> [Point2] {
+            [Point2(0, 6), Point2(3, 6), Point2(3, 4), Point2(5, 4), Point2(5, radius),
+             Point2(length, radius), Point2(length, 0), Point2(0, 0)]
+        }
+        let original = part(6, 8), altered = part(7, 12)
+        let pair = try TurningProfile.Family(original, name: "A", variants: [("B", Array(altered.reversed()))], linked: true)
+        XCTAssertEqual(pair.splitDiameters, ["land_diameter_1": ["land_diameter_1", "land_diameter_3"]])
+        let changes = try XCTUnwrap(pair.configurations.last?["changesMM"] as? [String: Double])
+        XCTAssertEqual(changes, ["land_diameter_3": 14, "station_3": 12])
+        let lengthOnly = try TurningProfile.Family(original, name: "A", variants: [("B", part(6, 10))], linked: true)
+        XCTAssertTrue(lengthOnly.splitDiameters.isEmpty)
+        XCTAssertEqual(lengthOnly.base.diameters.count, 2)
+        XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("a", altered)], linked: true))
+        XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", original)], linked: true))
+        XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", part(3, 8))], linked: true))
+        var different = altered
+        different[4] = Point2(6, 7)
+        XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", different)], linked: false))
+    }
+
     @MainActor private func captureSheet(_ view: some View, size: NSSize, path shot: String) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)

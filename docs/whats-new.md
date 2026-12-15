@@ -4,6 +4,10 @@
 
 ## MCP design studies · local preview
 
+[Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Switch between all three in **Model → Product Configurations…**.
+
+[![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.png)](../Examples/README.md#232-shaula-mandrel-family)
+
 [Recover an editable spindle from STEP](solid-modeling.md#recover-a-turned-part-from-step) from the Model menu or [in one MCP call](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
 
 [![Proxima’s spindle in Photo Studio](../Examples/screenshots/231-proxima.png)](../Examples/README.md#231-proxima-spindle)

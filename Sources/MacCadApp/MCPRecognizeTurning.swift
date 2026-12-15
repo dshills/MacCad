@@ -10,8 +10,12 @@ extension MacCadMCP {
     }
 
     static var recoverTurningTool: Tool {
-        tool("recover_turning", "Verify a straight-sided turning as in recognize_turning, then preview an editable copy normalized to +X in a NEW unsaved document. Leaves the source unchanged. Use the returned id as document for plan_status, apply_plan or cancel_plan. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false for independent cylindrical runs.",
-             ["revision": integer, "body": string, "linkEqualLands": boolean], requiring: ["revision", "body"])
+        let sample = modelingObject(["document": string, "revision": integer, "body": string,
+                                     "name": string, "reverseAxis": boolean], requiring: ["document", "revision", "body", "name"])
+        let variants: Object = ["type": "array", "items": sample, "minItems": 1, "maxItems": 4]
+        return tool("recover_turning", "Verify a straight-sided turning and preview an editable copy along +X in a NEW unsaved document. Use returned id as document for plan_status, apply_plan or cancel_plan. Optionally add 1–4 matching turnings as variants to recover a family of Product Configurations. Give each a distinct name, document, revision and body. The first size is baseName (default Original). reverseAxis mirrors a variant end for end. Equal outer lands or bores share a driver only if equal in every sample. Set linkEqualLands false for independent runs. No source edits.",
+                    ["revision": integer, "body": string, "linkEqualLands": boolean, "baseName": string, "variants": variants],
+                    requiring: ["revision", "body"])
     }
 
     struct InspectedTurning {
@@ -35,13 +39,15 @@ extension MacCadMCP {
         return InspectedTurning(source: source, body: body, turning: turning)
     }
 
-    func openTurningPreview(_ inspected: InspectedTurning, linked: Bool, in doc: SceneDocument) throws -> Object {
+    func openTurningPreview(_ inspected: InspectedTurning, linked: Bool, in doc: SceneDocument,
+                            family: TurningProfile.Family? = nil) throws -> Object {
         try inspected.source.validate()
         guard application.mcpWindows.contains(where: { $0.sceneDocument === doc }) else {
             throw MCPFailure("The source document closed during recovery.")
         }
-        let profile = inspected.profile(linked: linked)
-        let plan = try MacCadModelingPlan(label: "Recover Turning", objects: profile.steps)
+        let profile = family?.base ?? inspected.profile(linked: linked)
+        let plan = try MacCadModelingPlan(label: family == nil ? "Recover Turning" : "Recover Turning Family",
+                                         objects: family?.steps ?? profile.steps)
         let window = try application.mcpNewWindow()
         let copy = window.sceneDocument
         do {
@@ -58,13 +64,45 @@ extension MacCadMCP {
         receipt["segments"] = profile.points.count
         receipt["parameters"] = profile.stations.count + profile.diameters.count
         receipt["linkEqualLands"] = linked
+        receipt["configurations"] = family?.configurations
+        receipt["splitDiameters"] = family?.splitDiameters
         return receipt
     }
 
     func recoverTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let linked = try args.optional("linkEqualLands") ?? true
+        let baseName: String? = try args.optional("baseName")
+        guard baseName == nil || args.values["variants"] != nil else { throw MCPFailure("Use baseName with variants.") }
         let inspected = try await inspectTurning(args, in: doc)
-        return try openTurningPreview(inspected, linked: linked, in: doc)
+        guard args.values["variants"] != nil else { return try openTurningPreview(inspected, linked: linked, in: doc) }
+        let variants = try args.array("variants")
+        guard (1...4).contains(variants.count) else { throw MCPFailure("Choose 1–4 variants.") }
+        var samples = [(String, [Point2])]()
+        var sources = [(DocumentWindow, InspectionSource)]()
+        for input in variants {
+            guard let object = input as? Object else { throw MCPFailure("Supply a document, revision, body and name for each variant.") }
+            let request = Arguments(values: object)
+            let handle: String = try request.required("document")
+            let name: String = try request.required("name")
+            guard let window = application.mcpWindows.first(where: { $0.automationID == handle }) else {
+                throw MCPFailure("Choose an open document for \(name).")
+            }
+            let sample = try await inspectTurning(request, in: window.sceneDocument)
+            sources.append((window, sample.source))
+            var points = sample.turning.points
+            if try request.optional("reverseAxis") == true, let length = points.map(\.x).max() {
+                points = points.map { Point2(((length - $0.x) * 1e9).rounded() / 1e9, $0.y) }
+            }
+            samples.append((name, points))
+        }
+        for (window, source) in sources {
+            try source.validate()
+            guard application.mcpWindows.contains(where: { $0 === window }) else {
+                throw MCPFailure("A variant document closed during recovery.")
+            }
+        }
+        let family = try TurningProfile.Family(inspected.turning.points, name: baseName ?? "Original", variants: samples, linked: linked)
+        return try openTurningPreview(inspected, linked: linked, in: doc, family: family)
     }
 
     func recognizeTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
@@ -99,6 +137,10 @@ struct TurningProfile {
     private let dNames: [String?]
 
     init(_ vertices: [Point2], linkEqualLands: Bool = true) {
+        self.init(vertices, linkEqualLands: linkEqualLands, matching: [])
+    }
+
+    private init(_ vertices: [Point2], linkEqualLands: Bool, matching: [[Point2]]) {
         var loop = vertices
         var area = 0.0
         for i in vertices.indices {
@@ -117,7 +159,7 @@ struct TurningProfile {
         // driver, optionally shared with other lands on the same side.
         var drivers = [String?](repeating: nil, count: points.count)
         var dimensions = [String: Double](), counts = [String: Int]()
-        var shared = [String: [Double: String]]()
+        var shared = [String: [[Double]: String]]()
         for i in points.indices where drivers[i] == nil && points[i].y > 0 {
             let radius = points[i].y
             var start = i
@@ -134,13 +176,14 @@ struct TurningProfile {
             }
             let kind = run.count == 1 ? "corner" : points[start].x < points[run[1]].x ? "land" : "bore"
             let name: String
-            if let prior = shared[kind]?[radius] {
+            let signature = [radius] + matching.map { $0[i].y }
+            if let prior = shared[kind]?[signature] {
                 name = prior
             } else {
                 counts[kind, default: 0] += 1
                 name = "\(kind)_diameter_\(counts[kind] ?? 1)"
                 dimensions[name] = radius * 2
-                if linkEqualLands && kind != "corner" { shared[kind, default: [:]][radius] = name }
+                if linkEqualLands && kind != "corner" { shared[kind, default: [:]][signature] = name }
             }
             for j in run { drivers[j] = name }
         }
@@ -193,15 +236,16 @@ struct TurningProfile {
         }
     }
 
+    private static func parametersStep(_ values: [String: Double]) -> Object {
+        let parameters = values.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { name, mm -> Object in
+            return ["name": name, "kind": "length", "formula": ["text": "\(mm) mm", "lengthUnit": "mm"]]
+        }
+        return ["command": "maccad_set_parameters", "arguments": ["parameters": parameters]]
+    }
+
     /// Generate ordinary MCP steps so clients can inspect and modify every
     /// constraint before asking MacCad to build the new part.
     var steps: [Object] {
-        var parameters = [Object]()
-        for group in [stations, diameters] {
-            for (name, value) in group.sorted(by: { ($0.value, $0.key) < ($1.value, $1.key) }) {
-                parameters.append(["name": name, "kind": "length", "formula": ["text": "\(value) mm", "lengthUnit": "mm"]])
-            }
-        }
         var entities = [Object](), constraints = [Object]()
         for i in points.indices {
             let a = points[i], b = points[(i + 1) % points.count]
@@ -218,7 +262,7 @@ struct TurningProfile {
         let sketch: Object = ["plane": "XZ", "name": "Recovered profile", "entities": entities, "constraints": constraints]
         let turn: Object = ["sketch": "$profile", "axis": ["type": "sketchX"], "angleDegrees": 360]
         return [
-            ["command": "maccad_set_parameters", "arguments": ["parameters": parameters]],
+            Self.parametersStep(stations.merging(diameters) { a, _ in a }),
             ["command": "maccad_create_sketch_geometry", "as": "profile", "arguments": sketch],
             ["command": "maccad_revolve", "as": "turn", "arguments": turn],
             ["command": "maccad_set_body", "arguments": ["body": "$turn.bodyID", "name": "Recovered turning", "appearance": "turnedSteel"]]
@@ -267,5 +311,80 @@ extension MacCadMCP {
         }
         return ["path": url.path, "body": id.description, "revision": part.package.manifest.revision,
                 "segments": turning.points.count, "parameters": profile.stations.count + profile.diameters.count]
+    }
+}
+
+extension TurningProfile {
+    struct Family {
+        let base: TurningProfile
+        let steps: [Object]
+        let configurations: [Object]
+        let splitDiameters: [String: [String]]
+
+        /// Match topology before using any measurements from another part.
+        /// The ordered profile supplies a common vertex index for each run.
+        init(_ original: [Point2], name: String, variants: [(String, [Point2])], linked: Bool) throws {
+            let single = TurningProfile(original, linkEqualLands: linked)
+            let reference = single.points
+            let names = [name] + variants.map(\.0)
+            guard (1...4).contains(variants.count), names.allSatisfy({
+                (1...ModelConfiguration.maximumNameLength).contains($0.unicodeScalars.count)
+                    && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && !$0.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            }), Set(names.map { $0.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX")) }).count == names.count else {
+                throw MCPFailure("Give the original and each of 1–4 variants a distinct configuration name of 1–80 characters.")
+            }
+            func stationRanks(_ points: [Point2]) -> [Int] {
+                let xs = Set(points.map(\.x)).sorted()
+                return points.map { xs.firstIndex(of: $0.x) ?? -1 }
+            }
+            let ranks = stationRanks(reference)
+            let aligned = try variants.map { label, points in
+                let other = TurningProfile(points).points
+                guard other.count == reference.count, stationRanks(other) == ranks else {
+                    throw MCPFailure("\(label) has a different section or station order. Check the solid and the direction of its axis.")
+                }
+                for i in reference.indices {
+                    let j = (i + 1) % reference.count
+                    let dy = reference[j].y - reference[i].y, delta = other[j].y - other[i].y
+                    guard (reference[i].y == 0) == (other[i].y == 0), (dy > 0) == (delta > 0), (dy < 0) == (delta < 0) else {
+                        throw MCPFailure("\(label) changes the type or slope direction of edge \(i + 1). Choose matching lands, bores and tapers.")
+                    }
+                }
+                return other
+            }
+            let profile = TurningProfile(reference, linkEqualLands: linked, matching: aligned)
+            base = profile
+            var groups = [String: [String]]()
+            for i in reference.indices {
+                if let before = single.dNames[i], let after = profile.dNames[i], groups[before]?.contains(after) != true {
+                    groups[before, default: []].append(after)
+                }
+            }
+            splitDiameters = groups.filter { $0.value.count > 1 }
+
+            // Each configuration is rebuilt by the native modeling plan and
+            // captured with the same parameter identities. Finish at the base.
+            var steps = profile.steps
+            let originalValues = profile.stations.merging(profile.diameters) { a, _ in a }
+            var seen = [[String: Double]](), configs = [Object]()
+            for (label, points) in zip(names, [reference] + aligned) {
+                var values = [String: Double]()
+                for i in points.indices {
+                    if let x = profile.xNames[reference[i].x] { values[x] = points[i].x }
+                    if let d = profile.dNames[i] { values[d] = points[i].y * 2 }
+                }
+                guard !seen.contains(values) else {
+                    throw MCPFailure("\(label) repeats a shape already in the family. Choose distinct sizes.")
+                }
+                if !seen.isEmpty { steps.append(TurningProfile.parametersStep(values)) }
+                seen.append(values)
+                steps.append(["command": "maccad_capture_configuration", "arguments": ["name": ["$literal": label]]])
+                configs.append(["name": label, "changesMM": values.filter { originalValues[$0.key] != $0.value }])
+            }
+            steps.append(TurningProfile.parametersStep(originalValues))
+            self.steps = steps
+            configurations = configs
+        }
     }
 }
