@@ -5,6 +5,17 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testFrontierNeedsOneDesignBetterOnAtLeastOneGoalAndNoWorseOnEither() {
+        let a = DesignStudy.Score(index: 0, score: 4, secondary: 6)
+        let same = DesignStudy.Score(index: 1, score: 4, secondary: 6)
+        let lighter = DesignStudy.Score(index: 2, score: 3, secondary: 6)
+        let closer = DesignStudy.Score(index: 3, score: 5, secondary: 2)
+        XCTAssertFalse(a.dominates(same))
+        XCTAssertTrue(lighter.dominates(a))
+        XCTAssertFalse(closer.dominates(lighter))
+        XCTAssertFalse(lighter.dominates(closer))
+    }
+
     @MainActor func testBriefPagesAreRevisionBoundAndMetricsIncludeEveryMatch() async throws {
         let h = makeHistory()
         let service = geometry
@@ -100,6 +111,16 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertEqual(report["rejectedIndices"] as? [Int], [1])
         XCTAssertEqual(report["allSamplesPassed"] as? Bool, false)
         XCTAssertThrowsError(try limits.preview(0, in: doc))
+        var competing = request
+        competing["tradeoff"] = ["metric": "volumeMM3", "direction": "minimize"]
+        XCTAssertThrowsError(try DesignStudy(.init(values: competing), part: doc.part))
+        competing["tradeoff"] = ["metric": "gapMM", "direction": "target"]
+        XCTAssertThrowsError(try DesignStudy(.init(values: competing), part: doc.part))
+        competing["tradeoff"] = ["metric": "gapMM", "direction": "maximize"]
+        let twoGoals = try DesignStudy(.init(values: competing), part: doc.part)
+        twoGoals.start(in: doc)
+        await twoGoals.task?.value
+        XCTAssertEqual(twoGoals.receipt(in: doc.part)["frontierIndices"] as? [Int], [2, 1])
         let invalid = try corners(-4, 2)
         invalid.start(in: doc)
         await invalid.task?.value

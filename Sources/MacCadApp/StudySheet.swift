@@ -16,7 +16,18 @@ struct StudySheet {
         String(format: "%.7g", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 
-    @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset) async throws -> Data {
+    // Suppress sub-picometer residuals on the sheet only. Keep the original
+    // measurement for comparisons, MCP responses and small physical moments.
+    static func display(_ value: Double, metric: DesignChecks.Metric, tick: Bool = false) -> String {
+        switch metric {
+        case .centerXMM, .centerYMM, .centerZMM:
+            if value != 0 && abs(value) < 1e-10 { return "≈ 0" }
+        default: break
+        }
+        return tick ? String(format: "%.5g", locale: Locale(identifier: "en_US_POSIX"), value) : number(value)
+    }
+
+    @MainActor static func render(_ panels: [Panel], view: Camera, preset: StudioSettings.Preset, plot: Plot? = nil) async throws -> Data {
         guard (2...4).contains(panels.count),
               let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map(\.mesh), fill: 0.89) else {
             throw MCPFailure("Choose two to four views with visible geometry.")
@@ -25,7 +36,7 @@ struct StudySheet {
         let width = columns == 3 ? 720 : 864
         let photo = width * 9 / 16, height = photo + 100, gutter = 12
         let w = (width + gutter) * columns + gutter
-        let h = (height + gutter) * (panels.count / columns) + gutter
+        let h = (height + gutter) * (panels.count / columns) + gutter + (plot == nil ? 0 : 400 + gutter)
         guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
@@ -43,6 +54,7 @@ struct StudySheet {
             context.draw(image, in: CGRect(x: x, y: y + 100, width: width, height: photo))
             caption(panel, in: context, at: CGRect(x: x, y: y, width: width, height: 100))
         }
+        plot?.draw(in: context, width: CGFloat(w))
         guard let image = context.makeImage(),
               let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw ViewportPNG.Failure.encode
@@ -87,6 +99,120 @@ extension DesignChecks.Metric {
         case .inertiaXXKgM2: "Ixx · kg·m²"
         case .inertiaYYKgM2: "Iyy · kg·m²"
         case .inertiaZZKgM2: "Izz · kg·m²"
+        }
+    }
+}
+
+extension StudySheet {
+    /// Plot only measured, feasible alternatives. Discrete samples do not
+    /// establish which designs, if any, exist between two points.
+    struct Plot {
+        struct Point {
+            let index: Int
+            let x, y: Double
+            let frontier: Bool
+        }
+        let xLabel, yLabel: String
+        let xMetric, yMetric: DesignChecks.Metric
+        let points: [Point]
+        let selected: [Int]
+
+        private struct Scale {
+            let low, high: Double
+
+            init(_ values: [Double]) {
+                low = values.min() ?? 0
+                high = values.max() ?? 0
+            }
+
+            func fraction(_ value: Double) -> Double {
+                guard high > low else { return 0.5 }
+                if (high - low).isFinite { return (value - low) / (high - low) }
+                return (value / 2 - low / 2) / (high / 2 - low / 2)
+            }
+
+            func ticks(for metric: DesignChecks.Metric) -> [(Double, String)] {
+                if high == low { return [(0.5, StudySheet.display(low, metric: metric))] }
+                return (0...4).map { i in
+                    let f = Double(i) / 4
+                    let value = (1 - f) * low + f * high
+                    return (f, StudySheet.display(value, metric: metric, tick: true))
+                }
+            }
+        }
+
+        @MainActor func draw(in context: CGContext, width: CGFloat) {
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            let teal = NSColor(srgbRed: 0.41, green: 0.84, blue: 0.86, alpha: 1)
+            let muted = NSColor(srgbRed: 0.62, green: 0.70, blue: 0.79, alpha: 1)
+            func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor, align: CGFloat = 0) {
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold), .foregroundColor: color
+                ]
+                let w = (text as NSString).size(withAttributes: attributes).width
+                (text as NSString).draw(at: CGPoint(x: x - w * align, y: y), withAttributes: attributes)
+            }
+            NSColor(srgbRed: 0.068, green: 0.094, blue: 0.13, alpha: 1).setFill()
+            CGRect(x: 12, y: 12, width: width - 24, height: 400).fill()
+            label("DESIGN STUDY     /     TRADEOFFS", 40, 354, 19, teal)
+            guard !points.isEmpty else {
+                label("No rows met all requirements", 40, 284, 28, .white)
+                return
+            }
+            let count = points.filter(\.frontier).count
+            label("\(count) of \(points.count) feasible designs on the frontier", 40, 300, 26, .white)
+            label("X    " + xLabel, 40, 246, 20, muted)
+            label("Y    " + yLabel, 40, 210, 20, muted)
+            let chart = CGRect(x: 796, y: 82, width: width - 920, height: 237)
+            let xAxis = Scale(points.map(\.x)), yAxis = Scale(points.map(\.y))
+            context.setStrokeColor(muted.withAlphaComponent(0.24).cgColor)
+            context.setLineWidth(1)
+            for (f, title) in xAxis.ticks(for: xMetric) {
+                let x = chart.minX + f * chart.width
+                context.move(to: CGPoint(x: x, y: chart.minY))
+                context.addLine(to: CGPoint(x: x, y: chart.maxY))
+                label(title, x, 36, 18, muted, align: 0.5)
+            }
+            for (f, title) in yAxis.ticks(for: yMetric) {
+                let y = chart.minY + f * chart.height
+                context.move(to: CGPoint(x: chart.minX, y: y))
+                context.addLine(to: CGPoint(x: chart.maxX, y: y))
+                label(title, chart.minX - 28, y - 10, 18, muted, align: 1)
+            }
+            context.strokePath()
+            label("◆  Frontier", chart.minX, 354, 18, teal)
+            label("●  Dominated", chart.minX + 165, 354, 18, muted)
+            label("◯  Shown above", chart.minX + 350, 354, 18, .white)
+            for point in points {
+                let x = chart.minX + xAxis.fraction(point.x) * chart.width
+                let y = chart.minY + yAxis.fraction(point.y) * chart.height
+                if point.frontier {
+                    context.setFillColor(teal.cgColor)
+                    context.move(to: CGPoint(x: x - 11, y: y))
+                    context.addLine(to: CGPoint(x: x, y: y + 11))
+                    context.addLine(to: CGPoint(x: x + 11, y: y))
+                    context.addLine(to: CGPoint(x: x, y: y - 11))
+                    context.fillPath()
+                } else {
+                    context.setFillColor(muted.cgColor)
+                    context.fillEllipse(in: CGRect(x: x - 7, y: y - 7, width: 14, height: 14))
+                }
+                if selected.contains(point.index) {
+                    context.setStrokeColor(NSColor.white.cgColor)
+                    context.setLineWidth(2)
+                    context.strokeEllipse(in: CGRect(x: x - 17, y: y - 17, width: 34, height: 34))
+                }
+            }
+            for (i, index) in selected.enumerated() {
+                let y = CGFloat(152 - 36 * i)
+                label("ROW \(index)", 40, y, 18, .white)
+                if let point = points.first(where: { $0.index == index }) {
+                    label("X   " + StudySheet.display(point.x, metric: xMetric), 155, y, 18, muted)
+                    label("Y   " + StudySheet.display(point.y, metric: yMetric), 394, y, 18, muted)
+                } else { label("Excluded by constraints", 155, y, 18, muted) }
+            }
         }
     }
 }

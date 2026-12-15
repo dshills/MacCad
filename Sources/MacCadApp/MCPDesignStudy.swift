@@ -13,6 +13,39 @@ import simd
     }
     enum Direction: String, Codable { case minimize, maximize, target }
 
+    struct Tradeoff: Codable {
+        let metric: DesignChecks.Metric
+        let direction: Direction
+        let target: Double?
+    }
+
+    /// Both values are costs (smaller is better). Keep ties, and only
+    /// eliminate a row when one other row is at least as good on both axes.
+    struct Score {
+        let index: Int
+        let score: Double
+        let secondary: Double
+
+        func dominates(_ other: Score) -> Bool {
+            score <= other.score && secondary <= other.secondary &&
+            (score < other.score || secondary < other.secondary)
+        }
+
+        static func ordered(_ lhs: Score, _ rhs: Score) -> Bool {
+            (lhs.score, lhs.secondary, lhs.index) < (rhs.score, rhs.secondary, rhs.index)
+        }
+    }
+
+    private var frontier: [Score] {
+        ranking.filter { row in !ranking.contains { $0.dominates(row) } }.sorted(by: Score.ordered)
+    }
+
+    private static func cost(_ value: Double, direction: Direction, target: Double?) throws -> Double {
+        let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
+        guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
+        return score
+    }
+
     let id = UUID()
     let revision: UInt64
     private let evaluation: UUID
@@ -30,7 +63,8 @@ import simd
     private var state = "running"
     private var baseline: Object?
     private var rows: [Object] = []
-    private var ranking: [(index: Int, score: Double)] = []
+    private let tradeoff: Tradeoff?
+    private var ranking: [Score] = []
 
     init(_ args: MacCadMCP.Arguments, part: PartEvaluation) throws {
         let m = part.package.manifest
@@ -55,7 +89,15 @@ import simd
         }
         grid = try Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
         objective = try args.required("objective")
-        checks = try DesignChecks(args, in: part, objective: objective)
+        tradeoff = try args.optional("tradeoff")
+        if let tradeoff {
+            guard !goal, !isCornerStudy, tradeoff.metric != objective,
+                  (tradeoff.direction == .target) == (tradeoff.target != nil),
+                  tradeoff.target?.isFinite != false else {
+                throw MCPFailure("For a design grid, choose a different tradeoff metric and give a target only with direction target.")
+            }
+        }
+        checks = try DesignChecks(args, in: part, objective: objective, secondary: tradeoff?.metric)
         guard checks.cornerCount * grid.count <= 32 else {
             throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
         }
@@ -246,8 +288,11 @@ import simd
             try check(doc)
             let reading = outcome.nominal
             guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
-            let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
-            guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
+            let score = try Self.cost(value, direction: direction, target: target)
+            let second = try tradeoff.map { goal in
+                guard let raw = reading.values[goal.metric] else { throw MCPFailure("Tradeoff unavailable.") }
+                return try Self.cost(raw, direction: goal.direction, target: goal.target)
+            } ?? 0
             if score <= (tolerance ?? .infinity) {
                 let sample = Sample(part, reading)
                 if (try? budget.retain(sample.bodies.map(\.mesh))) != nil {
@@ -260,7 +305,7 @@ import simd
             if !outcome.passed { row["status"] = "rejected" }
             else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
             else {
-                if !isCornerStudy { ranking.append((index, score)) }
+                if !isCornerStudy { ranking.append(Score(index: index, score: score, secondary: second)) }
                 row["status"] = "feasible"
             }
             rows.append(row)
@@ -299,6 +344,11 @@ import simd
         }
         result["error"] = failure
         result["target"] = target
+        if let tradeoff {
+            var other: Object = ["metric": tradeoff.metric.rawValue, "direction": tradeoff.direction.rawValue]
+            other["target"] = tradeoff.target
+            result["tradeoff"] = other
+        }
         if let tolerance {
             result["tolerance"] = tolerance
             result["maxTrials"] = trialLimit
@@ -315,7 +365,16 @@ import simd
             if state == "completed", isCornerStudy {
                 result["corners"] = cornerReport()
             } else if state == "completed" {
-                result["rankedIndices"] = ranking.sorted { ($0.score, $0.index) < ($1.score, $1.index) }.map(\.index)
+                result["rankedIndices"] = ranking.sorted(by: Score.ordered).map(\.index)
+                if tradeoff != nil {
+                    let leaders = frontier
+                    result["frontierIndices"] = leaders.map(\.index)
+                    var annotated = rows
+                    for row in ranking {
+                        annotated[row.index]["dominatedBy"] = leaders.filter { $0.dominates(row) }.map(\.index)
+                    }
+                    result["rows"] = annotated
+                }
             }
         }
         return result
@@ -330,7 +389,8 @@ import simd
         }
         try check(doc)
         let view = doc.camera, manifest = doc.part.package.manifest
-        let best = ranking.min { ($0.score, $0.index) < ($1.score, $1.index) }?.index
+        let best = ranking.min(by: Score.ordered)?.index
+        let leaders = tradeoff == nil ? [] : frontier.map(\.index)
         let order: [Int?] = (includeBaseline ? [nil] : []) + indices.map(Optional.some)
         var panels = [StudySheet.Panel](), metadata = [Object]()
         var vertices = 0
@@ -377,16 +437,33 @@ import simd
                     dimensions.append("\(passes)/\(corners.count) corners pass")
                 }
                 if flagged { label += status == "outsideTolerance" ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
-                else if index == best { label += "   /   FIRST RANKED" }
+                else if tradeoff != nil {
+                    info["onFrontier"] = leaders.contains(index)
+                    label += leaders.contains(index) ? "   /   FRONTIER" : "   /   DOMINATED"
+                } else if index == best { label += "   /   FIRST RANKED" }
             } else if checks.cornerCount > 0 {
                 label += "   /   NOMINAL ONLY"
             }
             metadata.append(info)
             panels.append(.init(bodies: bodies,
                                 label: label, dimensions: dimensions.joined(separator: "    ·    "),
-                                measurement: "\(objective.caption)    \(StudySheet.number(measured))", flagged: flagged))
+                                measurement: "\(objective.caption)    \(StudySheet.display(measured, metric: objective))", flagged: flagged))
         }
-        let png = try await StudySheet.render(panels, view: view, preset: preset)
+        let plot = tradeoff.map { other in
+            func title(_ metric: DesignChecks.Metric, _ goal: Direction, _ target: Double?) -> String {
+                if let target { return metric.caption + "   /   Distance from " + StudySheet.number(target) }
+                return metric.caption + (goal == .maximize ? "   /   Higher is better" : "   /   Lower is better")
+            }
+            let points = ranking.map { row in
+                StudySheet.Plot.Point(index: row.index, x: direction == .maximize ? -row.score : row.score,
+                                      y: other.direction == .maximize ? -row.secondary : row.secondary,
+                                      frontier: leaders.contains(row.index))
+            }
+            return StudySheet.Plot(xLabel: title(objective, direction, target),
+                                   yLabel: title(other.metric, other.direction, other.target),
+                                   xMetric: objective, yMetric: other.metric, points: points, selected: indices)
+        }
+        let png = try await StudySheet.render(panels, view: view, preset: preset, plot: plot)
         try check(doc)
         return (["studyID": id.uuidString, "revision": revision, "axes": axes.map(\.name), "objective": objective.rawValue,
                  "preset": preset.rawValue, "panels": metadata], png)
@@ -477,7 +554,7 @@ import simd
         try DesignStudy.adjusted(nominal, axes: DesignStudy.cornerAxes(deviations, in: nominal), values: values)
     }
 
-    init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil) throws {
+    init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil, secondary: Metric? = nil) throws {
         if (objective == nil || args.values["axes"] != nil), args.values["deviations"] != nil {
             deviations = try args.required("deviations")
             let drivers = try DesignStudy.cornerAxes(deviations, in: part.package.manifest)
@@ -488,7 +565,7 @@ import simd
         bodyIDs = try args.optional("bodyIDs")
         pair = try args.optional("clearancePair")
         constraints = try args.optional("constraints") ?? []
-        requested = Set(constraints.map(\.metric) + [objective].compactMap { $0 })
+        requested = Set(constraints.map(\.metric) + [objective, secondary].compactMap { $0 })
         guard !requested.isEmpty, deviations.isEmpty || !constraints.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
         guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
             throw MCPFailure("Use at most one interval per metric.")
@@ -656,6 +733,8 @@ extension MacCadMCP {
             "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
         let deviation = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
+        let direction = choice(["minimize", "maximize", "target"])
+        let tradeoff = modelingObject(["metric": metric, "direction": direction, "target": number], requiring: ["metric", "direction"])
         return [
             tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
                  ["revision": integer, "bodyIDs": strings, "requirePass": boolean,
@@ -669,12 +748,12 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 nominal combinations of independent unlocked inputs in mm, degrees or numbers. Optional signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible assembled bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires a positive gap. Saved densities required for mass. Poll study_status. No model changes.",
+            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
-                  "objective": metric, "direction": choice(["minimize", "maximize", "target"]), "target": number],
+                  "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff],
                  requiring: ["revision", "axes", "objective"]),
             tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",
                  ["revision": integer, "parameter": string, "lower": number, "upper": number, "objective": metric,

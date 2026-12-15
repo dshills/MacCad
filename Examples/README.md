@@ -2278,6 +2278,10 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 Try [a plan with a balance check](../docs/mcp.md#require-a-design-check-before-applying-edits). With those densities, a proposed **51 mm** slider position should fail the check. Change it to **50.4 mm** to get a valid preview.
 
+**Explore a tradeoff.** [Compare balance against inertia](../docs/mcp.md#trade-balance-against-inertia) for those same two weights. Move the slider from **50.4 to 40 mm**. Z inertia about the pair’s center falls by about **14%**, but that center moves **6.5 mm** left of the pivot.
+
+[![Three Wasat positions above a plot of measured center error and Z inertia](screenshots/176-wasat-frontier.png)](screenshots/176-wasat-frontier.png)
+
 ### 177 Syrma Trim Rotor
 
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)

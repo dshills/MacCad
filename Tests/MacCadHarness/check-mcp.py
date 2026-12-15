@@ -6615,6 +6615,23 @@ def check_goal_seek(client, scratch):
     call("cancel_plan", planId=verified["planId"])
     call("review_changes", revision=revision, planId=verified["planId"], error=True)
     assert call("get_model")["manifest"] == before
+    alternatives = call("design_study", revision=revision, bodyIDs=ids,
+                        axes=[dict(name="slider", values=[40, 46, 50.4, 55, 60])],
+                        objective="centerXMM", direction="target", target=0,
+                        tradeoff=dict(metric="inertiaZZKgM2", direction="minimize"),
+                        constraints=[dict(metric="centerXMM", maximum=5)])
+    choices = wait_for_study(call, alternatives)
+    assert choices["frontierIndices"] == [2, 1, 0]
+    assert choices["rankedIndices"] == [2, 1, 3, 0]
+    assert choices["rows"][3]["dominatedBy"] == [2, 1]
+    assert choices["rows"][4]["status"] == "rejected" and "dominatedBy" not in choices["rows"][4]
+    assert choices["rows"][1]["dominatedBy"] == []
+    selection = dict(document=doc, revision=revision, studyID=alternatives["studyID"],
+                     indices=[0, 2, 3], includeBaseline=False)
+    sheet = client.request("tools/call", name="maccad_render_study", arguments=selection)["result"]
+    assert [p["onFrontier"] for p in sheet["structuredContent"]["panels"]] == [True, True, False]
+    assert struct.unpack(">II", base64.b64decode(sheet["content"][1]["data"])[16:24]) == (2208, 941)
+    assert call("get_model")["manifest"] == before
     job = call("goal_seek", revision=revision, parameter="slider", lower=40, upper=84,
                bodyIDs=ids, objective="centerXMM", target=0, tolerance=.001)
     report = wait_for_study(call, job)

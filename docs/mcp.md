@@ -139,6 +139,30 @@ Both study tools accept the [measurements above](#choose-measurements). With sav
 
 Use one continuous driver and choose bounds that put the measured outcome on opposite sides of the target. MacCad bisects that interval. It stops on the first measurement within tolerance, a failed trial, a precision limit or the trial budget (`maxTrials` from 2 through 32, default 24, including endpoints). A completed search may have **no winner**. For `unbracketed`, inspect the endpoints and change the range. For `constraintConflict`, inspect the row’s problems. For discrete choices or multiple possible roots, [sample a grid](#run-a-design-study) first.
 
+## Trade balance against inertia
+
+> Which positions put the weights close to balance while keeping inertia low? Show me the choices where improving one costs something on the other. Leave the beam as it is.
+
+Use [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Recall **Balance**. Pass the current revision and both weight IDs to `maccad_design_study`.
+
+```json
+{
+  "document": "<document>", "revision": 13,
+  "axes": [{"name": "slider", "values": [40, 42, 44, 46, 48, 50.4, 52, 55, 58, 60]}],
+  "bodyIDs": ["<left>", "<right>"],
+  "objective": "centerXMM", "direction": "target", "target": 0,
+  "tradeoff": {"metric": "inertiaZZKgM2", "direction": "minimize"}
+}
+```
+
+Poll `maccad_study_status` and look for `frontierIndices`. On this grid, positions from **40 to 50.4 mm** form the Pareto frontier. Bringing the red weight inward reduces the pair’s Z inertia about its center of mass but moves that center away from the pivot. At **55 mm**, both balance and inertia are worse than at **50.4 mm**.
+
+Call `maccad_render_study` with the returned study ID, `indices: [0, 3, 5]` and `includeBaseline: false`. The plot shows every feasible sample. The rings identify the pictured rows.
+
+- `rankedIndices` sorts all feasible rows by the primary objective, then the second goal and finally row index. Either goal can minimize, maximize or target a value. The two metrics must be different. Target plots show absolute error. The measurements in each row keep their original signs.
+- `frontierIndices` keeps the rows for which no other feasible sample does as well on both goals and strictly better on at least one. Equal choices stay on the list. Each feasible row’s `dominatedBy` lists the frontier alternatives that beat it.
+- Constraints and optional tolerance checks still apply first. The comparison uses nominal values, applies no weights and only covers the sampled designs. Preview any feasible row with `maccad_preview_study`.
+
 ## Require a design check before applying edits
 
 Set a measurable acceptance condition for a plan. Try this on [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Ask the client to keep the two weights under **130 g** and their center within **±0.001 mm** of the pivot.

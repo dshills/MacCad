@@ -22,7 +22,11 @@
 
 [Pick from a native Studio image](mcp.md#pick-a-face-from-a-picture). Ask for a body, face, edge or vertex at a point and use its reference to select or measure the geometry.
 
-## Compact MCP inspection · local preview
+Choose the [smallest liner by volume](mcp.md#choose-a-bore-that-passes-at-the-limits) that satisfies the gap limits on every sampled corner. Zoom in on [the loose case](mcp.md#inspect-a-rejected-corner) to see why the next size fails.
+
+[Compare balance against inertia](mcp.md#trade-balance-against-inertia) on Wasat. MacCad plots the measured choices and identifies the ones where improving either goal would cost you on the other.
+
+[![Wasat balance and inertia study](../Examples/screenshots/176-wasat-frontier.png)](../Examples/screenshots/176-wasat-frontier.png)
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.
 
