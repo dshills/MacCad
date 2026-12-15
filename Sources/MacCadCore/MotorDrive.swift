@@ -246,6 +246,41 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             return nil
         }
 
+        /// A turned body about a parallel, displaced axis has the same occupied
+        /// material as the original translated along its center's circle.
+        public struct EccentricRotation: Sendable {
+            public let body: CADID
+            public let axis: Axis
+            public let radius, turns: Double
+
+            /// Over the entire interval the distance can change by at most the
+            /// arc length. Between any two poses the displacement is at most 2r.
+            public func variation(over fraction: Double) -> Double {
+                radius * (2 * .pi * turns * fraction) * (1 + 1e-12)
+            }
+        }
+
+        public func eccentricRotation(between a: EvaluatedBody, and b: EvaluatedBody, using geometry: GeometryService)
+            async throws -> EccentricRotation? {
+            let lhs = steps.first { $0.stage.members.contains(a.id) }
+            let rhs = steps.first { $0.stage.members.contains(b.id) }
+            guard (lhs == nil) != (rhs == nil), let step = lhs ?? rhs else { return nil }
+            return try await eccentricRotation(of: lhs == nil ? b : a, step: step, using: geometry)
+        }
+
+        fileprivate func eccentricRotation(of body: EvaluatedBody, step: Step, using geometry: GeometryService)
+            async throws -> EccentricRotation? {
+            guard !step.stage.kind.linear, step.carrier == nil, step.stage.track == nil else { return nil }
+            let props = body.scene.properties, axis = step.stage.axis.vector
+            let center = (props.minimum + props.maximum) * 0.5
+            let radius = simd_length(simd_cross(center - step.pivot, axis))
+            let turns = abs(step.ratio * drive.turns)
+            guard radius > 1e-9, turns > 0, turns.isFinite,
+                  try await geometry.isRotationInvariant(body.scene.solid,
+                      about: AssemblyAxis(origin: center, direction: axis)) else { return nil }
+            return EccentricRotation(body: body.id, axis: step.stage.axis, radius: radius, turns: turns)
+        }
+
         /// Separation of projected solid bounds along an axis neither stage can change.
         /// A linear track preserves both transverse coordinates. Rotation and the
         /// optional carrier orbit preserve the coordinate parallel to their axis.

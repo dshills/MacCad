@@ -14,7 +14,7 @@ extension MacCadMCP {
         var fields = driveProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
                       "cornerIndex": integer, "configurationID": string, "variation": variationSchema]) { old, _ in old }
-        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. fixedSeparation reports a lower bound from a coordinate unchanged by either stage. axialSymmetry identifies a solid whose rotation preserves the gap for both limits. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
+        return tool("check_drive", "Sample the saved motor for one pair of bodyIDs. Measures positive clearance, contact and overlap on 2–61 poses (default 9), including both endpoints. Use fractions 0–1 or oneTooth true for one pitch from startFraction on two directly meshed native gears. Optional inclusive minimumClearanceMM and maximumClearanceMM. Contact fails. Reports sampled extrema and inspection fields for inspect_clearance. Default checks only samples. With adaptive true, samples is a measurement budget. Bound travel between poses and inspect driveStatus (clear, violation or unresolved). Only clear passes. fixedSeparation reports a lower bound from a coordinate unchanged by either stage. axialSymmetry identifies a solid whose rotation preserves the gap for both limits. eccentricity reports a turned body's offset from its fixed rotation axis. Applies only to this pair. Accepts a ready planId, studyID with index and optional cornerIndex, or temporary variation.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
@@ -121,6 +121,10 @@ extension MacCadMCP {
             }
             if let symmetry = scan.symmetry {
                 result["axialSymmetry"] = ["bodyID": symmetry.body.description, "axis": symmetry.axis.rawValue]
+            }
+            if let orbit = scan.eccentricity {
+                result["eccentricity"] = ["bodyID": orbit.body.description, "axis": orbit.axis.rawValue,
+                                          "offsetMM": orbit.radius, "orbitDiameterMM": orbit.radius * 2] as Object
             }
             result["intervalCount"] = scan.intervals.count
             result["unresolvedCount"] = unresolved.count
@@ -255,6 +259,7 @@ struct DriveClearanceScan {
     let intervals: [Interval]
     let fixedSeparation: (axis: MotorDrive.Axis, distance: Double)?
     let symmetry: (body: CADID, axis: MotorDrive.Axis)?
+    let eccentricity: MotorDrive.Resolved.EccentricRotation?
     let low, high, worst: Sample
     var failures: [Sample] { samples.filter { $0.status != "clear" } }
     var unresolved: [ClosedRange<Double>] { intervals.compactMap { $0.status == "unresolved" ? $0.range : nil } }
@@ -274,6 +279,7 @@ struct DriveClearanceScan {
                           degrees: motor.inputAngle * fraction * 180 / .pi)
         }
         var symmetry: (body: CADID, axis: MotorDrive.Axis)?
+        var eccentricity: MotorDrive.Resolved.EccentricRotation?
         let fixed = adaptive ? motor.fixedSeparation(between: first, and: second) : nil
         var samples = [Sample]()
         var intervals = [Interval]()
@@ -286,18 +292,34 @@ struct DriveClearanceScan {
                maximum != nil || (fixed?.distance ?? 0) <= minimum + 1e-7 {
                 symmetry = try await motor.invariantPair(between: first, and: second, using: geometry)
             }
-            pending.append((left, right))
+            if left.status == "clear", right.status == "clear", symmetry == nil,
+               maximum != nil || (fixed?.distance ?? 0) <= minimum + 1e-7 {
+                eccentricity = try await motor.eccentricRotation(between: first, and: second, using: geometry)
+            }
+            // Whole turns can alias at both endpoints and every dyadic midpoint.
+            // Visit the opposite center position first, retaining both intervals.
+            if let orbit = eccentricity, count >= 3, (end - start) * orbit.turns >= 1,
+               start + 0.5 / orbit.turns > start, start + 0.5 / orbit.turns < end {
+                let opposite = try await measure(start + 0.5 / orbit.turns)
+                samples.append(opposite)
+                pending = [(left, opposite), (opposite, right)]
+            } else {
+                pending.append((left, right))
+            }
             // Bisect breadth first. At any interior pose the variation spent reaching it
             // from both ends must fit inside the same total point-travel budget.
             while !pending.isEmpty {
                 let (a, b) = pending.removeFirst()
                 let range = a.fraction...b.fraction
-                let travel = motor.gapTravelBound(between: first, and: second, in: range)
+                let travel = eccentricity?.variation(over: b.fraction - a.fraction)
+                    ?? motor.gapTravelBound(between: first, and: second, in: range)
                 let mean = (a.gap.distance + b.gap.distance) / 2
                 // Transverse travel cannot close a fixed gap. It can still widen
                 // the true distance, so keep the full upper bound for a maximum.
-                let lower = max(mean - travel / 2, fixed?.distance ?? 0)
-                let upper = mean + travel / 2
+                let diameter = eccentricity.map { 2 * $0.radius + 1e-8 } ?? .infinity
+                let lower = max(mean - travel / 2, fixed?.distance ?? 0,
+                                max(a.gap.distance, b.gap.distance) - diameter)
+                let upper = min(mean + travel / 2, min(a.gap.distance, b.gap.distance) + diameter)
                 let middle = a.fraction + (b.fraction - a.fraction) / 2
                 let status: String
                 if a.status != "clear" || b.status != "clear" {
@@ -337,6 +359,6 @@ struct DriveClearanceScan {
         // gap exceeds the upper bound, replay the widest one.
         let tooWide = high.status == "aboveMaximum" && (low.status == "clear" || low.status == "aboveMaximum")
         let worst = tooWide ? high : low
-        return Self(samples: samples, intervals: intervals, fixedSeparation: fixed, symmetry: symmetry, low: low, high: high, worst: worst)
+        return Self(samples: samples, intervals: intervals, fixedSeparation: fixed, symmetry: symmetry, eccentricity: eccentricity, low: low, high: high, worst: worst)
     }
 }

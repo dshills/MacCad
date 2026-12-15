@@ -228,6 +228,20 @@ The X-axis label means MacCad confirmed that spinning the journal preserves its 
 
 [Try the same checks through MCP](mcp.md#check-clearance-between-motor-positions).
 
+#### Test an offset spindle axis
+
+On a fresh copy of Achernar, choose **Motion → Edit Motor Drive → Stages**. Under **Custom center (mm)** set **Y** to **0.005**. Leave X and Z at zero. Switch to **Clearance**. The journal’s center now describes a circle 0.010 mm in diameter. Its measured gap at 180° is **0.020 mm**, still within the saved limits.
+
+![Three measurements over two turns show a minimum running gap of 0.020 mm](screenshots/achernar-offset-gap.png)
+
+Return to **Stages** and set **Y** to **0.010**. This time **Clearance** finds a **0.010 mm** gap at the same angle, below the 0.015 mm requirement. Click **Tightest** to inspect that position. Close without saving to restore the centered axis.
+
+| 0.005 mm axis offset | 0.010 mm axis offset |
+| --- | --- |
+| [![The 0.020 mm gap passes](screenshots/achernar-offset-clear.png)](screenshots/achernar-offset-clear.png) | [![The 0.010 mm gap fails](screenshots/achernar-offset-violation.png)](screenshots/achernar-offset-violation.png) |
+
+[Try the same exercise over 32 turns through MCP](mcp.md#check-an-eccentric-shaft). This is a geometric test of rotation about a displaced axis. Bearing deflection and load effects are outside its scope.
+
 ### Keep more than one drive check
 
 On a copy of Hyperion, add a second check to cover the carrier.

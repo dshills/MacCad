@@ -572,6 +572,14 @@ Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive) and pass the
 
 For [Achernar’s running journal](assembly-motion.md#check-a-spindle-journal-through-two-turns), use the saved `drive` fields with `maccad_check_drive`. The `axialSymmetry` result identifies the body and axis that keep the gap constant. For pure rotation around one fixed axis, either body can supply that symmetry. Both gap limits then hold over the turn. An offset pivot, orbit or sliding stage can invalidate this shortcut. Try `variation: [{"name":"journal","value":40.04}]` to see the lower limit fail without changing the document.
 
+#### Check an eccentric shaft
+
+On a disposable copy of Achernar, read the drive with `maccad_motor` using `action: "status"`. Keep its body IDs and followers. Set the first stage’s `pivot` to `[0,0.005,0]` and the drive’s `turns` to **32**. Save the drive on that copy with `action: "save"` and the current revision. Use the returned revision for the next check.
+
+Call `maccad_check_drive` with the saved running-journal rule. For a turned part rotating about a displaced parallel axis against one stationary part, `eccentricity.offsetMM` gives the center offset. The gap can change by no more than the diameter of the center’s circular path, **0.010 mm** here. The measured gap at 180° is **0.020 mm**. Both the 0.015 mm minimum and the 0.045 mm maximum hold throughout the run.
+
+Try a Y offset of **0.010 mm** instead. Nine evenly spaced positions across 32 turns repeat the starting pose. With `adaptive: true` and at least three measurements, MacCad visits the first opposite position on a full turn. It finds a **0.010 mm** gap at input 180°, just 1/64 of the way through. Pass the returned `inspection` to `maccad_inspect_clearance` with `detailWidthMM: 0.18` to enlarge the gap. The opposite position is a measurement. The continuous bound determines whether the rest of the path is clear.
+
 ### Choose a tooth thickness that survives variation
 
 Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.

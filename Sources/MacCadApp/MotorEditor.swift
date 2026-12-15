@@ -669,6 +669,11 @@ struct MotorGapResult: View {
                 Label("Constant gap · \(symmetry.axis.rawValue.uppercased()) axis", systemImage: "rotate.3d")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .help("The solid stays unchanged as it revolves around the drive axis. Both gap limits hold between positions.")
+            } else if let orbit = reading.eccentricity {
+                Label("Offset from \(orbit.axis.rawValue.uppercased()) axis · \(StudySheet.number(orbit.radius)) mm",
+                      systemImage: "circle.dotted")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .help("The center follows a circle of diameter \(StudySheet.number(2 * orbit.radius)) mm about the rotation axis.")
             } else if let fixed = reading.fixedSeparation {
                 Label("Fixed \(fixed.axis.rawValue.uppercased()) separation · \(StudySheet.number(fixed.distance)) mm",
                       systemImage: "arrow.up.and.down.and.arrow.left.and.right")
@@ -745,9 +750,11 @@ struct MotorGapResult: View {
                 let p = CGPoint(x: x(sample.fraction), y: y(sample.gap.distance))
                 if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
-            context.stroke(path, with: .color(.accentColor), lineWidth: 1.5)
+            // Sparse endpoint measurements do not describe the waveform between turns.
+            let sparse = reading.eccentricity != nil && reading.samples.count <= 3
+            context.stroke(path, with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.5, dash: sparse ? [3, 4] : []))
             for sample in reading.samples {
-                let radius: CGFloat = sample.status == "clear" ? 2 : 4
+                let radius: CGFloat = sample.status == "clear" && !sparse ? 2 : 4
                 let point = CGRect(x: x(sample.fraction) - radius, y: y(sample.gap.distance) - radius,
                                    width: 2 * radius, height: 2 * radius)
                 context.fill(Path(ellipseIn: point), with: .color(sample.status == "clear" ? .accentColor : .red))

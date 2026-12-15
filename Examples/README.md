@@ -2949,6 +2949,8 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 [![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.png)](screenshots/225-achernar-running.png)
 
+**Test an offset axis.** In **Stages**, set the motor’s custom Y center to **0.005 mm**. Switch to **Clearance** to see the running gap drop to 0.020 mm at half a turn. Compare with **0.010 mm** and [inspect the two enlarged sections](../docs/assembly-motion.md#test-an-offset-spindle-axis). Close without saving.
+
 **Check the fit.** Use the MCP exercise to vary both `journal` and `bore` by **±0.020 mm**. The nominal radial gap is **0.030 mm**. Two limit combinations miss the exercise’s 0.015–0.045 mm range. Tighten both deviations to **±0.010 mm**. All four combinations should pass, with the original dimensions unchanged.
 
 **See the gap.** With **Headstock** recalled, [request a clearance inspection](../docs/mcp.md#see-a-measured-gap-in-section) for **Spindle journal** and **Bronze liner**. Try a minimum of **0.035 mm** and then **0.025 mm**. The warning clears while the measured gap stays the same.
