@@ -83,7 +83,7 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         return Self(text: adjusted.text, lengthUnit: lengthUnit, parameterBindings: parameterBindings)
     }
 
-    private static func decimalLiteral(_ value: Double) -> String {
+    static func decimalLiteral(_ value: Double) -> String {
         // Double's shortest round-tripping representation is locale independent.
         // Expand its exponent to keep the resulting expression easy to edit.
         let sign = value < 0 ? "-" : ""

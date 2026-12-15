@@ -431,7 +431,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + designStudyTools + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ] + designStudyTools + parameterTools + dimensionLinkTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -700,6 +700,8 @@ struct MacCadMCP {
         case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
+        case "maccad_list_dimension_links": return try listDimensionLinks(doc.part.package.manifest)
+        case "maccad_edit_dimension_links": return try editDimensionLinks(args, in: doc)
         case "maccad_list_parameters": return try listParameters(in: doc.part.package.manifest)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
             try await editMetadata(name, args: args, in: doc)

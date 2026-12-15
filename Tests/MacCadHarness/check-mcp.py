@@ -341,6 +341,7 @@ def check(client, scratch):
     check_recover_family(client, scratch)
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
+    check_linked_dimensions(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -6036,6 +6037,64 @@ def check_recover_turning(client, scratch):
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
+
+
+def check_linked_dimensions(client, scratch):
+    examples = Path(__file__).resolve().parents[2] / "Examples"
+    folder = scratch / "Linked dimensions"
+    folder.mkdir()
+
+    def open_copy(name):
+        path = shutil.copytree(examples / name, folder / name)
+        return client.call("open_document", path=str(path), compact=True)
+
+    def ref(d):
+        return dict(document=d["id"], revision=d["revision"])
+
+    def apply(d, preview):
+        ready = wait_for_plan(client, d["id"], preview, "ready")
+        d["revision"] = client.call("apply_plan", document=d["id"], planId=ready["planId"])["revision"]
+
+    def edit(value):
+        apply(a, client.call("edit_parameter", **ref(a), action="set", name="pitch_diameter_1",
+                             formula=dict(text=value, lengthUnit="mm")))
+
+    def status():
+        items = client.call("list_dimension_links", document=b["id"])["items"]
+        return {item["target"]: item for item in items}
+
+    def refresh():
+        proposal = client.call("edit_dimension_links", **ref(b), source=ref(a), action="refresh")
+        return wait_for_plan(client, b["id"], proposal, "ready")["planId"]
+
+    a = open_copy("233 Chertan Fixture Plate.maccad")
+    b = open_copy("234 Kraz Adapter.maccad")
+    assert len(status()) == 3 and all(i["status"] == "current" for i in status().values())
+    apply(b, client.call("edit_dimension_links", **ref(b), action="detach", targets=["front_pitch"]))
+    assert len(status()) == 2
+    apply(b, client.call("edit_dimension_links", **ref(b), action="link", source=ref(a),
+                         bindings=[dict(target="front_pitch", source="pitch_diameter_1")]))
+    edit("79 mm")
+    assert status()["front_pitch"]["status"] == "changed"
+    plan = refresh()
+    edit("80 mm")
+    assert "source" in client.call("apply_plan", document=b["id"], planId=plan, error=True).lower()
+    plan = refresh()
+    check = client.call("verify_design", **ref(b), planId=plan, requirements="saved")
+    assert check["failed"] == ["Front mounting pattern"]
+    assert "Front mounting" in client.call("apply_plan", document=b["id"], planId=plan, requirements="saved", error=True)
+    client.call("cancel_plan", document=b["id"], planId=plan)
+    edit("78.2 mm")
+    plan = refresh()
+    b["revision"] = client.call("apply_plan", document=b["id"], planId=plan, requirements="saved")["revision"]
+    assert math.isclose(status()["front_pitch"]["value"], 78.2)
+    for doc in (a, b):
+        client.call("save_document", document=doc["id"])
+        client.call("close_document", document=doc["id"])
+    b = client.call("open_document", path=str(folder / "234 Kraz Adapter.maccad"), compact=True)
+    assert status()["front_pitch"]["status"] == "closed"
+    assert math.isclose(status()["front_pitch"]["value"], 78.2)
+    client.call("close_document", document=b["id"])
 
 
 def check_match_plate(client, scratch):

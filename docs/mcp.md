@@ -51,6 +51,7 @@ Use [MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Refresh a supplier’s dimensions with a fixture check](#refresh-linked-dimensions) | Kraz and Chertan in the development build |
 | [Bridge two incompatible bolt circles](#design-an-adapter-between-two-bolt-circles) | Kraz’s turned brass adapter |
 | [Match a supplier revision and check the old fixture](#match-a-revised-step-plate) | Two revisions of Chertan |
 | [Recover two drill layouts and a bolt circle](#recover-a-drilled-plate-from-step) | Chertan’s fixture plate |
@@ -151,6 +152,19 @@ Start with a separate copy of [Chertan](../Examples/README.md#233-chertan-fixtur
 [![Revision C removes and adds twelve equal-volume regions at different positions](../Examples/screenshots/233-chertan-revision.png)](../Examples/screenshots/233-chertan-revision.png)
 
 Match one fully rebuilt editable plate using its recovered parameter names and the same `linkMargins` and `inferCircles` settings. The matching tool expects corresponding groups, sides and driver order. A reoriented plate with reversed axes, new holes, a group that splits, renamed drivers or changed formulas can prevent a match. Locked and dependent dimensions stay protected. For a structural revision, recover the reference as a separate model.
+
+## Refresh linked dimensions
+
+> Update Kraz to match the new front pattern on Chertan. Preserve the back pattern. Reject the update if either fixture fails.
+
+Use the development build and open copies of [Chertan and Kraz](assembly-motion.md#link-dimensions-between-designs). In the `plate` or `studies` catalog, call `maccad_list_dimension_links` on Kraz. Each target reports the last accepted value, its source document and parameter identities, and the dependent parameters and features. With the source open, compare `proposedValue` and `value`. If several open copies share an identity, choose the intended handle explicitly.
+
+1. With `maccad_edit_parameter`, preview Chertan’s `pitch_diameter_1` at **78.2 mm**. Apply it and read its new revision.
+2. Call `maccad_edit_dimension_links` with Kraz’s document and revision, `action: "refresh"` and `source` containing Chertan’s open `document` and `revision`. Omit `targets` to refresh all links from this source. If the result is **unchanged**, there is no plan to apply.
+3. Wait for `maccad_plan_status` to be **ready**. Inspect `maccad_review_changes`, then use `maccad_verify_design` on the preview with `requirements: "saved"`. Pass the same checks to `maccad_apply_plan`. Changing or closing the source invalidates Apply. Undo reverses the group together.
+4. Repeat at **80 mm**. Only **Front mounting pattern** fails. Use `maccad_inspect_fixture` to locate the obstruction and `maccad_cancel_plan` to leave Kraz unchanged.
+
+For a new connection, use `action: "link"` on an independent target with a source handle and revision and up to 64 bindings. For example, `"bindings":[{"target":"bore","source":"journal","factor":1,"offset":0.06}]` adds 0.06 mm to the journal diameter. Length offsets use mm, angles use degrees. Use `"relink"` to explicitly replace a lost source. Use `"detach"` with `"targets":["bore"]` and no source to make the last value independent. Links track parameter identities through renames. Deleting and recreating the same name cannot silently redirect a link.
 
 ## Design an adapter between two bolt circles
 

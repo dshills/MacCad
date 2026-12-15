@@ -491,6 +491,7 @@ final class SceneDocument: ObservableObject {
     private var modelingPlanTask: Task<Void, Never>?
     private var modelingPlanDeadline: Task<Void, Never>?
     private var modelingPlanObservation: AnyCancellable?
+    private var modelingPlanSourceCheck: (@MainActor () throws -> Void)?
     @Published private(set) var workflowRecording: WorkflowRecording?
     @Published private(set) var workflowDraft: [ModelingWorkflow.Object] = []
     @Published private(set) var workflowRecordingIssue: String?
@@ -14692,6 +14693,7 @@ final class SceneDocument: ObservableObject {
 
     func beginModelingPlan(
         _ plan: MacCadModelingPlan, revision: UInt64, repairConfigurationID: CADID? = nil,
+        sourceCheck: (@MainActor () throws -> Void)? = nil,
         execute: @escaping @MainActor (PartHistory, (Int) -> Void) async throws -> [MCPServer.Object]
     ) throws {
         guard revision == part.package.manifest.revision, !editing, !saving, !openingNativeFile,
@@ -14704,6 +14706,7 @@ final class SceneDocument: ObservableObject {
                                         repairConfigurationID: repairConfigurationID)
         error = nil
         modelingPlan = status
+        modelingPlanSourceCheck = sourceCheck
         let changes = [
             $part.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             $selectedFeature.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
@@ -14729,6 +14732,7 @@ final class SceneDocument: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard modelingPlan?.id == status.id, modelingPlan?.phase == .preparing else { return }
+                try sourceCheck?()
                 review(candidate, fitComparison: true)
                 var ready = status
                 ready.phase = .ready
@@ -14751,8 +14755,10 @@ final class SceneDocument: ObservableObject {
               !isWorking, !saving, !fileFinalizing else {
             throw MCPFailure("The matching modeling plan must be ready before it can be applied.")
         }
-        do { try history.commit(confirmation) }
-        catch {
+        do {
+            try modelingPlanSourceCheck?()
+            try history.commit(confirmation)
+        } catch {
             finishModelingPlan(id, phase: .invalidated, issue: error.localizedDescription)
             throw error
         }
@@ -14776,6 +14782,7 @@ final class SceneDocument: ObservableObject {
     private func finishModelingPlan(_ id: UUID, phase: ModelingPlanStatus.Phase, issue: String? = nil) {
         guard var plan = modelingPlan, plan.id == id, plan.isActive else { return }
         modelingPlanObservation = nil
+        modelingPlanSourceCheck = nil
         modelingPlanTask?.cancel()
         modelingPlanTask = nil
         modelingPlanDeadline?.cancel()

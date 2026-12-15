@@ -3106,6 +3106,8 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 
 [![Kraz’s turned brass adapter with alternating recessed and plain holes in Photo Studio](screenshots/234-kraz.png)](screenshots/234-kraz.png)
 
+**Development build** · This copy contains [three linked dimensions](../docs/assembly-motion.md#link-dimensions-between-designs). For the signed 0.11.0 app use the [original Kraz](https://github.com/dshills/MacCad/tree/v0.11.0/Examples/234%20Kraz%20Adapter.maccad). On a copy of Chertan, try a pitch diameter of 78.2 mm. Refresh the links in Kraz. Only the front pattern moves, and all 24 pins still fit.
+
 Kraz joins Chertan’s original mounting pattern to revision C. Compare the **Front** and **Back** Studio views, then open **Patterns** to see how the two sets of twelve holes interleave.
 
 On a copy, open **Model → Parameters…** and increase `center_bore` from 52 to 58 mm. Open **Model → Design Checks…**. All 24 pins still fit. On a fresh copy, change `back_phase` from 0° to 1°. The back fixture fails while the front still fits. The holes clear one another, but the back pins no longer line up.

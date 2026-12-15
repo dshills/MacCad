@@ -205,6 +205,45 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
+    @MainActor func testLinkedKrazOpensWithCachedDimensionsAndFindsChertanByIdentity() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = try temporaryFolder()
+        let app = Application(documentRecoveryRoot: dir.appendingPathComponent("Recovery"))
+        let client = MacCadMCP(application: app)
+        func copy(_ name: String) throws -> URL {
+            let url = dir.appendingPathComponent(name + ".maccad")
+            try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name + ".maccad"), to: url)
+            return url
+        }
+        let doc = try await openDocument(at: copy("234 Kraz Adapter"))
+        defer { doc.cancelOperations() }
+        let manifest = doc.part.package.manifest
+        XCTAssertTrue(doc.canLinkDimensions)
+        XCTAssertEqual(manifest.dimensionLinks.count, 3)
+        XCTAssertEqual(try XCTUnwrap(doc.part.assembledBodies.first?.scene.properties.volume), 57773.8889, accuracy: 0.0001)
+        func states() throws -> [String] {
+            let report = try client.listDimensionLinks(manifest)
+            return try XCTUnwrap(report["items"] as? [MacCadMCP.Object]).compactMap { $0["status"] as? String }
+        }
+        XCTAssertEqual(try states(), ["closed", "closed", "closed"])
+        let window = try await app.mcpOpen(copy("233 Chertan Fixture Plate"))
+        defer { window.window?.close() }
+        XCTAssertEqual(try states(), ["current", "current", "current"])
+        guard let shot = ProcessInfo.processInfo.environment["MACCAD_LINK_SHOT"] else { return }
+        let source = window.sceneDocument
+        var changed = source.part.package.manifest
+        changed.setParameters(try (changed.parameters ?? []).map { item in
+            guard item.name == "pitch_diameter_1" else { return item }
+            return DocumentParameter(name: item.name, kind: .length, formula: try ParameterFormula("78.2 mm", unit: .mm, locale: .init(identifier: "en_US")))
+        })
+        try await withCheckedThrowingContinuation { (result: CheckedContinuation<Void, Error>) in
+            source.applyParameterChanges(changed, onReady: { result.resume() }, onError: { result.resume(throwing: MCPFailure($0)) })
+        }
+        XCTAssertEqual(try states().filter { $0 == "changed" }.count, 1)
+        let view = LinkedDimensionsSheet(document: doc, client: client) {}
+        try await captureSheet(view, size: NSSize(width: 860, height: 570), path: shot)
+    }
+
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "233 Chertan Fixture Plate.maccad"

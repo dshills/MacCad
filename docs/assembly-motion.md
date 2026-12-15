@@ -18,6 +18,20 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 | Ball | Aim a body about a single pivot with yaw, pitch and roll | [Lacerta objective](#move-independent-axes) |
 | Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
 
+## Link dimensions between designs
+
+In the development build, use [Kraz](../Examples/README.md#234-kraz-adapter) with [Chertan](../Examples/README.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.
+
+1. In Chertan, change **Model → Parameters… → pitch_diameter_1** from **78** to **78.2 mm** and apply.
+2. In Kraz, choose **Model → Linked Dimensions…** and select **front_pitch**. Check the current and proposed sizes. Choose **Refresh All from Source** to preview the three links together. Apply the plan in the workspace.
+3. Open **Model → Design Checks…**. Both fixtures pass. Try **80 mm** instead on disposable copies. The front holes move out by 1 mm relative to the original and the front fixture fails. [Check the proposal before applying with MCP](mcp.md#refresh-linked-dimensions).
+
+[![Kraz previews Chertan’s revised pitch diameter with three dependent features](screenshots/kraz-linked-dimensions.png)](screenshots/kraz-linked-dimensions.png)
+
+To create your own link, choose an independent dimension on the left, select a source document and a parameter of the same kind, then choose **Preview Link**. For a bore with 0.06 mm diametral clearance, multiply the shaft diameter by 1 and add 0.06 mm. Use **Detach…** to keep the accepted value as a local dimension. A source rename follows its identity. If the source is deleted, explicitly choose a replacement and preview the change.
+
+Updates require a refresh. Opening a model uses the last accepted values and never opens external files. Keep a copy for older releases. A linked dimension is locked against ordinary edits. Choose an input outside configuration overrides and avoid circular dependencies between documents.
+
 ## Review design checks
 
 Before changing a part, see which fits and motions the model needs to preserve. Open a copy of [Janus](../Examples/README.md#230-janus-captive-slide) and choose **Model → Design Checks…**. MacCad runs the checks saved in the document. The left side counts a check as passed only when the nominal design and every tested limit pass.

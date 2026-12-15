@@ -512,6 +512,11 @@ public final class PartHistory {
                 throw SketchError.invalid("Unlock “\(parameter.name)” before deleting it.")
             }
             guard manifest.isParameterLocked(name) else { continue }
+            if let prior = currentManifest.dimensionLink(for: identity),
+               let updated = manifest.dimensionLink(for: identity), prior != updated {
+                try manifest.validateDimensionLinks()
+                continue
+            }
             guard parameter.kind == next.kind,
                   try parameter.formula.remappingParameterNames(renamedIDs, legacyNames: renamed) == next.formula else {
                 throw SketchError.invalid("Unlock “\(name)” before editing its formula or dimension.")

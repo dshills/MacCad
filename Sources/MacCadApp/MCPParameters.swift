@@ -24,6 +24,7 @@ extension MacCadMCP {
         var item: Object = ["name": p.name, "kind": p.kind.rawValue, "locked": manifest.isParameterLocked(p.name),
                             "formula": ["text": p.formula.text, "lengthUnit": p.formula.lengthUnit.rawValue]]
         item["parameterID"] = manifest.parameterIdentity(named: p.name)?.description
+        if let id = manifest.parameterIdentity(named: p.name), manifest.dimensionLink(for: id) != nil { item["linked"] = true }
         if let value = resolution.values[p.name] {
             switch value.kind {
             case .angle: item["valueDegrees"] = value.value * (180 / .pi)

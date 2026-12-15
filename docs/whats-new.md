@@ -2,6 +2,10 @@
 
 [MacCad README](../README.md) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
+## Intelligent assemblies · local preview
+
+[Link selected dimensions between documents](assembly-motion.md#link-dimensions-between-designs). Change a supplier’s bolt circle in Chertan and preview the changes in Kraz. [Refresh through MCP](mcp.md#refresh-linked-dimensions) to verify the proposed geometry against both mounting fixtures before accepting it.
+
 ## MacCad 0.11.0
 
 [Download MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip) · [Get all 234 matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)

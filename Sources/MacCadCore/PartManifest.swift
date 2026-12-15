@@ -1032,6 +1032,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
     public internal(set) var motorDrive: MotorDrive?
     public internal(set) var designRequirements: SavedDesignChecks?
+    var savedDimensionLinks: [DimensionLink]?
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -1050,6 +1051,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case drawingLayouts = "shopDrawings"
         case cameraViews = "savedCameraViews"
         case motorDrive, designRequirements
+        case savedDimensionLinks = "dimensionLinks"
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
@@ -1178,7 +1180,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "assemblyDrawing", "shopDrawings", "motorDrive", "designRequirements", "dimensionLinks", "explodedView", "assemblyJoints", "screwDrives",
                                                            "parameterIdentities", "lockedParameterIds", "configurations", "configurationRules", "savedCameraViews",
                                                            "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
@@ -1207,6 +1209,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         motorDrive = try object.getPresent("motorDrive")
         designRequirements = try object.getPresent("designRequirements")
+        savedDimensionLinks = try object.getPresent("dimensionLinks")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
         let drives: [ScrewDrive]? = try object.getPresent("screwDrives")
@@ -1312,7 +1315,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     public func isParameterLocked(_ name: String) -> Bool {
         guard let id = parameterIdentity(named: name) else { return false }
-        return savedLockedParameterIDs?.contains(id) == true
+        return savedLockedParameterIDs?.contains(id) == true || dimensionLink(for: id) != nil
     }
 
     public mutating func setParameterLocked(_ name: String, locked: Bool) throws {
@@ -1322,6 +1325,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         if locked { ensureParameterIdentities(for: names) }
         guard let id = parameterIdentity(named: name) else { return }
+        guard dimensionLink(for: id) == nil else { throw SketchError.invalid("Detach the dimension link before changing its lock.") }
         var locks = Set(savedLockedParameterIDs ?? [])
         if locked { locks.insert(id) } else { locks.remove(id) }
         savedLockedParameterIDs = locks.isEmpty ? nil : locks.sorted()
@@ -1886,6 +1890,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
               lockedIDs.count == (savedLockedParameterIDs?.count ?? 0), lockedIDs.isSubset(of: parameterIDs) else {
             throw SketchError.invalid("Invalid parameter identities or locks.")
         }
+        try validateDimensionLinks()
         guard configurations.count <= ModelConfiguration.maximumCount,
               Set(configurations.map { ModelConfiguration.nameKey($0.name) }).count == configurations.count else {
             throw SketchError.invalid("A document can store up to \(ModelConfiguration.maximumCount) configurations with distinct names.")
