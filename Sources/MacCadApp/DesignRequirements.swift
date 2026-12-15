@@ -124,6 +124,9 @@ import MacCadSketch
         return (results, failed)
     }
 
+    static let inspectionKeys = ["inspection", "fixtureInspection", "envelopeInspection",
+                                 "driveEnvelopeInspection", "stackInspection", "pullInspection"]
+
     private static func attachInspections(to row: inout Object, input: MacCadMCP.Arguments) {
         func request(_ reading: Object) -> Object? {
             if let scan = reading["assembly"] as? Object, let hits = scan["overlaps"] as? [Object] {
@@ -161,7 +164,7 @@ import MacCadSketch
                     inspection["variation"] = variation
                     corners[i]["inspection"] = inspection
                 }
-                for key in ["fixtureInspection", "envelopeInspection", "stackInspection", "pullInspection"] {
+                for key in Self.inspectionKeys where key != "inspection" {
                     if var replay = corners[i][key] as? Object {
                         replay["variation"] = variation
                         corners[i][key] = replay
@@ -253,15 +256,12 @@ import MacCadSketch
                 return try await MacCadMCP.checkStack(args, source: posed, geometry: geometry, includeReplay: detail != .study)
             }
             if key == "envelope" || key == "driveEnvelope" {
-                let info: Object, measuredFit: MotionFit?
-                if key == "driveEnvelope" {
-                    (info, _, measuredFit) = try await MacCadMCP.measureDriveEnvelope(args, source: posed, geometry: geometry)
+                let (info, map) = if key == "driveEnvelope" {
+                    try await MacCadMCP.measureDriveEnvelope(args, source: posed, geometry: geometry)
                 } else {
-                    let (report, map) = try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
-                    info = report
-                    measuredFit = map.fit
+                    try await MacCadMCP.measureEnvelope(args, source: posed, geometry: geometry)
                 }
-                guard let fit = measuredFit, let data = info["fit"] as? Object else {
+                guard let fit = map.fit, let data = info["fit"] as? Object else {
                     throw MCPFailure("An envelope check requires the allocated space in inside.")
                 }
                 let problems = fit.status == "contained" ? [] :
@@ -270,7 +270,7 @@ import MacCadSketch
                 if detail != .study {
                     record["guardInterior"] = info["guardInterior"]
                     record["interferenceChecked"] = false
-                    if key == "envelope", !problems.isEmpty { record["envelopeInspection"] = args.values }
+                    if !problems.isEmpty { record[key + "Inspection"] = args.values }
                 }
                 return (record, problems)
             }
@@ -478,7 +478,7 @@ extension MacCadMCP {
         }
         for (configuration, row) in rows {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
-                guard let key = ["inspection", "fixtureInspection", "envelopeInspection", "stackInspection", "pullInspection"].first(where: { check[$0] != nil }),
+                guard let key = DesignRequirements.inspectionKeys.first(where: { check[$0] != nil }),
                       let inspection = check[key] as? Object else { continue }
                 var selected: Object = [key: inspection]
                 selected["configurationID"] = configuration
@@ -492,11 +492,13 @@ extension MacCadMCP {
                     try source.validate()
                     var inputs = source.details.merging(inspection) { old, _ in old }
                     inputs["configurationID"] = configuration
+                    if key == "driveEnvelopeInspection" { inputs["includeImage"] = true }
                     let request = Arguments(values: inputs)
                     let (detail, frames) = switch key {
                     case "fixtureInspection": try await inspectFixture(request, in: doc)
                     case "pullInspection": try await inspectPull(request, in: doc)
                     case "stackInspection": try await probeStack(request, in: doc)
+                    case "driveEnvelopeInspection": try await motionEnvelope(request, in: doc, motor: true)
                     case "envelopeInspection": try await motionEnvelope(request, in: doc)
                     default: try await inspectClearance(request, in: doc)
                     }

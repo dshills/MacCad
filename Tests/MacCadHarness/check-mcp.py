@@ -7049,8 +7049,12 @@ def check_gear_train(client, scratch):
     fits = client.call("verify_design", **context, revision=doc["revision"],
                        requirements=[dict(name="Travel", driveEnvelope=envelope)])
     assert fits["passed"] and fits["results"][0]["fit"]["status"] == "contained"
-    client.call("apply_plan", **context, requirements=[
-        dict(name="Travel", driveEnvelope=dict(envelope, clearanceMM=12))], error=True)
+    too_tight = [dict(name="Travel", driveEnvelope=dict(envelope, clearanceMM=12))]
+    miss = client.call_with_content("verify_design", **context, revision=doc["revision"],
+                                    requirements=too_tight, includeFailureImage=True)
+    assert "driveEnvelopeInspection" in miss["structuredContent"]["failureImage"]
+    assert any(frame["type"] == "image" for frame in miss["content"])
+    client.call("apply_plan", **context, requirements=too_tight, error=True)
     strict = [dict(name="Running fit", drive=dict(pair, minimumClearanceMM=.071))]
     summary = client.call("verify_design", **context, revision=doc["revision"], requirements=strict, includeSamples=False)
     assert summary["failed"] == ["Running fit"] and "samples" not in summary["results"][0]["drive"]

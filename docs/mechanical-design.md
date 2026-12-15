@@ -67,9 +67,21 @@ To build the basic shell, start with the [uncased mechanism](../Examples/README.
 2. Call `maccad_design_motion_enclosure` with `motor: true`, `clearanceMM: 2` and `wallMM: 4`. Omit joint fields. Stationary rails and the base increase the interior to **167.363 × 90 × 33 mm**. Repeat with `preview: true` and review the ready plan before applying. The example adds feet, trim, heat sinks and a scale to this open-top shell.
 3. Open a copy of the finished example and run `maccad_verify_design` with `requirements: "saved"`. The saved `driveEnvelope` rule reserves a 1 mm gap around the moving parts. Preview a `stroke` of 2 mm and check the plan again. Both X margins read −1 mm. Supplying the saved requirements on `maccad_apply_plan` rejects the proposal and keeps the original geometry.
 
+Choose **Model → Design Checks…** to see the motor path in the native app. The solid line shows the allocated space. The dashed line includes the requested clearance. Red marks a face where a measured position falls short. Amber marks a face where the bound needs a closer check. A negative margin includes any reserved gap, so the parts may still be physically separate.
+
+[![The proposed 2 mm offset leaves both rack ends 1 mm short of the requested space](../Examples/screenshots/240-mintaka-stroke.png)](../Examples/screenshots/240-mintaka-stroke.png)
+
 For your own check, pass an `inside` object with `minimumMM` and `maximumMM` XYZ corners to `maccad_drive_envelope`. The same fields go inside a named `driveEnvelope` requirement. Use the actual cavity coordinates. The stored box stays fixed when you change the case. Update it if you resize or move the cavity.
 
 A slide uses its full stroke, including intermediate keys. For rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
+
+### Plot the path of a planet gear
+
+Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Read the last planet stage with `maccad_motor` using `action: "status"`. Send the stage’s body ID and its three follower IDs as `bodyIDs` to `maccad_drive_envelope` with the document, revision, `clearanceMM: 1`, `projection: "xy"` and `includeImage: true`. The gear spins while its center follows the carrier. Blue silhouettes show intermediate positions. The last position in gold covers the starting position in this example.
+
+[![One brass gear orbiting Hyperion’s sun, traced in blue](../Examples/screenshots/229-hyperion-travel.png)](../Examples/screenshots/229-hyperion-travel.png)
+
+Choose `xy`, `xz` or `yz`, or omit the projection to include the limiting axis automatically. Read `fit.faceMarginsMM` for the conservative clearance on all six faces, including those outside the chosen projection, and `fit.sampledFaceMarginsMM` for the measurements. The image illustrates a selection of poses. For complex models, select fewer parts if the image exceeds the triangle budget. Use `includeFailureImage: true` on `maccad_verify_design` to illustrate a failed proposal without applying it.
 
 ## See inside an assembly
 

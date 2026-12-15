@@ -882,11 +882,8 @@ struct MacCadMCP {
             let (report, images) = try await assemblyLens(args, in: doc)
             pngs = images
             return report
-        case "maccad_drive_envelope":
-            let source = try await variedInspection(args, in: doc)
-            return try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry).0
-        case "maccad_motion_envelope":
-            let (report, images) = try await motionEnvelope(args, in: doc)
+        case "maccad_drive_envelope", "maccad_motion_envelope":
+            let (report, images) = try await motionEnvelope(args, in: doc, motor: name == "maccad_drive_envelope")
             pngs = images
             return report
         case "maccad_export_travel": return try await exportTravel(args, in: window)

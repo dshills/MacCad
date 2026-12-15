@@ -3031,7 +3031,7 @@ On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only th
 
 ### 229 Hyperion Planetary Drive
 
-[Editable assembly](229%20Hyperion%20Planetary%20Drive.maccad) · [Six-second movie](videos/229-hyperion.mp4) · [Motor controls](../docs/assembly-motion.md#drive-a-planet-carrier) · [Build through MCP](../docs/mcp.md#design-a-planetary-reducer)
+[Editable assembly](229%20Hyperion%20Planetary%20Drive.maccad) · [Six-second movie](videos/229-hyperion.mp4) · [Motor controls](../docs/assembly-motion.md#drive-a-planet-carrier) · [Build through MCP](../docs/mcp.md#design-a-planetary-reducer) · [Trace one planet](../docs/mechanical-design.md#plot-the-path-of-a-planet-gear)
 
 [![Five brass planets orbiting Hyperion’s silver sun inside a blue chapter ring](screenshots/229-hyperion.png)](videos/229-hyperion.mp4)
 
@@ -3171,7 +3171,7 @@ Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under *
 
 ### 240 Mintaka Travel Case
 
-[Editable rack mechanism](240%20Mintaka%20Travel%20Case.maccad) · [Size a case around a motor drive](../docs/mechanical-design.md#size-a-case-around-a-motor-drive)
+[Editable rack mechanism](240%20Mintaka%20Travel%20Case.maccad) · [Size a case around a motor drive](../docs/mechanical-design.md#size-a-case-around-a-motor-drive) · [See the failed check](screenshots/240-mintaka-stroke.png)
 
 [![Twin racks and gold pinion inside a cobalt case with a brass rim and cooling fins](screenshots/240-mintaka.png)](screenshots/240-mintaka.png)
 

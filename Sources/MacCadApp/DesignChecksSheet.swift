@@ -338,19 +338,26 @@ struct DesignChecksSheet: View {
     }
 
     private func illustration(_ reading: Object, request: Object, source: MacCadMCP.InspectionSource) async throws -> NSImage {
-        if let key = ["inspection", "fixtureInspection", "stackInspection", "envelopeInspection", "pullInspection"].first(where: { reading[$0] != nil }),
+        if let key = DesignRequirements.inspectionKeys.first(where: { reading[$0] != nil }),
            var fields = reading[key] as? Object {
             if key == "fixtureInspection", let failure = Self.fixtureFailure(reading, page: page) {
                 fields["pin"] = failure["pin"]
             }
+            if key == "driveEnvelopeInspection" { fields["includeImage"] = true }
             let args = MacCadMCP.Arguments(values: request.merging(fields) { a, _ in a })
             let (_, images) = switch key {
             case "fixtureInspection": try await client.inspectFixture(args, in: document)
             case "inspection": try await client.inspectClearance(args, in: document)
             case "pullInspection": try await client.inspectPull(args, in: document)
             case "stackInspection": try await client.probeStack(args, in: document)
-            default: try await client.motionEnvelope(args, in: document)
+            default: try await client.motionEnvelope(args, in: document, motor: key == "driveEnvelopeInspection")
             }
+            if let png = images.first, let result = NSImage(data: png) { return result }
+        }
+        if let input = rules[selected]["driveEnvelope"] as? Object, Self.passed(reading) {
+            var fields = request.merging(input) { _, b in b }
+            fields["includeImage"] = true
+            let (_, images) = try await client.motionEnvelope(.init(values: fields), in: document, motor: true)
             if let png = images.first, let result = NSImage(data: png) { return result }
         }
         if let input = rules[selected]["removal"] as? Object, Self.passed(reading) {

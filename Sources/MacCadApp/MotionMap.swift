@@ -46,7 +46,7 @@ extension MacCadMCP {
         try source.validate()
         var (info, guardBox, fit) = envelopeReport(source, rows: rows, margin: margin, space: space)
         let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(guardBox.size, including: fit?.axis)
-        let map = MotionMap(motion: motion, start: from, target: to, bounds: guardBox, clearance: margin, projection: projection, fit: fit)
+        let map = MotionMap(path: .joint(motion), start: from, target: to, bounds: guardBox, clearance: margin, projection: projection, fit: fit)
         info["motionID"] = motion.id.description
         info["name"] = motion.name
         info["axis"] = motion.coordinate?.rawValue ?? "primary"
@@ -64,13 +64,14 @@ extension MacCadMCP {
     static var driveEnvelopeTool: Tool {
         var fields = driveEnvelopeProperties
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-                      "configurationID": string, "variation": variationSchema, "includeMembers": boolean]) { _, new in new }
-        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Supply inside minimumMM and maximumMM to test containment. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
+                      "configurationID": string, "variation": variationSchema, "includeMembers": boolean, "includeImage": boolean,
+                      "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
+        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Supply inside minimumMM and maximumMM to test containment. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Set includeImage true for a projected path PNG with optional projection xy, xz or yz. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
                     fields, requiring: ["revision"], readOnly: true)
     }
 
     static func measureDriveEnvelope(_ args: Arguments, source: InspectionSource, geometry: GeometryService)
-        async throws -> (Object, InteractiveMotion.Box, MotionFit?) {
+        async throws -> (Object, MotionMap) {
         let part = source.part
         guard let drive = part.package.manifest.motorDrive else { throw MCPFailure("Save a motor first.") }
         let motion = try drive.resolve(in: part)
@@ -87,7 +88,10 @@ extension MacCadMCP {
         info["movingBodyCount"] = rows.count
         info["durationSeconds"] = motion.duration
         info["inputTurns"] = drive.turns
-        return (info, bounds, fit)
+        let projection: String = try args.optional("projection") ?? MotionMap.bestPlane(bounds.size, including: fit?.axis)
+        info["projection"] = projection
+        return (info, MotionMap(path: .drive(motion), start: 0, target: 1, bounds: bounds,
+                                clearance: margin, projection: projection, fit: fit))
     }
 
     private static func envelopeReport(_ source: InspectionSource, rows: [InteractiveMotion.Occupancy],
@@ -125,16 +129,20 @@ extension MacCadMCP {
         return (info, guardBox, fit)
     }
 
-    func motionEnvelope(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+    func motionEnvelope(_ args: Arguments, in doc: SceneDocument, motor: Bool = false) async throws -> (Object, [Data]) {
         let source = try await variedInspection(args, in: doc)
         let camera = doc.camera
-        let (report, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
-        guard try args.optional("includeImage") ?? true else { return (report, []) }
+        let (report, map) = if motor {
+            try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
+        } else {
+            try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
+        }
+        guard try args.optional("includeImage") ?? !motor else { return (report, []) }
         var info = report
         do {
             let part = source.part
             let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
-            let included = Set(try args.optional("bodyIDs") ?? Array(map.motion.members))
+            let included = Set(try args.optional("bodyIDs") ?? map.path.members)
             let members = part.assembledBodies.filter { included.contains($0.id) }
             let visible = part.assembledBodies.filter { included.contains($0.id) || records[$0.id]?.visible == true }
             guard let view = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.88) else {
@@ -146,7 +154,8 @@ extension MacCadMCP {
             try source.validate()
             let scope = members.count == 1 ? records[members[0].id]?.name ?? "Moving body" : "\(members.count) moving bodies"
             let label = (source.inspectionLabel).map { "   /   " + $0 } ?? ""
-            let png = try map.sheet(photo, trace: trace, scope: scope + label)
+            let limiting = map.fit.flatMap { records[$0.bodyID]?.name }
+            let png = try map.sheet(photo, trace: trace, scope: scope + label, limiting: limiting)
             return (info, [png])
         } catch is CancellationError { throw CancellationError() }
         catch {
@@ -181,13 +190,15 @@ struct MotionFit: Sendable {
     let bodyID: CADID
     let slack, sampledSlack: Double
     let margins: [Double]
+    let measuredMargins: [Double]
     var face: String { (upper ? "+" : "-") + ["X", "Y", "Z"][axis] }
     var status: String { slack >= 0 ? "contained" : sampledSlack < 0 ? "outside" : "unresolved" }
 
     init(inside: MotionSpace, rows: [InteractiveMotion.Occupancy], margin: Double) {
         space = inside
         var gaps = Array(repeating: Double.infinity, count: 6)
-        var worst = Double.infinity, observed = Double.infinity
+        var observed = gaps
+        var worst = Double.infinity
         var index = 0, id = rows[0].id
         for row in rows {
             for i in 0..<6 {
@@ -200,7 +211,7 @@ struct MotionFit: Sendable {
                 }
                 let distance = gap(row.envelope)
                 gaps[i] = min(distance, gaps[i])
-                observed = min(observed, gap(row.sampled))
+                observed[i] = min(observed[i], gap(row.sampled))
                 if distance < worst {
                     worst = distance
                     index = i
@@ -209,7 +220,8 @@ struct MotionFit: Sendable {
             }
         }
         slack = worst
-        sampledSlack = observed
+        measuredMargins = observed
+        sampledSlack = observed.min() ?? .infinity
         axis = index / 2
         upper = !index.isMultiple(of: 2)
         bodyID = id
@@ -217,13 +229,34 @@ struct MotionFit: Sendable {
     }
 
     @MainActor var object: MacCadMCP.Object {
-        ["status": status, "limitingFace": face, "bodyID": bodyID.description, "slackMM": slack,
-         "sampledSlackMM": sampledSlack, "faceMarginsMM": Dictionary(uniqueKeysWithValues: zip(["-X","+X","-Y","+Y","-Z","+Z"], margins))]
+        let faces = ["-X","+X","-Y","+Y","-Z","+Z"]
+        return ["status": status, "limitingFace": face, "bodyID": bodyID.description, "slackMM": slack,
+                "sampledSlackMM": sampledSlack, "faceMarginsMM": Dictionary(uniqueKeysWithValues: zip(faces, margins)),
+                "sampledFaceMarginsMM": Dictionary(uniqueKeysWithValues: zip(faces, measuredMargins))]
     }
 }
 
 struct MotionMap: Sendable {
-    let motion: InteractiveMotion
+    enum Path: Sendable {
+        case joint(InteractiveMotion)
+        case drive(MotorDrive.Resolved)
+
+        var members: [CADID] {
+            switch self {
+            case .joint(let joint): Array(joint.members)
+            case .drive(let motor): motor.drive.stages.flatMap(\.members)
+            }
+        }
+
+        func pose(at value: Double) -> [CADID: MotorDrive.Motion] {
+            switch self {
+            case .joint(let joint): joint.pose(at: value)
+            case .drive(let motor): motor.pose(at: value)
+            }
+        }
+    }
+
+    let path: Path
     let start, target: Double
     let bounds: InteractiveMotion.Box
     let clearance: Double
@@ -255,7 +288,12 @@ struct MotionMap: Sendable {
     /// orientation only. All dimensions come from the solid bounds above.
     func trace(_ bodies: [EvaluatedBody]) async throws -> CGImage {
         let triangles = bodies.reduce(0) { $0 + $1.scene.mesh.indices.count / 3 }
-        let steps = min(abs(target - start) > 2 * .pi && motion.angular ? 23 : 24, 2_000_000 / max(1, triangles) - 1)
+        let desired: Int
+        switch path {
+        case .joint(let joint): desired = abs(target - start) > 2 * .pi && joint.angular ? 23 : 24
+        case .drive: desired = 23
+        }
+        let steps = min(desired, 2_000_000 / max(1, triangles) - 1)
         guard steps >= 2 else { throw MCPFailure("Select fewer moving bodies to draw the path.") }
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let c = CGContext(data: nil, width: 1624, height: 1600, bitsPerComponent: 8,
@@ -282,7 +320,7 @@ struct MotionMap: Sendable {
         for step in Array(1..<steps) + [0, steps] {
             try Task.checkCancellation()
             let t = Double(step) / Double(steps)
-            let poses = motion.pose(at: start + (target - start) * t)
+            let poses = path.pose(at: start + (target - start) * t)
             c.saveGState()
             c.setAlpha(step == 0 || step == steps ? 0.90 : 0.22)
             c.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -291,8 +329,8 @@ struct MotionMap: Sendable {
             else { c.setFillColor(red: 0.21 + 0.25*t, green: 0.65, blue: 1, alpha: 1) }
             for body in bodies {
                 let pose = poses[body.id], mesh = body.scene.mesh
-                let rotation = simd_quatd(angle: pose?.angle ?? 0, axis: motion.axis.direction)
-                let pivot = motion.axis.origin
+                let rotation = simd_quatd(angle: pose?.angle ?? 0, axis: pose?.axis ?? SIMD3(0, 0, 1))
+                let pivot = pose?.pivot ?? .zero
                 let base = pivot + (pose?.translation ?? .zero) + rotation.act(mesh.origin - pivot)
                 let points = mesh.vertices.map { project(base + rotation.act($0.position)) }
                 for i in stride(from: 0, to: mesh.indices.count, by: 3) {
@@ -321,7 +359,8 @@ struct MotionMap: Sendable {
             c.setLineWidth(5)
             for (offset, axis) in [horizontal, vertical].enumerated() {
                 for side in 0...1 where fit.margins[axis * 2 + side] < 0 {
-                    c.setStrokeColor(red: 1, green: 0.4, blue: 0.3, alpha: 1)
+                    let outside = fit.measuredMargins[axis * 2 + side] < 0
+                    c.setStrokeColor(red: 1, green: outside ? 0.4 : 0.74, blue: outside ? 0.3 : 0.25, alpha: 1)
                     let p = side == 0 ? lower : upper
                     c.move(to: offset == 0 ? CGPoint(x: p.x, y: lower.y) : CGPoint(x: lower.x, y: p.y))
                     c.addLine(to: offset == 0 ? CGPoint(x: p.x, y: upper.y) : CGPoint(x: upper.x, y: p.y))
@@ -333,7 +372,7 @@ struct MotionMap: Sendable {
         return image
     }
 
-    @MainActor func sheet(_ photo: CGImage, trace: CGImage, scope: String) throws -> Data {
+    @MainActor func sheet(_ photo: CGImage, trace: CGImage, scope: String, limiting: String?) throws -> Data {
         guard let c = CGContext(data: nil, width: 1720, height: 1100, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
@@ -354,7 +393,24 @@ struct MotionMap: Sendable {
                                     withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
         }
         func value(_ n: Double) -> String { StudySheet.number(abs(n) < 1e-9 ? 0 : n) }
-        func position(_ n: Double) -> String { motion.angular ? value(n * 180 / .pi) + "°" : value(n) + " mm" }
+        let title: String, saved: String, closed: Bool
+        func position(_ n: Double) -> String {
+            switch path {
+            case .joint(let motion): motion.angular ? value(n * 180 / .pi) + "°" : value(n) + " mm"
+            case .drive(let motor): value(n * motor.duration) + " s"
+            }
+        }
+        switch path {
+        case .joint(let motion):
+            title = motion.name + (motion.coordinate.map { "   /   " + $0.rawValue.capitalized } ?? "")
+            saved = position(motion.saved)
+            closed = motion.angular && abs((target-start).remainder(dividingBy: 2 * .pi)) < 1e-10
+                && abs(motion.axialPosition(target) - motion.axialPosition(start)) < 1e-9
+        case .drive(let motor):
+            title = "Motor drive"
+            saved = value(motor.drive.rpm) + " rpm"
+            closed = false
+        }
         NSColor(srgbRed: 0.033, green: 0.059, blue: 0.094, alpha: 1).setFill()
         CGRect(x: 0, y: 0, width: 1720, height: 1100).fill()
         card.setFill()
@@ -364,8 +420,7 @@ struct MotionMap: Sendable {
         c.draw(photo, in: CGRect(x: 32, y: 478, width: 824, height: 464))
         c.draw(trace, in: CGRect(x: 876, y: 101, width: 812, height: 800))
         label("MACCAD    /    MOTION ENVELOPE", 34, 1032, 540, 22, aqua)
-        label("Studio   " + position(motion.saved), 520, 1032, 335, 22, muted, .right)
-        let title = motion.name + (motion.coordinate.map { "   /   " + $0.rawValue.capitalized } ?? "")
+        label(saved, 560, 1032, 295, 22, muted, .right)
         let titleWidth = (title as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 48, weight: .semibold)]).width
         label(title, 32, 961, 818, min(48, max(28, 48 * 808 / max(titleWidth, 1))), .white)
         label(scope, 876, 1017, 812, 24, muted, .right)
@@ -384,13 +439,11 @@ struct MotionMap: Sendable {
             label(value(bounds.size[i]), columns[3], y, 202, 28, aqua)
         }
         let note = fit == nil ? "Full stroke    ·    Check travel separately for collisions." : "Dashed line    /    Required space including clearance"
-        label(note, 60, 58, 764, 21, muted)
+        label(limiting.map { "Limiting part    /    " + $0 } ?? note, 60, 58, 764, 21, muted)
         label(projection.uppercased() + "   /   PROJECTED PATH", 904, 891, 460, 21, muted)
-        let closed = motion.angular && abs((target-start).remainder(dividingBy: 2 * .pi)) < 1e-10
-            && abs(motion.axialPosition(target) - motion.axialPosition(start)) < 1e-9
         if let fit {
             let state = fit.status == "contained" ? "Fits" : fit.status == "outside" ? "Outside" : "Unresolved"
-            let color = fit.slack >= 0 ? aqua : NSColor(srgbRed: 1, green: 0.46, blue: 0.35, alpha: 1)
+            let color = fit.slack >= 0 ? aqua : fit.status == "unresolved" ? gold : NSColor(srgbRed: 1, green: 0.46, blue: 0.35, alpha: 1)
             label(state + "   /   " + fit.face + " margin   " + value(fit.slack) + " mm", 904, 51, 756, 24, color, .center)
         } else if closed {
             label("Start and end coincide", 904, 51, 756, 24, gold, .center)
@@ -399,7 +452,7 @@ struct MotionMap: Sendable {
             label("End   " + position(target), 1316, 51, 344, 24, gold, .right)
         }
         let w = extent[horizontal] * factor, h = extent[vertical] * factor
-        if fit != nil { label("Solid line   /   allocated space", 1286, 891, 373, 21, aqua, .right) }
+        if fit != nil { label("Solid   /   cavity     ·     Dashed   /   required", 1179, 891, 480, 20, aqua, .right) }
         label(value(bounds.size[horizontal]) + " mm", 1032, 507 + h / 2, 500, 24, .white, .center)
         c.saveGState()
         c.translateBy(x: 1271 - w / 2, y: 501)
@@ -436,7 +489,9 @@ extension MacCadMCP {
             guard ["motionID", "axis", "start", "target", "unit"].allSatisfy({ args.values[$0] == nil }) else {
                 throw MCPFailure("Use motor alone for the full drive. Omit the joint ID, axis, unit and positions.")
             }
-            (measured, bounds, _) = try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
+            let (report, map) = try await Self.measureDriveEnvelope(args, source: source, geometry: doc.geometry)
+            measured = report
+            bounds = map.bounds
         } else {
             let (report, map) = try await Self.measureEnvelope(args, source: source, geometry: doc.geometry)
             measured = report
