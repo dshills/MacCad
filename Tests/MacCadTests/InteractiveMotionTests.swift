@@ -84,6 +84,33 @@ final class InteractiveMotionTests: XCTestCase {
         return try await openDocument(at: url)
     }
 
+    @MainActor func testDriveCavityUsesStationaryCaseAndRejectsAnOccupiedInterior() async throws {
+        let doc = try await example("240 Mintaka Travel Case")
+        defer { doc.cancelOperations() }
+        let part = doc.part
+        let id = try XCTUnwrap(part.package.manifest.bodies.first { $0.name == "Motion enclosure" }?.id)
+        let body = try XCTUnwrap(part.assembledBodies.first { $0.id == id })
+        let space = try await MotionSpace(enclosure: body, geometry: doc.geometry)
+        XCTAssertEqual(space.enclosure, id)
+        XCTAssertEqual(space.low.y, -45, accuracy: 1e-6)
+        XCTAssertEqual(space.low.z, -13, accuracy: 1e-6)
+        XCTAssertEqual(space.high.z, 20, accuracy: 1e-6)
+        let request = MacCadMCP.Arguments(values: ["inside": ["enclosureBodyID": id.description]])
+        do {
+            _ = try await MotionSpace.resolve(request, in: part, moving: [id], geometry: doc.geometry)
+            XCTFail("A moving case cannot define stationary space.")
+        } catch is MCPFailure {}
+        let block = try await doc.geometry.box(width: 4, depth: 4, height: 10)
+        let rib = try await doc.geometry.transform(block, by: .init(translation: SIMD3(0, 0, -15)))
+        let joined = try await doc.geometry.cut(body.scene.solid, with: [rib], joining: true)
+        let scene = try await doc.geometry.scene(for: joined)
+        let occupied = EvaluatedBody(version: body.version, scene: scene, rgba: body.rgba)
+        do {
+            _ = try await MotionSpace(enclosure: occupied, geometry: doc.geometry)
+            XCTFail("An internal rib must not disappear into the cavity bounds.")
+        } catch is MCPFailure {}
+    }
+
     @MainActor func testMirzamShoeSpinClearsTheEntireInterval() async throws {
         let doc = try await example("224 Mirzam Slotted Crank")
         defer { doc.cancelOperations() }

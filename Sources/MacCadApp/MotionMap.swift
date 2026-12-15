@@ -9,7 +9,10 @@ extension MacCadMCP {
         fields.removeValue(forKey: "minimumClearanceMM")
         fields.removeValue(forKey: "clearanceBodyID")
         let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
-        fields["inside"] = modelingObject(["minimumMM": xyz, "maximumMM": xyz], requiring: ["minimumMM", "maximumMM"])
+        fields["inside"] = ["anyOf": [
+            modelingObject(["minimumMM": xyz, "maximumMM": xyz], requiring: ["minimumMM", "maximumMM"]),
+            modelingObject(["enclosureBodyID": string], requiring: ["enclosureBodyID"])
+        ]]
         fields["bodyIDs"] = strings
         fields["intervals"] = integer
         fields["clearanceMM"] = number
@@ -21,7 +24,7 @@ extension MacCadMCP {
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
                       "configurationID": string, "variation": variationSchema, "includeImage": boolean,
                       "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
-        return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Supply inside with minimumMM and maximumMM XYZ corners to check allocated space. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
+        return tool("motion_envelope", "Size a world-aligned guard for one saved joint axis or drive from start (default saved) to target. Includes all moving bodies unless bodyIDs specified. Adds clearanceMM on every side. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID for a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses solid bounds and a conservative curvature allowance between 1–128 intervals. Full geometric stroke, even through contact. Run check_travel separately for interference. Returns dimensions and by default a PNG motion map. Supports plan, study and temporary parameter variation.",
                     fields, requiring: ["revision", "motionID", "target"], readOnly: true)
     }
 
@@ -40,7 +43,7 @@ extension MacCadMCP {
             throw MCPFailure("Use \(unit), a clearance of 0–100000 mm and distinct moving body IDs from the selected motion.")
         }
         let count: Int = try args.optional("intervals") ?? (motion.angular ? 64 : 1)
-        let space = try MotionSpace(args)
+        let space = try await MotionSpace.resolve(args, in: part, moving: motion.members, geometry: geometry)
         let rows = try await motion.occupancy(in: part, from: from, to: to, selecting: included,
                                                intervals: count, using: geometry)
         try source.validate()
@@ -66,7 +69,7 @@ extension MacCadMCP {
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
                       "configurationID": string, "variation": variationSchema, "includeMembers": boolean, "includeImage": boolean,
                       "projection": choice(["xy", "xz", "yz"])] as Object) { _, new in new }
-        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Supply inside minimumMM and maximumMM to test containment. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Set includeImage true for a projected path PNG with optional projection xy, xz or yz. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
+        return tool("drive_envelope", "Bound the space used by a complete saved motor drive, including followers, keyed motion and orbiting stages. Optional bodyIDs select moving parts only. Add clearanceMM on all six sides. Set inside to minimumMM and maximumMM XYZ corners or enclosureBodyID to follow a stationary axis-aligned box with one rectangular cavity. Only contained proves fit. Uses 1–128 intervals (automatic by default) within 4096 rotated bounds. Set includeMembers true for per-body dimensions. Set includeImage true for a projected path PNG with optional projection xy, xz or yz. Stationary parts and internal collisions are excluded. Supports plans, studies and variations.",
                     fields, requiring: ["revision"], readOnly: true)
     }
 
@@ -80,7 +83,7 @@ extension MacCadMCP {
         guard (0...100_000).contains(margin), !ids.isEmpty, ids.count == Set(ids).count else {
             throw MCPFailure("Use 0–100000 mm clearance and distinct moving body IDs.")
         }
-        let space = try MotionSpace(args)
+        let space = try await MotionSpace.resolve(args, in: part, moving: Set(drive.stages.flatMap(\.members)), geometry: geometry)
         let rows = try await motion.occupancy(in: part, selecting: Set(ids), intervals: args.optional("intervals"), using: geometry)
         try source.validate()
         var (info, bounds, fit) = envelopeReport(source, rows: rows, margin: margin, space: space,
@@ -122,6 +125,11 @@ extension MacCadMCP {
             }
         }
         if let fit {
+            if let id = fit.space.enclosure {
+                info["enclosure"] = ["bodyID": id.description, "name": records[id]?.name ?? id.description,
+                                     "minimumMM": vector(fit.space.low), "maximumMM": vector(fit.space.high),
+                                     "sizeMM": vector(fit.space.high - fit.space.low)] as Object
+            }
             var result = fit.object
             result["body"] = records[fit.bodyID]?.name ?? fit.bodyID.description
             info["fit"] = result
@@ -168,6 +176,41 @@ extension MacCadMCP {
 
 struct MotionSpace: Sendable {
     let low, high: SIMD3<Double>
+    let enclosure: CADID?
+
+    /// Derive the cavity anew from the assembled B-rep, including in previews and
+    /// tolerance corners. A bounding box alone could silently hide a boss or a rib.
+    @MainActor static func resolve(_ args: MacCadMCP.Arguments, in part: PartEvaluation, moving: Set<CADID>,
+                                   geometry: GeometryService) async throws -> MotionSpace? {
+        guard args.values["inside"] != nil else { return nil }
+        let box = MacCadMCP.Arguments(values: try args.object("inside"))
+        guard let id: CADID = try box.optional("enclosureBodyID") else { return try MotionSpace(args) }
+        guard box.values.count == 1, !moving.contains(id), let version = part.active[id],
+              let body = part.assembledBody(version), body.scene.properties.solidCount == 1 else {
+            throw MCPFailure("Choose one stationary enclosure body and omit explicit corners.")
+        }
+        return try await MotionSpace(enclosure: body, geometry: geometry)
+    }
+
+    init(enclosure body: EvaluatedBody, geometry: GeometryService) async throws {
+        func stock(_ bounds: SolidProperties) async throws -> Solid {
+            let size = bounds.maximum - bounds.minimum
+            let solid = try await geometry.box(width: size.x, depth: size.y, height: size.z)
+            return try await geometry.transform(solid, by: .init(translation: bounds.minimum))
+        }
+        let outer = try await stock(body.scene.properties)
+        let missing = try await geometry.materialDifference(outer, minus: body.scene.solid, includeMesh: false)
+        let unsupported = MCPFailure("Use an axis-aligned box with one rectangular cavity. For holes, ribs or rounded walls, specify the available corners.")
+        guard let inner = missing.properties, inner.solidCount == 1 else { throw unsupported }
+        let cavity = try await stock(inner)
+        let expected = try await geometry.cut(outer, with: [cavity])
+        let extra = try await geometry.materialDifference(body.scene.solid, minus: expected, includeMesh: false)
+        let absent = try await geometry.materialDifference(expected, minus: body.scene.solid, includeMesh: false)
+        guard extra.properties == nil, absent.properties == nil else { throw unsupported }
+        low = inner.minimum
+        high = inner.maximum
+        enclosure = body.id
+    }
 
     @MainActor init?(_ args: MacCadMCP.Arguments) throws {
         guard args.values["inside"] != nil else { return nil }
@@ -178,6 +221,7 @@ struct MotionSpace: Sendable {
         }
         low = SIMD3(a)
         high = SIMD3(b)
+        enclosure = nil
     }
 }
 

@@ -71,7 +71,14 @@ Choose **Model → Design Checks…** to see the motor path in the native app. T
 
 [![The proposed 2 mm offset leaves both rack ends 1 mm short of the requested space](../Examples/screenshots/240-mintaka-stroke.png)](../Examples/screenshots/240-mintaka-stroke.png)
 
-For your own check, pass an `inside` object with `minimumMM` and `maximumMM` XYZ corners to `maccad_drive_envelope`. The same fields go inside a named `driveEnvelope` requirement. Use the actual cavity coordinates. The stored box stays fixed when you change the case. Update it if you resize or move the cavity.
+Choose how to define `inside` in `maccad_drive_envelope` or `maccad_motion_envelope`. The same options work in saved `driveEnvelope` and `envelope` requirements.
+
+- **Follow a case.** Supply `{"enclosureBodyID":"<stationary case body ID>"}`. MacCad measures the cavity again after edits, including in previews and at tolerance limits. Use a single rectangular solid aligned to the world axes with one rectangular cavity. The measurement excludes separate fittings and fasteners.
+- **Reserve fixed space.** Supply `minimumMM` and `maximumMM` as XYZ corners in millimeters. Use a known clear region for cases with ribs, holes or rounded walls. These coordinates stay fixed when the case moves or changes size.
+
+Try repairing a case on a fresh copy of Mintaka. Leave `stroke` at zero and change `guard_width` to **165 mm**. The saved check follows the shell. Each end falls 0.1814 mm short of the requested gap. Ask `maccad_repair_design` for `requirements: "saved"` with `drivers: [{"name":"guard_width","step":0.1,"decrease":0,"increase":6}]`. The first passing width is **165.4 mm**, leaving 0.0186 mm beyond the requested 1 mm at each end. Preview the returned candidate with `maccad_preview_study` and repeat the saved checks on the plan before applying. Inspect the separate trim and feet before keeping the change.
+
+[![Mintaka's narrowed cavity with both limiting ends marked in red](../Examples/screenshots/240-mintaka-width.png)](../Examples/screenshots/240-mintaka-width.png)
 
 A slide uses its full stroke, including intermediate keys. For rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
 
