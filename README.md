@@ -11,7 +11,7 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">240&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0120">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
@@ -20,9 +20,9 @@
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. Your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [221 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
-**[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer) · Development preview** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
+**[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer) · MacCad 0.12.0** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
 
 > Fit a larger servo to Atlas. Give it a 60 mm flange, a 48 mm mounting pitch and a 16 mm shaft. Keep the spindle centerline. Can I still get the motor out? Show me before you apply the change.
 
@@ -58,7 +58,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Get 234 examples for v0.11.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip)** · [Build from source](docs/development.md#build-and-test) for Atlas, all 240 examples and **221 MCP tools**.
+**[Download all 240 examples for v0.12.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip)** · Unzip the repository and open **Examples**. Start with [Atlas](docs/mechanical-design.md#try-the-mechanism) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
 
 ## Guides
 

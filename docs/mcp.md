@@ -47,12 +47,12 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Design experiments
 
-Use [MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.12.0](https://github.com/dshills/MacCad/releases/download/v0.12.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
-| [Fit a stepped coupling to two shafts](#fit-a-coupling-to-two-shafts) | Atlas input stage in the development build |
-| [Refresh a supplier’s dimensions with a fixture check](#refresh-linked-dimensions) | Kraz and Chertan in the development build |
+| [Fit a stepped coupling to two shafts](#fit-a-coupling-to-two-shafts) | Atlas input stage |
+| [Refresh a supplier’s dimensions with a fixture check](#refresh-linked-dimensions) | Kraz and Chertan |
 | [Bridge two incompatible bolt circles](#design-an-adapter-between-two-bolt-circles) | Kraz’s turned brass adapter |
 | [Match a supplier revision and check the old fixture](#match-a-revised-step-plate) | Two revisions of Chertan |
 | [Recover two drill layouts and a bolt circle](#recover-a-drilled-plate-from-step) | Chertan’s fixture plate |
@@ -158,7 +158,7 @@ Match one fully rebuilt editable plate using its recovered parameter names and t
 
 > Update Kraz to match the new front pattern on Chertan. Preserve the back pattern. Reject the update if either fixture fails.
 
-Use the development build and open copies of [Chertan and Kraz](assembly-motion.md#link-dimensions-between-designs). In the `plate` or `studies` catalog, call `maccad_list_dimension_links` on Kraz. Each target reports the last accepted value, its source document and parameter identities, and the dependent parameters and features. With the source open, compare `proposedValue` and `value`. If several open copies share an identity, choose the intended handle explicitly.
+Open copies of [Chertan and Kraz](assembly-motion.md#link-dimensions-between-designs). In the `plate` or `studies` catalog, call `maccad_list_dimension_links` on Kraz. Each target reports the last accepted value, its source document and parameter identities, and the dependent parameters and features. With the source open, compare `proposedValue` and `value`. If several open copies share an identity, choose the intended handle explicitly.
 
 1. With `maccad_edit_parameter`, preview Chertan’s `pitch_diameter_1` at **78.2 mm**. Apply it and read its new revision.
 2. Call `maccad_edit_dimension_links` with Kraz’s document and revision, `action: "refresh"` and `source` containing Chertan’s open `document` and `revision`. Omit `targets` to refresh all links from this source. If the result is **unchanged**, there is no plan to apply.
@@ -175,7 +175,7 @@ Call `maccad_assembly_lens` to [reveal components, gaps, drive paths, dependenci
 
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
 
-Use the development build with the `motion` catalog. [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
+Use the `motion` catalog. [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) shows the completed stack. To generate the blank, start with just the two shafts. Atlas uses a 4 mm gap between the ends. The tool works in assembled coordinates, including on tilted axes.
 
 1. Call `maccad_get_topology` on each body with `kind: "edge"` and `filter: {"curve":"circle"}`. Select a full outer circular edge at each facing end. Use the two returned selectors as `first` and `second`.
 2. Call `maccad_design_coupling` with the open document and revision, the two selectors, `engagementMM: 16`, `radialClearanceMM: 0.03` and `wallMM: 5`. To drive a bore from a named shaft diameter, add `diameterParameter` to that selector. Otherwise the measured size becomes a new independent dimension. Optional `prefix` defaults to `coupling`.
@@ -541,7 +541,7 @@ Only the selected poses and pair are checked. Contact and overlap fail. A passin
 
 ### Check clearance between motor positions
 
-In the development build, open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.
+Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `maccad_verify_design` with `requirements: "saved"` to check the pin against the stop for a full turn. The 0.10 mm minimum clears. To challenge the mechanism, call `maccad_check_drive` with the document, revision and these fields.
 
 ```json
 {
@@ -917,7 +917,7 @@ For motion checks, set `includeSamples: false` to keep counts, verdicts, the fir
 
 ### Run saved checks from Terminal
 
-Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
 
 ```sh
 python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json

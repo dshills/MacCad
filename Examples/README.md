@@ -1,10 +1,10 @@
 # MacCad examples
 
-[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.11.0](https://github.com/dshills/MacCad/releases/download/v0.11.0/MacCad.zip)
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.12.0](https://github.com/dshills/MacCad/releases/download/v0.12.0/MacCad.zip)
 
-[Download the 234 models for 0.11.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 240 models for 0.12.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development build** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). Use the checkout for examples 235–240.
+**New in 0.12.0** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). [Meet the six new models](../docs/whats-new.md#maccad-0120).
 
 **New in 0.11.0** · [Spin five planet gears](#229-hyperion-planetary-drive), [find the key that traps a slide](#230-janus-captive-slide) or [recover a spindle from STEP](#231-proxima-spindle). Models 225–234 also include a [mandrel family](#232-shaula-mandrel-family) and [an adapter for two bolt circles](#234-kraz-adapter). [Try the ten new examples](../docs/whats-new.md#maccad-0110).
 
@@ -1261,7 +1261,7 @@ Change **Parameters → vane_width** to **36 mm**. Move a Z section from the cir
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Radius stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **98.37°** the pin clears the 4 mm corner fillet by **0.125 mm**.
 
-In the development build, choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
+Choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
 
 [Open the Pyxis clearance PDF](drawings/91-pyxis-clearance.pdf) · [Recreate the 0.13 mm test](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
 
@@ -1908,7 +1908,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy
 2. In **Model → Parameters…**, change `stroke` from **0 to 20 mm**. The front rack slides 20 mm right. The rear rack slides 20 mm left. The 24-tooth pinion turns about **47.75°** counterclockwise.
 3. Try **−20 mm**. The racks trade places along their guides. The pinion clears both racks by about **0.113 mm** in all three positions.
 
-On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the-case-in-maccad). Choose **Motion → Edit Motor Drive → Space** in the development build. Measure with a **1 mm** gap, set **Wall** to **4 mm**, then select **Preview Case → Apply Plan**. The case measures **173.363 × 96 × 35 mm**. Leave **Keep fit check** selected to monitor the rack travel after edits.
+On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the-case-in-maccad). Choose **Motion → Edit Motor Drive → Space**. Measure with a **1 mm** gap, set **Wall** to **4 mm**, then select **Preview Case → Apply Plan**. The case measures **173.363 × 96 × 35 mm**. Leave **Keep fit check** selected to monitor the rack travel after edits.
 
 [![Mintaka fitted to a new open-top case](screenshots/144-mintaka-guard.png)](screenshots/144-mintaka-guard.png)
 
@@ -2947,7 +2947,7 @@ In **File → Design History…**, save **Long throw** before changing **Crank t
 
 Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index and countersunk pin holes, or **Toolroom** for the cooling fins. The assembly has 165 bodies and 109 features.
 
-**Run the spindle.** On a copy in the development build, choose **Play Drive**. Watch the collet turn twice in six seconds. Choose **Edit Drive → Clearance**. The running gap stays at **0.030 mm**. Close the editor and change `journal` to **40.04 mm**. **Model → Design Checks…** now reports a **0.010 mm** gap, below the saved minimum. [Try both limits](../docs/assembly-motion.md#check-a-spindle-journal-through-two-turns).
+**Run the spindle.** On a copy, choose **Play Drive**. Watch the collet turn twice in six seconds. Choose **Edit Drive → Clearance**. The running gap stays at **0.030 mm**. Close the editor and change `journal` to **40.04 mm**. **Model → Design Checks…** now reports a **0.010 mm** gap, below the saved minimum. [Try both limits](../docs/assembly-motion.md#check-a-spindle-journal-through-two-turns).
 
 [![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.png)](screenshots/225-achernar-running.png)
 
@@ -3053,7 +3053,7 @@ Open a copy, recall **Orbit** and choose **Play Drive**. Watch a white dot on a 
 
 Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.
 
-In the development build, choose **Motion → Edit Motor Drive → Clearance**. The saved [planet-to-plate check](../docs/mcp.md#check-clearance-between-motor-positions) shows a fixed **4 mm** separation along Z. The first planet stays above the plate even as it orbits and spins. Change **Min mm** from **3.9** to **4.1** and choose **Check Full Drive**. The two measured positions both miss the new minimum.
+Choose **Motion → Edit Motor Drive → Clearance**. The saved [planet-to-plate check](../docs/mcp.md#check-clearance-between-motor-positions) shows a fixed **4 mm** separation along Z. The first planet stays above the plate even as it orbits and spins. Change **Min mm** from **3.9** to **4.1** and choose **Check Full Drive**. The two measured positions both miss the new minimum.
 
 [See the native clearance inspector](../docs/screenshots/hyperion-plate-gap.png) · [Add a second check for the planet carrier](../docs/assembly-motion.md#keep-more-than-one-drive-check)
 
@@ -3131,7 +3131,7 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 
 [![Kraz’s turned brass adapter with alternating recessed and plain holes in Photo Studio](screenshots/234-kraz.png)](screenshots/234-kraz.png)
 
-**Development build** · This copy contains [three linked dimensions](../docs/assembly-motion.md#link-dimensions-between-designs). For the signed 0.11.0 app use the [original Kraz](https://github.com/dshills/MacCad/tree/v0.11.0/Examples/234%20Kraz%20Adapter.maccad). On a copy of Chertan, try a pitch diameter of 78.2 mm. Refresh the links in Kraz. Only the front pattern moves, and all 24 pins still fit.
+**MacCad 0.12.0** · This copy contains [three linked dimensions](../docs/assembly-motion.md#link-dimensions-between-designs). For the signed 0.11.0 app use the [original Kraz](https://github.com/dshills/MacCad/tree/v0.11.0/Examples/234%20Kraz%20Adapter.maccad). On a copy of Chertan, try a pitch diameter of 78.2 mm. Refresh the links in Kraz. Only the front pattern moves, and all 24 pins still fit.
 
 Kraz joins Chertan’s original mounting pattern to revision C. Compare the **Front** and **Back** Studio views, then open **Patterns** to see how the two sets of twelve holes interleave.
 
@@ -3143,7 +3143,7 @@ On a copy, open **Model → Parameters…** and increase `center_bore` from 52 t
 
 [![Cobalt motor, stepped coupling and bolted retainer on the Atlas input axis](screenshots/235-atlas-input.png)](screenshots/235-atlas-input.png)
 
-Open a copy in the development build and recall **Worm end**. In **Model → Parameters…**, increase `servo_diameter` from 14 to 15 mm. The motor bore grows to 15.06 mm while the other bore stays at 18.06 mm. Run **Model → Design Checks…**. Both radial gaps stay at 0.03 mm. Changing `coupling_clearance` to 0.04 mm fails both checks.
+Open a copy and recall **Worm end**. In **Model → Parameters…**, increase `servo_diameter` from 14 to 15 mm. The motor bore grows to 15.06 mm while the other bore stays at 18.06 mm. Run **Model → Design Checks…**. Both radial gaps stay at 0.03 mm. Changing `coupling_clearance` to 0.04 mm fails both checks.
 
 The 46 solids illustrate the input stack and the stepped sleeve blank before retention features. The model checks geometry and clearances. It has no torque rating.
 
@@ -3153,7 +3153,7 @@ The 46 solids illustrate the input stack and the stepped sleeve blank before ret
 
 [![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.png)](screenshots/236-atlas-cartridge.png)
 
-Recall **Thrust face** in the development build. On a copy, change `front_wall` in **Model → Parameters…** from 7 to 6 mm and run the assembly interference check. All 146 bodies clear one another. Try 8 mm instead to find six overlaps, including the front flange. The rolling elements illustrate the bearing layout.
+Recall **Thrust face**. On a copy, change `front_wall` in **Model → Parameters…** from 7 to 6 mm and run the assembly interference check. All 146 bodies clear one another. Try 8 mm instead to find six overlaps, including the front flange. The rolling elements illustrate the bearing layout.
 
 ### 237 Dione Linear Stage
 
@@ -3161,7 +3161,7 @@ Recall **Thrust face** in the development build. On a copy, change `front_wall` 
 
 [![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.png)](screenshots/237-dione.png)
 
-Choose **Model → Assembly Lens → Dependencies** in the development build to [see all ten linked parts](../docs/mechanical-design.md#see-inside-an-assembly). Close the view and recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.
+Choose **Model → Assembly Lens → Dependencies** to [see all ten linked parts](../docs/mechanical-design.md#see-inside-an-assembly). Close the view and recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.
 
 ### 238 Atlas Rotary Indexer
 
@@ -3175,7 +3175,7 @@ Choose **Model → Assembly Lens → Dependencies** in the development build to 
 | --- | --- |
 | [![Atlas coupling and adapter](screenshots/238-atlas-servo.png)](screenshots/238-atlas-servo.png) | [![Worm drive in gold and table group in cyan](screenshots/238-atlas-power.png)](screenshots/238-atlas-power.png) |
 
-Use the development build. Recall **Inspection window** and look through the gold frame. Return to Model and choose **Motion → Play Drive**. Each full turn of the worm rotates the table 6° in the opposite direction. Explore the 15 groups in the saved exploded view. The motion illustrates a reduction ratio. The tooth forms are for layout studies.
+Recall **Inspection window** and look through the gold frame. Return to Model and choose **Motion → Play Drive**. Each full turn of the worm rotates the table 6° in the opposite direction. Explore the 15 groups in the saved exploded view. The motion illustrates a reduction ratio. The tooth forms are for layout studies.
 
 On a copy, set `servo_diameter` to 16 mm, `servo_flange` to 60 mm and `servo_pitch` to 48 mm in **Model → Parameters…**. Both coupling gaps stay at 0.03 mm and the servo pilot stays at 0.20 mm. Follow the [servo exercise](../docs/mechanical-design.md#ask-an-mcp-client-to-redesign-the-adapter) to verify withdrawal and regenerate both section views.
 
@@ -3185,7 +3185,7 @@ On a copy, set `servo_diameter` to 16 mm, `servo_flange` to 60 mm and `servo_pit
 
 [![Pyxis index wheel and clamp inside a cobalt open-top case](screenshots/239-pyxis-enclosure.png)](screenshots/239-pyxis-enclosure.png)
 
-Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under **Model → Parameters…**. The housing grows from 168 to 172 mm wide. The interior stays 164 mm wide and all 16 bodies clear at the saved pose.
+Open a copy. Change `guard_wall` from 2 to 4 mm under **Model → Parameters…**. The housing grows from 168 to 172 mm wide. The interior stays 164 mm wide and all 16 bodies clear at the saved pose.
 
 ### 240 Mintaka Travel Case
 
@@ -3193,7 +3193,7 @@ Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under *
 
 [![Twin racks and gold pinion inside a cobalt case with a brass rim and cooling fins](screenshots/240-mintaka.png)](screenshots/240-mintaka.png)
 
-Open a copy in the development build, recall **Opposed racks** and choose **Play Drive**. The two racks move 18.85 mm in opposite directions. Finish playback. Set `stroke` to **0.5 mm** in **Model → Parameters…**, apply and run **Model → Design Checks…**. The racks have 0.5 mm to spare beyond the required 1 mm gap. Set `stroke` to **2 mm** and run the check again. The end positions fall short by 1 mm even though the starting position fits.
+Open a copy, recall **Opposed racks** and choose **Play Drive**. The two racks move 18.85 mm in opposite directions. Finish playback. Set `stroke` to **0.5 mm** in **Model → Parameters…**, apply and run **Model → Design Checks…**. The racks have 0.5 mm to spare beyond the required 1 mm gap. Set `stroke` to **2 mm** and run the check again. The end positions fall short by 1 mm even though the starting position fits.
 
 To test the case without changing geometry, choose [Motion → Edit Motor Drive → Space](../docs/assembly-motion.md#check-how-much-space-the-drive-needs). Change **Gap** to **2.5 mm** and click **Measure**. The two X margins and the top turn negative. Close to discard the experiment.
 

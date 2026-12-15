@@ -1,8 +1,14 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
 
-## Intelligent assemblies · local preview
+## MacCad 0.12.0
+
+[Download MacCad 0.12.0](https://github.com/dshills/MacCad/releases/download/v0.12.0/MacCad.zip) · [Get all 240 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
+
+### Intelligent assemblies
+
+[![Atlas Rotary Indexer with its servo, worm drive and slotted table](../Examples/screenshots/238-atlas.png)](../Examples/videos/238-atlas-exploded.mp4)
 
 [Run the 472-body Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer), [resize the servo through MCP](mechanical-design.md#resize-the-atlas-servo) and compare the fixed sections in both PDFs. [Pyxis](../Examples/README.md#239-pyxis-motion-enclosure) shows how to turn a motion envelope into an editable enclosure.
 
@@ -15,6 +21,12 @@
 [Fit a stepped coupling to two shafts](mcp.md#fit-a-coupling-to-two-shafts). [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) demonstrates two independently driven bores, a center relief and saved checks for both running gaps.
 
 [Link selected dimensions between documents](assembly-motion.md#link-dimensions-between-designs). Change a supplier’s bolt circle in Chertan and preview the changes in Kraz. [Refresh through MCP](mcp.md#refresh-linked-dimensions) to verify the proposed geometry against both mounting fixtures before accepting it.
+
+[Measure the space a drive needs](assembly-motion.md#check-how-much-space-the-drive-needs) in [Mintaka](../Examples/README.md#240-mintaka-travel-case). Check the moving racks against the inside of their case. [Export a clearance PDF](assembly-motion.md#export-a-drive-clearance-pdf) to share where two parts come closest.
+
+Assembly checks now run independent calculations in parallel and reuse measurements for unchanged geometry. The [five-model benchmark](development.md#assembly-geometry-performance) took 19.21 seconds on an M4 Pro, down from 49.27 seconds in the earlier Debug build.
+
+Keep a copy before saving changes if you also use an older version. Earlier releases may reject documents with linked dimensions, worm drives or new clearance checks.
 
 ## MacCad 0.11.0
 

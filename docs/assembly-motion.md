@@ -20,7 +20,7 @@ For joints, open **Model → Assembly Motion…**. Each joint moves a body and t
 
 ## Link dimensions between designs
 
-In the development build, use [Kraz](../Examples/README.md#234-kraz-adapter) with [Chertan](../Examples/README.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.
+Use [Kraz](../Examples/README.md#234-kraz-adapter) with [Chertan](../Examples/README.md#233-chertan-fixture-plate) to try a supplier change. Open a duplicate of each package. Kraz follows three dimensions on the front face. The back pattern and the two sets of fixed inspection pins remain independent.
 
 1. In Chertan, change **Model → Parameters… → pitch_diameter_1** from **78** to **78.2 mm** and apply.
 2. In Kraz, choose **Model → Linked Dimensions…** and select **front_pitch**. Check the current and proposed sizes. Choose **Refresh All from Source** to preview the three links together. Apply the plan in the workspace.
@@ -191,7 +191,7 @@ To define the relationship, use [joint face selectors](mcp.md#define-and-edit-as
 
 ## Run a motor drive
 
-In the development build, [Atlas](mechanical-design.md#try-the-mechanism) shows the new **Worm wheel** stage. Drive an external gear from a native lead screw on a perpendicular, offset axis. The screw’s hand, starts and the gear’s tooth count determine the signed ratio. The relationship drives motion without validating tooth contact.
+[Atlas](mechanical-design.md#try-the-mechanism) shows the new **Worm wheel** stage. Drive an external gear from a native lead screw on a perpendicular, offset axis. The screw’s hand, starts and the gear’s tooth count determine the signed ratio. The relationship drives motion without validating tooth contact.
 
 Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive) and click **Play Drive**. At **30 RPM** the spindle makes three turns in six seconds and the carriage advances **24 mm**. In 0.7.0, use the slider and **Close** in the Motor Drive panel. In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace), the model fills the window.
 
@@ -199,7 +199,7 @@ Open a copy of [Monarch Open Drive](../Examples/README.md#209-monarch-open-drive
 
 ### Find a tight spot during a turn
 
-Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge) in the development build. Its steel pin passes a rounded corner less than a quarter millimeter away.
+Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Its steel pin passes a rounded corner less than a quarter millimeter away.
 
 1. Choose **Motion → Edit Motor Drive → Clearance**. Pyxis recalls **Orbit pin** and **Radius stop** from the saved full-turn check. The 0.10 mm minimum clears.
 2. Enter **0.13** in **Min mm** and choose **Check Full Drive**. The motor pauses near 98.44° with a measured gap of about 0.12532 mm. This misses the requested minimum while still leaving space between the parts.
@@ -217,7 +217,7 @@ For a check that covers a complete orbit, open [Hyperion](../Examples/README.md#
 
 ### Check a spindle journal through two turns
 
-Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) in the development build and choose **Motion → Edit Motor Drive → Clearance**. The journal has a 40 mm outside diameter and turns in a 40.06 mm bronze liner. Half the diameter difference gives **0.030 mm** radial clearance.
+Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) and choose **Motion → Edit Motor Drive → Clearance**. The journal has a 40 mm outside diameter and turns in a 40.06 mm bronze liner. Half the diameter difference gives **0.030 mm** radial clearance.
 
 ![The measured gap inside the green band between 0.015 and 0.045 mm](screenshots/achernar-running-gap.png)
 
@@ -265,7 +265,7 @@ The dots show measurements, and the strip below the graph shows which intervals 
 
 ### Check how much space the drive needs
 
-In the development build, open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.
+Open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.
 
 ![Mintaka's rack travel and the six spare margins in the Space tab](screenshots/mintaka-motor-space.png)
 

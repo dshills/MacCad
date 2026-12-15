@@ -8,7 +8,7 @@
 
 [![Servo side of the Atlas Rotary Indexer](../Examples/screenshots/238-atlas-servo.png)](../Examples/drawings/238-atlas-exploded.pdf)
 
-This exercise uses the development build. The drive models the kinematic ratio. The wheel is a helical gear and the worm is a trapezoidal screw. They illustrate a layout. Tooth contact, load capacity, backlash, bearing preload and brake performance require separate design work.
+The drive models the kinematic ratio. The wheel is a helical gear and the worm is a trapezoidal screw. They illustrate a layout. Tooth contact, load capacity, backlash, bearing preload and brake performance require separate design work.
 
 ### Try the mechanism
 
@@ -38,10 +38,10 @@ The motor stage uses [KHK’s worm ratio](https://khkgears.net/product-category/
 
 ### Repeat the checks locally
 
-The [Python walkthrough](../Scripts/atlas-servo.py) uses the app’s local MCP server. From the repository root, run the first command for a numerical report. The second repeats the checks, applies the change to a temporary copy and saves both files in a new directory. Use an unused directory name. Set `APP` to your development executable if it lives elsewhere.
+The [Python walkthrough](../Scripts/atlas-servo.py) uses the app’s local MCP server. From the repository root, run the first command for a numerical report. The second repeats the checks, applies the change to a temporary copy and saves both files in a new directory. Use an unused directory name. Set `APP` to your MacCad executable if it lives elsewhere.
 
 ```sh
-APP=".build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad"
+APP="/Applications/MacCad.app/Contents/MacOS/MacCad"
 python3 Scripts/with-maccad-scratch.py python3 Scripts/atlas-servo.py "$APP"
 python3 Scripts/with-maccad-scratch.py python3 Scripts/atlas-servo.py "$APP" --output "$HOME/Desktop/Atlas redesign"
 ```
@@ -107,7 +107,7 @@ Choose `xy`, `xz` or `yz`, or omit the projection to include the limiting axis a
 
 ## See inside an assembly
 
-Open [Dione](../Examples/README.md#237-dione-linear-stage) in the development build. Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.
+Open [Dione](../Examples/README.md#237-dione-linear-stage). Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.
 
 ![The ten moving Dione bodies](screenshots/assembly-lens.png)
 
@@ -129,7 +129,7 @@ Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of 
 
 ## Insert a component
 
-Choose **Model → Mechanical Design…** in the development build. Search by code, name or bearing bore. Choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
+Choose **Model → Mechanical Design…**. Search by code, name or bearing bore. Choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
 
 ![Mechanical Design component chooser](screenshots/mechanical-stock.png)
 
@@ -183,13 +183,13 @@ These are MacCad layout parts. Nut bores are smooth. The rail runs along local Y
 
 ## Build a bearing cartridge
 
-[Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy in the development build, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
+[Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
 
 [![Native Atlas cartridge](../Examples/screenshots/236-atlas-cartridge.png)](../Examples/236%20Atlas%20Bearing%20Cartridge.maccad)
 
 ### Fit a bearing through MCP
 
-1. In the development build, use the full or `motion` tool catalog. Call `maccad_mechanical_catalog` with `{"boreMM":40,"query":"angular"}`. Inspect mounting limits, single-bearing ratings and the manufacturer link.
+1. Use the full or `motion` tool catalog. Call `maccad_mechanical_catalog` with `{"boreMM":40,"query":"angular"}`. Inspect mounting limits, single-bearing ratings and the manufacturer link.
 2. Start with a 40 mm cylindrical journal at least 27 mm long. From `maccad_get_topology` copy the selector for the full circular outside edge at one end. Pass it as `shaftEnd` to `maccad_insert_mechanical_part` with `document`, `revision`, `code:"7208BW"`, `insetMM:9` and `part:"detailed"`. The center is 18 mm in from that end. Alternatively, supply `centerMM` and `axis` (x, y or z) directly. Placement captures the current position.
 3. Inspect the report. Repeat with `preview:true`, wait for `maccad_plan_status` to become ready, then call `maccad_apply_plan`. Each insert checks for intersections with existing bodies, including hidden ones.
 4. Use the new revision and same placement with `part:"housing"`, `wallMM:7`, `radialClearanceMM:0.02` and `prefix:"front"`. Inspect the 80.04 mm seat. The shoulder faces the negative axis. Set `reverse:true` to swap ends. Preview and apply again. The carrier wall, gap, bearing OD and depth are editable in **Model → Parameters…**.
