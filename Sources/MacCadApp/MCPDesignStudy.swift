@@ -13,6 +13,14 @@ import simd
     }
     enum Metric: String, CaseIterable, Codable {
         case volumeMM3, massGrams, widthMM, depthMM, heightMM, gapMM
+        case centerXMM, centerYMM, centerZMM, inertiaXXKgM2, inertiaYYKgM2, inertiaZZKgM2
+
+        var needsMoments: Bool {
+            switch self {
+            case .centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2: true
+            default: false
+            }
+        }
     }
     struct Constraint: Codable {
         let metric: Metric
@@ -25,7 +33,10 @@ import simd
     let revision: UInt64
     private let evaluation: UUID
     private let axes: [Axis]
-    private let grid: [[Double]]
+    private var grid: [[Double]]
+    private let tolerance: Double?
+    private let trialLimit: Int
+    private var termination: String?
     private let bodyIDs: [CADID]?
     private let pair: [CADID]?
     private let objective: Metric
@@ -42,7 +53,22 @@ import simd
         let m = part.package.manifest
         revision = m.revision
         evaluation = part.evaluationID
-        axes = try args.required("axes")
+        let goal = args.values["parameter"] != nil
+        if goal {
+            let low: Double = try args.required("lower")
+            let high: Double = try args.required("upper")
+            let accuracy: Double = try args.required("tolerance")
+            trialLimit = try args.optional("maxTrials") ?? 24
+            guard low < high, (high - low).isFinite, accuracy.isFinite, accuracy > 0, (2...32).contains(trialLimit) else {
+                throw MCPFailure("Supply increasing finite bounds, positive output tolerance and 2–32 trials.")
+            }
+            axes = [Axis(name: try args.required("parameter"), values: [low, high])]
+            tolerance = accuracy
+        } else {
+            axes = try args.required("axes")
+            tolerance = nil
+            trialLimit = 32
+        }
         guard (1...3).contains(axes.count), Set(axes.map(\.name)).count == axes.count else {
             throw MCPFailure("Choose one to three distinct named parameters.")
         }
@@ -64,7 +90,7 @@ import simd
         bodyIDs = try args.optional("bodyIDs")
         pair = try args.optional("clearancePair")
         objective = try args.required("objective")
-        direction = try args.optional("direction") ?? .minimize
+        direction = goal ? .target : try args.optional("direction") ?? .minimize
         target = try args.optional("target")
         constraints = try args.optional("constraints") ?? []
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
@@ -146,6 +172,21 @@ import simd
         var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x,
                                  .depthMM: totals.size.y, .heightMM: totals.size.z])
         r.values[.massGrams] = totals.massGrams
+        if objective.needsMoments || constraints.contains(where: { $0.metric.needsMoments }) {
+            let densities = try bodies.map { body -> Double in
+                guard let density = records[body.id]?.densityKgM3 else {
+                    throw MCPFailure("Assign a physical density to every measured body before solving for balance.")
+                }
+                return density
+            }
+            let moments = try await geometry.physicalMassProperties(of: bodies.map { $0.scene.solid }, densitiesKgM3: densities)
+            r.values[.centerXMM] = moments.centroid.x
+            r.values[.centerYMM] = moments.centroid.y
+            r.values[.centerZMM] = moments.centroid.z
+            r.values[.inertiaXXKgM2] = moments.diagonal.x
+            r.values[.inertiaYYKgM2] = moments.diagonal.y
+            r.values[.inertiaZZKgM2] = moments.diagonal.z
+        }
         var clearance: BodyClearance?
         if let pair {
             let report = try await ClearanceReport.check(pair, against: nil, minimum: 0, part: part, geometry: geometry)
@@ -179,28 +220,26 @@ import simd
             do {
                 try check(doc)
                 baseline = try await measure(doc.part, geometry: doc.geometry).object
-                for index in grid.indices {
+                var search = Bracket()
+                while rows.count < grid.count {
                     try check(doc)
-                    var row: Object = ["index": index, "values": grid[index]]
-                    do {
-                        let m = try parameters(doc.part.package.manifest, at: index)
-                        let part = m == doc.part.package.manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
-                        try check(doc)
-                        let reading = try await measure(part, geometry: doc.geometry)
-                        row["metrics"] = reading.object
-                        if reading.problems.isEmpty, let value = reading.values[objective] {
-                            let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
-                            guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
-                            ranking.append((index, score))
-                            row["status"] = "feasible"
-                        } else { row["status"] = "rejected" }
-                    } catch is CancellationError { throw CancellationError() }
-                    catch {
-                        row["status"] = "failed"
-                        row["error"] = String(error.localizedDescription.prefix(512))
+                    let index = rows.count
+                    let measurement = try await trial(index, in: doc)
+                    try check(doc)
+                    if let tolerance, let target {
+                        guard let measurement else { termination = "invalidTrial"; break }
+                        if abs(measurement - target) <= tolerance {
+                            termination = ranking.isEmpty ? "constraintConflict" : "converged"
+                            break
+                        }
+                        let step = search.record(grid[index][0], below: measurement < target)
+                        if index > 0 {
+                            guard let step else { termination = "unbracketed"; break }
+                            guard grid.count < trialLimit else { termination = "trialLimit"; break }
+                            guard !grid.contains([step]) else { termination = "precisionLimit"; break }
+                            grid.append([step])
+                        }
                     }
-                    try check(doc)
-                    rows.append(row)
                     await Task.yield()
                 }
                 try check(doc)
@@ -210,6 +249,49 @@ import simd
                 state = "failed"
                 failure = error.localizedDescription
             }
+        }
+    }
+
+    /// Track the side of the target, independent of the sign of the slope.
+    /// Never claim a root from an interval width or interpolate across a failure.
+    private struct Bracket {
+        var under: Double?
+        var over: Double?
+
+        mutating func record(_ input: Double, below: Bool) -> Double? {
+            if below { under = input } else { over = input }
+            guard let under, let over else { return nil }
+            return under + (over - under) / 2
+        }
+    }
+
+    private func trial(_ index: Int, in doc: SceneDocument) async throws -> Double? {
+        var row: Object = ["index": index, "values": grid[index]]
+        do {
+            let m = try parameters(doc.part.package.manifest, at: index)
+            let part = m == doc.part.package.manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
+            try check(doc)
+            let reading = try await measure(part, geometry: doc.geometry)
+            guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
+            let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
+            guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
+            row["metrics"] = reading.object
+            if target != nil { row["absoluteError"] = score }
+            if !reading.problems.isEmpty { row["status"] = "rejected" }
+            else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
+            else {
+                ranking.append((index, score))
+                row["status"] = "feasible"
+            }
+            rows.append(row)
+            return value
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            try check(doc)
+            row["status"] = "failed"
+            row["error"] = String(error.localizedDescription.prefix(512))
+            rows.append(row)
+            return nil
         }
     }
 
@@ -231,6 +313,12 @@ import simd
                               "completed": rows.count, "objective": objective.rawValue, "direction": direction.rawValue]
         result["error"] = failure
         result["target"] = target
+        if let tolerance {
+            result["tolerance"] = tolerance
+            result["maxTrials"] = trialLimit
+            result["termination"] = termination
+            if task != nil { result.removeValue(forKey: "total") }
+        }
         result["baseline"] = baseline
         if task == nil {
             result["rows"] = rows
@@ -257,6 +345,11 @@ import simd
             try history.acceptModelingPlanStep(candidate)
             let actual = try await self.measure(history.current, geometry: geometry)
             guard actual.problems.isEmpty else { throw MCPFailure(actual.problems.joined(separator: " ")) }
+            if let tolerance = self.tolerance, let target = self.target {
+                guard let value = actual.values[self.objective], abs(value - target) <= tolerance else {
+                    throw MCPFailure("The rebuilt candidate no longer meets the target. Run the study again.")
+                }
+            }
             progress(1)
             return [["index": index, "metrics": actual.object]]
         }
@@ -276,6 +369,12 @@ extension MacCadMCP {
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
                   "objective": metric, "direction": choice(["minimize", "maximize", "target"]), "target": number],
                  requiring: ["revision", "axes", "objective"]),
+            tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",
+                 ["revision": integer, "parameter": string, "lower": number, "upper": number, "objective": metric,
+                  "target": number, "tolerance": number, "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object,
+                  "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
+                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                 requiring: ["revision", "parameter", "lower", "upper", "objective", "target", "tolerance"]),
             tool("study_status", "Read progress and ranked feasible row indices for the latest design study. Values follow axis order. Check current before preview.",
                  ["studyID": string], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),
@@ -285,7 +384,7 @@ extension MacCadMCP {
     }
 
     func studyCall(_ name: String, _ args: Arguments, in doc: SceneDocument) throws -> Object {
-        if name == "maccad_design_study" {
+        if name == "maccad_design_study" || name == "maccad_goal_seek" {
             try requireRevision(args, in: doc)
             guard doc.designStudy?.task == nil else { throw MCPFailure("Finish or cancel the running study first.") }
             let study = try DesignStudy(args, part: doc.part)

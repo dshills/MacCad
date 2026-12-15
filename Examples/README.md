@@ -2271,6 +2271,10 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 2. Close Measure. In **Model → Parameters…**, set `slider` to **40 mm** and choose **Preview → Apply**. The red weight moves **44 mm** toward the pivot.
 3. Measure the visible assembly again. The center moves to **X = −4.559 mm** and the mass stays constant. For just the two weights, the [MCP exercise](../docs/mcp.md#measure-assembly-mass) gives **X = −22 mm**.
 
+**Ask MacCad to find the position.** On a fresh copy, [balance the two weights through MCP](../docs/mcp.md#balance-a-mechanism-with-goal-seek) using densities of 2700 and 4500 kg/m³. The red weight moves to **+50.3984 mm**, bringing the pair’s center within **0.001 mm** of the pivot.
+
+[![Wasat after goal seek, with the heavier red weight closer to the brass pivot](screenshots/176-wasat-goal.png)](screenshots/176-wasat-goal.png)
+
 ### 177 Syrma Trim Rotor
 
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)

@@ -73,6 +73,31 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 - Use `widthMM`, `depthMM` and `heightMM` for world X, Y and Z spans. `volumeMM3` sums assembled bodies, including any overlap. `massGrams` requires a saved physical density on each measured body. Supply `bodyIDs` for a specific group or leave it out for all visible bodies. Use one inclusive minimum and/or maximum per constrained metric.
 - Supply `clearancePair` with two distinct body IDs to measure `gapMM` between those solids at their assembled pose, independently of the measurement group. Contact and overlap disqualify a row. Other pairs and travel paths need [separate checks](#check-clearances-between-groups).
 
+## Balance a mechanism with goal seek
+
+Open a fresh copy of [Wasat](../Examples/README.md#176-wasat-balance-beam). Ask your MCP client to balance **just the two weights** about X = 0. The blue weight stays at −84 mm. The red one is heavier, so it must move closer to the pivot.
+
+1. Find **Left weight** and **Right weight** with `maccad_design_brief`. Use `maccad_set_body` with `body` and `densityKgM3` to assign 2700 to the left weight and 4500 to the right. Pass the current revision each time.
+2. Call `maccad_goal_seek` with the latest revision and the two IDs in place of the placeholders.
+
+```json
+{
+  "document": "<document>", "revision": 13,
+  "parameter": "slider", "lower": 40, "upper": 84,
+  "bodyIDs": ["<left>", "<right>"],
+  "objective": "centerXMM", "target": 0, "tolerance": 0.001
+}
+```
+
+3. Poll `maccad_study_status` with the document and returned `studyID`. Check for `state: "completed"`, `current: true` and `termination: "converged"`. The baseline is **+21 mm**. In 11 trials the slider reaches **50.3984375 mm**, within 0.002 mm of the theoretical position (84 × 2700 ÷ 4500). The measured center is **−0.000977 mm**.
+4. Preview the first ranked index with `maccad_preview_study`, [review and apply the plan](#run-a-design-study), then use `maccad_measure` with `kind: "mass"`, the same `bodyIDs` and `useBodyDensities: true`. Check `centroidMM[0]` against the tolerance. Save the copy and recall **Balance**.
+
+### Choose a target
+
+Both study tools accept the [measurements above](#choose-measurements). With saved densities you can also target the center of mass (`centerXMM`, `centerYMM`, `centerZMM`) and diagonal moments of inertia (`inertiaXXKgM2`, `inertiaYYKgM2`, `inertiaZZKgM2`). Tolerance is an absolute difference in the **output** units.
+
+Use one continuous driver and choose bounds that put the measured outcome on opposite sides of the target. MacCad bisects that interval. It stops on the first measurement within tolerance, a failed trial, a precision limit or the trial budget (`maxTrials` from 2 through 32, default 24, including endpoints). A completed search may have **no winner**. For `unbracketed`, inspect the endpoints and change the range. For `constraintConflict`, inspect the row’s problems. For discrete choices or multiple possible roots, [sample a grid](#run-a-design-study) first.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

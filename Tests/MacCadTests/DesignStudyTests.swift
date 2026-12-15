@@ -57,6 +57,30 @@ final class DesignStudyTests: XCTestCase {
             "bodyIDs": [stock.id.description], "clearancePair": [stock.id.description, ceiling.bodyId.description],
             "objective": "volumeMM3", "direction": "maximize", "constraints": [["metric": "gapMM", "minimum": 2] as MacCadMCP.Object]
         ]
+        func solve(target: Double, trials: Int = 24, minimum: Double = 0) async throws -> DesignStudy {
+            let search = try DesignStudy(.init(values: [
+                "parameter": "thickness", "lower": 2, "upper": 8, "tolerance": 0.0001, "maxTrials": trials,
+                "target": target, "objective": "gapMM", "clearancePair": [stock.id.description, ceiling.bodyId.description],
+                "constraints": [["metric": "gapMM", "minimum": minimum] as MacCadMCP.Object]
+            ]), part: doc.part)
+            search.start(in: doc)
+            await search.task?.value
+            return search
+        }
+        let converged = try await solve(target: 3.25).receipt(in: doc.part)
+        XCTAssertEqual(converged["termination"] as? String, "converged")
+        let winner = try XCTUnwrap((converged["rankedIndices"] as? [Int])?.first)
+        let solution = try XCTUnwrap((converged["rows"] as? [MacCadMCP.Object])?.last)
+        XCTAssertEqual(solution["index"] as? Int, winner)
+        XCTAssertEqual(try XCTUnwrap((solution["values"] as? [Double])?.first), 6.75, accuracy: 0.0001)
+        for (target, trials, minimum, reason) in [(0.5, 24, 0.0, "unbracketed"), (3.25, 2, 0, "trialLimit"),
+                                                  (5, 24, 6, "constraintConflict")] {
+            let run = try await solve(target: target, trials: trials, minimum: minimum)
+            let result = run.receipt(in: doc.part)
+            XCTAssertEqual(result["termination"] as? String, reason)
+            XCTAssertEqual(result["rankedIndices"] as? [Int], [])
+            XCTAssertThrowsError(try run.preview(0, in: doc))
+        }
         let study = try DesignStudy(.init(values: request), part: doc.part)
         study.start(in: doc)
         await study.task?.value

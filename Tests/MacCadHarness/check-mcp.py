@@ -362,6 +362,7 @@ def check(client, scratch):
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
     check_independent_motion(client, scratch)
+    check_goal_seek(client, scratch)
     check_design_history(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
@@ -6381,6 +6382,63 @@ def check_screw_drives(client, scratch):
     call("close_document")
 
 
+def wait_for_study(call, job):
+    for _ in range(600):
+        report = call("study_status", studyID=job["studyID"])
+        if report["state"] != "running":
+            return report
+        time.sleep(.05)
+    raise TimeoutError("Design study did not finish")
+
+
+def check_goal_seek(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "176 Wasat Balance Beam.maccad"
+    path = shutil.copytree(source, scratch / "Balanced.maccad")
+    original = client.call("open_document", path=str(path), compact=True)
+    doc, revision = original["id"], original["revision"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    bodies = call("get_model")["manifest"]["bodies"]
+    ids = [next(b["id"] for b in bodies if b["name"] == name) for name in ("Left weight", "Right weight")]
+    for body, rho in zip(ids, (2700, 4500)):
+        revision = call("set_body", body=body, densityKgM3=rho, revision=revision)["revision"]
+
+    def measure():
+        return call("measure", kind="mass", revision=revision, bodyIDs=ids, useBodyDensities=True)
+
+    initial = measure()
+    assert math.isclose(initial["centroidMM"][0], 21)
+    before = call("get_model")["manifest"]
+    job = call("goal_seek", revision=revision, parameter="slider", lower=40, upper=84,
+               bodyIDs=ids, objective="centerXMM", target=0, tolerance=.001)
+    report = wait_for_study(call, job)
+    assert report["termination"] == "converged" and report["current"], report
+    winner, = report["rankedIndices"]
+    row = report["rows"][winner]
+    assert abs(row["values"][0] - 84 * 2700 / 4500) < .002
+    assert math.isclose(initial["inertiaDiagonalKgM2"][2], report["baseline"]["inertiaZZKgM2"])
+    choice = dict(studyID=job["studyID"], index=winner, revision=revision)
+    ready = wait_for_plan(client, doc, call("preview_study", **choice), "ready")
+    assert call("get_model")["manifest"] == before
+    revision = call("apply_plan", planId=ready["planId"])["revision"]
+    actual = measure()
+    assert abs(actual["centroidMM"][0]) <= .001
+    assert math.isclose(actual["massKg"], initial["massKg"])
+    assert math.isclose(actual["inertiaDiagonalKgM2"][2], row["metrics"]["inertiaZZKgM2"])
+    call("preview_study", error=True, **choice)
+    revision = call("history", action="undo", revision=revision)["revision"]
+    assert math.isclose(measure()["centroidMM"][0], 21)
+    revision = call("history", action="redo", revision=revision)["revision"]
+    call("save_document")
+    call("close_document")
+    reopened = client.call("open_document", path=str(path), compact=True)
+    doc, revision = reopened["id"], reopened["revision"]
+    assert abs(measure()["centroidMM"][0]) <= .001
+    call("close_document")
+
+
 def check_design_history(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "224 Mirzam Slotted Crank.maccad"
     path = shutil.copytree(source, scratch / "History.maccad")
@@ -6396,11 +6454,7 @@ def check_design_history(client, scratch):
                    axes=[dict(name="long_grip", values=[0, 1]), dict(name="shallow_case", values=[0, 1])],
                    constraints=[dict(metric="heightMM", maximum=76.5)])
     job = call("design_study", **request)
-    for _ in range(600):
-        report = call("study_status", studyID=job["studyID"])
-        if report["state"] != "running":
-            break
-        time.sleep(.05)
+    report = wait_for_study(call, job)
     assert report["state"] == "completed" and report["rankedIndices"] == [2, 0, 1], report
     assert "excludes" in report["rows"][3]["error"]
     selection = dict(studyID=job["studyID"], revision=revision)

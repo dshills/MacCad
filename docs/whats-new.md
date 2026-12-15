@@ -6,6 +6,8 @@
 
 [Compare four Mirzam variants](mcp.md#run-a-design-study) in one request. Vary up to three named dimensions, check fit, rank the valid results and preview a candidate before applying it as a single undoable edit.
 
+[Balance two unequal weights](mcp.md#balance-a-mechanism-with-goal-seek) by asking for a center of mass. Goal seek finds a driving dimension within your specified tolerance and shows every trial.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.
