@@ -160,8 +160,8 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
-                    ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. In a visible session present opens current plus saved Studio views full screen. Use nextSlide, previousSlide and endPresentation to control the show. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Place a decal using a PNG path, body, planar face reference and widthMM, or adjust an existing decal with offsets in mm, angle in degrees, finish and opacity in percent. Choose cinema for a contrasty Atelier dome or set filmStrength from 0 to 100 percent. Import a local 2:1 Radiance .hdr with environmentPath or choose a built-in environment. Lens length applies in Perspective. Positive focusOffsetMM shifts focus toward the camera. Use explodedPercent with a saved assembly layout. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. Enable zebraStripes to inspect reflected bands across all finishes. Set zebraAngle from −180 to 180 degrees (0 horizontal) and zebraCount to 4–64. Enable draftAnalysis to inspect surface draft relative to a world-axis draftDirection (default +Z). Set draftAngle from 0.1 to 30 degrees (default 3). Teal and coral meet the positive and negative thresholds. Amber is below the required magnitude. Enabling either inspection disables the other. Set both false for normal lighting. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+                    ["action": choice(["status", "show", "model", "present", "nextSlide", "previousSlide", "endPresentation"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96), "environmentPath": string,
                      "removeDecal": boolean,
                      "decal": modelingObject(["body": string, "reference": string, "path": string,
@@ -182,6 +182,7 @@ struct MacCadMCP {
     }
 
     static let tools: [Tool] = [
+        simulateStockTool,
         .init("maccad_list_documents", "List live MacCad windows and handles. Use compact:true to omit per-body geometry.", ["compact": boolean], readOnly: true),
         .init("maccad_new_document", "Create an untitled document. Omit template for an empty part or choose an editable File → New from Template design.",
               ["template": choice(PartTemplate.allCases.map(\.rawValue))]),
@@ -436,7 +437,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension. Set settings.turningAxis to x, y or z for extra PDF sheets of complete coaxial rim diameters. SVG and DXF export only sheet 1. Use turningSchedule to read stations in mm and persistent rim references. Set settings.turningTolerances by rim reference with upper and lower deviation magnitudes in mm. Use shaftDimensions for all station profiles, or rimCallouts keyed by rim reference for annotated ones. Callouts take datum A-Z, control circularity or circularRunout, toleranceMM, relativeTo (runout datum letter), raMicrometers.",
              ["body": string, "action": choice(["show", "saveLayout", "export", "turningSchedule"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + designStudyTools + parameterTools + dimensionLinkTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
+    ] + designStudyTools + parameterTools + dimensionLinkTools + assemblyLinkTools + configurationTools + libraryTools + explodedTools + partsListTools + motorTools
 
     private static let toolsByName = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
 
@@ -486,7 +487,7 @@ struct MacCadMCP {
             }
             let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
             return fitReport(fit)
-        case "maccad_engineering": return try engineering(args)
+        case "maccad_engineering": return try engineering(args, pngs: &pngs)
         case "maccad_mechanical_catalog": return try mechanicalCatalog(args)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents":
@@ -604,6 +605,7 @@ struct MacCadMCP {
         case "maccad_export_bolt_circle": return try await exportBoltCircle(args, in: window)
         case "maccad_export_mill": return try await exportMill(args, in: window)
         case "maccad_export_turning": return try await exportTurning(args, in: window)
+        case "maccad_simulate_stock": return try await simulateStock(args, in: window)
         case "maccad_recognize_turning": return try await recognizeTurning(args, in: doc)
         case "maccad_probe_stack":
             let (report, images) = try await probeStack(args, in: doc)
@@ -712,6 +714,9 @@ struct MacCadMCP {
         case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
+        case "maccad_list_assembly_links": return assemblyLinkList(doc.part.package.manifest)
+        case "maccad_edit_assembly_link": return try editAssemblyLink(args, in: doc)
+        case "maccad_export_assembly_project": return try await exportAssemblyProject(args, in: doc)
         case "maccad_list_dimension_links": return try listDimensionLinks(doc.part.package.manifest)
         case "maccad_edit_dimension_links": return try editDimensionLinks(args, in: doc)
         case "maccad_list_parameters": return try listParameters(in: doc.part.package.manifest)
@@ -869,7 +874,7 @@ struct MacCadMCP {
         case "maccad_engrave": return try await engrave(args, in: doc)
         case "maccad_studio_batch_job": return try studioBatchJob(args, in: doc)
         case "maccad_studio_batch": return try await studioBatch(args, in: window)
-        case "maccad_studio": return try studio(args, in: doc)
+        case "maccad_studio": return try await studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image":
             if Application.backgroundTests, args.values["subject"] as? String != "sketch" {
@@ -2781,13 +2786,15 @@ struct MacCadMCP {
         if fit == "selection" { doc.fitSelection() }
     }
 
-    private func studio(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+    private func studio(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let action: String = try args.required("action")
         if action != "show", !Set(args.values.keys).isSubset(of: ["document", "action"]) {
             throw MCPFailure("Use show to set Photo Studio options.")
         }
         switch action {
         case "status": break
+        case "present", "nextSlide", "previousSlide", "endPresentation":
+            try await StudioPresentation.perform(action, in: doc)
         case "model":
             if doc.showsStudio { doc.toggleStudio() }
         case "show":
@@ -2873,7 +2880,7 @@ struct MacCadMCP {
                     doc.fit()
                 }
             }
-        default: throw MCPFailure("Choose status, show, or model.")
+        default: throw MCPFailure("Choose status, show, model or a presentation action.")
         }
         let settings = doc.studioSettings
         let preset = StudioSettings.Preset.allCases.first { settings.applying($0) == settings }?.rawValue ?? "custom"
@@ -2884,7 +2891,7 @@ struct MacCadMCP {
         return ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": values,
                 "hasImportedEnvironment": settings.environmentMap != nil,
                 "decal": mark ?? [:], "environmentGain": settings.matchEnvironment && settings.environment == .imported ? settings.exposureGain : 1,
-                "rayTracingSupported": StudioSettings.rayTracingSupported,
+                "rayTracingSupported": StudioSettings.rayTracingSupported, "presentation": StudioPresentation.status(doc),
                 "cameraAngles": orbitSummary(doc.camera),
                 "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
                 "revision": doc.part.package.manifest.revision]

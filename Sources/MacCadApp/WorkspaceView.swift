@@ -1712,6 +1712,9 @@ struct WorkspaceView: View {
             } else {
                 ReviewGeometryPicker(title: "Review geometry", document: document)
                 LabeledContent("Visible bodies", value: document.visibleGeometry.count.formatted()).font(.caption)
+                if plan.commands.isEmpty, let report = plan.results.first {
+                    LinkedAssemblyImpact(report: report)
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(plan.commands.enumerated()), id: \.offset) { index, command in
@@ -3042,11 +3045,11 @@ enum BodyFinishPalette {
     }
 
     static let families = [
-        Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
+        Family(id: "Steel, Iron & Light Metals", presets: [.steel, .polishedSteel, .groundSteel, .castIron, .aluminum, .brushedAluminum, .brushedTitanium]),
         Family(id: "Warm Metals", presets: [.brass, .copper, .satinBronze, .polishedGold]),
         Family(id: "Turned Metals", presets: [.turnedAluminum, .turnedSteel, .turnedBrass]),
         Family(id: "Knurled Metals", presets: [.knurledSteel, .knurledBrass]),
-        Family(id: "Transparent", presets: [.glass, .acrylic]),
+        Family(id: "Transparent", presets: [.glass, .acrylic, .frostedGlass, .amberGrease]),
         Family(id: "Clearcoat Paint", presets: [.cobaltMetallic, .garnetMetallic, .pearlWhite]),
         Family(id: "Anodized", presets: [.anodizedBlack, .anodizedBlue, .anodizedRed]),
         Family(id: "Ceramic & Enamel", presets: [.ceramicIvory, .racingEnamel]),

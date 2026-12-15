@@ -3874,7 +3874,7 @@ def check_body_finish_presets(client, scratch):
                 "anodizedRed", "ceramicIvory", "racingEnamel", "texturedNylon",
                 "turnedAluminum", "turnedSteel", "turnedBrass",
                 "cobaltMetallic", "garnetMetallic", "pearlWhite"]
-    studio_finishes = ["glass", "acrylic", "knurledSteel", "knurledBrass"]
+    studio_finishes = ["glass", "acrylic", "knurledSteel", "knurledBrass", "groundSteel", "amberGrease", "frostedGlass"]
     steps = [
         {"command": "maccad_create_sketch", "as": "disk", "arguments": dict(plane="XY", shape="circle", radius=5)},
         {"command": "maccad_extrude", "as": "sample", "arguments": dict(sketch="$disk", distance=2)},
@@ -6123,7 +6123,7 @@ def check_assembly_lens(client, scratch):
 
 def check_engineering(client):
     records = client.call("engineering")["calculations"]
-    expected = dict(spinUp=("startMarginNm", 2.52), gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
+    expected = dict(transmission=("outputTorqueNm", 43.32), spinUp=("startMarginNm", 2.52), gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
                     shaft=("midspanMM", 0.00875927561923), spring=("rateNPerMM", 2.46875),
                     beltLength=("lengthMM", 300), beltCenters=("centersMM", 100),
                     fastener=("requiredAreaMM2", 15), expansion=("growthMM", 0.072),
@@ -6134,7 +6134,15 @@ def check_engineering(client):
         args = dict(calculation=kind, inputs={f["key"]: f["sample"] for f in record["fields"]})
         if record["needsBearingCode"]:
             args["code"] = "7208BW"
-        report = client.call("engineering", **args)
+        if kind == "transmission":
+            response = client.call_with_content("engineering", diagramFraction=1, **args)
+            report = response["structuredContent"]
+            png = base64.b64decode(next(item["data"] for item in response["content"] if item["type"] == "image"))
+            assert struct.unpack(">II", png[16:24]) == (1200, 640)
+            assert math.isclose(min(row["runningMarginMM"] for row in report["trace"]), report["results"]["runningMarginMM"])
+            client.call("engineering", diagramFraction=1.5, error=True, **args)
+        else:
+            report = client.call("engineering", **args)
         if kind == "spinUp":
             assert len(report["trace"]) == 101 and not report["stalled"]
             assert report["trace"][-1]["kineticJ"] == report["results"]["kineticJ"]

@@ -480,7 +480,7 @@ final class SceneDocument: ObservableObject {
         let commands: [MacCadModelingPlan.Command]
         let repairConfigurationID: CADID?
         var originalSteps: Data? = nil
-        var stepCount: Int { commands.count }
+        var stepCount: Int { max(1, commands.count) }
         var completedSteps = 0
         var phase = Phase.preparing
         var issue: String?
@@ -2566,7 +2566,8 @@ final class SceneDocument: ObservableObject {
     var supportsInlineOverlay: Bool { componentViewport == nil }
 
     func inlineComparisonMeshes(in bodies: [EvaluatedBody]) -> [DisplayMesh] {
-        guard inlineSolidDimensionDraft != nil, comparesInlineGeometry, canApplyInlineSolidDimension,
+        let isLinkedPreview = modelingPlan?.phase == .ready && modelingPlan?.commands.isEmpty == true
+        guard isLinkedPreview || (inlineSolidDimensionDraft != nil && comparesInlineGeometry && canApplyInlineSolidDimension),
               reviewView == .proposed, blueprintSplit == nil, viewportSection == nil, !showsStudio,
               componentViewport == nil else { return [] }
         return changedBodyIndices(in: bodies).compactMap { index in
@@ -14709,13 +14710,24 @@ final class SceneDocument: ObservableObject {
         sourceCheck: (@MainActor () throws -> Void)? = nil,
         execute: @escaping @MainActor (PartHistory, (Int) -> Void) async throws -> [MCPServer.Object]
     ) throws {
+        try beginModelingReview(label: plan.label, commands: plan.steps.map(\.command), revision: revision,
+                                repairConfigurationID: repairConfigurationID, originalSteps: originalSteps,
+                                sourceCheck: sourceCheck, execute: execute)
+    }
+
+    func beginModelingReview(
+        label: String, commands: [MacCadModelingPlan.Command], revision: UInt64,
+        repairConfigurationID: CADID? = nil, originalSteps: Data? = nil,
+        sourceCheck: (@MainActor () throws -> Void)? = nil,
+        execute: @escaping @MainActor (PartHistory, (Int) -> Void) async throws -> [MCPServer.Object]
+    ) throws {
         guard revision == part.package.manifest.revision, !editing, !saving, !openingNativeFile,
               !waitingForInitialContents, !isExporting, !commandSearch, exportRequest == nil, entry == nil || !part.bodies.isEmpty,
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else {
             throw MCPFailure("Read the current revision and finish any active operation before previewing a plan.")
         }
         guard workflowRecording == nil else { throw MCPFailure("Stop recording before previewing a modeling plan.") }
-        let status = ModelingPlanStatus(label: plan.label, revision: revision, commands: plan.steps.map(\.command),
+        let status = ModelingPlanStatus(label: label, revision: revision, commands: commands,
                                         repairConfigurationID: repairConfigurationID, originalSteps: originalSteps)
         error = nil
         modelingPlan = status

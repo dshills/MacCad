@@ -23,9 +23,9 @@ extension MacCadMCP {
 
         var names: Set<String> {
             let common: Set<String> = ["assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief",
-                                       "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_components", "list_configurations"]
+                                       "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_assembly_links", "list_components", "list_configurations"]
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
-            let plans = editable.union(["list_snapshots", "merge_snapshot", "capture_snapshot", "compare_snapshot", "restore_snapshot_copy", "design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel", "export_drive_pdf"])
+            let plans = editable.union(["list_snapshots", "merge_snapshot", "capture_snapshot", "compare_snapshot", "restore_snapshot_copy", "design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "edit_assembly_link", "export_assembly_project", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel", "export_drive_pdf"])
             switch self {
             case .studies:
                 return plans.union(["set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
@@ -45,11 +45,11 @@ extension MacCadMCP {
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
             case .plate:
-                return plans.union(["new_document", "import_step", "recognize_plate", "export_mill", "capture_fixture", "inspect_fixture", "fit_bolt_circle", "export_bolt_circle", "recover_plate", "match_plate", "design_adapter", "set_parameters", "edit_parameter",
+                return plans.union(["new_document", "import_step", "recognize_plate", "export_mill", "simulate_stock", "capture_fixture", "inspect_fixture", "fit_bolt_circle", "export_bolt_circle", "recover_plate", "match_plate", "design_adapter", "set_parameters", "edit_parameter",
                                     "create_sketch_geometry", "extrude", "hole", "set_body", "get_sketch", "get_topology", "measure",
                                     "shop_drawing", "check_design", "material_difference", "export_model", "set_requirements", "probe_stack"])
             case .turning:
-                return plans.union(["new_document", "import_step", "recognize_turning", "recover_turning", "export_turning", "set_parameters", "edit_parameter",
+                return plans.union(["new_document", "import_step", "recognize_turning", "recover_turning", "export_turning", "simulate_stock", "set_parameters", "edit_parameter",
                                     "create_sketch_geometry", "revolve", "set_body", "get_sketch", "get_topology", "measure",
                                     "shop_drawing", "shaft_fit", "iso_fit", "check_design", "material_difference", "export_model",
                                     "capture_configuration", "edit_configuration", "compare_configurations", "preview_configuration", "set_requirements", "probe_stack",
