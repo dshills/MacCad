@@ -410,6 +410,19 @@ Track values are offsets from the saved pose. Each cycle spans 0–100% in stric
 
 Choose **2–61 sample positions** and press **Check for Collisions**. The check includes both endpoints, tests solid overlaps and pauses at the first overlap or incomplete check. Close the preview to return to the assembled pose. A clear result applies only at the sampled positions. Closely spaced samples can help find brief contacts. An incomplete check leaves some pairs unresolved.
 
+### Repeat the Antikythera motion checks
+
+[Check the saved results](../Examples/studies/241-antikythera-motion.json) against the SHA-256 of the [gearbox](../Examples/README.md#241-antikythera-precision-gearbox) manifest. From the repository root run `python3 Scripts/verify-antikythera.py /Applications/MacCad.app/Contents/MacOS/MacCad` with a build that supports locked carriers. It uses an independent copy. Allow time for four complete sweeps through MCP.
+
+| Input carrier | Output carrier | Input turns | Output at 90 rpm | Clear samples |
+| --- | --- | ---: | ---: | ---: |
+| Planetary | Planetary | 12 | 7.5 rpm | 60 |
+| Planetary | Direct | 11/3 | 24.55 rpm | 60 |
+| Direct | Planetary | 36/11 | 27.5 rpm | 60 |
+| Direct | Direct | 1 | 90 rpm | 60 |
+
+Each sweep includes both ends of one complete output revolution. MacCad tests for positive-volume overlap at those poses. This leaves gaps between sample positions. It does not assess tooth loading, lubrication or clutch engagement under power.
+
 ## Export a movie
 
 With a saved drive, use **Export Animation…** in the motor editor. To use a specific camera, close the editor, choose Model or recall a Photo Studio view, then choose **Motion → Export Animation…** or **File → Export Animation…**. Select a mode in the save panel and save the MP4. MacCad renders 1920 × 1080 H.264 at 24 fps with an opaque background.

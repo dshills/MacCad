@@ -3225,7 +3225,7 @@ On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. 
 
 ### 241 Antikythera Precision Gearbox
 
-[Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Moving cutaway](videos/241-antikythera-cutaway.mp4) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf)
+[Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Cinematic cutaway](videos/241-antikythera-cutaway.mp4) · [Motion checks](studies/241-antikythera-motion.json) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf)
 
 [![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.png)](videos/241-antikythera.mp4)
 
@@ -3237,7 +3237,7 @@ On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. 
 
 On a copy, choose **Motion → Edit Motor Drive**. Select **Output Carrier**, then change **Link** from **Planet carrier** to **Carrier · Direct drive**. At 90 rpm input, the output changes from **7.5** to **24.55 rpm**. Lock the input carrier too for **90 rpm**. Restore both to **Planet carrier** before playing the original eight-second cycle. [See the four settings](../docs/assembly-motion.md#shift-a-planetary-drive).
 
-Choose **Model → Design Checks** to inspect the assembled position. For a moving cutaway use [Section sweep](../docs/assembly-motion.md#export-a-movie). This is a kinematic concept model. The clutch states assume perfect engagement. The assembly drawing illustrates the design and omits machining tolerances, preload and lubrication specifications.
+Choose **Model → Design Checks** to inspect the assembled position. For the movie, choose Gallery and use [Cinematic cutaway](../docs/assembly-motion.md#export-a-movie). The four clutch settings each passed 60 sampled positions across one output revolution. Intermediate positions remain unverified. This is a kinematic concept model. The clutch states assume perfect engagement. The assembly drawing illustrates the design and omits machining tolerances, preload and lubrication specifications.
 
 ### 242 Lyra Lightweight Reducer
 

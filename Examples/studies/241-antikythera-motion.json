@@ -1,0 +1,42 @@
+{
+  "manifestSHA256": "6eb454857f755c6ef6f3e17acc79606cfe2b73a7ef75eea03e2584a4893cdac4",
+  "sampledOnly": true,
+  "states": [
+    {
+      "inputLocked": false,
+      "outputLocked": false,
+      "inputTurns": 12,
+      "outputRPM": 7.5,
+      "samples": 60,
+      "overlaps": 0,
+      "issues": 0
+    },
+    {
+      "inputLocked": false,
+      "outputLocked": true,
+      "inputTurns": 3.6666666666666665,
+      "outputRPM": 24.545454545454547,
+      "samples": 60,
+      "overlaps": 0,
+      "issues": 0
+    },
+    {
+      "inputLocked": true,
+      "outputLocked": false,
+      "inputTurns": 3.272727272727273,
+      "outputRPM": 27.5,
+      "samples": 60,
+      "overlaps": 0,
+      "issues": 0
+    },
+    {
+      "inputLocked": true,
+      "outputLocked": true,
+      "inputTurns": 1,
+      "outputRPM": 90.0,
+      "samples": 60,
+      "overlaps": 0,
+      "issues": 0
+    }
+  ]
+}
