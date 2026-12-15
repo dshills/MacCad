@@ -65,6 +65,7 @@ extension ParameterValue {
     private let materialLimits: MaterialLimits?
     private let allowedBodyIDs: [CADID]?
     private let repair: RepairSearch?
+    private let configuration: ModelConfiguration?
     private var objectiveName: String { repair == nil ? objective.rawValue : "editSteps" }
     private let probes: DesignProbes?
     private let paired: PairedGoal?
@@ -82,7 +83,14 @@ extension ParameterValue {
     private var ranking: [Score] = []
 
     init(_ args: MacCadMCP.Arguments, part: PartEvaluation, probing: Bool = false, repairing: Bool = false) throws {
-        let m = part.package.manifest
+        var m = part.package.manifest
+        if let id: CADID = try args.optional("configurationID") {
+            guard repairing, let size = m.configurations.first(where: { $0.id == id }) else {
+                throw MCPFailure("Choose one saved size to repair.")
+            }
+            configuration = size
+            try m.applyConfiguration(id)
+        } else { configuration = nil }
         revision = m.revision
         evaluation = part.evaluationID
         let goal = args.values["parameter"] != nil
@@ -108,6 +116,14 @@ extension ParameterValue {
         if let repair {
             axes = zip(repair.drivers, repair.candidates[0].values).map { Axis(name: $0.name, values: [$1]) }
             _ = try Self.combinations(axes, in: m, maxAxes: 3)
+            if let configuration {
+                let captured = Set(configuration.overrides.map(\.parameterID))
+                for axis in axes {
+                    guard let id = m.parameterIdentity(named: axis.name), captured.contains(id) else {
+                        throw MCPFailure("Choose drivers captured in this configuration.")
+                    }
+                }
+            }
             trialLimit = repair.candidates.count
             tolerance = nil
         } else if let paired {
@@ -278,19 +294,27 @@ extension ParameterValue {
         return proposed
     }
 
+    private func reference(in doc: SceneDocument) async throws -> PartEvaluation {
+        guard let configuration else { return doc.part }
+        let part = try await PartHistory.evaluateConfiguration(configuration.id, from: doc.part, geometry: doc.geometry)
+        try check(doc)
+        return part
+    }
+
     func start(in doc: SceneDocument) {
         task = Task { [weak doc] in
             defer { task = nil }
             guard let doc else { state = "canceled"; return }
             do {
                 try check(doc)
+                let base = try await reference(in: doc)
                 if let paired {
-                    let initial = try await checks.measure(doc.part, geometry: doc.geometry)
+                    let initial = try await checks.measure(base, geometry: doc.geometry)
                     baseline = initial.object
                     termination = try await paired.solve(from: initial, limit: trialLimit) { inputs in
                         try self.check(doc)
                         self.grid.append(inputs)
-                        let reading = try await self.trial(self.rows.count, in: doc)
+                        let reading = try await self.trial(self.rows.count, from: base, in: doc)
                         try self.check(doc)
                         return reading
                     }
@@ -298,12 +322,12 @@ extension ParameterValue {
                     state = "completed"
                     return
                 }
-                if repair == nil { baseline = try await checks.measure(doc.part, geometry: doc.geometry).object }
+                if repair == nil { baseline = try await checks.measure(base, geometry: doc.geometry).object }
                 var search = Bracket()
                 while rows.count < grid.count {
                     try check(doc)
                     let index = rows.count
-                    let measurement = try await trial(index, in: doc)?.values[objective]
+                    let measurement = try await trial(index, from: base, in: doc)?.values[objective]
                     try check(doc)
                     if let repair {
                         if index == 0 {
@@ -399,15 +423,15 @@ extension ParameterValue {
         return (report, issues)
     }
 
-    private func trial(_ index: Int, in doc: SceneDocument) async throws -> DesignChecks.Reading? {
+    private func trial(_ index: Int, from base: PartEvaluation, in doc: SceneDocument) async throws -> DesignChecks.Reading? {
         var row: Object = ["index": index, "values": grid[index]]
         if let repair {
             row["edits"] = repair.edits(at: index)
             row["editSteps"] = repair.candidates[index].steps
         }
         do {
-            let m = try parameters(doc.part.package.manifest, at: index)
-            let part = m == doc.part.package.manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
+            let m = try parameters(base.package.manifest, at: index)
+            let part = m == base.package.manifest ? base : try await doc.prepareParameterCandidate(m).result
             try check(doc)
             let outcome = try await checks.assess(in: part, geometry: doc.geometry, requirePass: false) { manifest in
                 try self.check(doc)
@@ -416,7 +440,7 @@ extension ParameterValue {
             try check(doc)
             var reading = outcome.nominal
             let source = MacCadMCP.InspectionSource(part: part, details: [:]) { try self.check(doc) }
-            let (scope, issues) = try await checkEdits(from: doc.part, to: source, geometry: doc.geometry, requirePass: false)
+            let (scope, issues) = try await checkEdits(from: base, to: source, geometry: doc.geometry, requirePass: false)
             row.merge(scope) { old, _ in old }
             reading.problems += issues
             if let requirements {
@@ -493,6 +517,8 @@ extension ParameterValue {
         }
         if let repair {
             result["mode"] = "repair"
+            result["configurationID"] = configuration?.id.description
+            result["configurationName"] = configuration?.name
             result["searchSpace"] = repair.space
             result["maxTrials"] = trialLimit
             result["termination"] = termination
@@ -560,7 +586,8 @@ extension ParameterValue {
             throw MCPFailure("Choose distinct measured rows for 2–\(limit) panels including the baseline if shown.")
         }
         try check(doc)
-        let manifest = doc.part.package.manifest
+        let base = try await reference(in: doc)
+        let manifest = base.package.manifest
         let best = ranking.min(by: Score.ordered)?.index
         let leaders = tradeoff == nil ? [] : frontier.map(\.index)
         let order: [Int?] = (includeBaseline ? [nil] : []) + indices.map(Optional.some)
@@ -573,7 +600,7 @@ extension ParameterValue {
             if let index, let saved = samples[index] {
                 sample = saved
             } else {
-                let part = m == manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
+                let part = m == manifest ? base : try await doc.prepareParameterCandidate(m).result
                 sample = try await Sample(part, checks.measure(part, geometry: doc.geometry))
                 try check(doc)
             }
@@ -597,7 +624,7 @@ extension ParameterValue {
                 return "\(axis.name)  \(input.studyLabel)"
             }
             if probes != nil { dimensions = [index.map { dimensions[$0 / 2] } ?? "Current dimensions"] }
-            var label = "BASELINE"
+            var label = configuration?.name ?? "BASELINE"
             var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline",
                                 "inputs": dimensions.joined(separator: "  ·  ")]
             var missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
@@ -721,6 +748,7 @@ extension ParameterValue {
         else if requirements != nil { goals.append("Required checks apply to the alternatives. The baseline is for comparison only.") }
         if allowedBodyIDs != nil { goals.append("Keep changes within the permitted bodies.") }
         if materialLimits != nil { goals.append("Check material limits against the original design.") }
+        if let configuration { goals.insert("Repair only the saved configuration \(configuration.name).", at: 0) }
         goals += checks.limitLabels
         var data: Object = ["title": title, "revision": revision, "objective": objectiveName,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
@@ -743,7 +771,8 @@ extension ParameterValue {
         guard state == "completed", rows.indices.contains(index), rows[index]["metrics"] != nil else {
             throw MCPFailure("Choose a measured row in the completed study.")
         }
-        let base = doc.part.package.manifest
+        let original = try await reference(in: doc)
+        let base = original.package.manifest
         var candidate = try parameters(base, at: index)
         if let corner {
             guard let cases = rows[index]["corners"] as? [Object], cases.indices.contains(corner),
@@ -752,9 +781,54 @@ extension ParameterValue {
             }
             candidate = try checks.cornerManifest(candidate, values: values)
         }
-        let part = candidate == base ? doc.part : try await doc.prepareParameterCandidate(candidate).result
+        let part = candidate == base ? original : try await doc.prepareParameterCandidate(candidate).result
         try check(doc)
         return part
+    }
+
+    /// The study measures a saved size. Its preview edits the configuration
+    /// record only. Rebuild that record and recheck the same geometry before
+    /// presenting the change, leaving the current parameter table untouched.
+    private func previewRepair(_ index: Int, for size: ModelConfiguration, in doc: SceneDocument) throws {
+        guard let repair, let requirements, index != 0 else { throw MCPFailure("This size already passes.") }
+        var base = doc.part.package.manifest
+        try base.applyConfiguration(size.id)
+        let selected = try parameters(base, at: index)
+        var edits = [CADID: ParameterFormula](), overrides = [Object]()
+        for i in axes.indices where repair.candidates[index].offsets[i] != 0 {
+            let name = axes[i].name
+            guard let id = base.parameterIdentity(named: name),
+                  let formula = selected.parameters?.first(where: { $0.name == name })?.formula else {
+                throw MCPFailure("A selected parameter is missing from this size.")
+            }
+            edits[id] = formula
+            overrides.append(["parameterID": id.description,
+                              "formula": ["text": formula.text, "lengthUnit": formula.lengthUnit.rawValue]])
+        }
+        var package = doc.part.package
+        try package.manifest.editConfiguration(size.id, name: size.name, overriding: edits)
+        let step: Object = ["command": "maccad_edit_configuration",
+                            "arguments": ["configurationID": size.id.description, "overrides": overrides] as Object]
+        let plan = try MacCadModelingPlan(label: "Repair Configuration", objects: [step])
+        let geometry = doc.geometry
+        try doc.beginModelingPlan(plan, revision: revision) { history, progress in
+            let original = try await PartHistory.evaluateConfiguration(size.id, from: history.current, geometry: geometry)
+            let change = try await history.prepareParameterEdit(package)
+            try history.acceptModelingPlanStep(change)
+            let rebuilt = try await PartHistory.evaluateConfiguration(size.id, from: history.current, geometry: geometry)
+            let source = MacCadMCP.InspectionSource(part: rebuilt, details: [:]) { try Task.checkCancellation() }
+            let result = try await self.checks.assess(source, geometry: geometry, requirePass: true)
+            let (scope, _) = try await self.checkEdits(from: original, to: source, geometry: geometry, requirePass: true)
+            let checked = try await requirements.evaluate(source, geometry: geometry, requirePass: true, detail: .study)
+            guard checked.failed.isEmpty else { throw MCPFailure("The saved configuration no longer passes its design checks.") }
+            var report = result.object.merging(scope) { old, _ in old }
+            report["configurationID"] = size.id.description
+            report["configurationName"] = size.name
+            report["edits"] = repair.edits(at: index)
+            report["requirements"] = checked.rows
+            progress(1)
+            return [report]
+        }
     }
 
     func preview(_ index: Int, in doc: SceneDocument) throws {
@@ -763,6 +837,7 @@ extension ParameterValue {
         guard current(doc.part), state == "completed", ranking.contains(where: { $0.index == index }) else {
             throw MCPFailure("Choose a feasible index from a completed study of this revision.")
         }
+        if let configuration { return try previewRepair(index, for: configuration, in: doc) }
         let m = try parameters(doc.part.package.manifest, at: index)
         guard m != doc.part.package.manifest else { throw MCPFailure("This row is the current design.") }
         let step: Object = ["command": "maccad_set_parameters", "arguments": ["parameters": try JSONSerialization.jsonObject(with: JSONEncoder().encode(m.parameters))]]
@@ -1101,8 +1176,8 @@ extension MacCadMCP {
         let change = modelingObject(["name": string, "step": number, "decrease": count, "increase": count], requiring: ["name", "step"])
         let goal = modelingObject(["metric": metric, "target": number, "tolerance": number], requiring: ["metric", "target", "tolerance"])
         return [
-            tool("repair_design", "Find the first verified edit for saved or supplied requirements. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. No document changes. Use preview_study before applying.",
-                 ["revision": integer, "requirements": requirementSource, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
+            tool("repair_design", "Find the first verified edit for saved or supplied requirements. Try the current design then 1–3 independent unlocked drivers in order of total steps, fewer changed inputs, earlier drivers and decreases first. Give positive step in mm, degrees or numbers and permitted decrease/increase counts (each 0–16, default 1). Up to maxTrials including baseline (default 16, capped by study budgets). Poll study_status for termination and edits. Optional allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview. Supply configurationID to search one saved size and preview only its captured overrides. Active values stay unchanged. No document changes. Use preview_study before applying.",
+                 ["revision": integer, "requirements": requirementSource, "configurationID": string, "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
                   "drivers": ["type": "array", "items": change, "minItems": 1, "maxItems": 3] as Object,
                   "maxTrials": ["type": "integer", "minimum": 2.0, "maximum": 32.0] as Object],
                  requiring: ["revision", "drivers", "requirements"]),

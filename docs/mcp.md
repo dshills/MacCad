@@ -156,6 +156,29 @@ python3 Scripts/verify-design.py 'Examples/232 Shaula Mandrel Family.maccad' \
   Examples/requirements/232-shaula-fixture.json --all-configurations --failure-image Shaula.png
 ```
 
+### Repair one saved size
+
+> Fit Extended to the same fixture without changing the active model or any other size. Shorten the part by at most 6 mm. Increase the diameter of the rear seats by at most 4 mm. Use 2 mm increments. Show the smallest passing edit.
+
+Use the same [fixture checks](../Examples/requirements/232-shaula-fixture.json) on [Shaula](../Examples/README.md#232-shaula-mandrel-family). Include their `requirements` array with the document, revision and these fields on `maccad_repair_design`. Get the configuration ID from `maccad_list_configurations`.
+
+```json
+{
+  "configurationID": "<Extended ID>",
+  "drivers": [
+    {"name": "station_35", "step": 2, "decrease": 3, "increase": 0},
+    {"name": "land_diameter_8", "step": 2, "decrease": 0, "increase": 2}
+  ]
+}
+```
+
+1. Poll `maccad_study_status` with `studyID`. Row zero is **Extended**, 114 mm long with Ø20 seats. Without the configuration ID, the active Standard model would already pass. The search tests the allowed grid in order of total steps. It needs **four steps** to reach 110 mm and Ø24.
+2. Inspect the first `rankedIndices` entry with `maccad_render_study` or [open the offline comparison](../Examples/studies/232-shaula-repair.html). Choose **Compare with baseline**. The tail retracts 4 mm and the end chamfer follows the seat. `allowedBodyIDs` and `materialLimits` compare edits to the original Extended solid.
+3. Use `maccad_preview_study` with the chosen index. The plan changes two saved overrides. The active viewport still shows Standard. Read `maccad_plan_status` for the configuration name, edits and verified measurements. Check the plan ID with `maccad_verify_design` and `configurations: "all"`. Repeat those requirements and the configuration selection on `maccad_apply_plan`.
+4. Save a copy and compare the three configurations. Only Extended changes. The active dimensions, Standard and Heavy stay intact.
+
+Start from a size that rebuilds. Each driver must be captured in the selected configuration, unlocked and independent. A search that reaches its trial limit only describes the rows it checked.
+
 ### Explore a turning in a browser
 
 [Download Proxima’s interactive section](../Examples/studies/231-proxima.html) and open it locally in a browser. Choose **Outer land 7** in the dimension list. Change **Try mm** from 66 to 67. The amber highlights track all three ribs. The dashed outline traces the source. The estimated net volume grows by **936.195 mm³**.

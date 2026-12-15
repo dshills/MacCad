@@ -6075,6 +6075,26 @@ def check_recover_family(client, scratch):
     rows = client.call("compare_configurations", document=doc, revision=rev,
                        configurationIDs=[row["id"] for row in configurations])["rows"]
     assert len(rows) == 3 and all(math.isclose(row["bodies"][0]["volumeMM3"], v) for row, v in zip(rows, volumes))
+    # Primary size already fits. Repair Extended without installing it.
+    def call(tool, **fields):
+        return client.call(tool, document=doc, **fields)
+    limits[0]["constraints"][0]["maximum"] = 110
+    target = configurations[1]["id"]
+    task = call("repair_design", configurationID=target, revision=rev, requirements=limits,
+                drivers=[dict(name="station_35", step=2, decrease=2, increase=0)])
+    solved = wait_for_study(call, task)
+    assert solved["configurationID"] == target and solved["rankedIndices"] == [2]
+    assert solved["rows"][0]["values"] == [114] and solved["rows"][2]["values"] == [110]
+    initial = call("get_model")["manifest"]["parameters"]
+    preview = call("preview_study", revision=rev, studyID=task["studyID"], index=2)
+    ready = wait_for_plan(client, doc, preview, "ready")
+    assert ready["results"][0]["configurationID"] == target
+    guard = dict(planId=preview["planId"], requirements=limits, configurations="all")
+    assert call("verify_design", revision=rev, **guard)["passed"]
+    call("apply_plan", **guard)
+    now = call("list_configurations")["configurations"]
+    assert now[0] == configurations[0] and now[2] == configurations[2] and now[1] != configurations[1]
+    assert call("get_model")["manifest"]["parameters"] == initial
     client.call("save_document", document=doc, path=str(scratch / "Shaula family.maccad"))
     client.call("close_document", document=doc)
     assert client.call("list_documents", compact=True) == before

@@ -3069,3 +3069,7 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 3. Cancel that edit. Set **station_35** to **108 mm**. The six preceding stations move **12 mm** with the end. The shoulder at X = 67 mm stays put. Inspect **station_29** to see the inferred formula `station_35 - 26 mm`.
 
 [Check the family against a fixture](../docs/mcp.md#check-every-saved-configuration-before-applying). The **110 mm** length limit and rear seat check pass on Standard. See [where Extended misses the fixture](screenshots/232-shaula-seat.png) and correct that size without changing the others.
+
+[Ask MacCad to repair only Extended](../docs/mcp.md#repair-one-saved-size). Allow **2 mm steps** in length and rear diameter. The shortest passing sequence keeps **110 mm** of length and restores **Ø24** seats. [Open the interactive comparison](studies/232-shaula-repair.html) and move the divider across the tail.
+
+[![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)
