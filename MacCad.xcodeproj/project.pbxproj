@@ -48,6 +48,7 @@
 		370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */; };
 		6E7927F5883B43A2AC9B57FC /* MCPMechanicalParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */; };
 		FBA6D291CC8D4E67971819C5 /* MCPMechanicalCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8BC36137B343B7872FFDBD /* MCPMechanicalCatalog.swift */; };
+		394DFEC7384E4DA6A1DC611C /* MechanicalCalculation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4470DB7A4F1B470F978F7BE1 /* MechanicalCalculation.swift */; };
 		06A09DA15E7C46EFB7F33B64 /* MCPDriveStock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5613F30A6F47FEADB4A3F4 /* MCPDriveStock.swift */; };
 		959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */; };
 		B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */; };
@@ -74,6 +75,7 @@
 		A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939607B607C842819DD886A4 /* DesignHistory.swift */; };
 		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */; };
+		8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */; };
 		17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */; };
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
 		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
@@ -450,6 +452,7 @@
 		98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMatchPlate.swift; sourceTree = "<group>"; };
 		D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMechanicalParts.swift; sourceTree = "<group>"; };
 		BA8BC36137B343B7872FFDBD /* MCPMechanicalCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMechanicalCatalog.swift; sourceTree = "<group>"; };
+		4470DB7A4F1B470F978F7BE1 /* MechanicalCalculation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalCalculation.swift; sourceTree = "<group>"; };
 		0C5613F30A6F47FEADB4A3F4 /* MCPDriveStock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDriveStock.swift; sourceTree = "<group>"; };
 		A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPDimensionLinks.swift; sourceTree = "<group>"; };
 		542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFitBoltCircle.swift; sourceTree = "<group>"; };
@@ -476,6 +479,7 @@
 		939607B607C842819DD886A4 /* DesignHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistory.swift; sourceTree = "<group>"; };
 		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionsSheet.swift; sourceTree = "<group>"; };
+		684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalDesignSheet.swift; sourceTree = "<group>"; };
 		3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationRepairReview.swift; sourceTree = "<group>"; };
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
 		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
@@ -1050,6 +1054,7 @@
 				939607B607C842819DD886A4 /* DesignHistory.swift */,
 				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */,
+				684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */,
 				3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */,
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
 				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
@@ -1093,6 +1098,7 @@
 				98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */,
 				D36FECC6A594449495DF24D7 /* MCPMechanicalParts.swift */,
 				BA8BC36137B343B7872FFDBD /* MCPMechanicalCatalog.swift */,
+				4470DB7A4F1B470F978F7BE1 /* MechanicalCalculation.swift */,
 				0C5613F30A6F47FEADB4A3F4 /* MCPDriveStock.swift */,
 				A81AD7E62DCD47A49246531F /* MCPDimensionLinks.swift */,
 				542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */,
@@ -1512,6 +1518,7 @@
 				A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */,
 				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */,
+				8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */,
 				17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */,
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
 				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
@@ -1555,6 +1562,7 @@
 				370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */,
 				6E7927F5883B43A2AC9B57FC /* MCPMechanicalParts.swift in Sources */,
 				FBA6D291CC8D4E67971819C5 /* MCPMechanicalCatalog.swift in Sources */,
+				394DFEC7384E4DA6A1DC611C /* MechanicalCalculation.swift in Sources */,
 				06A09DA15E7C46EFB7F33B64 /* MCPDriveStock.swift in Sources */,
 				959EB8DD8FFD43CC80EB4F09 /* MCPDimensionLinks.swift in Sources */,
 				B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */,

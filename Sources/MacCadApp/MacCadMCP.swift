@@ -417,7 +417,7 @@ struct MacCadMCP {
         tool("list_motions", "List saved moving joints and screw drives with primary travel, independent axes, units, limits and diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute target in the units from list_motions. Omit axis for primary travel or choose spin, v, pitch or roll. Use stopAtContact to reject a blocked or unresolved path to the target. Apply or cancel the returned plan.",
              ["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)), "target": number, "revision": integer, "stopAtContact": boolean], requiring: ["motionID", "target", "revision"]),
-        checkTravelTool, checkDriveTool, checkAssemblyTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool,
+        checkTravelTool, checkDriveTool, checkAssemblyTool, removalTool, inspectPullTool, exportTravelTool, motionEnvelopeTool, gearTrainTool, planetaryTool, couplingTool, mechanicalCatalogTool, mechanicalPartTool, engineeringTool,
         .init("maccad_iso_fit", "Compare selected ISO 286-2 H7 fits for a common nominal diameter through 120 mm. Signed clearance in mm.",
               ["diameterMM": number, "pair": choice(ShopShaftFit.Pair.allCases.map(\.rawValue))],
               requiring: ["diameterMM", "pair"], readOnly: true),
@@ -481,6 +481,7 @@ struct MacCadMCP {
             }
             let fit = try ShopShaftFit(shaft: limits("shaft"), bore: limits("bore"))
             return fitReport(fit)
+        case "maccad_engineering": return try engineering(args)
         case "maccad_mechanical_catalog": return try mechanicalCatalog(args)
         case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents":

@@ -169,7 +169,7 @@ For a new connection, use `action: "link"` on an independent target with a sourc
 
 ## Fit a coupling to two shafts
 
-For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
+Use `maccad_engineering` for [mechanical estimates and their assumptions](mechanical-design.md#estimate-a-mechanism). For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
 
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
 

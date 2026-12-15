@@ -342,6 +342,7 @@ def check(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
     check_linked_dimensions(client, scratch)
+    check_engineering(client)
     check_drive_stock(client, scratch)
     check_bearing_carrier(client, scratch)
     check_coupling(client, scratch)
@@ -6040,6 +6041,30 @@ def check_recover_turning(client, scratch):
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
     client.call("close_document", document=doc)
+
+
+def check_engineering(client):
+    records = client.call("engineering")["calculations"]
+    expected = dict(gears=("outputTorqueNm", 90), bearing=("lifeMillionRev", 1000),
+                    shaft=("midspanMM", 0.00875927561923), spring=("rateNPerMM", 2.46875),
+                    beltLength=("lengthMM", 300), beltCenters=("centersMM", 100),
+                    fastener=("requiredAreaMM2", 15), expansion=("growthMM", 0.072))
+    assert {r["calculation"] for r in records} == set(expected)
+    for record in records:
+        kind = record["calculation"]
+        args = dict(calculation=kind, inputs={f["key"]: f["sample"] for f in record["fields"]})
+        if record["needsBearingCode"]:
+            args["code"] = "7208BW"
+        report = client.call("engineering", **args)
+        key, value = expected[kind]
+        assert math.isclose(report["results"][key], value) and report["equation"] and report["assumptions"]
+    pulleys = dict(firstMM=28, secondMM=55)
+    length = client.call("engineering", calculation="beltLength", inputs=dict(pulleys, centersMM=72))["results"]
+    spacing = client.call("engineering", calculation="beltCenters", inputs=dict(pulleys, lengthMM=length["lengthMM"]))
+    assert math.isclose(spacing["results"]["centersMM"], 72)
+    client.call("engineering", calculation="beltCenters", inputs=dict(pulleys, lengthMM=75), error=True)
+    client.call("engineering", calculation="bearing", code="6202", inputs=dict(loadN=0, rpm=20), error=True)
+    client.call("engineering", calculation="shaft", inputs=dict(spanMM=10, diameterMM=6, boreMM=7, loadN=5, modulusGPa=200), error=True)
 
 
 def check_drive_stock(client, scratch):

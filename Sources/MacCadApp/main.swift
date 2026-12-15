@@ -841,6 +841,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         parent.beginSheet(sheet)
     }
 
+    @objc private func mechanicalDesign() {
+        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
+              owner.sceneDocument.canStartFeature else { return }
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        sheet.title = "Mechanical Design"
+        let review = MechanicalDesignSheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
+            if let parent, let sheet { parent.endSheet(sheet) }
+        }
+        sheet.contentView = NSHostingView(rootView: review)
+        sheet.contentMinSize = NSSize(width: 780, height: 530)
+        sheet.setContentSize(NSSize(width: min(900, max(780, parent.frame.width - 40)),
+                                    height: min(620, max(530, parent.frame.height - 90))))
+        parent.beginSheet(sheet)
+    }
+
     @objc private func linkedDimensions() {
         guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
               owner.sceneDocument.canLinkDimensions else { return }
@@ -1455,6 +1470,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
         case #selector(recoverTurning), #selector(recoverPlate): return doc?.canRecoverSolid == true && current?.window?.attachedSheet == nil
+        case #selector(mechanicalDesign): return doc?.canStartFeature == true && current?.window?.attachedSheet == nil
         case #selector(linkedDimensions): return doc?.canLinkDimensions == true && current?.window?.attachedSheet == nil
         case #selector(showDesignChecks): return doc?.canReviewChecks == true && current?.window?.attachedSheet == nil
         case #selector(showDesignHistory): return doc?.canReviewDesign == true && current?.window?.attachedSheet == nil
@@ -1661,6 +1677,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         add("Move Joint", #selector(moveJoint), to: modeling)
         add("Recover Turning…", #selector(recoverTurning), to: modeling)
         add("Recover Plate…", #selector(recoverPlate), to: modeling)
+        add("Mechanical Design…", #selector(mechanicalDesign), to: modeling)
         add("Linked Dimensions…", #selector(linkedDimensions), to: modeling)
         add("Design Checks…", #selector(showDesignChecks), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)

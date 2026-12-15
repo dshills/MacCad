@@ -2,6 +2,34 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## Insert a component
+
+Choose **Model → Mechanical Design…** in the development build. Search by code, name or bearing bore. Choose **Envelope**, **Detailed** or a bearing **Housing**. Set the axis and center in millimeters, then choose **Preview in Model**. Inspect the checked preview before applying it. One undo removes a whole insertion.
+
+![Mechanical Design component chooser](screenshots/mechanical-stock.png)
+
+## Estimate a mechanism
+
+Choose **Model → Mechanical Design…**. Search for **7208BW** and choose **Estimate bearing life** to carry that bearing into **Calculations**. At the illustrative 3,550 N equivalent dynamic load and 1,500 rpm the basic rating life is about 11,111 hours. Double the load. The estimate falls to one eighth. The calculation uses the [single-bearing rating](https://www.nsk.com/engineering/7208bw-apn.html) and [NSK basic life equation](https://www.nsk.com/content/dam/nsk/am/en_us/documents/bearings-americas/Super-Precision-Bearings.pdf#page=97). An opposed pair needs a separate load-sharing analysis.
+
+![Mechanical Design bearing calculator](screenshots/mechanical-life.png)
+
+For Dione, select **Pulley spacing**. A 300 mm pitch length and two 31.83098862 mm pitch diameters return approximately 100 mm between centers. Try 310 mm. The new spacing is 105 mm. The calculator leaves the model unchanged.
+
+Call `maccad_engineering` without arguments to get each input name, unit and example. For a result, send the calculation and exactly its inputs. For example, send `{"calculation":"bearing","code":"7208BW","inputs":{"loadN":3550,"rpm":1500}}`. Read `equation`, `assumptions` and `results` together. These are preliminary estimates with idealized loading. Confirm actual material, environment, duty cycle and design limits before fabrication.
+
+| Calculation | Scope |
+| --- | --- |
+| `gears` | [Speed and torque](https://make.cs.umass.edu/uc/gears.html) for a single ratio. Enter efficiency as a fraction. |
+| `bearing` | Basic L10 life for a catalog ball bearing. Enter the equivalent dynamic load on that bearing. |
+| `shaft` | [Simply supported beam](https://www.purdue.edu/freeform/me323/wp-content/uploads/sites/2/2026/03/practice-exam.pdf#page=13) under a central point load. Set bore to zero for solid stock. |
+| `spring` | [Helical spring rate](https://www.eng.buffalo.edu/mceer-reports/17/17-0007.pdf#page=58) and force in the linear range. Use active turns. |
+| `beltLength`, `beltCenters` | [Open belt](https://sitams.ac.in/wp-content/uploads/2026/02/23MEC242T-KOM-Notes-226.pdf#page=121) with straight tangent spans and circular wraps. The inverse solves numerically. |
+| `fastener` | [Axial stress](https://ntrs.nasa.gov/api/citations/20210024657/downloads/TM-20210024657.pdf#page=13) and minimum stress area with equal bolt forces and a supplied allowable. Excludes joint stiffness and fatigue. |
+| `expansion` | [Free linear expansion](https://sibor.physics.tamu.edu/wp-content/uploads/sites/15/2022/03/chapter14HASversion4.pdf#page=17). Negative temperature changes model cooling. |
+
+For fit and stack-up calculations use `maccad_iso_fit`, `maccad_shaft_fit` and `maccad_tolerance_stack`. Follow up with a geometry check on the actual model.
+
 ## Lay out a belt drive
 
 Open [Dione Linear Stage](../Examples/README.md#237-dione-linear-stage) and recall **Drive**. To rebuild the top transmission in a blank design, call `maccad_insert_mechanical_part` three times with the document, current revision, `part:"detailed"` and `preview:true`. Apply each ready plan before requesting the next.

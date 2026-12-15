@@ -229,6 +229,12 @@ final class DesignHistoryTests: XCTestCase {
         let window = try await app.mcpOpen(copy("233 Chertan Fixture Plate"))
         defer { window.window?.close() }
         XCTAssertEqual(try states(), ["current", "current", "current"])
+        if let path = ProcessInfo.processInfo.environment["MACCAD_MECHANICAL_SHOT"] {
+            for calculate in [false,true] {
+                let panel = MechanicalDesignSheet(document: doc, client: client, close: {}, calculate: calculate)
+                try await captureSheet(panel, size: NSSize(width: 870, height: 585), path: path + (calculate ? "-life.png" : "-stock.png"))
+            }
+        }
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_LINK_SHOT"] else { return }
         let source = window.sceneDocument
         var changed = source.part.package.manifest

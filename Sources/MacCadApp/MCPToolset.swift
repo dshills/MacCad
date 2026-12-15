@@ -22,7 +22,7 @@ extension MacCadMCP {
         }
 
         var names: Set<String> {
-            let common: Set<String> = ["mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief",
+            let common: Set<String> = ["engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief",
                                        "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_components", "list_configurations"]
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
             let plans = editable.union(["insert_mechanical_part", "design_coupling", "edit_dimension_links", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel"])

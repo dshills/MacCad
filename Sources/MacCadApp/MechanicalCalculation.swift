@@ -1,0 +1,177 @@
+import Foundation
+
+enum MechanicalCalculation: String, CaseIterable {
+    case gears, bearing, shaft, spring, beltLength, beltCenters, fastener, expansion
+
+    struct Field {
+        let key, label: String
+        let sample: Double
+        init(_ key: String, _ label: String, _ sample: Double) {
+            self.key = key; self.label = label; self.sample = sample
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .gears: "Speed and torque"
+        case .bearing: "Bearing life"
+        case .shaft: "Shaft deflection"
+        case .spring: "Compression spring"
+        case .beltLength: "Belt length"
+        case .beltCenters: "Pulley spacing"
+        case .fastener: "Fastener tension"
+        case .expansion: "Thermal growth"
+        }
+    }
+
+    var fields: [Field] {
+        switch self {
+        case .gears: [
+            .init("driverTeeth","Driver teeth or starts",1), .init("drivenTeeth","Driven teeth",60),
+            .init("rpm","Input rpm",1500), .init("torqueNm","Input torque · N·m",2),
+            .init("efficiency","Efficiency · 0 to 1",0.75)]
+        case .bearing: [
+            .init("loadN","Equivalent dynamic load · N",3550), .init("rpm","Speed · rpm",1500)]
+        case .shaft: [
+            .init("diameterMM","Outside diameter · mm",40), .init("boreMM","Bore · mm",22),
+            .init("spanMM","Bearing span · mm",200), .init("loadN","Central load · N",1200),
+            .init("modulusGPa","Young’s modulus · GPa",200)]
+        case .spring: [
+            .init("meanMM","Mean diameter · mm",20), .init("wireMM","Wire diameter · mm",2),
+            .init("turns","Active turns",8), .init("shearGPa","Shear modulus · GPa",79),
+            .init("strokeMM","Compression · mm",5)]
+        case .beltLength, .beltCenters: [
+            .init("firstMM","Pitch diameter A · mm",100 / .pi), .init("secondMM","Pitch diameter B · mm",100 / .pi),
+            self == .beltLength ? .init("centersMM","Center distance · mm",100) : .init("lengthMM","Pitch length · mm",300)]
+        case .fastener: [
+            .init("loadN","Total axial force · N",12000), .init("bolts","Bolt count",4),
+            .init("areaMM2","Stress area per bolt · mm²",20), .init("allowableMPa","Allowable axial stress · MPa",200)]
+        case .expansion: [
+            .init("lengthMM","Initial length · mm",120), .init("coefficientPPM","Expansion · µm/(m·K)",12),
+            .init("deltaC","Temperature change · °C",50)]
+        }
+    }
+
+    struct Result {
+        let values: [String: Double]
+        let equation, limits: String
+        init(_ values: [String: Double], _ equation: String, _ limits: String) throws {
+            guard values.values.allSatisfy(\.isFinite) else { throw MCPFailure("These inputs exceed the calculation range.") }
+            self.values = values; self.equation = equation; self.limits = limits
+        }
+    }
+
+    func evaluate(_ values: [String:Double], bearing: CatalogBearing? = nil) throws -> Result {
+        guard Set(values.keys) == Set(fields.map(\.key)) else {
+            throw MCPFailure("Supply exactly these inputs for \(rawValue) — \(fields.map(\.key).joined(separator:", ")).")
+        }
+        func number(_ name: String, signed: Bool = false, zero: Bool = false, integer: Bool = false) throws -> Double {
+            guard let value = values[name], abs(value) <= 1e9,
+                  (signed || (zero ? value >= 0 : value > 0)), !integer || value.rounded() == value else {
+                throw MCPFailure("Check \(name). Choose \(integer ? "a positive whole number" : signed ? "a number" : zero ? "a nonnegative number" : "a positive number") within ±10⁹.")
+            }
+            return value
+        }
+        switch self {
+        case .gears:
+            let ratio = try number("drivenTeeth",integer:true) / number("driverTeeth",integer:true)
+            let speed = try number("rpm"), torque = try number("torqueNm",zero:true), efficiency = try number("efficiency")
+            guard efficiency <= 1 else { throw MCPFailure("Efficiency cannot exceed 1.") }
+            return try Result(["ratio":ratio, "outputRPM":speed/ratio, "outputTorqueNm":torque*ratio*efficiency,
+                               "outputPowerW":torque*speed*Double.pi/30*efficiency],
+                              "i = driven / driver   ·   n₂ = n₁ / i   ·   T₂ = T₁ i η   ·   P₂ = T₂ n₂ π / 30",
+                              "Steady input magnitudes and assumed efficiency. Excludes direction, tooth stresses and transients.")
+        case .bearing:
+            guard let bearing else { throw MCPFailure("Choose a ball bearing code from mechanical_catalog.") }
+            let load = try number("loadN"), speed = try number("rpm")
+            let life = pow(bearing.dynamicN / load, 3)
+            return try Result(["dynamicRatingN":bearing.dynamicN, "lifeMillionRev":life, "lifeHours":life*1e6/(60*speed)],
+                              "L₁₀ = (C / P)³ million revolutions   ·   h = 10⁶ L₁₀ / (60 n)",
+                              "Single \(bearing.code), constant speed, 90% basic rating reliability. Supply equivalent dynamic load per bearing. No adjustment for lubrication, contamination, preload or paired load sharing.")
+        case .shaft:
+            let d = try number("diameterMM"), bore = try number("boreMM",zero:true)
+            guard d > bore else { throw MCPFailure("The bore must be smaller than the shaft.") }
+            let span = try number("spanMM"), load = try number("loadN"), modulus = try number("modulusGPa")*1000
+            let inertia = Double.pi * (pow(d,4) - pow(bore,4))/64
+            return try Result(["secondMomentMM4":inertia,"midspanMM":load*pow(span,3)/(48*modulus*inertia),
+                               "bendingStressMPa":load*span*d/(8*inertia)],
+                              "I = π (D⁴ − d⁴) / 64   ·   δ = F L³ / (48 E I)   ·   σ = F L D / (8 I)",
+                              "Simply supported uniform slender beam, central point load, small elastic deflection. Excludes shear, steps, stress raisers and support compliance.")
+        case .spring:
+            let d = try number("wireMM"), mean = try number("meanMM"), turns = try number("turns")
+            guard d < mean else { throw MCPFailure("The wire must be smaller than the mean diameter.") }
+            let rate = try number("shearGPa")*1000*pow(d,4)/(8*pow(mean,3)*turns)
+            return try Result(["rateNPerMM":rate, "forceN":rate*number("strokeMM",zero:true)],
+                              "k = G d⁴ / (8 D³ N)   ·   F = k x",
+                              "Round wire, close-coiled, active turns only. Linear elastic range before coil contact. Check buckling, stress and solid height separately.")
+        case .beltLength, .beltCenters:
+            let a = try number("firstMM")/2, b = try number("secondMM")/2
+            let delta = abs(a-b)
+            func length(_ distance: Double) -> Double {
+                let angle = asin(delta/distance)
+                return 2*sqrt((distance-delta)*(distance+delta)) + .pi*(a+b) + 2*delta*angle
+            }
+            let centers: Double
+            if self == .beltLength {
+                centers = try number("centersMM")
+                guard centers > a+b else { throw MCPFailure("Separate the two pitch circles.") }
+            } else {
+                let target = try number("lengthMM")
+                guard target > length(a+b) else { throw MCPFailure("This loop is too short to separate the pitch circles.") }
+                var low = a+b, high = target/2
+                for _ in 0..<80 {
+                    let mid = (low+high)/2
+                    if length(mid) < target { low = mid } else { high = mid }
+                }
+                centers = high
+            }
+            return try Result(["centersMM":centers, "lengthMM":length(centers), "smallWrapDegrees":180-360*asin(delta/centers)/Double.pi],
+                              "Δ = |R − r|   ·   L = 2√(C² − Δ²) + π(R + r) + 2Δ asin(Δ / C)",
+                              "Open belt at pitch radii with parallel axes. No stretch, tension allowance or idlers. Check tooth engagement and available lengths.")
+        case .fastener:
+            let load = try number("loadN") / number("bolts",integer:true)
+            let stress = try load / number("areaMM2"), allowable = try number("allowableMPa")
+            return try Result(["loadPerBoltN":load, "tensionMPa":stress, "requiredAreaMM2":load/allowable,"utilization":stress/allowable],
+                              "Fᵦ = F / N   ·   σ = Fᵦ / Aₜ   ·   A required = Fᵦ / σ allowable",
+                              "Equal pure tension only. Supply the total bolt force and design allowable. Omits preload calculation, prying, fatigue, shear and thread stripping.")
+        case .expansion:
+            let length = try number("lengthMM"), coefficient = try number("coefficientPPM",signed:true)
+            let growth = try length * coefficient * 1e-6 * number("deltaC",signed:true)
+            guard growth > -length else { throw MCPFailure("The calculated length must be positive.") }
+            return try Result(["growthMM":growth,"finalLengthMM":length+growth],
+                              "ΔL = α L ΔT   ·   L₂ = L + ΔL",
+                              "Uniform temperature, free expansion and constant coefficient over a small temperature interval. No restraint loads.")
+        }
+    }
+}
+
+extension MacCadMCP {
+    static var engineeringTool: Tool {
+        let fields = Set(MechanicalCalculation.allCases.flatMap { $0.fields.map(\.key) })
+        let inputs = modelingObject(Dictionary(uniqueKeysWithValues: fields.map { ($0, number) }), requiring: [])
+        return Tool("maccad_engineering", "Read-only metric calculations. Omit inputs for the required fields, units and example values. Pass calculation, inputs and for bearing a catalog code. Returns formulas and limitations. See iso_fit, shaft_fit and tolerance_stack for fit calculations.",
+                    ["calculation":choice(MechanicalCalculation.allCases.map(\.rawValue)), "inputs":inputs, "code":string], readOnly:true)
+    }
+
+    func engineering(_ args: Arguments) throws -> Object {
+        let chosen = try args.choice("calculation", as: MechanicalCalculation.self)
+        let options = MechanicalCalculation.allCases.filter { chosen == nil || chosen == $0 }
+        if args.values["inputs"] == nil {
+            let records: [Object] = options.map { item in
+                let fields: [Object] = item.fields.map { ["key":$0.key,"label":$0.label,"sample":$0.sample] }
+                return ["calculation":item.rawValue, "title":item.title, "fields":fields, "needsBearingCode":item == .bearing]
+            }
+            return ["calculations":records]
+        }
+        guard let item = options.first, options.count == 1 else { throw MCPFailure("Choose a calculation for these inputs.") }
+        let code: String? = try args.optional("code")
+        guard item == .bearing || code == nil else { throw MCPFailure("Only bearing accepts a catalog code.") }
+        let values: [String:Double] = try args.required("inputs")
+        let bearing = CatalogBearing.all.first { $0.code == code?.uppercased() }
+        let result = try item.evaluate(values, bearing:bearing)
+        var report: Object = ["calculation":item.rawValue, "inputs":values, "results":result.values,
+                              "equation":result.equation, "assumptions":result.limits]
+        report["bearing"] = bearing?.info
+        return report
+    }
+}

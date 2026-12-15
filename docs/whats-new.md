@@ -4,6 +4,8 @@
 
 ## Intelligent assemblies · local preview
 
+[Choose a component and estimate its performance](mechanical-design.md). Try [Dione’s twin-screw slide](../Examples/README.md#237-dione-linear-stage) at two lift heights, then calculate the pulley spacing for a longer belt.
+
 [Build an editable bearing cartridge](mechanical-design.md#build-a-bearing-cartridge) with a pair of opposed bearings and dimensioned carriers. Try the new [Atlas cartridge](../Examples/README.md#236-atlas-bearing-cartridge).
 
 [Fit a stepped coupling to two shafts](mcp.md#fit-a-coupling-to-two-shafts). [Atlas Input Coupling](../Examples/README.md#235-atlas-input-coupling) demonstrates two independently driven bores, a center relief and saved checks for both running gaps.
