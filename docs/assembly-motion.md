@@ -497,7 +497,7 @@ Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the
 
 ## Link all six Imperial cartridges
 
-Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use a build from this checkout for these examples.
+Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.15.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip).
 
 [![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.png)](../Examples/screenshots/245-imperial-exploded.png)
 

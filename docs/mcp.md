@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load every tool. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 227 tools in MacCad 0.15.0. To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -47,10 +47,13 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Design experiments
 
-Use [MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
+Use [MacCad 0.15.0](https://github.com/dshills/MacCad/releases/download/v0.15.0/MacCad.zip) and the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip). Unzip the examples to open the interactive HTML studies in your browser. Start with a copy of the model and keep the original open separately if needed.
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Change six stations with one edit](#refresh-the-imperial-through-mcp) | Imperial turret and cartridge |
+| [Rank shaft sizes under cold and hot loads](mechanical-design.md#rank-designs-across-operating-conditions) | Achernar spindle |
+| [Simulate turning or milling](solid-modeling.md#simulate-through-mcp) | Proxima spindle and Chertan plate |
 | [Fit a stepped coupling to two shafts](#fit-a-coupling-to-two-shafts) | Atlas input stage |
 | [Refresh a supplier’s dimensions with a fixture check](#refresh-linked-dimensions) | Kraz and Chertan |
 | [Bridge two incompatible bolt circles](#design-an-adapter-between-two-bolt-circles) | Kraz’s turned brass adapter |
@@ -428,7 +431,7 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.14.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad 0.15.0 executable. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
 
 To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
 
@@ -449,7 +452,7 @@ Run `inputSteps` then `outputSteps` as separate previews in one fresh document. 
 
 ### Rank a gearbox by weight
 
-[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.14.0 and a fresh destination.
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with MacCad 0.15.0 and a fresh destination.
 
 ```sh
 python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad \
@@ -1025,7 +1028,7 @@ For motion checks, set `includeSamples: false` to keep counts, verdicts, the fir
 
 ### Run saved checks from Terminal
 
-Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
+Use [verify-design.py](../Scripts/verify-design.py) from the root of the [unzipped repository](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) with Python 3 and MacCad installed in Applications. It starts the local app with the `inspect` catalog, opens a disposable copy, calls `maccad_verify_design` and removes the copy after the host closes.
 
 ```sh
 python3 Scripts/verify-design.py --app /Applications/MacCad.app 'Examples/225 Achernar Spindle.maccad' Examples/requirements/225-achernar.json
@@ -5362,7 +5365,7 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 ## Refresh the Imperial through MCP
 
-Use a build from this checkout. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+Use MacCad 0.15.0 or later. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
 
 1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
 2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.
@@ -5390,11 +5393,11 @@ Use `action: "refreshParents"` on the source to start separate plans in every ch
 | `replace` | `featureID` and compatible `source`. Match multi-body parts by unique names. |
 | `detach` | `featureID` only. Keep the snapshot and remove its source relationship. |
 
-Run the [verification script](../Scripts/verify-imperial.py) with the Debug build from the repository root.
+Run the [verification script](../Scripts/verify-imperial.py) from the root of the unzipped repository. Adjust the app path if you installed MacCad elsewhere.
 
 ```sh
 MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
-  python3 Scripts/verify-imperial.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+  python3 Scripts/verify-imperial.py /Applications/MacCad.app/Contents/MacOS/MacCad
 ```
 
 ### Other Machine Builder workflows

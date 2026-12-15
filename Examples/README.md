@@ -2,9 +2,9 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Download MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip)
 
-[Download the 244 models for 0.14.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 246 models for 0.15.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In this source build** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. These two models require a newer build than the 0.14.0 download.
+**New in 0.15.0** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. [Watch the film](videos/245-imperial.mp4) or [try the new workflows](../docs/whats-new.md#maccad-0150).
 
 **New in 0.14.0** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
 

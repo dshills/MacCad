@@ -1,6 +1,31 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.15.0
+
+**Machine Builder** · [Download MacCad 0.15.0](https://github.com/dshills/MacCad/releases/download/v0.15.0/MacCad.zip) · [Get all 246 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
+
+[![Six Imperial cartridges lifted above the slotted wheel and reduction gears](../Examples/screenshots/245-imperial-exploded.png)](../Examples/videos/245-imperial.mp4)
+
+[Watch Imperial index, open in section and come apart](../Examples/videos/245-imperial.mp4). Open **245 Imperial Turret** and choose **Motion → Play Drive**. Pause at five seconds. The pin has retracted 7.6 mm and the dial has turned halfway to the next station. Recall **Mechanism** to see the 12 exploded groups.
+
+### Change six toolholders with one edit
+
+Open a copy of **246 Imperial Cartridge** alongside the turret. In **Model → Parameters…**, increase `cap_height` from **5.6 mm** to **7.6 mm** and apply. In the turret choose **Model → Linked Assemblies…**, select **Cartridge 1** and preview a refresh of all occurrences. Six heads rise 2 mm. Check the clearance and affected parts, then apply. One Undo restores all six.
+
+[Follow the linked assembly guide](assembly-motion.md#link-all-six-imperial-cartridges) or [repeat the exercise through MCP](mcp.md#refresh-the-imperial-through-mcp). The turret keeps its last accepted solids when the source is closed. To share the editable designs, open the current dependencies and choose **Package Project…**.
+
+### Check the design and present the mechanism
+
+- [Load a transmission](mechanical-design.md#inspect-a-loaded-transmission). Watch the shaft bend, inspect the bearing reactions and check the clearance left after heating.
+- [Compare five journal sizes](mechanical-design.md#rank-designs-across-operating-conditions). A 40.02 mm shaft leaves only 8.54 µm at operating temperature. Find a size that meets the 10 µm target and compare its material cost.
+- [Simulate stock removal](solid-modeling.md#simulate-stock-removal). Step through the 12 bores on Chertan or increase the chuck grip on Proxima until the insert enters the jaw envelope.
+- [Present the Spica bearing](inspection-and-exchange.md#illustrate-and-present-a-bearing). Compare Ground Steel, Amber Grease and Frosted Glass under Interactive lighting. Switch to Illustration for ink contours, then [animate the camera or exploded groups](inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
+
+Repeated components share geometry during rebuilds and rendering. This release also fixes a race when creating the part library lock and improves cancellation of drawing previews.
+
+Keep a copy for older versions. The load study uses a two-stage analytical model. Stock simulation estimates material removal and tool clearances. Verify machine paths separately. Imperial’s 61 sampled poses leave the intervals between poses unchecked.
 
 ## MacCad 0.14.0
 
