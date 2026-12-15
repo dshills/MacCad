@@ -120,7 +120,7 @@ struct MotionMovie {
         } else if mode.sections {
             offsets = [:]
             camera = motor.flatMap { [bodies] in lens.framedForMotor(bodies, travel: $0.pose(at: 1),
-                aspect: 1920.0 / 1080, trackExtrema: $0.trackExtrema) } ?? lens.framedForTurntable(bodies, offsets: [:])
+                aspect: 1920.0 / 1080, trackExtrema: $0.trackExtrema, orbit: mode == .cinematicCutaway) } ?? lens.framedForTurntable(bodies, offsets: [:])
         } else if mode == .turntable || mode == .cinematic {
             offsets = document.studioOffsets(settings)
             camera = lens.framedForTurntable(bodies, offsets: offsets)

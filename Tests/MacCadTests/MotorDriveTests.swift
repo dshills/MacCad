@@ -206,15 +206,20 @@ final class MotorDriveTests: XCTestCase {
             ]))
             let movie = try MotionMovie(document: document, mode: .motor, seconds: 1, fps: 12)
             let camera = movie.camera
+            let cutaway = try MotionMovie(document: document, mode: .cinematicCutaway, seconds: 1, fps: 12)
             let matrix = camera.matrix(aspect: 16.0 / 9, relativeTo: camera.center)
             var extent: Float = 0
             for index in 0...48 {
+                let view = cutaway.cinematicPose(Double(index) / 48).0
+                let rotating = view.matrix(aspect: 16.0 / 9, relativeTo: view.center)
                 let motion = try XCTUnwrap(movie.drive?.pose(at: Double(index) / 48)[body.id])
                 let rotation = simd_quatd(angle: motion.angle, axis: motion.axis)
                 for point in [bounds.minimum, bounds.maximum] {
                     let position = pivot + rotation.act(point - pivot)
                     let clip = matrix * SIMD4(SIMD3<Float>(position - camera.center), 1)
                     extent = max(extent, max(abs(clip.x), abs(clip.y)) / clip.w)
+                    let moving = rotating * SIMD4(SIMD3<Float>(position - view.center), 1)
+                    extent = max(extent, max(abs(moving.x), abs(moving.y)) / moving.w)
                 }
             }
             XCTAssertLessThanOrEqual(extent, 0.901, "\(projection)")

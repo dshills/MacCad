@@ -163,9 +163,9 @@ struct Camera: Equatable {
     }
 
     func framedForMotor(_ bodies: [EvaluatedBody], travel: [CADID: MotorDrive.Motion], aspect: Double,
-                        trackExtrema: [CADID: [MotorDrive.Motion]] = [:]) -> Camera? {
+                        trackExtrema: [CADID: [MotorDrive.Motion]] = [:], orbit: Bool = false) -> Camera? {
         framed(bodies, offsets: travel.mapValues(\.translation), section: nil, fill: 0.9,
-               aspect: aspect, includeTravel: true, rotations: travel, trackExtrema: trackExtrema)
+               aspect: aspect, includeTravel: true, rotations: travel, trackExtrema: trackExtrema, orbit: orbit)
     }
 
     /// Studio studies keep only display meshes between measuring and rendering.
@@ -176,13 +176,15 @@ struct Camera: Equatable {
     private func framed(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
                         section: ViewportSection?, fill: Double, aspect: Double, includeTravel: Bool,
                         rotations: [CADID: MotorDrive.Motion] = [:], trackExtrema: [CADID: [MotorDrive.Motion]] = [:],
-                        meshes: [(DisplayMesh, SIMD3<Double>)] = []) -> Camera? {
+                        meshes: [(DisplayMesh, SIMD3<Double>)] = [], orbit: Bool = false) -> Camera? {
         guard (0.5...0.96).contains(fill) else { return nil }
         // Subtract the displayed origin before projecting onto the camera's Float basis.
         guard let origin = bodies.first.map({ $0.scene.mesh.origin + (offsets[$0.id] ?? .zero) }) ?? meshes.first.map({ $0.0.origin + $0.1 }) else {
             return nil
         }
-        let axes = basis
+        // With a moving camera take the swept extrema in world axes first.
+        // The initial view alone can clip long parts halfway around the orbit.
+        let axes = orbit ? (SIMD3<Float>(1,0,0), SIMD3<Float>(0,1,0), SIMD3<Float>(0,0,1)) : basis
         let right = SIMD3<Double>(axes.0), up = SIMD3<Double>(axes.1), eye = SIMD3<Double>(axes.2)
         let slope = Double(lensSlope(projection))
         let limits = SIMD2(aspect * fill, fill)
@@ -274,6 +276,16 @@ struct Camera: Equatable {
             }
         }
         guard low.x.isFinite else { return nil }
+        if orbit {
+            var result = self
+            result.fit(minimum: origin + low, maximum: origin + high)
+            let half = (high - low) / 2
+            let r = hypot(half.x, half.y), z = half.z
+            let s = abs(sin(Double(angles.y))), c = abs(cos(Double(angles.y)))
+            let height = max(r / aspect, r * s + z * c) / fill + slope * (r * c + z * s)
+            result.scale = max(0.08, Float(height) / result.halfHeight(Float(aspect), at: 1))
+            return result
+        }
         let mid = (upper + lower) / 2, depth = (low.z + high.z) / 2
         let heights = (upper - lower) / (2 * limits)
         var result = self
