@@ -200,6 +200,34 @@ Use `distanceMM`, `firstPointMM` and `secondPointMM` from the structured respons
 
 For contact or overlap, read `status`, `overlapMM3` and `imageUnavailable`. A numeric result without an image is also possible when the cut cannot resolve both edges. For larger groups, [check clearances](#check-clearances-between-groups) first, then inspect the pair of interest.
 
+## Review a proposal and limit its scope
+
+Ask your client to “let me inspect the tightest tolerance case, then propose a 40.08 mm bore and show me everything it changes.” On [Achernar](../Examples/README.md#225-achernar-spindle), use the journal and liner IDs from the [fit exercise](#test-manufacturing-limits-on-the-assembled-model).
+
+1. After testing ±0.020 mm, send the original document and revision, `studyID` and `index` from `corners.minimumIndex` to `maccad_review_changes`. Expect the journal and liner to change. Send the same four fields plus their `bodyIDs` to `maccad_inspect_clearance` for a magnified **0.010 mm** gap. You can inspect a rejected row without proposing it as an edit.
+2. Start a new `maccad_edit_parameter` preview with `action: "set"`, `name: "bore"` and `formula: {"text":"40.08 mm","lengthUnit":"mm"}`. Poll `maccad_plan_status` until ready. Use its `planId` in place of the study ID and index.
+3. Call `maccad_review_changes` with this request. Use the live document revision.
+
+```json
+{
+  "document": "<document>", "revision": 17, "planId": "<ready plan>",
+  "allowedBodyIDs": ["<liner>"], "includeImages": true
+}
+```
+
+4. Inspect `changes`, `sections` and `diagnostics`. Only **Bronze liner** should change and `withinBodyScope` should be true. The optional image blocks show visible bodies before and after at one scale. Use `maccad_inspect_clearance` with the same plan ID and both body IDs to see the proposed **0.040 mm** gap.
+5. To keep the edit, send `document`, `planId` and `allowedBodyIDs: ["<liner>"]` to `maccad_apply_plan`. Passing only the journal ID blocks application and leaves the plan ready to review. Use `maccad_cancel_plan` to discard it.
+
+For a visual comparison, send `detailWidthMM: 0.18` and `minimumClearanceMM: 0.015` to both inspections. MacCad accepts a detail width between 3 and 20 times the measured gap. Without it the tool spans six times the gap.
+
+| Tight corner of the original design | Nominal preview with a larger bore |
+| --- | --- |
+| [![Rejected study row at 0.010 mm](../Examples/screenshots/225-achernar-tight.png)](../Examples/screenshots/225-achernar-tight.png) | [![Uncommitted preview at 0.040 mm](../Examples/screenshots/225-achernar-proposed.png)](../Examples/screenshots/225-achernar-proposed.png) |
+
+The preview checks the proposed nominal dimensions. The same ±0.020 mm deviations around that new design would allow **0.060 mm** at the loose end, exceeding the original upper bound. Recheck both limits before accepting a design.
+
+The body list applies to the call that supplies it. Repeat it on apply to enforce the limit. The comparison includes hidden bodies and detects additions, removals, changes in display geometry or placement, finish, name, visibility and density. Use IDs from either the live or proposed model. An empty list allows no detected body changes. The list does not restrict changes to document settings, parameters, drawings or feature history. Review those in `sections` and use [design checks](#require-a-design-check-before-applying-edits) for numeric requirements.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

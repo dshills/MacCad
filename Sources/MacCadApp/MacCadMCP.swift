@@ -319,7 +319,11 @@ struct MacCadMCP {
                                    "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean], "required": ["command", "arguments"], "additionalProperties": false]]],
              requiring: ["revision", "steps"]),
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
-        tool("apply_plan", "Apply the matching ready modeling plan as one Undo action.", ["planId": string], requiring: ["planId"]),
+        tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. includeImages adds matched Studio PNGs. No changes.",
+             ["revision": integer, "planId": string, "studyID": string, "index": integer, "includeImages": boolean,
+              "allowedBodyIDs": strings], requiring: ["revision"], readOnly: true),
+        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Does not restrict document-level settings.",
+             ["planId": string, "allowedBodyIDs": strings], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
         tool("stop_workflow_recording", "Stop recording and return the editable workflow draft."),
@@ -660,8 +664,16 @@ struct MacCadMCP {
             try beginPlan(plan, in: doc, revision: args.required("revision"))
             return planStatus(in: doc)
         case "maccad_plan_status": return planStatus(in: doc)
+        case "maccad_review_changes":
+            let review = try await reviewChanges(args, in: doc)
+            pngs = review.pngs
+            return review.value
         case "maccad_apply_plan":
-            try doc.applyModelingPlan(id: args.required("planId"))
+            let id: UUID = try args.required("planId")
+            if args.values["allowedBodyIDs"] != nil {
+                try await verifyPlanScope(id, args: args, in: doc)
+            }
+            try doc.applyModelingPlan(id: id)
         case "maccad_cancel_plan":
             try doc.cancelModelingPlan(id: args.required("planId"))
             return planStatus(in: doc)

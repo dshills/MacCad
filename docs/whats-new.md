@@ -16,6 +16,8 @@
 
 [Zoom in on a measured clearance](mcp.md#see-a-measured-gap-in-section). A native sheet places the assembly, the cut through both parts and an enlarged view of the gap together.
 
+[Inspect a study row or a pending plan](mcp.md#review-a-proposal-and-limit-its-scope) before editing. Compare changed bodies and limit an MCP apply to the intended parts.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.

@@ -5,29 +5,26 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure two assembled bodies by ID and return a native PNG locating the minimum positive gap in section with a magnified detail. Optional minimumClearanceMM is a lower limit. Contact, overlap or an unresolved section returns measurements and imageUnavailable. No view or model changes.",
-             ["revision": integer, "minimumClearanceMM": number,
+        tool("inspect_clearance", "Measure two assembled bodies by ID and return a native PNG locating the minimum positive gap in section with a magnified detail. Optional minimumClearanceMM is a lower limit. For matching scales set detailWidthMM between 3 and 20 times the gap. Contact, overlap or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index. No view or model changes.",
+             ["revision": integer, "planId": string, "studyID": string, "index": integer, "minimumClearanceMM": number, "detailWidthMM": number,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
              requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
     func inspectClearance(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
-        try requireRevision(args, in: doc)
-        let part = doc.part, camera = doc.camera
+        let source = try await inspectionSource(args, in: doc)
+        let part = source.part, camera = doc.camera
         let ids: [CADID] = try args.required("bodyIDs")
         let report = try await ClearanceReport.check(ids, against: nil, minimum: args.optional("minimumClearanceMM") ?? 0,
                                                       part: part, geometry: doc.geometry)
-        func validate() throws {
-            try Task.checkCancellation()
-            guard doc.part.evaluationID == part.evaluationID else { throw MCPFailure("The model changed. Inspect the pair again.") }
-        }
-        try validate()
+        try source.validate()
         guard let pair = report.pairs.first, ids.count == 2 else { throw MCPFailure("Choose two bodies.") }
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
         let reading = pair.reading
-        var result: Object = ["revision": part.package.manifest.revision, "bodyIDs": ids.map(\.description),
+        var result: Object = ["bodyIDs": ids.map(\.description),
                               "status": pair.status.rawValue, "distanceMM": reading.distance,
                               "minimumClearanceMM": report.minimum, "overlapMM3": reading.overlapVolume]
+        result.merge(source.details) { _, value in value }
         if reading.overlapVolume == 0 {
             result["firstPointMM"] = vector(reading.firstPoint)
             result["secondPointMM"] = vector(reading.secondPoint)
@@ -37,8 +34,13 @@ extension MacCadMCP {
             result["imageUnavailable"] = "There is no positive gap to magnify."
             return (result, [])
         }
-        let section = try await ClearanceInspection.section(bodies, reading: reading, geometry: doc.geometry)
-        try validate()
+        let width: Double = try args.optional("detailWidthMM") ?? reading.distance * 6
+        let multiple = width / reading.distance
+        guard multiple.isFinite, multiple >= 3 - 1e-8, multiple <= 20 + 1e-8 else {
+            throw MCPFailure("Choose detailWidthMM between 3 and 20 times the measured gap of \(reading.distance) mm.")
+        }
+        let section = try await ClearanceInspection.section(bodies, reading: reading, width: width, geometry: doc.geometry)
+        try source.validate()
         guard let section else {
             result["imageUnavailable"] = "A section could not resolve both measured edges at this scale."
             return (result, [])
@@ -51,8 +53,12 @@ extension MacCadMCP {
         let frame = ViewportPNG.comparisonFrame(ViewportPNG.comparisonBodies(visible, records), camera: pose)
         let photo = try await ViewportPNG.image(frame, resolution: .viewport)
         let names = ids.map { records[$0]?.name ?? $0.description }
-        let png = try section.sheet(photo: photo, names: names, minimum: report.minimum)
-        try validate()
+        let subject: String
+        if let index = source.details["index"] as? Int { subject = "STUDY ROW \(index)" }
+        else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
+        else { subject = "MACCAD" }
+        let png = try section.sheet(photo: photo, names: names, minimum: report.minimum, subject: subject)
+        try source.validate()
         result["sectionOriginMM"] = vector(section.center)
         result["sectionNormal"] = vector(section.normal)
         result["detailWidthMM"] = section.detailWidth
@@ -69,9 +75,9 @@ struct ClearanceInspection {
     let right, up: SIMD3<Double>
     let meshes: [DisplayMesh]
     var normal: SIMD3<Double> { simd_cross(right, up) }
-    var detailWidth: Double { reading.distance * 6 }
+    let detailWidth: Double
 
-    static func section(_ pair: [EvaluatedBody], reading: BodyClearance,
+    static func section(_ pair: [EvaluatedBody], reading: BodyClearance, width: Double,
                         geometry: GeometryService) async throws -> Self? {
         let difference = reading.secondPoint - reading.firstPoint
         let pointGap = simd_length(difference)
@@ -95,7 +101,7 @@ struct ClearanceInspection {
                 meshes.append(mesh)
             }
             if meshes.count == 2 {
-                return Self(reading: reading, center: center, right: right, up: up, meshes: meshes)
+                return Self(reading: reading, center: center, right: right, up: up, meshes: meshes, detailWidth: width)
             }
         }
         return nil
@@ -122,7 +128,7 @@ extension ClearanceInspection {
         SIMD2(simd_dot(point - center, right), simd_dot(point - center, up))
     }
 
-    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double) throws -> Data {
+    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, subject: String) throws -> Data {
         let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
         let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
         let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
@@ -163,7 +169,7 @@ extension ClearanceInspection {
         let distance = StudySheet.number(reading.distance) + " mm"
         let below = reading.fallsBelow(minimum)
         let limit = minimum > 0 ? (below ? "Below" : "Meets") + " minimum of " + StudySheet.number(minimum) + " mm" : "Positive clearance"
-        label("MACCAD    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 760, height: 40), 20, aqua)
+        label(subject + "    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 760, height: 40), 20, aqua)
         label(names.joined(separator: "   ×   "), CGRect(x: 32, y: 964, width: 1100, height: 64), 40, .white)
         label(distance, CGRect(x: 1140, y: 999, width: 506, height: 80), 52, .white, align: .right)
         label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below ? amber : aqua, align: .right)

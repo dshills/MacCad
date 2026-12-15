@@ -2878,3 +2878,5 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 **See the gap.** With **Headstock** recalled, [request a clearance inspection](../docs/mcp.md#see-a-measured-gap-in-section) for **Spindle journal** and **Bronze liner**. Try a minimum of **0.035 mm** and then **0.025 mm**. The warning clears while the measured gap stays the same.
 
 [![Studio, longitudinal section and magnified journal clearance in one inspection sheet](screenshots/225-achernar-clearance.png)](screenshots/225-achernar-clearance.png)
+
+**Review a proposed fix.** [Preview a 40.08 mm bore](../docs/mcp.md#review-a-proposal-and-limit-its-scope). Only **Bronze liner** should change. Inspect the proposed clearance at **0.040 mm** and cancel the plan to keep the original design.

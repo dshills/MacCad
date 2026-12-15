@@ -6443,7 +6443,37 @@ def check_tolerance_study(client, scratch):
             for effect, expected in zip(summary["effects"], (-shaft, bore), strict=True):
                 assert math.isclose(effect[side + "Change"], expected, abs_tol=1e-8)
         call("preview_study", revision=original["revision"], studyID=report["studyID"], index=0, error=True)
+        if not passes:
+            corner = dict(revision=original["revision"], studyID=report["studyID"], index=summary["minimumIndex"])
+            inspection = call("inspect_clearance", **corner, bodyIDs=ids, minimumClearanceMM=.015, detailWidthMM=.18)
+            assert inspection["detailWidthMM"] == .18
+            assert inspection["status"] == "belowMinimum" and math.isclose(inspection["distanceMM"], .01)
+            changes = call("review_changes", **corner, allowedBodyIDs=ids[:1])
+            assert changes["unexpectedBodyIDs"] == ids[1:] and not changes["withinBodyScope"]
+            assert {item["id"] for item in changes["changes"]} == set(ids)
+            call("review_changes", **corner, planId=str(uuid4()), error=True)
     assert call("get_model")["manifest"] == manifest
+    proposal = call("edit_parameter", revision=original["revision"], action="set", name="bore",
+                    formula=dict(text="40.08 mm", lengthUnit="mm"))
+    ready = wait_for_plan(client, original["id"], proposal, "ready")
+    plan = dict(revision=original["revision"], planId=ready["planId"])
+    review = client.request("tools/call", name="maccad_review_changes",
+                            arguments=dict(document=original["id"], allowedBodyIDs=ids[1:], includeImages=True, **plan))["result"]
+    info = review["structuredContent"]
+    assert info["withinBodyScope"] and [item["id"] for item in info["changes"]] == ids[1:]
+    assert info["imageFrames"] == ["before", "proposed"] and len(review["content"]) == 3
+    call("inspect_clearance", bodyIDs=ids, detailWidthMM=.04, error=True, **plan)
+    gap = call("inspect_clearance", bodyIDs=ids, minimumClearanceMM=.035, detailWidthMM=.18, **plan)
+    assert gap["detailWidthMM"] == .18
+    assert gap["status"] == "clear" and math.isclose(gap["distanceMM"], .04)
+    call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[:1], error=True)
+    assert call("plan_status")["status"] == "ready" and call("get_model")["manifest"] == manifest
+    applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:])
+    call("review_changes", **plan, error=True)
+    assert math.isclose(call("check_clearances", bodyIDs=ids, revision=applied["revision"])["minimumDistanceMM"], .04)
+    call("history", action="undo", revision=applied["revision"])
+    assert call("get_model")["manifest"]["parameters"] == manifest["parameters"]
+    call("save_document")
     call("close_document")
 
 
@@ -6494,6 +6524,7 @@ def check_goal_seek(client, scratch):
     verified = guarded(50.4, "ready")
     assert verified["results"][-1]["passed"]
     call("cancel_plan", planId=verified["planId"])
+    call("review_changes", revision=revision, planId=verified["planId"], error=True)
     assert call("get_model")["manifest"] == before
     job = call("goal_seek", revision=revision, parameter="slider", lower=40, upper=84,
                bodyIDs=ids, objective="centerXMM", target=0, tolerance=.001)

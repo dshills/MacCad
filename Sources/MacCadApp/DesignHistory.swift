@@ -61,7 +61,7 @@ struct DesignComparison: Sendable {
         return simd_length_squared(offset) > 1e-14 ? .translated(offset) : .unchanged
     }
 
-    private static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool) async throws -> Self {
+    static func build(_ before: PartEvaluation, _ after: PartEvaluation, _ images: Bool) async throws -> Self {
         let a = before.package.manifest, b = after.package.manifest
         let left = before.assembledBodies, right = after.assembledBodies
         let old = Dictionary(uniqueKeysWithValues: left.map { ($0.id, $0) })
@@ -125,6 +125,15 @@ struct DesignComparison: Sendable {
         ])
     }
 
+    @MainActor func pngs() async throws -> [Data] {
+        try await images().map { image in
+            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                throw ViewportPNG.Failure.encode
+            }
+            return data
+        }
+    }
+
     @MainActor func images() async throws -> [CGImage] {
         var result = [CGImage]()
         for frame in frames { result.append(try await ViewportPNG.image(frame, resolution: .viewport)) }
@@ -180,12 +189,7 @@ extension MacCadMCP {
         }
         let review = try await DesignComparison.compare(package, with: part, using: doc.geometry,
                                                          includeImages: args.optional("includeImages") ?? false)
-        let pngs = try await review.images().map { image in
-            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-                throw ViewportPNG.Failure.encode
-            }
-            return data
-        }
+        let pngs = try await review.pngs()
         try check()
         return .init(value: ["snapshotID": snapshot.description, "revision": revision,
                              "comparison": try json(review.report), "imageFrames": pngs.isEmpty ? [] : ["snapshot", "current"]],
@@ -442,5 +446,110 @@ struct DesignHistorySheet: View {
             do { close(try await store.load(item.id, in: documentID)) }
             catch { self.error = error.localizedDescription }
         }
+    }
+}
+
+extension MacCadMCP {
+    struct InspectionSource {
+        let part: PartEvaluation
+        let details: Object
+        let validate: @MainActor () throws -> Void
+    }
+
+    private func inspectedPlan(_ id: UUID, in doc: SceneDocument) throws -> InspectionSource {
+        let live = doc.part.evaluationID
+        let revision = doc.part.package.manifest.revision
+        guard let plan = doc.modelingPlan, plan.phase == .ready, plan.id == id, plan.revision == revision,
+              !doc.saving, let candidate = doc.confirmation?.result else {
+            throw MCPFailure("The matching plan must be ready for inspection.")
+        }
+        let expected = candidate.evaluationID
+        return InspectionSource(part: candidate, details: ["revision": revision, "planId": id.uuidString.lowercased()]) {
+            try Task.checkCancellation()
+            guard doc.part.evaluationID == live, doc.modelingPlan?.id == id, doc.modelingPlan?.phase == .ready,
+                  !doc.saving, doc.confirmation?.result.evaluationID == expected else {
+                throw MCPFailure("The plan changed during inspection. Check plan_status again.")
+            }
+        }
+    }
+
+    func inspectionSource(_ args: Arguments, in doc: SceneDocument) async throws -> InspectionSource {
+        let plan: UUID? = try args.optional("planId")
+        let study: UUID? = try args.optional("studyID")
+        let index: Int? = try args.optional("index")
+        let revision: UInt64 = try args.required("revision")
+        let live = doc.part.evaluationID
+        guard doc.part.package.manifest.revision == revision else { throw MCPFailure("Read the latest document revision.") }
+        guard (study == nil) == (index == nil), study == nil || plan == nil else {
+            throw MCPFailure("Choose a planId or a studyID with a row index.")
+        }
+        if let plan { return try inspectedPlan(plan, in: doc) }
+        try requireRevision(args, in: doc)
+        var part = doc.part
+        var details: Object = ["revision": revision]
+        if let study, let index {
+            guard let job = doc.designStudy, job.id == study else { throw MCPFailure("Unknown study.") }
+            part = try await job.inspectedPart(index, in: doc)
+            details["studyID"] = study.uuidString
+            details["index"] = index
+        }
+        let source = InspectionSource(part: part, details: details) {
+            try Task.checkCancellation()
+            guard doc.part.evaluationID == live, !doc.editing, !doc.saving,
+                  study == nil || study == doc.designStudy?.id else {
+                throw MCPFailure("The model or study changed during inspection. Refresh and retry.")
+            }
+        }
+        try source.validate()
+        return source
+    }
+
+    private func unexpected(_ review: DesignComparison, allowed: [CADID], before: PartEvaluation,
+                            after: PartEvaluation) throws -> [DesignComparison.Change] {
+        let permitted = Set(allowed)
+        let known = Set(before.active.keys).union(after.active.keys)
+        guard permitted.count == allowed.count, permitted.isSubset(of: known) else {
+            throw MCPFailure("Use distinct body IDs from the live or proposed design.")
+        }
+        return review.report.changes.filter { !permitted.contains($0.id) }
+    }
+
+    func verifyPlanScope(_ id: UUID, args: Arguments, in doc: SceneDocument) async throws {
+        let source = try inspectedPlan(id, in: doc)
+        let before = doc.part
+        let review = try await DesignComparison.build(before, source.part, false)
+        try source.validate()
+        let extra = try unexpected(review, allowed: args.required("allowedBodyIDs"), before: before, after: source.part)
+        guard extra.isEmpty else {
+            let names = extra.prefix(3).map { String($0.name.prefix(64)) }.joined(separator: ", ")
+            let count = extra.count == 1 ? "one body" : "\(extra.count) bodies"
+            throw MCPFailure("This plan would change \(count) outside allowedBodyIDs (\(names)). Check review_changes before applying.")
+        }
+    }
+
+    func reviewChanges(_ args: Arguments, in doc: SceneDocument) async throws -> MCPServer.ToolResult {
+        guard args.values["planId"] != nil || args.values["studyID"] != nil else {
+            throw MCPFailure("Choose a planId or a studyID with a row index to compare.")
+        }
+        let source = try await inspectionSource(args, in: doc)
+        let before = doc.part
+        let review = try await DesignComparison.build(before, source.part, args.optional("includeImages") ?? false)
+        try source.validate()
+        let report = review.report
+        var info = source.details
+        info["before"] = try json(report.snapshot)
+        info["proposed"] = try json(report.current)
+        info["changes"] = try json(report.changes)
+        info["sections"] = report.sections
+        info["diagnostics"] = report.diagnostics
+        if let allowed: [CADID] = try args.optional("allowedBodyIDs") {
+            let extra = try unexpected(review, allowed: allowed, before: before, after: source.part)
+            info["unexpectedBodyIDs"] = extra.map { $0.id.description }
+            info["withinBodyScope"] = extra.isEmpty
+        }
+        let pngs = try await review.pngs()
+        try source.validate()
+        info["imageFrames"] = pngs.isEmpty ? [] : ["before", "proposed"]
+        return .init(value: info, pngs: pngs)
     }
 }

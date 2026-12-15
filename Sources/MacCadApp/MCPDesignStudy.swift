@@ -364,6 +364,20 @@ import simd
                  "preset": preset.rawValue, "panels": metadata], png)
     }
 
+    /// Inspection may include rejected rows. Rebuild privately without creating
+    /// a pending edit or weakening the separate eligibility check for preview.
+    func inspectedPart(_ index: Int, in doc: SceneDocument) async throws -> PartEvaluation {
+        try check(doc)
+        guard state == "completed", rows.indices.contains(index), rows[index]["metrics"] != nil else {
+            throw MCPFailure("Choose a measured row in the completed study.")
+        }
+        let base = doc.part.package.manifest
+        let candidate = try parameters(base, at: index)
+        let part = candidate == base ? doc.part : try await doc.prepareParameterCandidate(candidate).result
+        try check(doc)
+        return part
+    }
+
     func preview(_ index: Int, in doc: SceneDocument) throws {
         guard !isCornerStudy else { throw MCPFailure("Tolerance cases are diagnostic. Use a design study to propose a nominal change.") }
         guard current(doc.part), state == "completed", ranking.contains(where: { $0.index == index }) else {
