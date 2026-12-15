@@ -981,12 +981,13 @@ public final class GeometryService: Sendable {
         try await run { try self.buildScene(for: solid, notifyTessellation: true) }
     }
 
-    public func section(of solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>) async throws -> SectionSurface? {
+    public func section(of solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>,
+                        displayDeflection: Double = 0.1) async throws -> SectionSurface? {
         try await run {
             var area = 0.0, perimeter = 0.0, centroid = MCGPoint(), moments = MCGSectionMoments()
             var mesh: OpaquePointer?
             let plane = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(normal))
-            try Self.check(mcg_section_mesh(solid.pointer, plane, &area, &perimeter, &centroid, &moments, &mesh))
+            try Self.check(mcg_section_mesh_detailed(solid.pointer, plane, displayDeflection, &area, &perimeter, &centroid, &moments, &mesh))
             guard let mesh else { return nil }
             defer { mcg_release_mesh(mesh) }
             return SectionSurface(area: area, perimeter: perimeter >= 0 ? perimeter : nil, centroid: centroid.vector,

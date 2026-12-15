@@ -1114,6 +1114,30 @@ final class PhaseOneTests: XCTestCase {
         document.cancelOperations()
     }
 
+    func testMagnifiedSectionKeepsPinProfileWithinHalfAPixel() async throws {
+        let service = geometry
+        let sketch = try SketchDraft.circle(center: .zero, radius: 2, positioned: true)
+        let pins = try await service.extrude(sketch, frame: SketchFrame(.xy), distance: 4)
+        let pin = try XCTUnwrap(pins.first?.solid)
+        let origin = SIMD3<Double>(0, 0, 2), normal = SIMD3<Double>(0, 0, 1)
+        let normalCut = try await service.section(of: pin, origin: origin, normal: normal)
+        let width = 0.75
+        let zoomed = try await service.section(of: pin, origin: origin, normal: normal,
+                                               displayDeflection: width / 2048)
+        let detail = try XCTUnwrap(zoomed)
+        XCTAssertEqual(detail.area, try XCTUnwrap(normalCut).area, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(detail.perimeter), try XCTUnwrap(normalCut?.perimeter), accuracy: 1e-10)
+        XCTAssertFalse(detail.mesh.edges.isEmpty)
+        var error = 0.0
+        for edge in detail.mesh.edges {
+            detail.mesh.forEachDisplaySegment(of: edge) { a, b in
+                let midpoint = detail.mesh.worldPoint((a + b) / 2)
+                error = max(error, abs(2 - hypot(midpoint.x, midpoint.y)))
+            }
+        }
+        XCTAssertLessThan(error * 764 / width, 0.5)
+    }
+
     func testBRepSectionMeasuresMaterialAndLeavesTheBoreOpen() async throws {
         var sketch = try SketchDraft.rectangle(.zero, Point2(60, 40))
         try sketch.positionedCircle(center: Point2(15, 12), radius: 5)

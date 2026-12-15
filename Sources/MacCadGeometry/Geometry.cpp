@@ -2036,7 +2036,7 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     return status();
 }
 
-std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGSectionMoments &moments, MCGMesh *&out) {
+std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double linear, double &area, double &perimeter, MCGPoint &centroid, MCGSectionMoments &moments, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -2069,7 +2069,7 @@ std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_P
     // near-pole cut. Sampling is only for display, never for the reported area.
     const double squareRadius = (radius - distance) * (radius + distance);
     const double sectionRadius = std::sqrt(squareRadius);
-    const auto step = GCPnts_TangentialDeflection::ArcAngularStep(sectionRadius, 0.1, 0.25, 0);
+    const auto step = GCPnts_TangentialDeflection::ArcAngularStep(sectionRadius, linear, 0.25, 0);
     const auto count = static_cast<uint32_t>(std::ceil(kTwoPi / step));
     std::vector<MCGPoint2> outline;
     outline.reserve(count);
@@ -2392,8 +2392,15 @@ double sectionPerimeter(const TopoDS_Shape &regions) {
 }
 
 MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGSectionMoments *moments, MCGMesh **out) {
+    return mcg_section_mesh_detailed(shape, plane, 0.1, area, perimeter, centroid, moments, out);
+}
+
+MCGStatus mcg_section_mesh_detailed(const MCGShape *shape, MCGPlane plane, double linear, double *area, double *perimeter, MCGPoint *centroid, MCGSectionMoments *moments, MCGMesh **out) {
     if (!area || !perimeter || !centroid || !moments || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
     *area = 0; *perimeter = 0; *centroid = {}; *moments = {}; *out = nullptr;
+    if (!std::isfinite(linear) || linear < 1e-5 || linear > 0.1) {
+        return status(MCG_INVALID_INPUT, "Section mesh deflection must be between 0.00001 and 0.1 mm.");
+    }
     const auto &n = plane.normal;
     if (!shape || !inEnvelope(plane.origin) || !isFinite(n) || std::abs(std::hypot(n.x, n.y, n.z) - 1) > 1e-8) {
         return status(MCG_INVALID_INPUT, "A solid and a valid section plane are required.");
@@ -2402,7 +2409,7 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         const gp_Pln section(toPnt(plane.origin), gp_Dir(n.x, n.y, n.z));
         moments->u = toPoint(section.Position().XDirection());
         moments->v = toPoint(section.Position().YDirection());
-        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
+        if (const auto exact = sphereSectionMesh(shape->solid, section, linear, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
         if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
         if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *moments, *out)) { return *exact; }
         const auto intersection = sectionIntersection(shape->solid, section);
@@ -2425,8 +2432,9 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         }
         // A near-tangent cut can be much smaller than the body's features.
         IMeshTools_Parameters parameters;
-        parameters.Deflection = 0.1; parameters.Angle = 0.25; parameters.MinSize = Precision::Confusion();
-        const auto result = tessellateDisplay(MCGShape{regions}, parameters, out, false);
+        parameters.Deflection = linear; parameters.Angle = 0.25; parameters.MinSize = Precision::Confusion();
+        const DisplayMeshLimit limit{linear < 0.1 ? size_t(500000) : size_t(0), {}};
+        const auto result = tessellateDisplay(MCGShape{regions}, parameters, out, false, limit);
         if (result.code == MCG_OK) {
             *area = sectionArea;
             *centroid = center;

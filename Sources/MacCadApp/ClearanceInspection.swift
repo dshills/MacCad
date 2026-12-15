@@ -64,7 +64,16 @@ extension MacCadMCP {
         guard multiple.isFinite, multiple >= 3 - 1e-8, multiple <= 20 + 1e-8 else {
             throw MCPFailure("Choose detailWidthMM between 3 and 20 times the measured gap of \(reading.distance) mm.")
         }
-        let section = try await ClearanceInspection.section(bodies, reading: reading, width: width, geometry: doc.geometry)
+        let section: ClearanceInspection?
+        do {
+            section = try await ClearanceInspection.section(bodies, reading: reading, width: width, geometry: doc.geometry)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try source.validate()
+            result["imageUnavailable"] = error.localizedDescription
+            return (result, [])
+        }
         try source.validate()
         guard let section else {
             result["imageUnavailable"] = "A section could not resolve both measured edges at this scale."
@@ -119,11 +128,15 @@ struct ClearanceInspection {
         axes.sort { simd_length_squared($0 * extent) > simd_length_squared($1 * extent) }
         guard let tangent = axes.map({ $0 - up * simd_dot(up, $0) }).first(where: { simd_length_squared($0) > 0.01 }) else { return nil }
         let x = simd_normalize(tangent), y = simd_cross(up, x)
+        // Aim for less than half a pixel of chord error across the 764 px
+        // detail. Keep the ordinary section viewport at its usual resolution.
+        let deflection = min(0.1, max(0.00001, width / 2048))
         for right in [x, y, simd_normalize(x+y), simd_normalize(x-y)] {
             var meshes: [DisplayMesh] = []
             for (body, witness) in zip(pair, [reading.firstPoint, reading.secondPoint]) {
                 try Task.checkCancellation()
-                let cut = try await geometry.section(of: body.scene.solid, origin: center, normal: simd_cross(right, up))
+                let cut = try await geometry.section(of: body.scene.solid, origin: center, normal: simd_cross(right, up),
+                                                     displayDeflection: deflection)
                 guard let mesh = cut?.mesh, !mesh.indices.isEmpty,
                       resolves(witness, on: mesh, tolerance: reading.distance / 150) else { break }
                 meshes.append(mesh)

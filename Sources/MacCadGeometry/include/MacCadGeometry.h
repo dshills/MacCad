@@ -683,6 +683,8 @@ typedef struct {
 // Perimeter includes holes in mm. A negative perimeter indicates an unavailable boundary length.
 // Centroid is the area-weighted center of material in world coordinates (mm) for a nonempty cut.
 MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGSectionMoments *moments, MCGMesh **out);
+// Only the display mesh depends on linear deflection. Section measurements use the exact cut.
+MCGStatus mcg_section_mesh_detailed(const MCGShape *shape, MCGPlane plane, double linear, double *area, double *perimeter, MCGPoint *centroid, MCGSectionMoments *moments, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
 typedef struct { size_t first, count; } MCGDrawingSpan;
