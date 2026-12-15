@@ -1,10 +1,53 @@
 import XCTest
+import Metal
 import MacCadSketch
 @testable import MacCad
 @testable import MacCadCore
 
 final class TransmissionAnalysisTests: XCTestCase {
     private var sample: [String:Double] { Dictionary(uniqueKeysWithValues: TransmissionAnalysis.fields.map { ($0.key, $0.sample) }) }
+
+    @MainActor func testAnimatedMetalStripFollowsSolvedBendAndStress() throws {
+        XCTAssertNil(TransmissionMetal(device:nil))
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal is unavailable.") }
+        let renderer = try XCTUnwrap(TransmissionMetal(device:device))
+        let report = try MechanicalCalculation.transmission.evaluate(sample)
+        let peak = try XCTUnwrap(report.values["peakDeflectionMM"])
+        let span = try XCTUnwrap(report.trace.last?["xMM"])
+        let wheel = try XCTUnwrap(report.values["wheelPositionMM"])
+        let strip = try XCTUnwrap(renderer.strip(report))
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat:.bgra8Unorm, width:600, height:320, mipmapped:false)
+        descriptor.usage = [.renderTarget]
+        descriptor.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor:descriptor))
+        XCTAssertNil(renderer.encode(strip, fraction:1.1, into:texture))
+        for fraction in [0.0,0.5,1.0] {
+            let command = try XCTUnwrap(renderer.encode(strip, fraction:fraction, into:texture))
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status,.completed)
+            var bytes = [UInt8](repeating:0,count:600*320*4)
+            bytes.withUnsafeMutableBytes {
+                texture.getBytes($0.baseAddress!, bytesPerRow:600*4, from:MTLRegionMake2D(0,0,600,320), mipmapLevel:0)
+            }
+            XCTAssertEqual(bytes[3],0)
+            for row in report.trace.dropFirst().dropLast() {
+                let station = try XCTUnwrap(row["xMM"])
+                let bend = try XCTUnwrap(row["deflectionMM"])
+                let x = Int(50+500*station/span)
+                let opaque = (115..<205).filter { bytes[4*($0*600+x)+3] > 127 }
+                let low = try XCTUnwrap(opaque.first), high = try XCTUnwrap(opaque.last)
+                let center = Double(low+high+1)/2
+                XCTAssertEqual(center, 138+49*fraction*bend/peak, accuracy:1)
+                XCTAssertEqual(Double(opaque.count),11,accuracy:1)
+                if station == wheel {
+                    let i = 4*(Int(center)*600+x)
+                    if fraction == 0 { XCTAssertGreaterThan(bytes[i],bytes[i+2]) }
+                    if fraction == 1 { XCTAssertGreaterThan(bytes[i+2],bytes[i]) }
+                }
+            }
+        }
+    }
 
     @MainActor func testTorqueLoadAndThermalMargin() throws {
         var inputs = sample

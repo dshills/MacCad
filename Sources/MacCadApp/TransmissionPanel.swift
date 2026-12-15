@@ -1,9 +1,11 @@
 import SwiftUI
+import MetalKit
 import MacCadCore
 
 struct TransmissionDiagram: View {
     let report: MechanicalCalculation.Result
     let fraction: Double
+    var drawShaft = true
     private static let size = CGSize(width: 600, height: 320)
 
     @MainActor static func png(_ result: MechanicalCalculation.Result, fraction: Double) throws -> Data {
@@ -79,7 +81,7 @@ struct TransmissionDiagram: View {
         line(.init(x:gearX,y:103),.init(x:gearX,y:wheelY-13),copper,2)
         for dx in [-5.0,5] { line(.init(x:gearX+dx,y:wheelY-20),.init(x:gearX,y:wheelY-13),copper,2) }
         var prior: CGPoint?
-        for row in rows {
+        for row in drawShaft ? rows : [] {
             let x = 50+500*(row["xMM"] ?? 0)/span
             let y = 138 + 49*fraction*(row["deflectionMM"] ?? 0)/max(deflection,1e-20)
             let point = CGPoint(x:x,y:y)
@@ -114,11 +116,26 @@ struct TransmissionDiagram: View {
     @State private var start: Date?
     @State private var fraction = 1.0
     @State private var compare = false
+    @State private var gpu: (TransmissionMetal, TransmissionMetal.Strip)?
 
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             TimelineView(.animation(minimumInterval: 1/30, paused:start == nil)) { context in
-                TransmissionDiagram(report:report, fraction:load(at:context.date))
+                let current = load(at:context.date)
+                TransmissionDiagram(report:report, fraction:current, drawShaft:gpu == nil)
+                    .overlay {
+                        if let (renderer,strip) = gpu {
+                            TransmissionOverlay(renderer:renderer, strip:strip, fraction:current) { gpu = nil }
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+            .task(id:inputs) {
+                gpu = nil
+                let renderer = await Task.detached(priority:.utility) { TransmissionMetal.shared }.value
+                if !Task.isCancelled, let renderer, let strip = renderer.strip(report) {
+                    gpu = (renderer,strip)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius:12))
             .accessibilityLabel("Shaft deflection and equivalent stress under load")
@@ -276,5 +293,132 @@ struct TransmissionDiagram: View {
                 }
             }
         } catch { note = error.localizedDescription }
+    }
+}
+
+// The shaft stations are fixed for one solve. Keep their normalized bend and
+// stress in a vertex buffer and update a single load scalar during animation.
+final class TransmissionMetal: Sendable {
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+
+    static let shared = TransmissionMetal(device: MTLCreateSystemDefaultDevice())
+
+    init?(device: MTLDevice?) {
+        guard let device, let queue = device.makeCommandQueue() else { return nil }
+        let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+        struct ShaftOutput {
+            float4 position [[position]];
+            float stress;
+            float offset;
+        };
+        vertex ShaftOutput bend(uint i [[vertex_id]], constant float4* stations [[buffer(0)]],
+                                constant float& load [[buffer(1)]]) {
+            float4 v = stations[i];
+            float y = 138.0f + load * v.y + v.w;
+            return {float4(v.x/300.0f - 1.0f, 1.0f-y/160.0f, 0, 1), load*v.z, v.w};
+        }
+        fragment float4 colorShaft(ShaftOutput in [[stage_in]]) {
+            float hue = 0.58f - 0.55f*saturate(in.stress);
+            float3 h = abs(fract(hue + float3(0, 2.0f/3.0f, 1.0f/3.0f))*6.0f-3.0f);
+            float3 color = 0.98f*(0.20f+0.80f*saturate(h-1.0f));
+            float edge = max(0.25f, fwidth(in.offset)*0.5f);
+            float alpha = 1.0f-smoothstep(5.5f-edge, 5.5f+edge, abs(in.offset));
+            float highlight = 1.0f-smoothstep(0.75f-edge, 0.75f+edge, abs(in.offset+3.0f));
+            return float4(mix(color, float3(1), 0.48f*highlight)*alpha, alpha);
+        }
+        """
+        guard let library = try? device.makeLibrary(source:source, options:nil) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name:"bend")
+        descriptor.fragmentFunction = library.makeFunction(name:"colorShaft")
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor:descriptor) else { return nil }
+        self.device = device
+        self.queue = queue
+        self.pipeline = pipeline
+    }
+
+    struct Strip {
+        fileprivate let buffer: MTLBuffer
+        fileprivate let count: Int
+    }
+
+    func strip(_ result: MechanicalCalculation.Result) -> Strip? {
+        guard let span = result.trace.last?["xMM"], span > 0,
+              let peak = result.values["peakDeflectionMM"], let stress = result.values["equivalentMPa"] else { return nil }
+        var points: [SIMD4<Float>] = []
+        for station in result.trace {
+            guard let x = station["xMM"], let y = station["deflectionMM"], let value = station["equivalentMPa"] else { return nil }
+            let center = SIMD3<Float>(Float(50+500*x/span), Float(49*y/max(peak,1e-20)), Float(value/max(stress,1e-20)))
+            points.append(.init(center,-7))
+            points.append(.init(center,7))
+        }
+        guard points.count >= 4,
+              let buffer = device.makeBuffer(bytes:points, length:points.count*MemoryLayout<SIMD4<Float>>.stride, options:.storageModeShared)
+        else { return nil }
+        return Strip(buffer:buffer,count:points.count)
+    }
+
+    func encode(_ strip: Strip, fraction: Double, into texture: MTLTexture) -> MTLCommandBuffer? {
+        guard texture.pixelFormat == .bgra8Unorm, (0...1).contains(fraction), let command = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+        guard let encoder = command.makeRenderCommandEncoder(descriptor:pass) else { return nil }
+        var load = Float(fraction)
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBuffer(strip.buffer, offset:0, index:0)
+        encoder.setVertexBytes(&load, length:MemoryLayout<Float>.size, index:1)
+        encoder.drawPrimitives(type:.triangleStrip, vertexStart:0, vertexCount:strip.count)
+        encoder.endEncoding()
+        return command
+    }
+}
+
+private struct TransmissionOverlay: NSViewRepresentable {
+    let renderer: TransmissionMetal
+    let strip: TransmissionMetal.Strip
+    let fraction: Double
+    let fallback: @MainActor () -> Void
+
+    final class View: MTKView, MTKViewDelegate {
+        var overlay: TransmissionOverlay?
+        override var isOpaque: Bool { false }
+
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { needsDisplay = true }
+
+        func draw(in view: MTKView) {
+            guard let overlay, bounds.width > 0, bounds.height > 0, window != nil else { return }
+            guard let drawable = currentDrawable,
+                  let command = overlay.renderer.encode(overlay.strip, fraction:overlay.fraction, into:drawable.texture) else {
+                Task { @MainActor in overlay.fallback() }
+                return
+            }
+            command.present(drawable)
+            command.addCompletedHandler { [weak self] buffer in
+                if buffer.status == .error { Task { @MainActor in self?.overlay?.fallback() } }
+            }
+            command.commit()
+        }
+    }
+
+    func makeNSView(context: Context) -> View {
+        let view = View(frame:.zero,device:renderer.device)
+        view.layer?.isOpaque = false
+        view.isPaused = true
+        view.enableSetNeedsDisplay = true
+        view.delegate = view
+        return view
+    }
+
+    func updateNSView(_ view: View, context: Context) {
+        view.overlay = self
+        view.needsDisplay = true
     }
 }
