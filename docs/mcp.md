@@ -107,6 +107,7 @@ Import [Standard](../Examples/exchange/232-shaula-standard.step), [Extended](../
   "revision": 1,
   "body": "<standard solid>",
   "baseName": "Standard",
+  "inferOffsets": true,
   "variants": [
     {"document": "<extended handle>", "revision": 1, "body": "<extended solid>", "name": "Extended"},
     {"document": "<heavy handle>", "revision": 1, "body": "<heavy solid>", "name": "Heavy"}
@@ -127,6 +128,10 @@ The base has four Ø24 runs. Compare the two ends across all three sizes and a d
 - For a profile check, use `maccad_preview_configuration` and apply each size in the copy. Call `maccad_recognize_turning` with `linkEqualLands: false` on the copy and its source. Compare the 55 segment endpoints. Return to Standard before saving. [Try the finished family](../Examples/README.md#232-shaula-mandrel-family).
 
 Supply 1–4 variants with distinct names and shapes. The base name defaults to **Original**. The ordered stations, shoulders, cylindrical runs and taper directions must correspond. When a part faces the opposite way, confirm the orientation and set `reverseAxis: true` on that variant. Compare its section from the other end. MacCad links matching outer runs or matching bore runs only when they agree in every sample. Set `linkEqualLands: false` to keep each run independent. Check the proposed links against the intended fit.
+
+**Teach MacCad which dimensions move together.** The optional `inferOffsets` setting requires variants. It links adjacent axial positions that move together by a nonzero amount and preserve their spacing across every sample. The rightmost station drives each group. A taper tip can also follow an adjacent land or bore when the diameter difference stays constant as the size changes. Stationary groups remain independent.
+
+Read `inferredFormulas` before applying. Shaula returns eight formulas. Six hold the tail together, including `station_29 = station_35 - 26 mm`. Two preserve the chamfers, including `corner_diameter_8 = land_diameter_8 - 2 mm`. From Standard, preview **108 mm** for `station_35`. The shoulder at 67 mm stays fixed. The last seven positions become **82, 91, 94, 95, 97, 107 and 108 mm**. The net volume increase is **2,450.442 mm³**. A constant offset in the samples may be coincidental. Omit `inferOffsets` to keep the stations and corners independently editable.
 
 ### Explore a turning in a browser
 

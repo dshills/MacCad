@@ -13,8 +13,8 @@ extension MacCadMCP {
         let sample = modelingObject(["document": string, "revision": integer, "body": string,
                                      "name": string, "reverseAxis": boolean], requiring: ["document", "revision", "body", "name"])
         let variants: Object = ["type": "array", "items": sample, "minItems": 1, "maxItems": 4]
-        return tool("recover_turning", "Verify a straight-sided turning and preview an editable copy along +X in a NEW unsaved document. Use returned id as document for plan_status, apply_plan or cancel_plan. Optionally add 1–4 matching turnings as variants to recover a family of Product Configurations. Give each a distinct name, document, revision and body. The first size is baseName (default Original). reverseAxis mirrors a variant end for end. Equal outer lands or bores share a driver only if equal in every sample. Set linkEqualLands false for independent runs. No source edits.",
-                    ["revision": integer, "body": string, "linkEqualLands": boolean, "baseName": string, "variants": variants],
+        return tool("recover_turning", "Verify a straight-sided turning and preview an editable copy along +X in a NEW unsaved document. Use returned id as document for plan_status, apply_plan or cancel_plan. Optionally add 1–4 matching turnings as variants to recover a family of Product Configurations. Give each a distinct name, document, revision and body. The first size is baseName (default Original). reverseAxis mirrors a variant end for end. Equal outer lands or bores share a driver only if equal in every sample. Set linkEqualLands false for independent runs. Set inferOffsets true with variants to derive fixed offsets for adjacent moving stations and taper tips, reported as inferredFormulas. No source edits.",
+                    ["revision": integer, "body": string, "linkEqualLands": boolean, "baseName": string, "variants": variants, "inferOffsets": boolean],
                     requiring: ["revision", "body"])
     }
 
@@ -66,13 +66,17 @@ extension MacCadMCP {
         receipt["linkEqualLands"] = linked
         receipt["configurations"] = family?.configurations
         receipt["splitDiameters"] = family?.splitDiameters
+        receipt["inferredFormulas"] = family?.inferredFormulas
         return receipt
     }
 
     func recoverTurning(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let linked = try args.optional("linkEqualLands") ?? true
         let baseName: String? = try args.optional("baseName")
-        guard baseName == nil || args.values["variants"] != nil else { throw MCPFailure("Use baseName with variants.") }
+        let infer = try args.optional("inferOffsets") ?? false
+        guard (baseName == nil && !infer) || args.values["variants"] != nil else {
+            throw MCPFailure("Use baseName and inferOffsets with variants.")
+        }
         let inspected = try await inspectTurning(args, in: doc)
         guard args.values["variants"] != nil else { return try openTurningPreview(inspected, linked: linked, in: doc) }
         let variants = try args.array("variants")
@@ -101,7 +105,8 @@ extension MacCadMCP {
                 throw MCPFailure("A variant document closed during recovery.")
             }
         }
-        let family = try TurningProfile.Family(inspected.turning.points, name: baseName ?? "Original", variants: samples, linked: linked)
+        let family = try TurningProfile.Family(inspected.turning.points, name: baseName ?? "Original",
+                                               variants: samples, linked: linked, inferOffsets: infer)
         return try openTurningPreview(inspected, linked: linked, in: doc, family: family)
     }
 
@@ -236,9 +241,9 @@ struct TurningProfile {
         }
     }
 
-    private static func parametersStep(_ values: [String: Double]) -> Object {
+    private static func parametersStep(_ values: [String: Double], formulas: [String: String] = [:]) -> Object {
         let parameters = values.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map { name, mm -> Object in
-            return ["name": name, "kind": "length", "formula": ["text": "\(mm) mm", "lengthUnit": "mm"]]
+            return ["name": name, "kind": "length", "formula": ["text": formulas[name] ?? "\(mm) mm", "lengthUnit": "mm"]]
         }
         return ["command": "maccad_set_parameters", "arguments": ["parameters": parameters]]
     }
@@ -315,15 +320,66 @@ extension MacCadMCP {
 }
 
 extension TurningProfile {
+    /// Infer only distances demonstrated by motion across samples. Equal
+    /// values in a static region are not evidence for a moving group.
+    func inferredOffsets(_ samples: [[String: Double]]) -> [String: String] {
+        guard let original = samples.first, samples.count >= 2 else { return [:] }
+        var formulas = [String: String]()
+        func moving(_ name: String) -> Bool {
+            samples.dropFirst().contains { $0[name] != original[name] }
+        }
+        func offset(_ name: String, from driver: String) -> Double? {
+            guard let a = original[name], let b = original[driver], moving(driver) else { return nil }
+            let delta = ((a - b) * 1e9).rounded() / 1e9
+            guard delta != 0, samples.allSatisfy({ row in
+                guard let x = row[name], let y = row[driver] else { return false }
+                return abs((x - y) - delta) < 5e-10
+            }) else { return nil }
+            return delta
+        }
+        func bind(_ name: String, to driver: String, offset: Double) {
+            let number = abs(offset).formatted(.number.locale(Locale(identifier: "en_US_POSIX"))
+                .grouping(.never).precision(.fractionLength(0...9)))
+            formulas[name] = "\(driver) \(offset < 0 ? "-" : "+") \(number) mm"
+        }
+
+        // Walk left from each moving right edge. Stop at the first
+        // different motion, even if a more distant station moves in sync.
+        var anchor: String?
+        for station in dimensions(stationsOnly: true).reversed() {
+            if let driver = anchor, let delta = offset(station.id, from: driver) {
+                bind(station.id, to: driver, offset: delta)
+            } else {
+                anchor = moving(station.id) ? station.id : nil
+            }
+        }
+
+        // An endpoint of a taper can follow its adjacent cylindrical run.
+        // Avoid tying it to a different surface across a vertical shoulder.
+        for i in points.indices {
+            guard let name = dNames[i], name.hasPrefix("corner_") else { continue }
+            let before = (i + points.count - 1) % points.count, after = (i + 1) % points.count
+            let options = [before, after].compactMap { j -> (String, Double)? in
+                let dx = j == before ? points[i].x - points[j].x : points[j].x - points[i].x
+                guard dx != 0, let driver = dNames[j], driver.hasPrefix(dx > 0 ? "land_" : "bore_"),
+                      let delta = offset(name, from: driver) else { return nil }
+                return (driver, delta)
+            }
+            if options.count == 1 { bind(name, to: options[0].0, offset: options[0].1) }
+        }
+        return formulas
+    }
+
     struct Family {
         let base: TurningProfile
         let steps: [Object]
         let configurations: [Object]
         let splitDiameters: [String: [String]]
+        let inferredFormulas: [String: String]
 
         /// Match topology before using any measurements from another part.
         /// The ordered profile supplies a common vertex index for each run.
-        init(_ original: [Point2], name: String, variants: [(String, [Point2])], linked: Bool) throws {
+        init(_ original: [Point2], name: String, variants: [(String, [Point2])], linked: Bool, inferOffsets: Bool = false) throws {
             let single = TurningProfile(original, linkEqualLands: linked)
             let reference = single.points
             let names = [name] + variants.map(\.0)
@@ -365,7 +421,6 @@ extension TurningProfile {
 
             // Each configuration is rebuilt by the native modeling plan and
             // captured with the same parameter identities. Finish at the base.
-            var steps = profile.steps
             let originalValues = profile.stations.merging(profile.diameters) { a, _ in a }
             var seen = [[String: Double]](), configs = [Object]()
             for (label, points) in zip(names, [reference] + aligned) {
@@ -377,12 +432,19 @@ extension TurningProfile {
                 guard !seen.contains(values) else {
                     throw MCPFailure("\(label) repeats a shape already in the family. Choose distinct sizes.")
                 }
-                if !seen.isEmpty { steps.append(TurningProfile.parametersStep(values)) }
                 seen.append(values)
-                steps.append(["command": "maccad_capture_configuration", "arguments": ["name": ["$literal": label]]])
                 configs.append(["name": label, "changesMM": values.filter { originalValues[$0.key] != $0.value }])
             }
-            steps.append(TurningProfile.parametersStep(originalValues))
+            let formulas = inferOffsets ? profile.inferredOffsets(seen) : [:]
+            inferredFormulas = formulas
+            var steps = profile.steps
+            let initial = TurningProfile.parametersStep(originalValues, formulas: formulas)
+            steps[0] = initial
+            for (index, label) in names.enumerated() {
+                if index != 0 { steps.append(TurningProfile.parametersStep(seen[index], formulas: formulas)) }
+                steps.append(["command": "maccad_capture_configuration", "arguments": ["name": ["$literal": label]]])
+            }
+            steps.append(initial)
             self.steps = steps
             configurations = configs
         }

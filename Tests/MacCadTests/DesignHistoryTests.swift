@@ -213,6 +213,22 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertThrowsError(try TurningProfile.Family(original, name: "A", variants: [("B", different)], linked: false))
     }
 
+    func testOffsetInferenceRequiresMotionAndKeepsGroupsLocal() throws {
+        func shaft(_ shoulder: Double, _ end: Double, _ tip: Double, _ seat: Double) -> [Point2] {
+            [Point2(0, 5), Point2(shoulder, 5), Point2(shoulder, 4), Point2(6, 4),
+             Point2(6, seat), Point2(end - 1.25, seat), Point2(end, tip), Point2(end, 0), Point2(0, 0)]
+        }
+        let original = shaft(2, 10, 6, 7), next = shaft(3, 11, 7, 8)
+        func infer(_ last: [Point2], enabled: Bool = true) throws -> [String: String] {
+            try TurningProfile.Family(original, name: "A", variants: [("B", next), ("C", last)],
+                                      linked: true, inferOffsets: enabled).inferredFormulas
+        }
+        let last = shaft(4, 12, 8, 9)
+        XCTAssertEqual(try infer(last), ["station_3": "station_4 - 1.25 mm", "corner_diameter_1": "land_diameter_3 - 2 mm"])
+        XCTAssertTrue(try infer(last, enabled: false).isEmpty)
+        XCTAssertEqual(try infer(shaft(4, 12, 7.5, 9)), ["station_3": "station_4 - 1.25 mm"])
+    }
+
     @MainActor private func captureSheet(_ view: some View, size: NSSize, path shot: String) async throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)

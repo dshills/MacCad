@@ -4,7 +4,7 @@
 
 ## MCP design studies · local preview
 
-[Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Switch between all three in **Model → Product Configurations…**.
+[Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Change one length and the whole tail moves with it. Switch between all three in **Model → Product Configurations…**.
 
 [![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.png)](../Examples/README.md#232-shaula-mandrel-family)
 

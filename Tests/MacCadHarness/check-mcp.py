@@ -6053,7 +6053,9 @@ def check_recover_family(client, scratch):
     variants = [dict(doc, name=label) for doc, label in zip(sources[1:], labels[1:])]
     client.call("recover_turning", **sources[0], variants=[dict(variants[0], revision=0)], error=True)
     assert client.call("list_documents", compact=True) == before
-    plan = client.call("recover_turning", **sources[0], baseName=labels[0], variants=variants)
+    plan = client.call("recover_turning", **sources[0], baseName=labels[0], variants=variants, inferOffsets=True)
+    assert plan["inferredFormulas"]["station_29"] == "station_35 - 26 mm"
+    assert plan["inferredFormulas"]["corner_diameter_8"] == "land_diameter_8 - 2 mm"
     assert plan["splitDiameters"] == {"land_diameter_1": ["land_diameter_1", "land_diameter_8"]}
     assert plan["configurations"][1]["changesMM"]["land_diameter_8"] == 20
     assert plan["configurations"][2]["changesMM"]["land_diameter_1"] == 28
