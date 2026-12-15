@@ -52,6 +52,16 @@ def explain(problem):
     return problem
 
 
+def travel_summary(path):
+    status = path["travelStatus"]
+    if path["firstSampledViolation"] is not None:
+        status += f" at {path['firstSampledViolation']:.9g} {path['unit']}"
+    gap = path.get("smallestSampledShortfall")
+    if gap:
+        status += f", measured {gap['distanceMM']:.9g} mm at {gap['position']:.9g} {path['unit']}"
+    return f"{len(path['intervals'])} intervals, {status}"
+
+
 def describe(report, requirements):
     count = len(report["results"])
     print(f"Revision {report['revision']}  ·  {count} {'check' if count == 1 else 'checks'}  ·  {len(report['failed'])} failed")
@@ -62,11 +72,11 @@ def describe(report, requirements):
             continue
         if "travel" in row:
             path = row["travel"]
-            status = path["travelStatus"]
-            if path["firstSampledViolation"] is not None:
-                status += f" at {path['firstSampledViolation']:.9g} {path['unit']}"
-            print(f"    {path['start']:.9g} to {path['target']:.9g} {path['unit']}  "
-                  f"({len(path['intervals'])} intervals, {status})")
+            print(f"    {path['start']:.9g} to {path['target']:.9g} {path['unit']}  ({travel_summary(path)})")
+            for corner in row.get("corners", []):
+                inputs = ", ".join(f"{key} = {val:.9g}" for key, val in zip(row["axes"], corner["values"]))
+                outcome = corner.get("error") or travel_summary(corner["travel"])
+                print(f"    Corner {corner['index']}  {inputs}  ({outcome})")
             continue
         corners = row.get("corners", [])
         for interval in rule["constraints"]:

@@ -109,7 +109,7 @@ footer{font-size:13px;color:var(--hint);margin-top:24px;flex-wrap:wrap}
  <div id="graph" role="group" aria-label="Select a design"></div>
  <div class="bar"><span id="axes"></span><span id="point" class="good"></span></div>
 </section>
-<section id="limits" aria-label="Tolerance results"></section>
+<section id="limits" aria-label="Design checks"></section>
 <footer><p id="scope"></p><p>Offline review · Studio renders from MacCad</p></footer>
 <template id="data">__STUDY_DATA__</template>
 <script nonce="__NONCE__">
@@ -197,6 +197,31 @@ el('split').oninput = e => {
  el('ref').style.clipPath = 'inset(0 '+(100-e.target.value)+'% 0 0)'
  el('seam').style.left = e.target.value+'%'
 }
+function showRequirement(test) {
+ const line = add(el('limits'),'div','','limit')
+ const limit = test.minimumClearanceMM>0?' · Minimum '+number(test.minimumClearanceMM)+' mm':''
+ add(line,'b',test.name+limit)
+ const status = check => {
+  if(check.error) return check.error
+  if(check.travelStatus==='observedOverlap') return 'Overlap'
+  const gap = check.smallestSampledShortfall
+  if(gap) {
+   const target = gap.pose.unit==='rad' ? number(gap.position*180/Math.PI)+'°' : number(gap.position)+' mm'
+   return number(gap.distanceMM)+' mm gap at '+target+' · Below minimum'
+  }
+  if(check.travelStatus==='belowMinimum') return 'Below minimum'
+  if(check.travelStatus && check.travelStatus!=='clear') return 'Unresolved'
+  if(check.failedCorners?.length) return 'Failed corners · '+check.failedCorners.join(', ')
+  return check.problems?.join(' · ') || (check.passed?'Pass':'Fail')
+ }
+ add(line,'span',test.corners?(test.nominalPassed?'Nominal passes':'Nominal fails'):status(test),
+     (test.nominalPassed??test.passed)?'good':'warn')
+ for(const corner of test.corners||[]) {
+  const detail = add(el('limits'),'div','','limit')
+  add(detail,'b',corner.values.map((v,j)=>test.axes[j]+' '+number(v)).join(' · '))
+  add(detail,'span',status(corner),corner.passed?'good':'warn')
+ }
+}
 function select(i) {
  const p = panels[i]
  el('title').textContent = id(p)+'   /   '+p.inputs
@@ -220,7 +245,8 @@ function select(i) {
  const b = buttons[i], list = el('rows')
  const offset = b.getBoundingClientRect().top - list.getBoundingClientRect().top
  if(offset<0 || offset+b.offsetHeight>list.clientHeight) list.scrollTop += offset - (list.clientHeight-b.offsetHeight)/2
- const notes = [study.goals,...p.metrics.problems]
+ const notes = [study.goals,...p.metrics.problems.filter(issue=>!p.requirements?.some(t=>issue==='Failed requirement — '+t.name))]
+ if(p.requirements?.some(t=>!t.passed)) notes.push('See the failed checks below.')
  if(p.corners) notes.push(p.cornersPassed+' of '+p.cornersTested+' endpoint combinations pass.')
  if(p.dominatedBy?.length) notes.push('Better alternatives in the study include '+p.dominatedBy.map(n=>'row '+n).join(', ')+'.')
  if(study.cornerAxes && !p.corners) notes.push('Nominal values only.')
@@ -240,6 +266,10 @@ function select(i) {
   if(el('metrics').childElementCount===5) break
  }
  el('limits').replaceChildren()
+ if(p.requirements) {
+  add(el('limits'),'h2','Required checks')
+  p.requirements.forEach(showRequirement)
+ }
  if(p.corners) {
   add(el('limits'),'h2','Tolerance checks')
   for(const c of p.corners) {

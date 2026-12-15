@@ -76,6 +76,16 @@ final class DesignStudyTests: XCTestCase {
             apply.accepts(["document": "doc", "planId": "id", "requirements": [first, row]])
         }
         XCTAssertTrue(accepts(motion))
+        let pathWithBands = motion.merging(["deviations": Array(bands.prefix(2))]) { _, v in v }
+        XCTAssertTrue(accepts(pathWithBands))
+        XCTAssertFalse(accepts(motion.merging(["deviations": Array(bands.prefix(3))]) { _, v in v }))
+        let other = motion.merging(["name": "Return", "deviations": [bands[0]]]) { _, v in v }
+        let bounded = try DesignRequirements(.init(values: ["requirements": [pathWithBands, other]]))
+        XCTAssertEqual(bounded.travelCount, 8)
+        XCTAssertEqual(bounded.cornerCount, 6)
+        second = motion.merging(["name": "Step"]) { _, v in v }
+        XCTAssertThrowsError(try DesignRequirements(.init(values: ["requirements": [pathWithBands, other, second]])))
+        XCTAssertThrowsError(try DesignRequirements(.init(values: ["requirements": [first, other]])))
         XCTAssertFalse(accepts(["name": "Quick", "travel": path.merging(["adaptive": false]) { _, value in value }]))
         XCTAssertFalse(accepts(["name": "Mixed", "travel": path, "constraints": [limit]]))
         XCTAssertFalse(accepts(["name": "No units", "travel": path.filter { $0.key != "unit" }]))

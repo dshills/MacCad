@@ -514,11 +514,17 @@ import simd
                     let passed = tests.filter { $0["passed"] as? Bool == true }.count
                     info["requirements"] = tests
                     if tests.count == 1, let travel = tests[0]["travelStatus"] as? String {
-                        switch travel {
-                        case "clear": dimensions.append("Travel clear")
-                        case "belowMinimum": dimensions.append("Gap below minimum")
-                        case "observedOverlap": dimensions.append("Overlap during travel")
-                        default: dimensions.append("Travel unresolved")
+                        if let corners = tests[0]["corners"] as? [Object] {
+                            let failures = corners.filter { $0["passed"] as? Bool != true }.count
+                            dimensions.append(travel != "clear" ? "Nominal travel fails" :
+                                failures == 0 ? "All travel checks pass" : "Travel fails at \(failures) of \(corners.count) corners")
+                        } else {
+                            switch travel {
+                            case "clear": dimensions.append("Travel clear")
+                            case "belowMinimum": dimensions.append("Gap below minimum")
+                            case "observedOverlap": dimensions.append("Overlap during travel")
+                            default: dimensions.append("Travel unresolved")
+                        }
                         }
                     } else {
                         dimensions.append("\(passed)/\(tests.count) checks pass")
@@ -591,7 +597,7 @@ import simd
             goals.append(goal(other.metric, .target, other.target) + " Target tolerance ±\(StudySheet.number(other.tolerance)).")
         }
         goals += checks.limitLabels
-        if let requirements { goals.append("Required checks on each row — " + requirements.names.joined(separator: ", ")) }
+        if requirements != nil { goals.append("Required checks apply to the alternatives. The baseline is for comparison only.") }
         var data: Object = ["title": title, "revision": revision, "objective": objective.rawValue,
                             "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
                             "constraints": [paired?.secondary.metric.rawValue].compactMap { $0 } + checks.constraintKeys]
@@ -866,19 +872,34 @@ import simd
         }
         var result = Assessment(nominal: nominal, axes: cornerNames)
         guard !deviations.isEmpty else { return result }
+        result.corners = try await DesignStudy.evaluateCorners(deviations, in: part, requirePass: requirePass, rebuild: rebuild) { candidate in
+            let reading = try await measure(candidate, geometry: geometry)
+            return (["metrics": reading.object], reading.problems)
+        }
+        return result
+    }
+}
+
+extension DesignStudy {
+    /// A failed rebuild counts as a failed corner. Do not substitute the nominal geometry.
+    static func evaluateCorners(_ deviations: [Deviation], in part: PartEvaluation, requirePass: Bool,
+                                rebuild: (PartManifest) async throws -> PartEvaluation,
+                                evaluate: (PartEvaluation) async throws -> (Object, [String])) async throws -> [Object] {
         let base = part.package.manifest
-        let drivers = try DesignStudy.cornerAxes(deviations, in: base)
-        let corners = try DesignStudy.combinations(drivers, in: base, maxAxes: 5)
+        let drivers = try cornerAxes(deviations, in: base)
+        let corners = try combinations(drivers, in: base, maxAxes: 5)
+        var results = [Object]()
         for (index, values) in corners.enumerated() {
             try Task.checkCancellation()
             var row: Object = ["index": index, "values": values]
             let issues: [String]
             do {
-                let m = try DesignStudy.adjusted(base, axes: drivers, values: values)
+                let m = try adjusted(base, axes: drivers, values: values)
                 let candidate = m == base ? part : try await rebuild(m)
-                let reading = try await measure(candidate, geometry: geometry)
-                issues = reading.problems
-                row["metrics"] = reading.object
+                guard candidate.rebuildIssues.isEmpty else { throw MCPFailure(candidate.rebuildIssues.joined(separator: " ")) }
+                let (report, problems) = try await evaluate(candidate)
+                issues = problems
+                row.merge(report) { current, _ in current }
             } catch is CancellationError { throw CancellationError() }
             catch {
                 issues = [String(error.localizedDescription.prefix(512))]
@@ -890,9 +911,9 @@ import simd
                 let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }
                 throw MCPFailure("Tolerance corner \(index) (\(inputs.joined(separator: ", "))) failed. \(issues.joined(separator: " "))")
             }
-            result.corners.append(row)
+            results.append(row)
         }
-        return result
+        return results
     }
 }
 

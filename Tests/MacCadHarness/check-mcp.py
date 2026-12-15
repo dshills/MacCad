@@ -11238,6 +11238,15 @@ def check_motion_requirements(client, scratch):
     assert sheet["pose"] == detail["pose"] and "imageUnavailable" not in sheet
     failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[tight], error=True)
     assert tight["name"] in failure and "belowMinimum" in failure
+    limits = json.loads((examples / "requirements/83-sextans-limits.json").read_text())["requirements"]
+    limited = client.call("verify_design", **model, planId=plan, requirements=limits)
+    full = limited["results"][0]
+    assert not limited["passed"] and full["nominalPassed"]
+    low, high = full["corners"]
+    assert low["passed"] and not high["passed"] and high["values"] == [6.02]
+    assert math.isclose(high["travel"]["smallestSampledShortfall"]["distanceMM"], .115)
+    failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=limits, error=True)
+    assert "corner 1" in failure and "pin_diameter" in failure and "belowMinimum" in failure
     result = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[requirement])
     undone = client.call("history", document=opened["id"], action="undo", revision=result["revision"])
     model["revision"] = undone["revision"]

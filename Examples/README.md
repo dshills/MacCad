@@ -1160,6 +1160,8 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 [![The winning pin clears the ground stop by 0.15 mm at the same angle and magnification](screenshots/83-sextans-ranked.png)](screenshots/83-sextans-ranked.png)
 
+**Allow for machining variation.** Run [the diameter limit check](requirements/83-sextans-limits.json). It should fail at **6.02 mm** even though **6.00 mm** clears. [Compare two smaller pins](studies/83-sextans-limits.html) with a tighter **0.130 mm** minimum. [Repeat the study](../docs/mcp.md#check-motion-at-manufacturing-limits) and check why only the **5.95 mm** pin clears at both limits.
+
 ### 84 Sextans Drilled Bezel
 
 [Editable assembly](84%20Sextans%20Drilled%20Bezel.maccad) · [Radial clearance](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)

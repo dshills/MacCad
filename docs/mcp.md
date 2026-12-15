@@ -54,7 +54,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
-| [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [inspect the motion offline](#share-a-motion-study) | Sextans’ rotating gauge |
+| [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [test the diameter limits](#check-motion-at-manufacturing-limits) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
 
@@ -242,7 +242,21 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 | --- | --- |
 | [![Original pin with 0.125 mm clearance](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png) | [![Selected pin with 0.150 mm clearance](../Examples/screenshots/83-sextans-ranked.png)](../Examples/screenshots/83-sextans-ranked.png) |
 
-Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight travel checks and 32 tolerance corners across the grid. A travel check tests the candidate’s nominal geometry. Separate tolerance entries check their own corners. To verify travel at an individual tolerance corner, pass its `cornerIndex` with the study row to `maccad_check_travel`.
+Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight travel checks and 32 tolerance corners across the grid. Each requirement has its own dimensions and tolerances. A travel check without deviations tests the candidate’s nominal geometry. To check one of the study’s top-level tolerance corners separately, pass its `cornerIndex` with the study row to `maccad_check_travel`.
+
+### Check motion at manufacturing limits
+
+> Both pin sizes clear in CAD. Which can I turn to ±0.02 mm and still keep 0.130 mm clearance over a full rotation?
+
+Start with the **6.00 mm** pin in Sextans. Run `maccad_verify_design` with [the diameter limit check](../Examples/requirements/83-sextans-limits.json). Its **0.120 mm** requirement passes at nominal size. The **6.02 mm** pin reaches **0.115 mm** at **123.37°**, so the complete check fails. Look at `results[0].nominalPassed` and `results[0].corners[1].travel.smallestSampledShortfall`. The [Terminal command](#run-saved-checks-from-terminal) prints both endpoints and exits with code 1 for this example.
+
+1. Raise the minimum to **0.130 mm** in your request. Repeat the [pin study](#rank-designs-through-a-full-turn) with values **5.95** and **5.98**. Keep `deviations` next to `travel` inside the named requirement.
+2. Both nominal pins pass. The 5.95 mm pin clears at **5.93** and **5.97 mm**. The 5.98 mm pin fails at **6.00 mm** with a measured gap of **0.125 mm**. [Open the saved comparison](../Examples/studies/83-sextans-limits.html) and choose **01** to see the failed check.
+3. Preview row 0 and pass the same requirements to `maccad_apply_plan`. MacCad blocks the edit if any corner fails to rebuild or any interval remains unresolved. Undo restores the original diameter.
+
+[![Sextans pin sizes compared after checking both endpoints](../Examples/screenshots/83-sextans-limits.png)](../Examples/studies/83-sextans-limits.html)
+
+Supply one or two unlocked parameters with signed deviations. Each travel requirement runs once at nominal size and at both endpoints or all four endpoint combinations. Two rows with one toleranced input cost six travel checks. Use at most four ranges and eight travel checks per request or study. The 32-corner budget includes these endpoints. These samples do not guarantee clearance at intermediate sizes.
 
 ## Compare designs in Photo Studio
 
