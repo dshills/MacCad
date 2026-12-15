@@ -146,7 +146,11 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertTrue(DesignChecksSheet.summary(row).contains("Keeper pin"))
         let corners = try XCTUnwrap(row["corners"] as? [MacCadMCP.Object])
         XCTAssertEqual(corners.map { $0["passed"] as? Bool }, [true, false])
-        XCTAssertTrue(DesignChecksSheet.summary(corners[1]).contains("No straight removal"))
+        XCTAssertTrue(DesignChecksSheet.summary(corners[1]).contains("Cross key is blocked"))
+        let replay = try XCTUnwrap(corners[1]["pullInspection"] as? MacCadMCP.Object)
+        XCTAssertEqual(replay["direction"] as? String, "-y")
+        let widths = try XCTUnwrap(replay["variation"] as? [MacCadMCP.Object])
+        XCTAssertEqual(widths.first?["value"] as? Double, 14.55)
         XCTAssertEqual(doc.part.package.manifest, manifest)
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_CHECKS_SHOT"] else { return }
         let view = DesignChecksSheet(document: doc, client: tools) {}

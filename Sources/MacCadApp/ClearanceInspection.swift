@@ -5,16 +5,18 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Overlap shows the shared material in red. Contact or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Overlap shows the shared material in red. translationMM moves only the first part temporarily in XYZ and isolates the pair. Use it separately from pose and motorFraction. Contact or an unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Use motorFraction (0–1) to isolate a pair at a saved drive position instead of pose. Accepts inspection fields from check_drive and travel corners. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
               "variation": variationSchema, "motorFraction": number, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
                                       "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
               "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
+              "translationMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
              requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
-    func inspectClearance(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
+    func inspectClearance(_ args: Arguments, in doc: SceneDocument,
+                          pull: ClearanceInspection.Stop? = nil) async throws -> (Object, [Data]) {
         let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
         let maximum: Double? = try args.optional("maximumClearanceMM")
         if let maximum, !maximum.isFinite || maximum < minimum {
@@ -39,7 +41,7 @@ extension MacCadMCP {
         let ids: [CADID] = try args.required("bodyIDs")
         guard minimum.isFinite, minimum >= 0 else { throw ClearanceReport.InputError.minimum }
         guard ids.count == 2, ids[0] != ids[1] else { throw MCPFailure("Choose two bodies.") }
-        let bodies: [EvaluatedBody]
+        var bodies: [EvaluatedBody]
         if let fraction {
             let drive = try DrivePair(ids, in: part, requireMotion: false)
             bodies = try await drive.positioned(at: fraction, using: doc.geometry)
@@ -52,6 +54,19 @@ extension MacCadMCP {
                 return body
             }
         }
+        let translation: [Double]? = try args.optional("translationMM")
+        if let translation {
+            guard fraction == nil, args.values["pose"] == nil, translation.count == 3,
+                  translation.allSatisfy({ $0.isFinite && abs($0) <= 1_000_000 }) else {
+                throw MCPFailure("Choose one temporary XYZ translation of the first body without a joint or motor pose.")
+            }
+            let delta = SIMD3<Double>(translation)
+            if delta != .zero {
+                let moved = try await doc.geometry.translatedScene(of: bodies[0].scene, by: delta)
+                bodies[0] = EvaluatedBody(version: bodies[0].version, scene: moved, rgba: bodies[0].rgba)
+            }
+            positionLabel = "    /    TRAVEL " + StudySheet.number(simd_length(delta)) + " mm"
+        }
         try source.validate()
         let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
         let reading = try await doc.geometry.clearance(between: bodies[0].scene.solid, and: bodies[1].scene.solid)
@@ -62,6 +77,7 @@ extension MacCadMCP {
                               "minimumClearanceMM": minimum, "overlapMM3": reading.overlapVolume]
         result["pose"] = args.values["pose"]
         result["motorFraction"] = fraction
+        result["translationMM"] = translation
         result.merge(source.details) { _, value in value }
         if let maximum {
             result["maximumClearanceMM"] = maximum
@@ -124,7 +140,7 @@ extension MacCadMCP {
             return (result, [])
         }
         let selected = Set(ids)
-        let visible = fraction != nil ? bodies : part.assembledBodies.filter { selected.contains($0.id) || records[$0.id]?.visible == true }
+        let visible = fraction != nil || translation != nil ? bodies : part.assembledBodies.filter { selected.contains($0.id) || records[$0.id]?.visible == true }
         guard let pose = camera.framedForHD(visible, offsets: [:], section: nil, fill: 0.86) else {
             throw MCPFailure("Unable to frame the assembly.")
         }
@@ -138,7 +154,7 @@ extension MacCadMCP {
         }
         else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
         else { subject = "MACCAD" }
-        let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel)
+        let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel, pull: pull)
         try source.validate()
         result["sectionOriginMM"] = vector(section.center)
         result["sectionNormal"] = vector(section.normal)
@@ -213,7 +229,14 @@ extension ClearanceInspection {
         SIMD2(simd_dot(point - center, right), simd_dot(point - center, up))
     }
 
-    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, maximum: Double?, subject: String) throws -> Data {
+    struct Stop {
+        let direction: String
+        let clearThrough: Double
+        let hitBy: Double
+    }
+
+    @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, maximum: Double?,
+                          subject: String, pull: Stop? = nil) throws -> Data {
         let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
         let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
         let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
@@ -261,10 +284,18 @@ extension ClearanceInspection {
         } else {
             limit = minimum > 0 ? (below ? "Below" : "Meets") + " minimum of " + StudySheet.number(minimum) + " mm" : "Positive clearance"
         }
-        label(subject + "    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 1080, height: 40), 20, aqua)
-        label(names.joined(separator: "   ×   "), CGRect(x: 32, y: 964, width: 1100, height: 64), 40, .white)
-        label(distance, CGRect(x: 1140, y: 999, width: 506, height: 80), 52, .white, align: .right)
-        label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below || above ? amber : aqua, align: .right)
+        let suffix = pull == nil ? "CLEARANCE INSPECTION" : "GAP BEFORE STOP"
+        label(subject + "    /    " + suffix, CGRect(x: 34, y: 1022, width: 1080, height: 40), 20, aqua)
+        label(names.joined(separator: "   ×   "), CGRect(x: 32, y: 964, width: pull == nil ? 1100 : 915, height: 64), 40, .white)
+        if let pull {
+            let range = "\(StudySheet.number(pull.clearThrough)) – \(StudySheet.number(pull.hitBy)) mm"
+            let title = "FIRST OBSTRUCTION    /    \(pull.direction.uppercased()) TRAVEL"
+            label(title, CGRect(x: 1120, y: 1022, width: 526, height: 40), 20, amber, align: .right)
+            label(range, CGRect(x: 963, y: 964, width: 683, height: 64), 35, .white, align: .right)
+        } else {
+            label(distance, CGRect(x: 1140, y: 999, width: 506, height: 80), 52, .white, align: .right)
+            label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below || above ? amber : aqua, align: .right)
+        }
         var low = SIMD2<Double>(repeating: .infinity), high = -low
         for mesh in meshes {
             for v in mesh.vertices {

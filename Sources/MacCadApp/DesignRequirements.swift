@@ -1,5 +1,6 @@
 import Foundation
 import MacCadCore
+import MacCadSketch
 
 /// A reusable set of checks. Keep the input independent of the window, plan
 /// and revision so a client can run the same tests again after reopening.
@@ -153,7 +154,7 @@ import MacCadCore
                     inspection["variation"] = variation
                     corners[i]["inspection"] = inspection
                 }
-                for key in ["envelopeInspection", "stackInspection"] {
+                for key in ["envelopeInspection", "stackInspection", "pullInspection"] {
                     if var replay = corners[i][key] as? Object {
                         replay["variation"] = variation
                         corners[i][key] = replay
@@ -167,6 +168,7 @@ import MacCadCore
     private func checkPath(_ input: MacCadMCP.Arguments, key: String, source: MacCadMCP.InspectionSource, geometry: GeometryService,
                              requirePass: Bool, detail: Detail) async throws -> Object {
         let args = MacCadMCP.Arguments(values: try input.object(key))
+        var nominalPulls: [RemovalPlanner.Pull]?
         func run(_ part: PartEvaluation) async throws -> (Object, [String]) {
             try source.validate()
             guard part.rebuildIssues.isEmpty else { throw MCPFailure("Repair the rebuild before checking the path.") }
@@ -180,7 +182,38 @@ import MacCadCore
                 case .unresolved: problems.append("A possible removal sequence could not be verified.")
                 case .clear: break
                 }
-                return (["removal": report, "problems": problems], problems)
+                var reading: Object = ["removal": report]
+                if let nominal = nominalPulls, plan.status != .clear {
+                    // Trace the first step of the original route that the
+                    // new geometry obstructs, with earlier parts set aside.
+                    var gone = Set<CADID>()
+                    let names = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0.name) })
+                    for step in nominal {
+                        guard step.bodies.count == 1, let id = step.bodies.first,
+                              let path = plan.paths.first(where: { $0.first?.bodies == step.bodies })?
+                                .first(where: { $0.direction == step.direction }) else { break }
+                        let blockers = path.blocked.subtracting(gone).sorted()
+                        if !blockers.isEmpty {
+                            let counts = Dictionary(grouping: blockers, by: { names[$0] ?? $0.description }).mapValues(\.count)
+                            var labels = counts.keys.sorted().prefix(3).map { label in
+                                let n = counts[label] ?? 1
+                                return n > 1 ? "\(n) × \(label)" : label
+                            }
+                            if counts.count > 3 { labels.append("other parts") }
+                            let reason = "\(names[id] ?? id.description) is blocked toward \(path.direction.rawValue.uppercased()) by \(labels.joined(separator: ", "))."
+                            problems.insert(reason, at: 0)
+                            reading["pullInspection"] = ["bodyID": id.description, "direction": path.direction.rawValue,
+                                                         "setAsideBodyIDs": gone.sorted().map(\.description), "includeImage": true] as Object
+                            break
+                        }
+                        guard path.unknown.isSubset(of: gone) else { break }
+                        gone.insert(id)
+                    }
+                } else if nominalPulls == nil {
+                    nominalPulls = plan.steps
+                }
+                reading["problems"] = problems
+                return (reading, problems)
             }
             if key == "assembly" {
                 let scan = try await MacCadMCP.assemblyReport(args, source: posed, geometry: geometry,
@@ -319,7 +352,7 @@ extension MacCadMCP {
         // original numerical failure or turn it into a transport error.
         for row in report["results"] as? [Object] ?? [] {
             for check in [row] + (row["corners"] as? [Object] ?? []) {
-                guard let key = ["inspection", "envelopeInspection", "stackInspection"].first(where: { check[$0] != nil }),
+                guard let key = ["inspection", "envelopeInspection", "stackInspection", "pullInspection"].first(where: { check[$0] != nil }),
                       let inspection = check[key] as? Object else { continue }
                 var selected: Object = [key: inspection]
                 selected["requirement"] = row["name"]
@@ -330,11 +363,13 @@ extension MacCadMCP {
                     let inputs = source.details.merging(inspection) { old, _ in old }
                     let request = Arguments(values: inputs)
                     let (detail, frames) = switch key {
+                    case "pullInspection": try await inspectPull(request, in: doc)
                     case "stackInspection": try await probeStack(request, in: doc)
                     case "envelopeInspection": try await motionEnvelope(request, in: doc)
                     default: try await inspectClearance(request, in: doc)
                     }
                     try source.validate()
+                    if key == "pullInspection" { report["pullTrace"] = detail }
                     report["imageUnavailable"] = detail["imageUnavailable"]
                     return (report, frames)
                 } catch is CancellationError { throw CancellationError() }
@@ -345,7 +380,7 @@ extension MacCadMCP {
                 }
             }
         }
-        report["imageUnavailable"] = "No failed gap, overlap, line probe or motion envelope was available to illustrate."
+        report["imageUnavailable"] = "No failed gap, overlap, line probe, removal or motion envelope was available to illustrate."
         return (report, [])
     }
 

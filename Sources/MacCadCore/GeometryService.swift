@@ -2043,7 +2043,7 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func translatedScene(of source: SolidScene, by translation: SIMD3<Double>) async throws -> SolidScene {
+    public func translatedScene(of source: SolidScene, by translation: SIMD3<Double>) async throws -> SolidScene {
         try await run {
             var instance = MCGRigidInstance()
             let solid = try self.makeSolid {

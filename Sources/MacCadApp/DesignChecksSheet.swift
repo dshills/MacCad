@@ -313,11 +313,12 @@ struct DesignChecksSheet: View {
     }
 
     private func illustration(_ reading: Object, request: Object, source: MacCadMCP.InspectionSource) async throws -> NSImage {
-        if let key = ["inspection", "stackInspection", "envelopeInspection"].first(where: { reading[$0] != nil }),
+        if let key = ["inspection", "stackInspection", "envelopeInspection", "pullInspection"].first(where: { reading[$0] != nil }),
            let fields = reading[key] as? Object {
             let args = MacCadMCP.Arguments(values: request.merging(fields) { a, _ in a })
             let (_, images) = switch key {
             case "inspection": try await client.inspectClearance(args, in: document)
+            case "pullInspection": try await client.inspectPull(args, in: document)
             case "stackInspection": try await client.probeStack(args, in: document)
             default: try await client.motionEnvelope(args, in: document)
             }

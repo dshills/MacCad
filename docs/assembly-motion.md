@@ -26,7 +26,7 @@ Before changing a part, see which fits and motions the model needs to preserve. 
 
 1. Select **Withdraw slide**. The red key leaves first. Then the pin lifts and the slide moves right. Click **13.85 mm** or **14.15 mm** to review either limit. These previews leave the saved dimensions alone.
 2. Click **Done**. In **Model → Parameters…**, set **key_width** to **14.4 mm** and apply the change.
-3. Open **Design Checks** again. The first failing limit is **14.55 mm**. Click **Nominal** to confirm that the 14.4 mm key itself can still slide free. Use **Undo** after closing the panel to restore the example.
+3. Open **Design Checks** again. The first failing limit is **14.55 mm**. The illustrated section shows the key approaching a guide lip. [Trace the obstruction](mcp.md#find-where-a-pull-stops) to inspect it through MCP. Click **Nominal** to confirm that the 14.4 mm key itself can still slide free. Use **Undo** after closing the panel to restore the example.
 
 For an assembly without saved checks, the same command checks all active bodies for overlap, even hidden parts. Touching is allowed. Choose **Keep Check in Model** to add the check to the undo history, then save the document. [Use MCP to define other checks or change the set](mcp.md#carry-design-checks-with-the-model). The checks run when requested. They do not restrict manual editing.
 

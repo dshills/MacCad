@@ -39,6 +39,37 @@ final class RemovalPlannerTests: XCTestCase {
         XCTAssertEqual(fixed.candidatesTested, 0)
     }
 
+    func testFirstObstructionUsesAPrefixDespiteClearEndpoints() async throws {
+        let kernel = geometry
+        let block = try await kernel.box(width: 2, depth: 2, height: 2)
+        let scene = try await kernel.scene(for: block)
+        func cube(_ x: Double) async throws -> EvaluatedBody {
+            let shifted = try await kernel.translatedScene(of: scene, by: [x, 0, 0])
+            return EvaluatedBody(version: .init(CADID(), CADID()), scene: shifted)
+        }
+        let moving = try await cube(0), early = try await cube(-3), late = try await cube(-89)
+        let bodies = [late, moving, early]
+        func trace(_ aside: [CADID]) async throws -> RemovalPlanner.Trace {
+            try await RemovalPlanner.trace(bodies: bodies, bodyID: moving.id, direction: .left,
+                                           setAside: aside, resolution: 0.001, using: kernel)
+        }
+        let hit = try await trace([])
+        XCTAssertEqual(hit.lastProbe.blocked, [early.id])
+        let a = try XCTUnwrap(hit.clearThrough), b = try XCTUnwrap(hit.hitBy)
+        XCTAssertTrue(a <= 1 && b >= 1 && b - a <= 0.001)
+        let second = try await trace([early.id])
+        XCTAssertEqual(second.lastProbe.blocked, [late.id])
+        XCTAssertEqual(try XCTUnwrap(second.hitBy), 87, accuracy: 0.001)
+        let clear = try await trace([early.id, late.id])
+        XCTAssertEqual(clear.status, .clear)
+        XCTAssertNil(clear.hitBy)
+        let overlapping = try await cube(1)
+        let start = try await RemovalPlanner.trace(bodies: [moving, overlapping], bodyID: moving.id, direction: .left,
+                                                   setAside: [], resolution: 0.01, using: kernel)
+        XCTAssertNil(start.clearThrough)
+        XCTAssertEqual(start.hitBy, 0)
+    }
+
     func testPathSearchRejectsCyclesAndDoesNotPreferAnUnverifiedShortcut() {
         let a = CADID(), b = CADID(), c = CADID()
         func pull(_ part: CADID, _ blockers: Set<CADID> = [], unknown: Set<CADID> = []) -> RemovalPlanner.Pull {

@@ -185,6 +185,31 @@ Set `fixedBodyIDs` to the IDs of parts that must stay. Specify the exit directio
 
 Discovery accepts **1–8** prerequisites. It explores at most **32** individual candidates and **256** combinations per search. Read `candidatesTested`, `searchLimited` and `probeLimitReached`. A returned sequence passes its own checks even when a limit prevents ruling out a better sequence. With no verified route, a search cutoff gives `unresolved`. To investigate further, supply explicit candidates or narrow the directions. On success, `initialPaths` includes the selected prerequisites. On failure it shows up to eight tested candidates.
 
+### Find where a pull stops
+
+> If I widen the red key to 14.55 mm, how far can I pull it before the guide lips catch? Show me one of the two gaps just before it stops.
+
+On [Janus](../Examples/README.md#230-janus-captive-slide), send the document and revision with these fields to `maccad_inspect_pull`.
+
+```json
+{
+  "bodyID": "5a348dd3-3d75-4a1f-9c68-c57583ca11bc",
+  "direction": "-y",
+  "variation": [{"name":"key_width","value":14.55}],
+  "resolutionMM": 0.001,
+  "includeImage": true
+}
+```
+
+Both guide lips obstruct the key after about **3.0045 mm**. Omit the variation and the 14 mm key travels the full **49 mm**. Change the target to the brass slide in **+X**. The pin limits travel to about **0.14 mm**.
+
+[![The key approaching a guide lip and a magnified section through their remaining gap](../Examples/screenshots/230-janus-stop.png)](../Examples/screenshots/230-janus-stop.png)
+
+- **Read the bounds** — `clearThroughMM` measures a verified clear sweep. `hitByMM` confirms an obstruction somewhere along that much travel, even if the final position is clear. Only `localized: true` puts the onset inside the requested interval or confirms an initial overlap. The default resolution is 0.01 mm. Contact without overlapping material is allowed.
+- **Read the image** — For a localized stop, `inspection` replays one pair in `maccad_inspect_clearance`. It shifts the first body by `translationMM` and isolates the pair. The image shows the gap at `illustratedTravelMM`, up to 0.2 mm before the lower bound. The travel interval and the distance between the surfaces are different measurements.
+- **Change the setup** — `setAsideBodyIDs` assumes up to eight parts are already out of the way. It does not check how they got there. Use [removal planning](#plan-a-removal-sequence) for that. You can trace a ready plan or a study row as well as the original design.
+- **Diagnose a failed limit** — If the nominal route passes and a tolerance limit blocks it, look for `pullInspection` on the failing corner. The replay follows the first identifiable blocked single-body step, with the earlier parts set aside. Use `includeFailureImage: true` on `maccad_verify_design` to request a section and the measured `pullTrace`.
+
 ### Make an assembly or removal movie
 
 [Watch Janus come apart and go back together](../Examples/videos/230-janus.mp4). Open a copy, recall **Cross key** and send these fields with the document, revision and an absolute output path ending in `.mp4` to `maccad_export_animation`.

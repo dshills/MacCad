@@ -88,32 +88,8 @@ public enum RemovalPlanner {
                 var delta = SIMD3<Double>.zero
                 delta[axis] = direction.sign > 0 ? bounds.upper[axis] - span.lower[axis] + offset
                                                 : bounds.lower[axis] - span.upper[axis] - offset
-                var path = Pull(bodies: group, direction: direction, translation: delta)
-                for body in moving {
-                    let box = body.scene.properties
-                    let lower = box.minimum + simd_min(.zero, delta)
-                    let upper = box.maximum + simd_max(.zero, delta)
-                    var envelope: Solid?
-                    var attempted = false
-                    for obstacle in fixed where !path.blocked.contains(obstacle.id) {
-                        let other = obstacle.scene.properties
-                        guard (0..<3).allSatisfy({ lower[$0] < other.maximum[$0] && upper[$0] > other.minimum[$0] }) else { continue }
-                        guard budget.take() else { path.unknown.insert(obstacle.id); continue }
-                        try Task.checkCancellation()
-                        if !attempted {
-                            attempted = true
-                            envelope = try? await geometry.sliderEnvelope(of: body.scene.solid, travel: delta)
-                        }
-                        let result = try await overlap(body, envelope, obstacle, delta, using: geometry)
-                        switch result {
-                        case .some(true):
-                            path.blocked.insert(obstacle.id)
-                            path.unknown.remove(obstacle.id)
-                        case nil: path.unknown.insert(obstacle.id)
-                        case .some(false): break
-                        }
-                    }
-                }
+                let path = try await probe(moving, against: fixed, group: group, direction: direction,
+                                           delta: delta, budget: &budget, using: geometry)
                 options.append(path)
             }
             return options
@@ -188,6 +164,112 @@ public enum RemovalPlanner {
                     searchLimited: false, candidatesTested: removable.count)
     }
 
+    private static func probe(_ moving: [EvaluatedBody], against fixed: [EvaluatedBody], group: [CADID],
+                              direction: Direction, delta: SIMD3<Double>, budget: inout Budget,
+                              using geometry: GeometryService) async throws -> Pull {
+        var path = Pull(bodies: group, direction: direction, translation: delta)
+        for body in moving {
+            let box = body.scene.properties
+            let lower = box.minimum + simd_min(.zero, delta)
+            let upper = box.maximum + simd_max(.zero, delta)
+            var envelope: Solid?
+            var attempted = false
+            for obstacle in fixed where !path.blocked.contains(obstacle.id) {
+                let other = obstacle.scene.properties
+                guard (0..<3).allSatisfy({ lower[$0] < other.maximum[$0] && upper[$0] > other.minimum[$0] }) else { continue }
+                guard budget.take() else { path.unknown.insert(obstacle.id); continue }
+                try Task.checkCancellation()
+                if !attempted, delta != .zero {
+                    attempted = true
+                    envelope = try? await geometry.sliderEnvelope(of: body.scene.solid, travel: delta)
+                }
+                let result = try await overlap(body, envelope, obstacle, delta, using: geometry)
+                switch result {
+                case .some(true):
+                    path.blocked.insert(obstacle.id)
+                    path.unknown.remove(obstacle.id)
+                case nil: path.unknown.insert(obstacle.id)
+                case .some(false): break
+                }
+            }
+        }
+        try Task.checkCancellation()
+        return path
+    }
+
+    public struct Trace: Sendable {
+        public let status: Plan.Status
+        public let exitDistance: Double
+        /// Nil means that even the start has no clearance proof.
+        public let clearThrough: Double?
+        /// A hit somewhere along this prefix, possibly before its endpoint.
+        public let hitBy: Double?
+        public let lastProbe: Pull
+        public let probes: Int
+        public let exhausted: Bool
+    }
+
+    public static func trace(in part: PartEvaluation, bodyID: CADID, direction: Direction,
+                             setAside: [CADID], resolution: Double, using geometry: GeometryService) async throws -> Trace {
+        let bodies = part.assembledBodies
+        guard part.rebuildIssues.isEmpty, Set(bodies.map(\.id)) == Set(part.active.keys) else {
+            throw GeometryFailure(.invalidInput, "Finish rebuilding the assembly before tracing a pull.")
+        }
+        return try await trace(bodies: bodies, bodyID: bodyID, direction: direction, setAside: setAside,
+                               resolution: resolution, using: geometry)
+    }
+
+    static func trace(bodies: [EvaluatedBody], bodyID: CADID, direction: Direction, setAside: [CADID],
+                      resolution: Double, using geometry: GeometryService) async throws -> Trace {
+        guard let body = bodies.first(where: { $0.id == bodyID }), setAside.count <= 8,
+              !setAside.contains(bodyID), Set(setAside).count == setAside.count,
+              Set(setAside).isSubset(of: Set(bodies.map(\.id))), (0.0001...1).contains(resolution) else {
+            throw GeometryFailure(.invalidInput, "Choose an active part, up to eight distinct parts to set aside and a resolution of 0.0001–1 mm.")
+        }
+        let bounds = try Bounds(bodies), axis = direction.axis, box = body.scene.properties
+        let exit = direction.sign > 0 ? bounds.upper[axis] - box.minimum[axis] + 2
+                                      : box.maximum[axis] - bounds.lower[axis] + 2
+        var budget = Budget()
+        var obstacles = bodies.filter { $0.id != bodyID && !setAside.contains($0.id) }.sorted { $0.id < $1.id }
+        func through(_ distance: Double) async throws -> Pull {
+            var delta = SIMD3<Double>.zero
+            delta[axis] = direction.sign * distance
+            return try await probe([body], against: obstacles, group: [bodyID], direction: direction,
+                                   delta: delta, budget: &budget, using: geometry)
+        }
+        func result(_ status: Plan.Status, _ low: Double?, _ path: Pull) -> Trace {
+            Trace(status: status, exitDistance: exit, clearThrough: low,
+                  hitBy: path.blocked.isEmpty ? nil : path.distance, lastProbe: path,
+                  probes: budget.probes, exhausted: budget.exhausted)
+        }
+
+        // Prefix overlap is monotone even if the part passes completely
+        // through an obstacle before the final pose. A pose alone is not.
+        var high = try await through(exit)
+        if high.blocked.isEmpty && high.unknown.isEmpty { return result(.clear, exit, high) }
+        obstacles.removeAll { !high.blocked.contains($0.id) && !high.unknown.contains($0.id) }
+        let initial = try await through(0)
+        if !initial.blocked.isEmpty { return result(.blocked, nil, initial) }
+        if !initial.unknown.isEmpty { return result(high.blocked.isEmpty ? .unresolved : .blocked, nil, high) }
+        var low = 0.0
+        while high.distance - low > resolution, !budget.exhausted {
+            let mid = low + (high.distance - low) * 0.5
+            guard mid > low, mid < high.distance else { break }
+            let path = try await through(mid)
+            if !path.blocked.isEmpty {
+                high = path
+                obstacles.removeAll { !path.blocked.contains($0.id) && !path.unknown.contains($0.id) }
+            } else if path.unknown.isEmpty {
+                low = mid
+            } else if high.blocked.isEmpty {
+                high = path
+            } else {
+                break
+            }
+        }
+        return result(high.blocked.isEmpty ? .unresolved : .blocked, low, high)
+    }
+
     private static func shorter(_ a: [Pull], than b: [Pull]) -> Bool {
         if a.count != b.count { return a.count < b.count }
         return a.reduce(0) { $0 + $1.distance } < b.reduce(0) { $0 + $1.distance }
@@ -224,6 +306,7 @@ public enum RemovalPlanner {
     private static func overlap(_ a: EvaluatedBody, _ sweep: Solid?, _ b: EvaluatedBody,
                                 _ delta: SIMD3<Double>, using geometry: GeometryService) async throws -> Bool? {
         let first = a.scene.solid, second = b.scene.solid
+        if delta == .zero { return try? await geometry.overlapVolume(between: first, and: second) > 0 }
         if let sweep, let volume = try? await geometry.overlapVolume(between: sweep, and: second) {
             return volume > 0
         }
