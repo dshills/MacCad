@@ -3049,6 +3049,8 @@ On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only th
 
 [![Five brass planets orbiting Hyperion’s silver sun inside a blue chapter ring](screenshots/229-hyperion.png)](videos/229-hyperion.mp4)
 
+Try [Export Animation](../docs/assembly-motion.md#export-a-movie) from Gallery in the isometric view. Choose **Section sweep** to see the rotating teeth cut in gold, then **Cinematic orbit** to watch the reflections move across the rim.
+
 Open a copy, recall **Orbit** and choose **Play Drive**. Watch a white dot on a brass gear. Each planet spins twice backwards as the carrier makes one forward turn. The outer ring stays still.
 
 Choose **Edit Drive** and change **RPM** from **40** to **20**. The four input turns take **12 seconds**. At 25% the first planet has moved a quarter of the way around the dial and turned half a revolution backwards. Set **−40 RPM** to reverse the whole train.

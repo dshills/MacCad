@@ -4367,7 +4367,7 @@ Open a disposable copy of [Monarch Change Gear Train](../Examples/README.md#205-
 
 For a new study, supply `drive` with signed `rpm` (magnitude 0.1–3000), positive `turns` (0.001–1000) and up to 100 ordered `stages`. Each stage needs a `body` ID, `axis` (`x`, `y`, `z`) and `kind`. Start with `motor`. Later stages specify an earlier rotary body as `driver` and use `gear`, `belt`, `crossedBelt`, `rack`, `feed` or [`orbit`](#turn-the-saros-crank). A feed requires `feedMM` per driver turn. Supply `diameterMM` for non-gear wheels when the link needs pitch. Optional fields include `followers` (additional body IDs), `reverse` and a world-space rotary `pivot` in mm. Use `remove` with the current revision to delete the study.
 
-Movie modes are `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
+Choose `cinematic` for a Studio orbit with a moving softbox and focus pull. Choose `cutaway` to sweep a section through the assembled solids while a saved motor runs. Start from above for a horizontal cut or look straight at a side for a vertical cut. Each frame rebuilds the section caps, so try a short preview at 12 fps first. Other movie modes include `motor`, `turntable` and `exploded`. The last requires a saved exploded layout. Optional `seconds` (0.25–60) overrides playback time for this export only. Use 12, 24 or 30 for `fps`. Existing files require explicit `overwrite: true`. [See the native results](assembly-motion.md#export-a-movie).
 
 ### Synchronize independent tracks
 

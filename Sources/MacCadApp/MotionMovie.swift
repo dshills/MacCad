@@ -10,17 +10,20 @@ import UniformTypeIdentifiers
 @MainActor
 struct MotionMovie {
     enum Mode: String, CaseIterable, Codable {
-        case motor, turntable, exploded, removal
+        case motor, turntable, cinematic, cutaway, exploded, removal
         var title: String {
             switch self {
             case .motor: "Motor drive"
             case .turntable: "Turntable"
+            case .cinematic: "Cinematic orbit"
+            case .cutaway: "Section sweep"
             case .exploded: "Explode and assemble"
             case .removal: "Removal sequence"
             }
         }
     }
 
+    let geometry: GeometryService
     let mode: Mode
     let frameCount: Int
     let fps: Int
@@ -39,9 +42,10 @@ struct MotionMovie {
         }
         self.removal = removal
         guard document.canExportMovie else { throw SketchError.invalid("Show a solid without a section or Blueprint and finish editing.") }
+        geometry = document.geometry
         self.mode = mode
         let manifest = document.part.package.manifest
-        let motor = mode == .motor ? try manifest.motorDrive?.resolve(in: document.part) : nil
+        let motor = (mode == .motor || mode == .cutaway) ? try manifest.motorDrive?.resolve(in: document.part) : nil
         if mode == .motor, motor == nil { throw SketchError.invalid("Save a motor drive first.") }
         drive = motor
         let duration = seconds ?? motor?.duration ?? removal.map { Double($0.segmentCount) * 2 } ?? 6
@@ -56,7 +60,7 @@ struct MotionMovie {
         bodies = removal == nil ? document.visibleGeometry : document.part.assembledBodies
         guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count) else { throw ViewportPNG.Failure.invalidScene }
         var settings = document.effectiveStudioSettings
-        if removal != nil, settings == nil { settings = StudioSettings.Preset.gallery.settings }
+        if removal != nil || mode == .cinematic || mode == .cutaway, settings == nil { settings = StudioSettings.Preset.gallery.settings }
         settings?.transparentPNG = false
         studio = settings
         let lens = document.camera.studioLens(settings)
@@ -67,7 +71,11 @@ struct MotionMovie {
             guard let layout = manifest.explodedView else { throw SketchError.invalid("Save an exploded layout first.") }
             offsets = layout.offsets
             camera = lens.framedForExplosion(bodies, offsets: offsets, viewport: CGSize(width: 1920, height: 1080)) ?? lens
-        } else if mode == .turntable {
+        } else if mode == .cutaway {
+            offsets = [:]
+            camera = motor.flatMap { [bodies] in lens.framedForMotor(bodies, travel: $0.pose(at: 1),
+                aspect: 1920.0 / 1080, trackExtrema: $0.trackExtrema) } ?? lens.framedForTurntable(bodies, offsets: [:])
+        } else if mode == .turntable || mode == .cinematic {
             offsets = document.studioOffsets(settings)
             camera = lens.framedForTurntable(bodies, offsets: offsets)
         } else if let motor, settings == nil {
@@ -95,6 +103,55 @@ struct MotionMovie {
             sources: bodies.map { ($0.id, $0.scene.mesh) })
     }
 
+    // Animate copies of the lens and lights. Start and finish on the authored pose.
+    func cinematicPose(_ position: Double) -> (Camera, StudioSettings) {
+        var view = camera
+        var rig = studio ?? StudioSettings.Preset.gallery.settings
+        let phase = position * 2 * Double.pi
+        let travel = (1 - cos(phase)) / 2
+        view.angles.x += Float(travel * .pi * 0.64)
+        let degrees = (rig.lightRotation + 48 * sin(phase)).remainder(dividingBy: 360)
+        rig.lightRotation = degrees
+        if !rig.depthOfField { rig.aperture = 8 }
+        rig.depthOfField = true
+        let range = SavedCameraView.Studio.focusRange
+        rig.focusOffsetMM = min(range.upperBound, max(range.lowerBound,
+            rig.focusOffsetMM + Double(view.radius) * 0.28 * travel))
+        return (view, rig)
+    }
+
+    func sweepPlane(_ position: Double) -> ViewportSection? {
+        let direction = camera.eyeDirection
+        let axis: ViewportSection.Axis = abs(direction.z) >= 0.35 ? .z :
+            (abs(direction.x) > abs(direction.y) ? .x : .y)
+        guard let range = axis.extent(of: bodies.map({ $0.scene.properties })) else { return nil }
+        let positive = direction[axis.rawValue] < 0
+        let amount = 0.235 * (1 - cos(position * 2 * .pi)) - 0.01
+        guard amount > 0 else { return nil }
+        let depth = (range.upperBound - range.lowerBound) * amount
+        return ViewportSection(axis: axis, offset: positive ? range.lowerBound + depth : range.upperBound - depth,
+                               keepPositive: positive)
+    }
+
+    private func caps(_ plane: ViewportSection, motions: [CADID: MotorDrive.Motion]) async throws -> ViewportSectionGeometry {
+        var slices: [ViewportSectionGeometry.Slice] = []
+        for body in bodies {
+            try Task.checkCancellation()
+            var solid = body.scene.solid
+            var bounds = body.scene.properties
+            if let pose = motions[body.id], pose.angle != 0 || pose.translation != .zero {
+                solid = try await geometry.transform(solid, by: pose.transform)
+                bounds = try await geometry.properties(of: solid)
+            }
+            guard plane.intersects(bounds) else { continue }
+            if let surface = try await geometry.section(of: solid, origin: plane.sampleOrigin(in: bounds),
+                                                        normal: plane.normal) {
+                slices.append(.init(body: body.version, surface: surface))
+            }
+        }
+        return ViewportSectionGeometry(surfaces: slices)
+    }
+
     func image(at frame: Int) async throws -> CGImage {
         let position = Double(frame) / Double(frameCount - 1)
         let step = removal?.frame(at: position)
@@ -116,11 +173,19 @@ struct MotionMovie {
             if let pose, pose.angle != 0 { rotations[index] = .init(pivot: pose.pivot, axis: pose.axis, angle: pose.angle) }
         }
         var view = camera
+        var lighting = studio
+        if mode == .cinematic { (view, lighting) = cinematicPose(position) }
+        let plane = mode == .cutaway ? sweepPlane(position) : nil
+        if let plane {
+            try renderer.setSection(try await caps(plane, motions: motions))
+        } else if mode == .cutaway {
+            try renderer.setSection(nil)
+        }
         if mode == .turntable { view.angles.x += Float(frame) * 2 * .pi / Float(frameCount) }
         renderer.setBodyTransforms(offsets: translations, rotations: rotations)
-        let background = StudioSettings.clearColor(studio, light: light, increasedContrast: false, forPNG: false)
+        let background = StudioSettings.clearColor(lighting, light: light, increasedContrast: false, forPNG: false)
         let image = try await renderer.captureViewport(width: 1920, height: 1080, camera: view, framing: nil,
-            blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1, studio: studio)
+            blueprintSplit: nil, section: plane, clearColor: background, contourWidth: 1, studio: lighting)
         if let removal, let step { return try removal.caption(image, frame: step) }
         return image
     }
@@ -208,7 +273,7 @@ extension SceneDocument {
         let modes = MotionMovie.Mode.allCases.filter {
             switch $0 {
             case .motor: manifest.motorDrive != nil
-            case .turntable: true
+            case .turntable, .cinematic, .cutaway: true
             case .removal: false // Requires a planned route supplied by MCP.
             case .exploded: manifest.explodedView != nil
             }

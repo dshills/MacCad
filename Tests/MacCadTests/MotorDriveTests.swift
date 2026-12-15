@@ -618,6 +618,20 @@ final class MotorDriveTests: XCTestCase {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
         await doc.openTemplate(.parametricBox).value
+        let originalCamera = doc.camera
+        let sweep = try MotionMovie(document: doc, mode: .cutaway, seconds: 0.5, fps: 12)
+        XCTAssertNil(sweep.sweepPlane(0))
+        XCTAssertNotNil(sweep.sweepPlane(0.5))
+        XCTAssertNil(sweep.sweepPlane(1))
+        let cut = try await sweep.image(at: 3)
+        XCTAssertEqual(cut.width, 1920)
+        let orbit = try MotionMovie(document: doc, mode: .cinematic, seconds: 0.5, fps: 12)
+        XCTAssertEqual(orbit.cinematicPose(0).0, orbit.cinematicPose(1).0)
+        XCTAssertNotEqual(orbit.cinematicPose(0).0, orbit.cinematicPose(0.5).0)
+        XCTAssertNotEqual(orbit.cinematicPose(0).1.focusOffsetMM, orbit.cinematicPose(0.5).1.focusOffsetMM)
+        XCTAssertNotEqual(orbit.cinematicPose(0).1.lightRotation, orbit.cinematicPose(0.25).1.lightRotation)
+        _ = try await orbit.image(at: 2)
+        XCTAssertEqual(originalCamera,doc.camera)
         let movie = try MotionMovie(document: doc, mode: .turntable, seconds: 0.5, fps: 12)
         let url = try temporaryFolder().appendingPathComponent("Orbit.mp4")
         let original = doc.camera
