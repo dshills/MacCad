@@ -6,6 +6,35 @@ import XCTest
 @testable import MacCadCore
 
 final class InteractiveMotionTests: XCTestCase {
+    @MainActor func testSarosEnvelopeContainsIntermediateOrientationsInEitherDirection() async throws {
+        let doc = try await example("215 Saros Crank")
+        defer { doc.cancelOperations() }
+        let part = doc.part
+        let joint = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.kind == .hinge })
+        let motion = try InteractiveMotion(id: joint.id, in: part)
+        let grip = try XCTUnwrap(part.package.manifest.bodies.first { $0.name == "Knurled handle" })
+        let positions = [-Double.pi, Double.pi]
+        let forward = try await motion.occupancy(in: part, from: positions[0], to: positions[1], selecting: [grip.id],
+                                                 intervals: 7, using: doc.geometry)
+        let reverse = try await motion.occupancy(in: part, from: positions[1], to: positions[0], selecting: [grip.id],
+                                                 intervals: 14, using: doc.geometry)
+        let coarse = try XCTUnwrap(forward.first), fine = try XCTUnwrap(reverse.first)
+        XCTAssertGreaterThan(coarse.sampled.size.x, coarse.start.including(coarse.end).size.x + 1)
+        XCTAssertEqual(coarse.curvatureAllowance.z, 0, accuracy: 1e-8)
+        XCTAssertEqual(coarse.curvatureAllowance.x, fine.curvatureAllowance.x * 4, accuracy: 1e-8)
+        for value in [0.0, 0.51, -2.12] {
+            let solved = try await PartEvaluator(geometry: doc.geometry).positioning(motion.configuration(at: value), in: part)
+            let body = try XCTUnwrap(solved.assembledBodies.first { $0.id == grip.id })
+            for bound in [coarse.envelope, fine.envelope] {
+                for i in 0..<3 {
+                    XCTAssertLessThanOrEqual(bound.minimum[i], body.scene.properties.minimum[i] + 1e-7)
+                    XCTAssertGreaterThanOrEqual(bound.maximum[i], body.scene.properties.maximum[i] - 1e-7)
+                }
+            }
+        }
+        XCTAssertEqual(doc.part.evaluationID, part.evaluationID)
+    }
+
     @MainActor func testSarosContactStopsBeforeThePinAndGuardsCycleAndApply() async throws {
         let doc = try await example("220 Saros Contact Stop")
         defer { doc.cancelOperations() }
@@ -220,6 +249,23 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertEqual(doc.viewportMotion.count, 5)
         let guardBody = try XCTUnwrap(original.bodies.first { $0.name == "Adaptive polymer nut guard" })
         XCTAssertTrue(motion.translating.contains(guardBody.id))
+        let path = try await motion.occupancy(in: doc.part, from: motion.limits.lowerBound, to: motion.limits.upperBound,
+                                              selecting: [guardBody.id], intervals: 12, using: doc.geometry)
+        let guardBox = try XCTUnwrap(path.first)
+        XCTAssertEqual(guardBox.curvatureAllowance, .zero)
+        XCTAssertEqual(guardBox.intervals, 1)
+        if motion.span > 4 * .pi {
+            let range = motion.limits
+            let sweep = try await motion.occupancy(in: doc.part, from: range.upperBound, to: range.lowerBound,
+                                                    selecting: [drive.shaft.bodyID], intervals: 8, using: doc.geometry)
+            let turn = try await motion.occupancy(in: doc.part, from: range.upperBound, to: range.upperBound - 2 * .pi,
+                                                   selecting: [drive.shaft.bodyID], intervals: 8, using: doc.geometry)
+            let shaft = try XCTUnwrap(sweep.first)
+            XCTAssertEqual(shaft.intervals, 16)
+            XCTAssertEqual(shaft.curvatureAllowance, try XCTUnwrap(turn.first).curvatureAllowance)
+        }
+        XCTAssertEqual(simd_length(guardBox.end.center - guardBox.start.center),
+                       abs(motion.axialPosition(motion.limits.upperBound) - motion.axialPosition(motion.limits.lowerBound)), accuracy: 1e-7)
         for (id, pose) in doc.viewportMotion {
             if motion.translating.contains(id) {
                 XCTAssertEqual(pose.angle, 0)

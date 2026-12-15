@@ -54,6 +54,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
+| [Size a guard for a moving assembly](#measure-the-space-a-mechanism-needs) | Saros or Mirzam |
 | [Size a pin for a full turn](#rank-designs-through-a-full-turn) and [test the diameter limits](#check-motion-at-manufacturing-limits) | Sextans’ rotating gauge |
 | [Size the tolerances](#size-the-tolerances) or [choose a bore](#choose-a-bore-that-passes-at-the-limits) | Achernar’s bronze liner |
 | [Review and limit the proposed edit](#review-a-proposal-and-limit-its-scope) or [export an offline comparison](#share-an-interactive-study) | Achernar or Wasat |
@@ -137,6 +138,34 @@ Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a 
 3. Send `document`, `planId` and the same `requirements` to `maccad_apply_plan`. MacCad reruns the checks against the preview. The first failure blocks application and identifies the requirement. The plan stays available for inspection. Save the successful edit, reopen the copy and run step 1 again with its new document handle and revision.
 
 Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Supply 1–16 uniquely named checks. Choose a [travel range](#require-a-clear-motion-path) or the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
+
+### Measure the space a mechanism needs
+
+> Follow the Saros crank through a half turn and allow 3 mm on each side. Show me where the handle goes beyond its end positions.
+
+Open [215 Saros Crank](../Examples/README.md#215-saros-crank) and find **Crank swing** with `maccad_list_motions`. Pass the document and revision to `maccad_motion_envelope` with these fields.
+
+```json
+{
+  "motionID": "<Crank swing ID>",
+  "unit": "rad",
+  "start": -1.5707963267948966,
+  "target": 1.5707963267948966,
+  "clearanceMM": 3,
+  "projection": "xy"
+}
+```
+
+[![Saros crank and its projected half turn](../Examples/screenshots/215-saros-envelope.png)](../Examples/screenshots/215-saros-envelope.png)
+
+Compare the Y spans in `endpoints.sizeMM` (**54.93 mm**) and `sweptBounds.sizeMM` (**73.29 mm**). The end positions miss over 18 mm of travel. The rectangular `guardInterior` adds the requested clearance on each side. Its inside spans are about **91.70 × 79.29 × 26.80 mm**. Use the full-precision `minimumMM`, `maximumMM`, `centerMM` and `sizeMM` arrays in world X, Y, Z order for construction.
+
+- The map shows the selected model pose in Studio and a sequence of projected positions. Teal marks the start, amber the end, and the dashed box the guard interior. Choose `xy`, `xz` or `yz`, or omit `projection` for the largest projected box. Set `includeImage: false` for numbers only.
+- All followers of the selected axis count, including hidden bodies. To isolate one part, pass its ID in `bodyIDs`. Use `axis` for a secondary coordinate. Omit `start` to begin at the saved position. You can also inspect a ready plan, a study row or a [temporary variation](#replay-a-failed-clearance-check).
+- Straight slides need only the two end positions. Rotation uses solid bounds at 64 intervals by default and includes a curvature allowance between samples. Read `members[].curvatureAllowanceMM` for the extra distance on each side. Use 1–128 `intervals` to trade precision for speed. For multiple turns, the first and last revolutions bound intermediate rotations and linear advance. At most 4,096 rotated bounds can be evaluated per call.
+- The envelope describes a single requested stroke with the other coordinates fixed. It includes positions past a collision. Use [a separate travel check](#check-assembly-travel) and check proposed walls against stationary parts.
+
+Try [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) with **Crank throw**, `unit: "mm"`, `start: -14`, `target: 14` and the same clearance. Its eight moving bodies need an interior **58 × 30 × 60.5 mm**.
 
 ### Require a clear motion path
 

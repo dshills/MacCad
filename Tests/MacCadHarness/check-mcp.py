@@ -11265,6 +11265,14 @@ def check_motion_requirements(client, scratch):
     undone = client.call("history", document=opened["id"], action="undo", revision=result["revision"])
     model["revision"] = undone["revision"]
     pin, = [body for body in detail["bodyIDs"] if body != sweep["clearanceBodyID"]]
+    envelope = client.call_with_content("motion_envelope", **model, motionID=sweep["motionID"], unit="rad",
+                                        start=0, target=math.tau, clearanceMM=2, bodyIDs=[pin])
+    assert envelope["content"][1]["mimeType"] == "image/png"
+    measured = envelope["structuredContent"]
+    assert not measured["interferenceChecked"] and measured["projection"] == "xy"
+    assert measured["sweptBounds"]["sizeMM"][0] > measured["endpoints"]["sizeMM"][0] + 1
+    for box, space in zip(measured["sweptBounds"]["sizeMM"], measured["guardInterior"]["sizeMM"]):
+        assert math.isclose(space - box, 4)
     study = client.call("design_study", **model, axes=[dict(name="pin_diameter", values=[5.95, 6])],
                         objective="volumeMM3", direction="maximize", bodyIDs=[pin], requirements=[tight])
 

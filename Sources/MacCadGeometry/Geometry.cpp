@@ -123,6 +123,8 @@
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Cylinder.hxx>
 #include <gp_Lin.hxx>
@@ -1563,6 +1565,27 @@ MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out
         return status(MCG_INVALID_INPUT, "Box dimensions must be between 0.001 and 100,000 mm.");
     }
     return guarded([&] { return publish(BRepPrimAPI_MakeBox(width, depth, height).Shape(), out); });
+}
+
+// Relocate the B-rep without copying topology, meshing or integrating mass
+// for every position. Never use display triangulation to size a guard.
+MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, double radians,
+                             MCGPoint *minimum, MCGPoint *maximum) {
+    if (!shape || !minimum || !maximum || !isFinite(pivot) || !isFinite(axis) || !std::isfinite(radians)
+        || std::abs(toVec(axis).Magnitude() - 1.0) > 1e-9) {
+        return status(MCG_INVALID_INPUT, "Choose a solid and a finite rotation about a unit axis.");
+    }
+    return guarded([&] {
+        gp_Trsf rotation;
+        rotation.SetRotation(gp_Ax1(toPnt(pivot), gp_Dir(toVec(axis))), radians);
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(shape->solid.Moved(TopLoc_Location(rotation)), box, false, false);
+        if (box.IsVoid() || box.IsOpen()) { return status(MCG_INVALID_SHAPE, "Unbounded motion geometry."); }
+        *minimum = toPoint(box.CornerMin());
+        *maximum = toPoint(box.CornerMax());
+        if (!isFinite(*minimum) || !isFinite(*maximum)) { return status(MCG_INVALID_SHAPE, "Invalid motion bounds."); }
+        return status();
+    });
 }
 
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out) {

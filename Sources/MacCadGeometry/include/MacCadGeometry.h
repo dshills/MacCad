@@ -664,6 +664,8 @@ typedef struct {
 // Circle sweep and cubic spline poles follow the edge traversal.
 MCGStatus mcg_edge_projection_geometry(const MCGShape *shape, const char *key, uint32_t meshOrdinal,
                                        MCGProjectedEdge *out);
+MCGStatus mcg_rotated_bounds(const MCGShape *shape, MCGPoint pivot, MCGPoint axis, double radians,
+                             MCGPoint *minimum, MCGPoint *maximum);
 MCGStatus mcg_properties(const MCGShape *shape, MCGProperties *out);
 MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out);
 MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, MCGMesh **out);

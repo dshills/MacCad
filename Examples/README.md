@@ -2784,6 +2784,10 @@ For a hands-on test, choose **Model → Move Joint**, then **View → Swing plan
 
 Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swing**, change **Angle** from **0°** to **90°** and preview. The handle and all four grip parts swing about the 9 mm bore. The gear stack stays still. Expand **Suggested joints** to see how MacCad found the pivot away from the center of the pierced arm.
 
+[Measure the swept space](../docs/mcp.md#measure-the-space-a-mechanism-needs) from **−90°** to **90°**. Add **3 mm** on each side. The guard needs about **79.29 mm** along Y. Checking only the two ends would miss **18.36 mm** of swing.
+
+[![Saros half turn with intermediate positions and guard dimensions](screenshots/215-saros-envelope.png)](screenshots/215-saros-envelope.png)
+
 ### 216 Alhena Gear Cluster
 
 [Editable gear cluster](216%20Alhena%20Gear%20Cluster.maccad) · [Gear Mesh](../docs/assembly-motion.md#smart-joints)
@@ -2897,6 +2901,10 @@ On a fresh copy, choose **Crank throw → Spin**, turn on **Stop at contact** an
 In **File → Design History…**, save **Long throw** before changing **Crank throw → U** from **14 mm** to **−14 mm**. Apply the move and reopen Design History. Eight bodies move **28 mm** with no change in total volume. [Restore the original as a copy](../docs/getting-started.md#compare-and-restore-designs) to keep both editable designs.
 
 [![Design History showing the two positions of Mirzam’s red grip and the 28 mm movement of the shoe and its followers](screenshots/224-mirzam-history.png)](screenshots/224-mirzam-history.png)
+
+[Measure the space for the moving grip](../docs/mcp.md#measure-the-space-a-mechanism-needs). Slide from **−14 to 14 mm**, leaving **3 mm** on each side. Look for an X span of **58 mm** including clearance.
+
+[![Mirzam carriage and grip sliding between both ends of the stroke](screenshots/224-mirzam-envelope.png)](screenshots/224-mirzam-envelope.png)
 
 ### 225 Achernar Spindle
 

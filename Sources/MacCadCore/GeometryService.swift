@@ -870,6 +870,18 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func rotatedBounds(of solid: Solid, around axis: AssemblyAxis, angles: [Double]) async throws -> [InteractiveMotion.Box] {
+        try await runCancellable { checkCancelled in
+            try angles.map { angle in
+                try checkCancelled()
+                var low = MCGPoint(), high = MCGPoint()
+                try Self.check(mcg_rotated_bounds(solid.pointer, MCGPoint(axis.origin), MCGPoint(axis.direction),
+                                                  angle, &low, &high))
+                return InteractiveMotion.Box(minimum: low.vector, maximum: high.vector)
+            }
+        }
+    }
+
     public func massProperties(of solid: Solid) async throws -> BodyMassProperties {
         try await run { try Self.measureMassProperties(solid) }
     }

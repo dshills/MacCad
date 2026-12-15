@@ -22,6 +22,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
     public let members: Set<CADID>
     public let translating: Set<CADID>
     public let lead: Double
+    private let referenceID: UUID
     private let nutTravel: ScrewDrive.Travel?
     private let configuration: AssemblyConfiguration
 
@@ -29,6 +30,7 @@ public struct InteractiveMotion: Identifiable, Sendable {
     public var span: Double { limits.upperBound - limits.lowerBound }
 
     public init(id: CADID, in part: PartEvaluation, coordinate: AssemblyJoint.Axis? = nil) throws {
+        referenceID = part.evaluationID
         self.coordinate = coordinate
         let manifest = part.package.manifest
         let config = AssemblyConfiguration(joints: manifest.assemblyJoints, drives: manifest.screwDrives)
@@ -187,5 +189,98 @@ extension InteractiveMotion {
             return .init(position: position, status: .observedOverlap, pair: pair, gapMM: distance)
         }
         return .init(position: position, status: position == target ? .clear : .unresolved, pair: [], gapMM: nil)
+    }
+}
+
+extension InteractiveMotion {
+    public struct Box: Sendable {
+        public let minimum: SIMD3<Double>
+        public let maximum: SIMD3<Double>
+        public var size: SIMD3<Double> { maximum - minimum }
+        public var center: SIMD3<Double> { (minimum + maximum) / 2 }
+
+        public func including(_ other: Self) -> Self {
+            Self(minimum: simd_min(minimum, other.minimum), maximum: simd_max(maximum, other.maximum))
+        }
+        public func expanded(by pad: SIMD3<Double>) -> Self {
+            Self(minimum: minimum - pad, maximum: maximum + pad)
+        }
+    }
+
+    public struct Occupancy: Sendable {
+        public let id: CADID
+        public let start, end, sampled, envelope: Box
+        public let curvatureAllowance: SIMD3<Double>
+        public let intervals: Int
+    }
+
+    /// Size the world-aligned space a rigid branch needs, even if another
+    /// part obstructs it. Interference is a separate question. In particular
+    /// an envelope must not stop at an early collision.
+    public func occupancy(in part: PartEvaluation, from start: Double, to end: Double, selecting ids: Set<CADID>,
+                          intervals: Int, using geometry: GeometryService) async throws -> [Occupancy] {
+        guard part.evaluationID == referenceID, !ids.isEmpty, ids.isSubset(of: members),
+              limits.contains(start), limits.contains(end), start != end, (1...128).contains(intervals),
+              abs(simd_length(axis.direction) - 1) < 1e-10 else {
+            throw SketchError.invalid("Choose distinct positions within travel, moving bodies and 1–128 intervals.")
+        }
+        let bodies = part.assembledBodies.filter { ids.contains($0.id) }
+        let rotating = angular ? ids.subtracting(translating) : []
+        let multipleTurns = !rotating.isEmpty && abs(end - start) > 2 * Double.pi
+        let windows = multipleTurns ? 2 : 1
+        guard bodies.count == ids.count, rotating.count * (intervals + 1) * windows <= 4096 else {
+            throw SketchError.invalid("Choose assembled moving bodies and at most 4,096 rotated bounds.")
+        }
+        let u = simd_normalize(axis.direction)
+        let projection = SIMD3(hypot(u.y, u.z), hypot(u.x, u.z), hypot(u.x, u.y))
+        // A given orientation on a middle turn lies between that orientation
+        // on the first and last turns along the axis. The nut is handled as a
+        // separate translation. Extra revolutions need no extra curvature pad.
+        let stride = multipleTurns ? (end > start ? 2 : -2) * Double.pi : end - start
+        func window(_ a: Double, _ b: Double) -> [Double] {
+            (0...intervals).map { i in
+                i == intervals ? b : a + (b - a) * Double(i) / Double(intervals)
+            }
+        }
+        let points = multipleTurns ? window(start, start + stride) + window(end - stride, end) : window(start, end)
+        let angles = points.map { ($0 - saved).remainder(dividingBy: 2 * .pi) }
+        let offset = axialPosition(saved)
+        var result = [Occupancy]()
+        for body in bodies {
+            try Task.checkCancellation()
+            let turns = rotating.contains(body.id)
+            let props = body.scene.properties
+            let initial = Box(minimum: props.minimum, maximum: props.maximum)
+            let bounds = turns ? try await geometry.rotatedBounds(of: body.scene.solid, around: axis, angles: angles) : [initial, initial]
+            let positions = turns ? points : [start, end]
+            let samples = zip(bounds, positions).map { box, position in
+                let advance = kind == .screw && turns ? 0 : axialPosition(position) - offset
+                return Box(minimum: box.minimum + advance * u, maximum: box.maximum + advance * u)
+            }
+            // On a rotation each world coordinate departs from its endpoint
+            // chord by at most max |second derivative| * deltaAngle² / 8.
+            // A linear lead adds no curvature. A box corner bounds the radius
+            // because distance to the axis is convex over the entire box.
+            var radius = 0.0
+            if turns {
+                for x in [initial.minimum.x, initial.maximum.x] {
+                    for y in [initial.minimum.y, initial.maximum.y] {
+                        for z in [initial.minimum.z, initial.maximum.z] {
+                            radius = max(radius, simd_length(simd_cross(SIMD3(x, y, z) - axis.origin, u)))
+                        }
+                    }
+                }
+            }
+            let delta = stride / Double(intervals)
+            let pad = projection * (radius * delta * delta / 8)
+            let sampled = samples.dropFirst().reduce(samples[0]) { $0.including($1) }
+            let total = sampled.expanded(by: pad)
+            guard (0..<3).allSatisfy({ total.size[$0].isFinite && total.size[$0] > 0 }) else {
+                throw SketchError.invalid("The swept bounds are out of range.")
+            }
+            result.append(Occupancy(id: body.id, start: samples[0], end: samples[samples.count - 1],
+                                    sampled: sampled, envelope: total, curvatureAllowance: pad, intervals: turns ? intervals * windows : 1))
+        }
+        return result
     }
 }
