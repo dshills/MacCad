@@ -7980,10 +7980,11 @@ void retainLeadFaceKeys(MCGShape &result, BRepAlgoAPI_Cut &cut, const MCGShape &
     }
     for (const auto &[ordinal, key] : uniqueKeys) {
         if (!key) { continue; }
-        const auto found = std::find_if(result.tags.begin(), result.tags.end(), [&](const auto &tag) {
-            return tag.shape.IsSame(faces(static_cast<int>(ordinal)));
+        const auto &face = faces(static_cast<int>(ordinal));
+        const auto found = std::find_if(result.tags.begin(), result.tags.end(), [&face](const auto &tag) {
+            return tag.shape.IsSame(face);
         });
-        if (found == result.tags.end()) { result.tags.push_back({faces(static_cast<int>(ordinal)), *key, ordinal}); }
+        if (found == result.tags.end()) { result.tags.push_back({face, *key, ordinal}); }
         else if (found->key != *key) { result.referenceAliases.push_back(*found); found->key = *key; }
     }
     result.invalidateLookupCache();

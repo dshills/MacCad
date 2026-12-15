@@ -6,6 +6,37 @@ import os
 import MacCadGeometry
 import MacCadSketch
 
+/// A STEP read or replacement creates and uses its coordinator on the
+/// thread doing the I/O. Only cancel(), which Foundation permits on any
+/// thread, can run concurrently. Never hold the lock while waiting for access.
+public struct STEPFileAccess: Sendable {
+    private struct State {
+        var coordinator: NSFileCoordinator?
+        var cancelled = false
+    }
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+
+    public init() {}
+
+    public func cancel() {
+        state.withLockUnchecked {
+            $0.cancelled = true
+            $0.coordinator?.cancel()
+        }
+    }
+
+    public func perform<T>(_ operation: (NSFileCoordinator) throws -> T) throws -> T {
+        let coordinator = NSFileCoordinator()
+        try state.withLockUnchecked {
+            guard !$0.cancelled else { throw CancellationError() }
+            guard $0.coordinator == nil else { throw CocoaError(.fileLocking) }
+            $0.coordinator = coordinator
+        }
+        defer { state.withLockUnchecked { $0.coordinator = nil } }
+        return try operation(coordinator)
+    }
+}
+
 public struct GeometryFailure: LocalizedError, Sendable {
     public enum Kind: Sendable {
         case missingInput, invalidInput, unsupportedTopology, emptyResult, multipleResults, noMaterialEffect
@@ -3271,10 +3302,10 @@ public final class GeometryService: Sendable {
     }
 
     public func readSTEP(_ url: URL) async throws -> Solid {
-        let coordinator = NSFileCoordinator()
-        return try await runCancellable(onCancel: { coordinator.cancel() }) { cancellation in
+        let access = STEPFileAccess()
+        return try await runCancellable(onCancel: { access.cancel() }) { cancellation in
             try cancellation()
-            let data = try Self.readBoundedSTEP(url, coordinator: coordinator)
+            let data = try access.perform { try Self.readBoundedSTEP(url, coordinator: $0) }
             try cancellation()
             return try data.withUnsafeBytes { bytes in
                 try self.makeSolid { mcg_read_step(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, $0) }
@@ -3323,12 +3354,12 @@ public final class GeometryService: Sendable {
     }
 
     public func importSTEP(_ url: URL, budget: ImportedGeometryBudget = .init()) async throws -> STEPImport {
-        let coordinator = NSFileCoordinator()
-        return try await runCancellable(onCancel: { coordinator.cancel() }) { cancellation in
+        let access = STEPFileAccess()
+        return try await runCancellable(onCancel: { access.cancel() }) { cancellation in
             let span = Self.performance.beginInterval("STEP decode and payloads")
             defer { Self.performance.endInterval("STEP decode and payloads", span) }
             try cancellation()
-            let data = try Self.readBoundedSTEP(url, coordinator: coordinator)
+            let data = try access.perform { try Self.readBoundedSTEP(url, coordinator: $0) }
             try cancellation()
             var output: OpaquePointer?
             try data.withUnsafeBytes { bytes in

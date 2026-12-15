@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MacCadCore
 
 public enum STEPDestination {
     struct DestinationChanged: LocalizedError {
@@ -19,13 +20,15 @@ public enum STEPDestination {
         defer { try? FileManager.default.removeItem(at: staging) }
         let stagedFile = staging.appendingPathComponent(destination.lastPathComponent)
         try await writer(stagedFile)
-        let coordinator = NSFileCoordinator()
+        let access = STEPFileAccess()
         do {
             try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                try replace(destination, with: stagedFile, expecting: expected, using: coordinator,
-                            beforeReplacement: beforeReplacement)
-            } onCancel: { coordinator.cancel() }
+                try access.perform { coordinator in
+                    try replace(destination, with: stagedFile, expecting: expected, using: coordinator,
+                                beforeReplacement: beforeReplacement)
+                }
+            } onCancel: { access.cancel() }
         } catch let error as CocoaError where error.code == .userCancelled {
             throw CancellationError()
         }
