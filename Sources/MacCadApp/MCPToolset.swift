@@ -25,7 +25,7 @@ extension MacCadMCP {
             let common: Set<String> = ["list_documents", "open_document", "close_document", "design_brief",
                                        "get_model", "list_parameters", "list_components", "list_configurations"]
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
-            let plans = editable.union(["preview_plan", "plan_status", "review_changes", "apply_plan", "cancel_plan"])
+            let plans = editable.union(["preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan"])
             switch self {
             case .studies:
                 return plans.union(["probe_drivers", "design_study", "tolerance_study", "goal_seek", "solve_pair", "study_status",
@@ -34,7 +34,7 @@ extension MacCadMCP {
                                     "inspect_clearance", "material_difference", "shaft_fit", "iso_fit", "tolerance_stack", "trace_dependencies"])
             case .inspect:
                 return common.union(["visual_pick", "get_topology", "get_planar_face", "measure_geometry", "measure_section",
-                                     "measure", "check_design", "check_clearances", "inspect_clearance",
+                                     "measure", "check_design", "verify_design", "check_clearances", "inspect_clearance",
                                      "trace_dependencies", "compare_feature", "compare_configurations", "parts_list",
                                      "shaft_fit", "iso_fit", "tolerance_stack", "get_sheet_metal", "list_joints"])
             case .studio:

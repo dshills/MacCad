@@ -8,7 +8,7 @@
 
 [![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.png)](../Examples/README.md#226-porrima-inertia-wheel)
 
-[Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly.
+[Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly. [Reuse both requirements](mcp.md#reuse-design-requirements) to block an edit or check a saved copy.
 
 [Compare four Mirzam variants](mcp.md#run-a-design-study) in one request. Vary up to three named dimensions, check fit, rank the valid results and preview a candidate before applying it as a single undoable edit.
 

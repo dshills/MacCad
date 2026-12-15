@@ -5,6 +5,27 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    @MainActor func testRequirementsShareCornerBudgetAndRejectAmbiguousNames() throws {
+        typealias Object = MacCadMCP.Object
+        let limit: Object = ["metric": "heightMM", "maximum": 12]
+        let bands = (0..<5).map { ["name": "d\($0)", "lower": -1, "upper": 1] as Object }
+        let first: Object = ["name": "Envelope", "constraints": [limit], "deviations": bands]
+        var second: Object = ["name": "Height", "constraints": [limit]]
+        func parse() throws {
+            _ = try DesignRequirements(.init(values: ["requirements": [first, second]]))
+        }
+        try parse()
+        second["deviations"] = [bands[0]]
+        XCTAssertThrowsError(try parse())
+        second["deviations"] = nil
+        second["name"] = " envelope "
+        XCTAssertThrowsError(try parse())
+        let apply = try XCTUnwrap(MacCadMCP.tools.first { $0.name == "maccad_apply_plan" })
+        for bad in [[], [["name": "Empty"]], [first.merging(["requirePass": false]) { _, v in v }]] as [[Object]] {
+            XCTAssertFalse(apply.accepts(["document": "doc", "planId": "id", "requirements": bad]))
+        }
+    }
+
     @MainActor func testMaterialDifferenceRetainsDisconnectedRegionsAndEmptyCuts() async throws {
         let service = geometry
         let block = try await service.box(width: 10, depth: 6, height: 3)

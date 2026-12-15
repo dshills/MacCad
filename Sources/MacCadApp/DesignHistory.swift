@@ -456,7 +456,7 @@ extension MacCadMCP {
         let validate: @MainActor () throws -> Void
     }
 
-    private func inspectedPlan(_ id: UUID, in doc: SceneDocument) throws -> InspectionSource {
+    func inspectedPlan(_ id: UUID, in doc: SceneDocument) throws -> InspectionSource {
         let live = doc.part.evaluationID
         let revision = doc.part.package.manifest.revision
         guard let plan = doc.modelingPlan, plan.phase == .ready, plan.id == id, plan.revision == revision,

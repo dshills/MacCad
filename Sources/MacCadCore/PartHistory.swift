@@ -467,6 +467,16 @@ public final class PartHistory {
         return candidate
     }
 
+    /// Evaluate a tolerance corner relative to the inspected candidate. Its
+    /// geometry, dependencies and locked inputs may differ from the live part.
+    public static func evaluateParameters(_ manifest: PartManifest, from part: PartEvaluation,
+                                          geometry: GeometryService) async throws -> PartEvaluation {
+        let working = PartHistory(evaluator: PartEvaluator(geometry: geometry), planSource: part)
+        var package = part.package
+        package.manifest = manifest
+        return try await working.prepareParameterEdit(package).result
+    }
+
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
         try validateLockedParameters(in: package.manifest)
         if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest),

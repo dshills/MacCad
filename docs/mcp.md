@@ -50,7 +50,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 | Ask your client to… | Try it on |
 | --- | --- |
 | [Find parts by name](#find-parts-in-a-large-assembly) or [pick from a picture](#pick-a-face-from-a-picture) | Monarch or Denebola |
-| [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) | Spica’s roller clearance |
+| [Discover which input changes a measurement](#find-the-dimension-that-controls-a-gap) and [keep both fits in spec](#reuse-design-requirements) | Spica’s roller clearance |
 | [Compare variations](#run-a-design-study) and [render the candidates](#compare-designs-in-photo-studio) | Mirzam or Denebola |
 | [Solve for a balance point](#balance-a-mechanism-with-goal-seek) or [compare two goals](#trade-balance-against-inertia) | Wasat’s sliding weights |
 | [Solve for mass and inertia together](#solve-for-mass-and-inertia-together) and [see the cuts](#see-what-material-changed) | Porrima’s drilled flywheel rim |
@@ -124,6 +124,18 @@ Open a copy of [210 Spica Bearing Showcase](../Examples/README.md#210-spica-bear
 For selected drivers, replace `stepMM` with `"probes":[{"name":"running_gap","step":0.01},{"name":"coverage","step":5}]`. Supply 1–16 distinct unlocked independent parameters with positive steps in mm, degrees or unitless numbers. Automatic probing skips non-length, locked and formula-linked inputs.
 
 Effects are sorted by the largest absolute measured change at the chosen steps. `slope` is the signed output difference divided by the input span. Read both changes because they can have the same sign. Incomplete pairs have no slope. Request status again with rows included to inspect the failed indices. Probe results describe a local sample. A tiny or zero change does not establish independence over a wider range. Only a subsequent design study or goal seek can propose an edit.
+
+## Reuse design requirements
+
+> Check the bearing against the same requirements before and after the proposed change. Show me every failed check. Only apply the change if both fits pass.
+
+Use the [Spica requirements file](../Examples/requirements/210-spica.json) on a copy of [Spica](../Examples/README.md#210-spica-bearing-showcase). Have the client read the JSON and send its `requirements` array with each call. The IDs refer to the bodies in this model.
+
+1. Call `maccad_verify_design` with `document`, `revision` and `requirements`. The initial **0.060 mm** roller clearance fails. The shaft seat passes at **0.040 mm**. Inspect `failed` for names and `results` for measurements, tolerance cases and errors.
+2. [Solve for 0.075 mm](#find-the-dimension-that-controls-a-gap). Repeat the verification with the winning `studyID` and `index`, then replace both fields with the ready `planId`. The roller now measures **0.071 and 0.079 mm** at the two specified limits. Both fall inside **0.070–0.080 mm**. The shaft fit stays unchanged.
+3. Send `document`, `planId` and the same `requirements` to `maccad_apply_plan`. MacCad reruns the checks against the preview. The first failure blocks application and identifies the requirement. The plan stays available for inspection. Save the successful edit, reopen the copy and run step 1 again with its new document handle and revision.
+
+Keep the JSON with the project. The model does not store these checks or enforce them on edits that omit `requirements`. Each of 1–16 uniquely named entries takes the [same limits as a design check](#require-a-design-check-before-applying-edits), with its own body IDs, clearance pair and optional deviations. Budget up to 32 tolerance corners total. Missed measurements fail the affected entry. Use explicit `bodyIDs` for a fixed measurement group across visibility changes.
 
 ## Run a design study
 

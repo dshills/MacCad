@@ -6594,6 +6594,11 @@ def check_tolerance_study(client, scratch):
     assert math.isclose(proposed["distanceMM"], .035)
     call("cancel_plan", planId=safe["planId"])
     assert call("get_model")["manifest"] == manifest
+    fit = dict(name="Journal fit", clearancePair=ids, constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)])
+    limits = dict(fit, deviations=[dict(name=n, lower=-.01, upper=.01) for n in ("journal", "bore")])
+    liner = dict(name="Liner length", bodyIDs=ids[1:], constraints=[dict(metric="widthMM", minimum=83.99, maximum=84.01)])
+    tests = [liner, limits]
+    assert call("verify_design", revision=original["revision"], requirements=tests)["passed"]
     proposal = call("edit_parameter", revision=original["revision"], action="set", name="bore",
                     formula=dict(text="40.08 mm", lengthUnit="mm"))
     ready = wait_for_plan(client, original["id"], proposal, "ready")
@@ -6607,9 +6612,16 @@ def check_tolerance_study(client, scratch):
     gap = call("inspect_clearance", bodyIDs=ids, minimumClearanceMM=.035, detailWidthMM=.18, **plan)
     assert gap["detailWidthMM"] == .18
     assert gap["status"] == "clear" and math.isclose(gap["distanceMM"], .04)
+    result = call("verify_design", **plan, requirements=tests)
+    assert not result["passed"] and result["failed"] == [fit["name"]], result
+    fit_check = result["results"][1]
+    assert math.isclose(fit_check["metrics"]["gapMM"], .04)
+    assert math.isclose(fit_check["corners"][1]["metrics"]["gapMM"], .05)
+    issue = call("apply_plan", planId=ready["planId"], requirements=tests, error=True)
+    assert "Journal fit" in issue and "corner 1" in issue
     call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[:1], error=True)
     assert call("plan_status")["status"] == "ready" and call("get_model")["manifest"] == manifest
-    applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:])
+    applied = call("apply_plan", planId=ready["planId"], allowedBodyIDs=ids[1:], requirements=[liner, fit])
     call("review_changes", **plan, error=True)
     assert math.isclose(call("check_clearances", bodyIDs=ids, revision=applied["revision"])["minimumDistanceMM"], .04)
     call("history", action="undo", revision=applied["revision"])

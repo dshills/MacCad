@@ -330,8 +330,9 @@ struct MacCadMCP {
         tool("review_changes", "Compare all assembled bodies, including hidden ones, against a ready planId or a completed studyID plus index. Optional cornerIndex selects a measured tolerance case within that row. Reports body and design changes. Optional allowedBodyIDs identifies unexpected body changes. includeImages adds matched Studio PNGs. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer, "includeImages": boolean,
               "allowedBodyIDs": strings], requiring: ["revision"], readOnly: true),
-        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Does not restrict document-level settings.",
-             ["planId": string, "allowedBodyIDs": strings], requiring: ["planId"]),
+        verifyDesignTool,
+        tool("apply_plan", "Apply the matching ready plan as one Undo action. Optional allowedBodyIDs blocks the edit if review_changes detects other body changes. Supply requirements from verify_design to block the edit if any named check fails.",
+             ["planId": string, "allowedBodyIDs": strings, "requirements": requirementList], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
         tool("stop_workflow_recording", "Stop recording and return the editable workflow draft."),
@@ -698,10 +699,20 @@ struct MacCadMCP {
             let review = try await reviewChanges(args, in: doc)
             pngs = review.pngs
             return review.value
+        case "maccad_verify_design":
+            let tests = try DesignRequirements(args)
+            let source = try await inspectionSource(args, in: doc)
+            return try await tests.verify(source, geometry: doc.geometry, requirePass: false)
         case "maccad_apply_plan":
             let id: UUID = try args.required("planId")
             if args.values["allowedBodyIDs"] != nil {
                 try await verifyPlanScope(id, args: args, in: doc)
+            }
+            if args.values["requirements"] != nil {
+                let tests = try DesignRequirements(args)
+                let source = try inspectedPlan(id, in: doc)
+                _ = try await tests.verify(source, geometry: doc.geometry, requirePass: true)
+                try source.validate()
             }
             try doc.applyModelingPlan(id: id)
         case "maccad_cancel_plan":

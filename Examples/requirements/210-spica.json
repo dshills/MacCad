@@ -1,0 +1,15 @@
+{
+  "requirements": [
+    {
+      "name": "Roller running clearance",
+      "clearancePair": ["1c193cc1-56ed-47fb-8fc8-077e686a6541", "5d8be7a7-da9f-476c-9fc0-9d0281a263cd"],
+      "constraints": [{"metric": "gapMM", "minimum": 0.070, "maximum": 0.080}],
+      "deviations": [{"name": "running_gap", "lower": -0.004, "upper": 0.004}]
+    },
+    {
+      "name": "Shaft seat",
+      "clearancePair": ["205e233b-62b6-467d-80a5-f301784b8e5b", "5d8be7a7-da9f-476c-9fc0-9d0281a263cd"],
+      "constraints": [{"metric": "gapMM", "minimum": 0.039, "maximum": 0.041}]
+    }
+  ]
+}
