@@ -175,7 +175,7 @@ final class StudioGroundShadowTests: XCTestCase {
         return try Pixels(image)
     }
 
-    private func stockScene() async throws -> SolidScene {
+    private func stockScene(isolation: isolated (any Actor)? = #isolation) async throws -> SolidScene {
         let service = geometry
         return try await service.scene(for: service.box(width: 24, depth: 16, height: 18))
     }

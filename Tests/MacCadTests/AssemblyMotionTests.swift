@@ -313,7 +313,7 @@ final class AssemblyMotionTests: XCTestCase {
         document.undo()
         XCTAssertTrue(document.assemblyMotionJoints.isEmpty)
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testMotionPlanStagesLinkedJointsAndRollsBackAnInvalidSecondMove() async throws {
@@ -367,7 +367,7 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         document.undo()
         XCTAssertEqual(document.assemblyMotionJoints, baseline.assemblyJoints)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testSliderSamplesInteriorInterferenceAndExportsTheSavedPose() async throws {
@@ -1169,7 +1169,7 @@ extension AssemblyMotionTests {
             assertBounds(placed.scene.properties, min: SIMD3(11, 2, z), max: SIMD3(15, 5, z + 1), accuracy: 1e-6)
             XCTAssertEqual(kind.freedoms.count, freedoms)
         }
-        try await editFeature(extrude.id, in: history) { $0.parameters = .extrude(try .init(distance: 9)) }
+        try await editFeature(extrude.id, in: history) { $0.parameters = .extrude(.init(distance: 9)) }
         let reopened = try await roundTrip(history, named: "Standoff.maccad")
         let placed = try XCTUnwrap(reopened.assembledBody(tab.version))
         XCTAssertEqual(placed.scene.properties.minimum.z, 11.5, accuracy: 1e-6)

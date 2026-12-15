@@ -443,7 +443,7 @@ final class NativeInsertionTests: XCTestCase {
         assertBounds(first, min: second.minimum, max: second.maximum, accuracy: 1e-7, file: file, line: line)
     }
 
-    private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, using service: GeometryService) async throws -> AssemblyJoint.Anchor {
+    private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, using service: GeometryService, isolation: isolated (any Actor)? = #isolation) async throws -> AssemblyJoint.Anchor {
         let face = try await body.planarFace(normal: normal, geometry: service)
         return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: face).capturingClocking(for: body, using: service)
     }

@@ -42,7 +42,7 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.components, baseline.components)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testMCPComponentPreviewKeepsLocalCoordinatesAndNeighborFixed() async throws {
@@ -75,7 +75,7 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.components, baseline.components)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testComponentModelingScopesProfilesAndTargetsAndReopensWithSameOwnership() async throws {

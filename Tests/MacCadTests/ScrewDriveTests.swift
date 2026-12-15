@@ -47,7 +47,7 @@ final class ScrewDriveTests: XCTestCase {
         document.undo()
         XCTAssertTrue(document.assemblyMotionScrewDrives.isEmpty)
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     func testDecimalPitchCentersNutOnlyAtTheWholePitchBoundary() throws {

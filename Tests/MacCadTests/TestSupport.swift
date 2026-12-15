@@ -100,9 +100,13 @@ extension XCTestCase {
     @MainActor func roundTrip(_ history: PartHistory, in directory: URL? = nil, named name: String = "Part.maccad") async throws -> PartEvaluation {
         try await roundTrip(history, to: try (directory ?? temporaryFolder()).appendingPathComponent(name))
     }
-    func roundTripSTEP(_ solid: Solid, in directory: URL? = nil, named name: String = "Part.step", geometry: GeometryService? = nil) async throws -> Solid {
+    func roundTripSTEP(_ solid: Solid, in directory: URL? = nil, named name: String = "Part.step", geometry: GeometryService? = nil, isolation: isolated (any Actor)? = #isolation) async throws -> Solid {
         let service = geometry ?? self.geometry; let url = try (directory ?? temporaryFolder()).appendingPathComponent(name)
         try await service.writeSTEP(solid, to: url); return try await service.readSTEP(url)
+    }
+    @MainActor func assertDiscardRecovery(_ document: SceneDocument, file: StaticString = #filePath, line: UInt = #line) async {
+        let discarded = await document.discardRecovery()
+        XCTAssertTrue(discarded, document.error ?? "The test document could not discard recovery data.", file: file, line: line)
     }
     @MainActor func makeDocument(geometry: GeometryService? = nil, recoveryRoot: URL? = nil) throws -> SceneDocument {
         SceneDocument(geometry: geometry ?? self.geometry, recoveryRoot: try recoveryRoot ?? temporaryFolder())

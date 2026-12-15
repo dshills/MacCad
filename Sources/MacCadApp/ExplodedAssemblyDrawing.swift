@@ -515,7 +515,7 @@ struct ExplodedAssemblyDrawingPanel: View {
             HStack(spacing: 12) {
                 Text("Exploded Assembly Drawing").font(.headline)
                 Spacer()
-                Picker("Style", selection: Binding(get: { style }, set: selectStyle)) {
+                Picker("Style", selection: Binding(get: { style }, set: { @MainActor in selectStyle($0) })) {
                     ForEach(ExplodedAssemblyDrawing.Style.allCases, id: \.self) { value in
                         Text(value.rawValue).tag(value)
                     }

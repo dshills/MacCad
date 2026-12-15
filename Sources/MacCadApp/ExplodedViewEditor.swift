@@ -166,7 +166,7 @@ struct ExplodedViewEditor: View {
     }
 
     private var viewPicker: some View {
-        Picker("Presentation", selection: Binding(get: { document.isShowingExplodedView }, set: document.showExplodedView)) {
+        Picker("Presentation", selection: Binding(get: { document.isShowingExplodedView }, set: { @MainActor in document.showExplodedView($0) })) {
             Text("Assembled").tag(false)
             Text("Exploded").tag(true)
         }.pickerStyle(.segmented).labelsHidden()

@@ -107,7 +107,7 @@ struct ReviewGeometryPicker: View {
     @ObservedObject var document: SceneDocument
 
     var body: some View {
-        enumPicker(title, selection: Binding(get: { document.reviewView }, set: document.setReviewView))
+        enumPicker(title, selection: Binding(get: { document.reviewView }, set: { @MainActor in document.setReviewView($0) }))
             .pickerStyle(.segmented).labelsHidden()
     }
 }
@@ -473,7 +473,7 @@ private struct ProjectionPicker: View {
     let setProjection: (Camera.Projection) -> Void
 
     var body: some View {
-        enumPicker("Projection", selection: Binding(get: { viewportCamera.value.projection }, set: setProjection))
+        enumPicker("Projection", selection: Binding(get: { viewportCamera.value.projection }, set: { @MainActor in setProjection($0) }))
             .labelsHidden().accessibilityLabel("Projection")
     }
 }
@@ -709,7 +709,7 @@ struct WorkspaceView: View {
                 .font(.callout.weight(.semibold)).lineLimit(1)
                 .help("Inserting Before \(name)").accessibilityIdentifier("feature-insertion-anchor")
             Spacer(minLength: 0)
-            Toggle("Continue Body History", isOn: Binding(get: { continuingBody && !discardsSource }, set: document.setInsertionContinuesBody))
+            Toggle("Continue Body History", isOn: Binding(get: { continuingBody && !discardsSource }, set: { @MainActor in document.setInsertionContinuesBody($0) }))
                 .toggleStyle(.checkbox).fixedSize().disabled(!document.canStartFeature || discardsSource)
                 .help(discardsSource ? "Keep Positive produces a different body, so the original body’s dependencies stay on the original history."
                       : "Pass the new body version to its next modifying feature when possible.")
@@ -1243,18 +1243,18 @@ struct WorkspaceView: View {
             Section("Inspect") {
                 Toggle("Blueprint", isOn: Binding(get: {
                     document.effectiveStudioSettings == nil && !document.isShowingExplodedView && document.blueprintSplit != nil
-                }, set: document.showBlueprint))
+                }, set: { @MainActor in document.showBlueprint($0) }))
                 .disabled(!canInspect)
                 Toggle("Section", isOn: Binding(get: {
                     !document.isShowingExplodedView && document.viewportSection != nil
-                }, set: document.showSection))
+                }, set: { @MainActor in document.showSection($0) }))
                 .disabled(!canInspect || (document.viewportSection == nil && document.visibleGeometry.isEmpty))
             }
             Section("Present") {
                 Toggle("Photo Studio", isOn: Binding(get: { document.showsStudio }, set: { _ in document.toggleStudio() }))
                     .disabled(!document.canSwitchStudio && !document.showsStudio)
                 if document.part.package.manifest.explodedView != nil || document.explodedEditorID != nil {
-                    Toggle("Exploded View", isOn: Binding(get: { document.isShowingExplodedView }, set: document.showExplodedView))
+                    Toggle("Exploded View", isOn: Binding(get: { document.isShowingExplodedView }, set: { @MainActor in document.showExplodedView($0) }))
                         .disabled(!document.canToggleExplodedView)
                     Button("Edit Exploded Layout…", action: document.beginExplodedView)
                         .disabled(!document.canEditExplodedView)
@@ -1547,7 +1547,7 @@ struct WorkspaceView: View {
                 VStack(alignment: .leading, spacing: 11) {
                     Text("Pick solid corners in the viewport or choose them below. Coordinates are in \(document.unit.rawValue).")
                         .font(.caption).foregroundStyle(style.secondary)
-                    Picker("Pick in viewport", selection: Binding(get: { draft.focus }, set: document.focusVertexPlane)) {
+                    Picker("Pick in viewport", selection: Binding(get: { draft.focus }, set: { @MainActor in document.focusVertexPlane($0) })) {
                         ForEach(VertexPlaneDraft.Slot.allCases, id: \.self) { Text($0.label).tag($0) }
                     }.pickerStyle(.segmented).help("Choose which vertex to pick in the viewport").disabled(document.isWorking)
                     ForEach(VertexPlaneDraft.Slot.allCases, id: \.self) { slot in
@@ -1684,7 +1684,7 @@ struct WorkspaceView: View {
         return LabeledContent("Angle (°)") {
             HStack(spacing: 5) {
                 if angle.formula != nil { Image(systemName: "function").foregroundStyle(style.count).help(settled) }
-                ModelDimensionField(label: label, value: Binding(get: { text }, set: set), submit: submit, cancel: { set(settled) },
+                ModelDimensionField(label: label, value: Binding(get: { text }, set: { @MainActor in set($0) }), submit: submit, cancel: { set(settled) },
                                     scrub: scrub, textColor: style.count, restoredValueOnEscape: settled)
                     .frame(height: 21).inputFeedback(issue, tint: style.invalid)
                 if let scrub {
@@ -3337,7 +3337,7 @@ private struct ComponentPlacementInspector: View {
                 Button("Free Move", action: document.clearComponentAlignment)
                     .accessibilityIdentifier("component-free-move")
             }
-            Picker("Geometry", selection: Binding(get: { alignment.kind }, set: document.beginComponentAlignment)) {
+            Picker("Geometry", selection: Binding(get: { alignment.kind }, set: { @MainActor in document.beginComponentAlignment($0) })) {
                 Text("Faces").tag(ComponentAlignmentReference.Kind.face)
                 Text("Edges").tag(ComponentAlignmentReference.Kind.edge)
                 Text("Points").tag(ComponentAlignmentReference.Kind.point)
@@ -3386,7 +3386,7 @@ private struct ComponentPlacementInspector: View {
     private func alignmentPicker(_ label: String, choices: [SceneDocument.ComponentAlignmentChoice],
                                  selected: ComponentAlignmentReference?, change: @escaping (ComponentAlignmentReference?) -> Void)
         -> some View {
-        Picker(label, selection: Binding(get: { selected }, set: change)) {
+        Picker(label, selection: Binding(get: { selected }, set: { @MainActor in change($0) })) {
             Text("Pick in viewport").tag(nil as ComponentAlignmentReference?)
             ForEach(choices) { choice in Text(choice.title).tag(Optional(choice.id)) }
         }
@@ -4322,7 +4322,7 @@ private struct ModelingInspectorView: View {
                             }.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.kind == .fillet {
-                            Picker("Method", selection: Binding(get: { command.variableFillet }, set: document.setVariableFillet)) {
+                            Picker("Method", selection: Binding(get: { command.variableFillet }, set: { @MainActor in document.setVariableFillet($0) })) {
                                 Text("Constant Radius").tag(false); Text("Variable Radius").tag(true)
                             }
                         }
@@ -4480,7 +4480,7 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private var profileFields: some View {
         if command.acceptsThinWall && command.sketchHandoff == nil {
-            Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
+            Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: { @MainActor in document.setUsesThinWall($0) })) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
         }
@@ -4489,7 +4489,7 @@ private struct ModelingInspectorView: View {
                let name = document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name {
                 LabeledContent("Sketch", value: name)
             } else {
-                Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: { @MainActor in document.setCommandProfile($0) })) {
                     Text("Select a sketch").tag(nil as CADID?); profileOptions()
                 }
             }
@@ -4500,7 +4500,7 @@ private struct ModelingInspectorView: View {
             }
             if command.acceptsSelectedContours && command.profile != nil {
                 if command.sketchHandoff == nil {
-                    Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: document.setProfileGeometry)) {
+                    Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: { @MainActor in document.setProfileGeometry($0) })) {
                         Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
                         Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
                         Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
@@ -4519,7 +4519,7 @@ private struct ModelingInspectorView: View {
         }
         if let stock = command.sketchHandoffFaceTarget {
             LabeledContent("Supporting Body", value: document.bodyDisplayNames.label(for: stock.bodyId))
-            Picker("Result", selection: Binding(get: { command.mode }, set: document.setSketchHandoffFaceOperation)) {
+            Picker("Result", selection: Binding(get: { command.mode }, set: { @MainActor in document.setSketchHandoffFaceOperation($0) })) {
                 if command.mode == .newBody { Text("Choose an operation").tag(ExtrudeParameters.Mode.newBody) }
                 Text("Add Material").tag(ExtrudeParameters.Mode.join)
                 Text("Remove Material").tag(ExtrudeParameters.Mode.cut)
@@ -4529,14 +4529,14 @@ private struct ModelingInspectorView: View {
         }
         if command.kind == .revolve {
             revolveAxisFields
-            Picker("Direction", selection: Binding(get: { command.revolveDirection }, set: document.setRevolveDirection)) {
+            Picker("Direction", selection: Binding(get: { command.revolveDirection }, set: { @MainActor in document.setRevolveDirection($0) })) {
                 ForEach(ModelCommand.RevolveDirection.allCases, id: \.self) { direction in
                     Text(direction.rawValue).tag(direction)
                 }
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("revolve-direction")
         } else {
             if command.acceptsSweepExtent {
-                Picker("Start", selection: Binding(get: { command.usesStartOffset }, set: document.setUsesStartOffset)) {
+                Picker("Start", selection: Binding(get: { command.usesStartOffset }, set: { @MainActor in document.setUsesStartOffset($0) })) {
                     Text("Sketch Plane").tag(false); Text("Offset Plane").tag(true)
                 }.help("In Offset Plane mode, the amber outline in Show Inputs marks the start plane.")
                 if command.usesStartOffset {
@@ -4544,7 +4544,7 @@ private struct ModelingInspectorView: View {
                     Text("Positive offset follows the sketch normal.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Picker("Direction", selection: Binding(get: { command.direction }, set: document.setSweepDirection)) {
+            Picker("Direction", selection: Binding(get: { command.direction }, set: { @MainActor in document.setSweepDirection($0) })) {
                 ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
                     Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
@@ -4576,7 +4576,7 @@ private struct ModelingInspectorView: View {
                             .help("Move the full thickness to the other side of the path.")
                     }
                 }
-                Picker("Wall Side", selection: Binding(get: { command.thinWallPlacement }, set: document.setThinWallPlacement)) {
+                Picker("Wall Side", selection: Binding(get: { command.thinWallPlacement }, set: { @MainActor in document.setThinWallPlacement($0) })) {
                     ForEach(options, id: \.self) { side in Text(side.rawValue.capitalized).tag(side) }
                 }.pickerStyle(.segmented).labelsHidden()
                 let hint = switch placement {
@@ -4596,7 +4596,7 @@ private struct ModelingInspectorView: View {
     private var profileRegionFields: some View {
         let options = document.profileRegionOptions, unit = document.unit
         return VStack(alignment: .leading, spacing: 7) {
-            Picker("Region", selection: Binding(get: { command.profileRegion }, set: document.setSelectedProfileRegion)) {
+            Picker("Region", selection: Binding(get: { command.profileRegion }, set: { @MainActor in document.setSelectedProfileRegion($0) })) {
                 Text("Select a region").tag(nil as SketchRegionReference?)
                 if let reference = command.profileRegion, !options.contains(where: { $0.reference == reference }) {
                     Text("Missing region").tag(Optional(reference))
@@ -4679,7 +4679,7 @@ private struct ModelingInspectorView: View {
 
     private var revolveAxisFields: some View {
         VStack(alignment: .leading, spacing: 7) {
-            enumPicker("Axis", selection: Binding(get: { command.revolveAxisSource }, set: document.setRevolveAxisSource))
+            enumPicker("Axis", selection: Binding(get: { command.revolveAxisSource }, set: { @MainActor in document.setRevolveAxisSource($0) }))
             switch command.revolveAxisSource {
             case .constructionLine:
                 let axes = document.axes(in: command.profile)
@@ -4903,7 +4903,7 @@ private struct ModelingInspectorView: View {
     private var profileCutScopeFields: some View {
         let picking = document.isPickingProfileCutTargets
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: document.setProfileCutScope)) {
+            Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: { @MainActor in document.setProfileCutScope($0) })) {
                 Text("Single Body").tag(false)
                 Text("Multiple Bodies").tag(true).disabled(!command.supportsMultipleProfileCutTargets)
             }
@@ -4917,7 +4917,7 @@ private struct ModelingInspectorView: View {
 
     private var profileJoinScopeFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Join Scope", selection: Binding(get: { command.isScopedProfileJoin }, set: document.setProfileJoinScope)) {
+            Picker("Join Scope", selection: Binding(get: { command.isScopedProfileJoin }, set: { @MainActor in document.setProfileJoinScope($0) })) {
                 Text("Single Body").tag(false)
                 Text("Connected Bodies").tag(true).disabled(!command.supportsMultipleProfileJoinTargets)
             }
@@ -5168,7 +5168,7 @@ private struct ModelingInspectorView: View {
                 Text("Join matching rim points with a cubic spline. For two guides in one sketch, cross every rim at opposite points through circle or regular polygon centers or at opposite side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
+            Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: { @MainActor in document.setLoftHollow($0) }))
             if command.loftHollow {
                 labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Section wall thickness", input: .amount, maxWidth: 130)
                 Text(command.mode == .newBody ? "Both ends stay open. The inset is measured in each sketch plane."
@@ -5267,7 +5267,7 @@ private struct ModelingInspectorView: View {
             Button("Look at Section", systemImage: "scope") { document.lookAtSweepSection(animated: !reduceMotion) }
                 .disabled(!document.canLookAtSweepSection).help("Face the section at the start of the path")
             sweepPathFields(closed: closed)
-            Toggle(hollowLabel, isOn: Binding(get: { command.sweep.hollow }, set: document.setSweepHollow))
+            Toggle(hollowLabel, isOn: Binding(get: { command.sweep.hollow }, set: { @MainActor in document.setSweepHollow($0) }))
             if command.sweep.hollow {
                 sweepWallFields
                 if closed { Text("Use Section to inspect the enclosed passage.").font(.caption).foregroundStyle(.secondary) }
@@ -5293,7 +5293,7 @@ private struct ModelingInspectorView: View {
         case .outward: "Keep the sketch as the inside of the wall."
         }
         return VStack(alignment: .leading, spacing: 7) {
-            Picker("Wall Side", selection: Binding(get: { wallSide }, set: document.setSweepWallPlacement)) {
+            Picker("Wall Side", selection: Binding(get: { wallSide }, set: { @MainActor in document.setSweepWallPlacement($0) })) {
                 ForEach(SweepParameters.WallPlacement.allCases, id: \.self) { side in
                     Text(side.rawValue.capitalized).tag(side)
                 }
@@ -5499,7 +5499,7 @@ private struct ModelingInspectorView: View {
         let saved = document.part.package.manifest.features.contains { $0.id == command.id }
         let unit = document.unit.rawValue
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Operation", selection: Binding(get: { command.repeatMode }, set: document.setRepeatMode)) {
+            Picker("Operation", selection: Binding(get: { command.repeatMode }, set: { @MainActor in document.setRepeatMode($0) })) {
                 Text("Cut").tag(FeatureRepeatParameters.Mode.cut)
                 Text("Join").tag(FeatureRepeatParameters.Mode.join)
             }.pickerStyle(.segmented).disabled(saved)
@@ -5562,7 +5562,7 @@ private struct ModelingInspectorView: View {
         let choices = document.repeatSourceChoices(in: command)
         let links = FeatureReferences.links(in: document.authoringPart)
         return VStack(alignment: .leading, spacing: 5) {
-            Picker("Source Feature", selection: Binding(get: { command.repeatSource }, set: document.setRepeatSource)) {
+            Picker("Source Feature", selection: Binding(get: { command.repeatSource }, set: { @MainActor in document.setRepeatSource($0) })) {
                 Text("Choose a feature").tag(CADID?.none)
                 if let selected = command.repeatSource, !choices.contains(where: { $0.id == selected }) {
                     Text(links[selected].map { "Unavailable · \($0.title)" } ?? "Source unavailable")
@@ -5620,7 +5620,7 @@ private struct ModelingInspectorView: View {
             let picking = document.isPickingHoleStock
             VStack(alignment: .leading, spacing: 8) {
                 holeEntryFields(hole).disabled(picking)
-                Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: document.setHoleScope)) {
+                Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: { @MainActor in document.setHoleScope($0) })) {
                     Text("Single Body").tag(false)
                     Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
                 }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
@@ -5725,7 +5725,7 @@ private struct ModelingInspectorView: View {
         let fromSketch = command.isSketchPlaneHole
         return VStack(alignment: .leading, spacing: 8) {
             if !fromSketch {
-                Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
+                Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: { @MainActor in document.setUsesHoleSketchCenters($0) })) {
                     Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
                 }
                 if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
@@ -5829,7 +5829,7 @@ private struct ModelingInspectorView: View {
         let pickingInput = document.preview == nil && !document.isPreviewing && document.holePatternPick == nil
             && !document.isPickingHoleOmissions && !document.isPickingModelPlaneFace
         return Group {
-            Picker("Placement Origin", selection: Binding(get: { hole.placementOrigin }, set: document.setHolePlacementOrigin)) {
+            Picker("Placement Origin", selection: Binding(get: { hole.placementOrigin }, set: { @MainActor in document.setHolePlacementOrigin($0) })) {
                 Text("Authored Frame").tag(HoleParameters.PlacementOrigin.authoredFrame)
                 Text("Face Centroid").tag(HoleParameters.PlacementOrigin.faceCentroid)
             }.disabled(!document.canChangeHolePlacementOrigin)
@@ -5876,7 +5876,7 @@ private struct ModelingInspectorView: View {
         let limit = HoleParameters.sketchCenterCount.upperBound, issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 8) {
             Picker(command.isSketchPlaneHole ? "Sketch Plane" : "Layout Sketch",
-                   selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
+                   selection: Binding(get: { hole.layoutSketch }, set: { @MainActor in document.setHoleLayoutSketch($0) })) {
                 Text("Select a sketch").tag(nil as CADID?)
                 if let current = hole.layoutSketch, !layouts.contains(where: { $0.id == current }) {
                     let name = document.authoringPart.package.manifest.features.first { $0.id == current }?.name
@@ -6037,11 +6037,11 @@ private struct ModelingInspectorView: View {
             if command.joinsPatternSource {
                 Text("The source and copies must form one connected solid.").font(.caption).foregroundStyle(.secondary)
             }
-            Picker("Path Sketch", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+            Picker("Path Sketch", selection: Binding(get: { command.profile }, set: { @MainActor in document.setCommandProfile($0) })) {
                 Text("Select a sketch").tag(nil as CADID?)
                 profileOptions()
             }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-            Toggle("Connected Curves", isOn: Binding(get: { command.connectedPathPattern }, set: document.setConnectedPathPattern))
+            Toggle("Connected Curves", isOn: Binding(get: { command.connectedPathPattern }, set: { @MainActor in document.setConnectedPathPattern($0) }))
                 .help("Follow a chain of 2 to 16 curves in one sketch, with no branches.")
             Picker(command.connectedPathPattern ? "First Curve" : "Curve", selection: Binding(get: { command.pathPatternEntity }, set: {
                 document.setPathPatternCurve($0, in: command.profile)
@@ -6066,7 +6066,7 @@ private struct ModelingInspectorView: View {
             }
             labeledDimension("Instances", label: "Path pattern instances", input: .instances, maxWidth: 100)
                 .help("Include the source as position 1. Skipped positions keep their spacing.")
-            Toggle("Set Pitch", isOn: Binding(get: { command.fixedPathPitch }, set: document.setFixedPathPitch))
+            Toggle("Set Pitch", isOn: Binding(get: { command.fixedPathPitch }, set: { @MainActor in document.setFixedPathPitch($0) }))
                 .help("Set the spacing along the path. The pitch values stay fixed when the path length changes.")
             if command.fixedPathPitch { pathPitchFields(count: count) }
             Toggle("Reverse Direction", isOn: field(\.reversePathPattern))
@@ -6117,7 +6117,7 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private func pathPitchFields(count: Int?) -> some View {
         let unit = document.unit.rawValue
-        Toggle("Vary Pitch", isOn: Binding(get: { command.variablePathPitch }, set: document.setVariablePathPitch))
+        Toggle("Vary Pitch", isOn: Binding(get: { command.variablePathPitch }, set: { @MainActor in document.setVariablePathPitch($0) }))
             .disabled(!command.variablePathPitch && (count ?? 0) < 3)
             .help("Use at least three positions to vary spacing linearly from the first interval to the last.")
         if command.variablePathPitch {
@@ -6465,7 +6465,7 @@ private struct ModelingInspectorView: View {
                 .help("Gap between the source bounds and each adjacent inside wall")
             labeledDimension("Wall Thickness (\(unit))", label: "Wall thickness", input: .amount, maxWidth: 130)
             Toggle("Follow Source Position", isOn: Binding(get: { command.fittedPartFollowsSource },
-                                                           set: document.setFittedPartFollowsSource))
+                                                           set: { @MainActor in document.setFittedPartFollowsSource($0) }))
                 .help("Turn off to keep the fitted part in its current position while its size follows the source")
         }
     }
@@ -6479,7 +6479,7 @@ private struct ModelingInspectorView: View {
                 Text("The instance follows its source geometry and keeps its own placement.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode))
+                enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: { @MainActor in document.setTransformMode($0) }))
             }
             if command.alignsReferences {
                 ForEach(ModelCommand.AlignmentRole.allCases, id: \.self) { alignmentReferenceField($0) }
@@ -6517,7 +6517,7 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private func transformPivotFields(_ title: String, centroidHint: String) -> some View {
-        enumPicker(title, selection: Binding(get: { command.transformPivot }, set: document.setTransformPivot))
+        enumPicker(title, selection: Binding(get: { command.transformPivot }, set: { @MainActor in document.setTransformPivot($0) }))
         if command.transformPivot == .custom {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 ForEach(0..<3) { index in
@@ -7028,7 +7028,7 @@ private struct ModelingInspectorView: View {
 
     private func threadProfileFields(unit: LengthUnit, isInternal: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Thread Size", selection: Binding(get: { command.threadSize }, set: document.setThreadSize)) {
+            Picker("Thread Size", selection: Binding(get: { command.threadSize }, set: { @MainActor in document.setThreadSize($0) })) {
                 Text("Custom Diameter & Pitch").tag(nil as HolePreset.Size?)
                 hardwareSizeOptions
             }.pickerStyle(.menu)
@@ -7046,11 +7046,11 @@ private struct ModelingInspectorView: View {
                 labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
                 labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
             }
-            Picker("Hand", selection: Binding(get: { command.threadHand }, set: document.setThreadHand)) {
+            Picker("Hand", selection: Binding(get: { command.threadHand }, set: { @MainActor in document.setThreadHand($0) })) {
                 Text("Right Hand").tag(ThreadParameters.Hand.right)
                 Text("Left Hand").tag(ThreadParameters.Hand.left)
             }
-            Toggle("Entry Relief", isOn: Binding(get: { command.usesThreadEntryRelief }, set: document.setThreadEntryRelief))
+            Toggle("Entry Relief", isOn: Binding(get: { command.usesThreadEntryRelief }, set: { @MainActor in document.setThreadEntryRelief($0) }))
                 .disabled(command.threadReliefRequired)
                 .help(command.threadReliefRequired ? "Catalog sizes and left-hand threads use an entry relief"
                       : "Enable a relieved entry and start offset for this custom thread")

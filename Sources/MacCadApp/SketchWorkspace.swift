@@ -184,7 +184,7 @@ struct SketchRectangleResizeInspector: View {
 
     private func dimension(_ label: String, field: Field, text: String, set: @escaping (String) -> Void) -> some View {
         LabeledContent(label) {
-            TextField(label, text: Binding(get: { text }, set: set))
+            TextField(label, text: Binding(get: { text }, set: { @MainActor in set($0) }))
                 .labelsHidden().frame(maxWidth: 120).focused($focusedField, equals: field)
                 .onSubmit { document.previewSketchRectangleResize() }
         }
@@ -225,7 +225,7 @@ struct SketchEdgeProjectionInspector: View {
                 }.disabled(document.isWorking || choices.isEmpty)
             }
             if !projection.replacing {
-                Picker("Use As", selection: Binding(get: { projection.construction }, set: document.setSketchProjectionConstruction)) {
+                Picker("Use As", selection: Binding(get: { projection.construction }, set: { @MainActor in document.setSketchProjectionConstruction($0) })) {
                     Text("Profile").tag(false); Text("Construction").tag(true)
                 }
                 .help("Profile curves can form solids. Construction curves guide the sketch.").disabled(document.isWorking)
@@ -272,11 +272,11 @@ struct SketchMirrorInspector: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(mirror.editingLink == nil ? "Mirror Sketch" : "Edit Linked Mirror").font(.headline)
             if mirror.editingLink == nil {
-                Toggle("Link to Source", isOn: Binding(get: { mirror.linked }, set: document.setSketchMirrorLinked))
+                Toggle("Link to Source", isOn: Binding(get: { mirror.linked }, set: { @MainActor in document.setSketchMirrorLinked($0) }))
                     .help("Keep the copies linked to their source curves and mirror line")
                     .disabled(!document.canChangeAutomaticSketchPreviewInputs)
             }
-            Picker("Mirror axis", selection: Binding(get: { mirror.axis }, set: document.chooseSketchMirrorAxis)) {
+            Picker("Mirror axis", selection: Binding(get: { mirror.axis }, set: { @MainActor in document.chooseSketchMirrorAxis($0) })) {
                 Text("Choose a line").tag(nil as CADID?)
                 if let axis = mirror.axis, !availableAxes.contains(axis) { Text("Unavailable line").tag(Optional(axis)).disabled(true) }
                 ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
@@ -465,7 +465,7 @@ struct SketchCornerInspector: View {
                     Text("Pick two straight sides of the same corner.").font(.caption).foregroundStyle(style.secondary)
                 }
                 if corner.kind == .chamfer {
-                    Picker("Setbacks", selection: Binding(get: { corner.usesTwoSetbacks }, set: document.setSketchChamferUsesTwoSetbacks)) {
+                    Picker("Setbacks", selection: Binding(get: { corner.usesTwoSetbacks }, set: { @MainActor in document.setSketchChamferUsesTwoSetbacks($0) })) {
                         Text("Equal").tag(false); Text("Two Distances").tag(true)
                     }.pickerStyle(.segmented)
                     dimensionField(corner.usesTwoSetbacks ? "First setback" : "Setback", value: corner.firstSetback,
@@ -500,7 +500,7 @@ struct SketchCornerInspector: View {
     private func dimensionField(_ title: String, value: String, field: Field, set: @escaping (String) -> Void) -> some View {
         let label = "\(title) (\(document.unit.rawValue))"
         return LabeledContent(label) {
-            TextField(label, text: Binding(get: { value }, set: set))
+            TextField(label, text: Binding(get: { value }, set: { @MainActor in set($0) }))
                 .labelsHidden().accessibilityLabel(label).frame(maxWidth: 115).focused($focusedField, equals: field)
                 .onSubmit { Task { @MainActor in await Task.yield(); if !document.canApplySketchFillet { document.previewSketchFillet() } } }
         }
@@ -684,7 +684,7 @@ struct SketchMoveInspector: View {
         let label = unit.map { "\(title) (\($0))" } ?? title
         return GridRow {
             Text(label)
-            TextField(label, text: Binding(get: { value }, set: update))
+            TextField(label, text: Binding(get: { value }, set: { @MainActor in update($0) }))
                 .labelsHidden().accessibilityLabel(accessibility).focused($coordinateFocus, equals: index)
                 .onSubmit { Task { @MainActor in await Task.yield(); if !document.canApplySketchMove { document.previewSketchMove() } } }
         }

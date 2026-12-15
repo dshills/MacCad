@@ -377,7 +377,7 @@ struct InlineSolidDimensionEditor: View {
     }
 
     private var targetPicker: some View {
-        Picker("Change", selection: Binding(get: { draft.target }, set: document.setInlineDimensionTarget)) {
+        Picker("Change", selection: Binding(get: { draft.target }, set: { @MainActor in document.setInlineDimensionTarget($0) })) {
             Text("Choose what to edit").tag(nil as InlineSolidDimension.Target?)
             Text("Feature formula").tag(InlineSolidDimension.Target.featureFormula as InlineSolidDimension.Target?)
             ForEach(draft.editableParameters) { parameter in
@@ -394,7 +394,7 @@ struct InlineSolidDimensionEditor: View {
         case .angle: "Expression (degrees)"
         case .number: "Expression"
         }
-        return TextField(title, text: Binding(get: { draft.text }, set: document.setInlineDimensionText))
+        return TextField(title, text: Binding(get: { draft.text }, set: { @MainActor in document.setInlineDimensionText($0) }))
             .textFieldStyle(.roundedBorder).focused($expressionFocused).accessibilityLabel(title)
             .onSubmit { document.previewInlineSolidDimension() }
     }

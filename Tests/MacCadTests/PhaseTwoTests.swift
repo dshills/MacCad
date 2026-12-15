@@ -27,14 +27,14 @@ final class PhaseTwoTests: XCTestCase {
         let updated = try selection(saved, body: bodyID)
         var draft = ShopDrawingLayoutDraft(layout: original.layout)
         XCTAssertNil(draft.detail.setting)
-        draft.reconcile(from: original, to: updated, displayUnit: .inch)
+        _ = draft.reconcile(from: original, to: updated, displayUnit: .inch)
         XCTAssertEqual(draft.detail.setting, saved)
 
         draft.detail.centerX = 0.15
         draft.detail.isEnabled = false
         XCTAssertNil(try draft.settings(for: bodyID).detailView)
         draft.detail.isEnabled = true
-        draft.reconcile(from: updated, to: original, displayUnit: .mm)
+        _ = draft.reconcile(from: updated, to: original, displayUnit: .mm)
         let changed = try XCTUnwrap(draft.settings(for: bodyID).detailView)
         XCTAssertEqual(changed.centerX, 0.15)
         XCTAssertEqual(changed.centerY, saved.centerY)
@@ -43,7 +43,7 @@ final class PhaseTwoTests: XCTestCase {
 
         let otherBodyID = CADID()
         let other = try selection(nil, body: otherBodyID)
-        draft.reconcile(from: original, to: other, displayUnit: .mm)
+        XCTAssertFalse(draft.reconcile(from: original, to: other, displayUnit: .mm))
         XCTAssertNil(try draft.settings(for: otherBodyID).detailView)
     }
 
@@ -1548,7 +1548,7 @@ final class PhaseTwoTests: XCTestCase {
                 return DispatchTime.now().uptimeNanoseconds
             })
             let document = SceneDocument(geometry: geometry, recoveryRoot: try temporaryFolder(), sketchSolver: solver)
-            var draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+            let draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
             let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
             let session = document.showSketch(draft: draft)
             let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
@@ -1588,7 +1588,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testSketchUndoGroupsOneScrubAndCommitsOnlyTheFinalDraft() async throws {
         let document = try makeDocument()
-        var draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
         let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
         let session = document.showSketch(draft: draft)
         XCTAssertFalse(document.canUndo)
@@ -1817,7 +1817,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testFinishSketchAppliesPendingDimensionsAsOneAcceptedEdit() async throws {
         let document = try makeDocument()
-        var draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
         let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
         let anchor = try XCTUnwrap(draft.constraints.first { $0.kind == .fixPoint })
         let session = document.showSketch(draft: draft)
@@ -3242,7 +3242,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testPlainBackgroundClickClearsPendingFilletAndChamferEdges() async throws {
         let history = makeHistory()
-        var rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
         let profile = try await add(.sketch(SketchParameters(frame: SketchFrame(.xy), draft: rectangle)), inputs: [.datum(.xy)], to: history)
         try await append(Feature(.extrude(ExtrudeParameters(distance: 8)), inputs: [.profile(profile.id)]), to: history)
         let stock = try firstBody(in: history)
@@ -3452,7 +3452,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testBlueprintDraftLeaderTracksTheVisibleTaperedWall() async throws {
         let history = makeHistory()
-        var profile = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let profile = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let sketch = try await add(Feature.sketch(profile), to: history)
         try await append(Feature.extrude(sketch.id, distance: 18), to: history)
         let stock = try firstBody(in: history)
@@ -3465,7 +3465,7 @@ final class PhaseTwoTests: XCTestCase {
             if normal.x > 0.99 { wallKey = key }
         }
         let neutral = try XCTUnwrap(neutralKey), wall = try XCTUnwrap(wallKey), angle = Double.pi / 12
-        let (drafted, taper) = try await addBody(.draft(try DraftParameters(angle: angle)),
+        let (drafted, _) = try await addBody(.draft(try DraftParameters(angle: angle)),
                             inputs: [.target(stock.version), .face(stock.version, neutral), .face(stock.version, wall)], to: history)
         let size = CGSize(width: 513, height: 409)
         var camera = Camera()
@@ -3737,14 +3737,14 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testBlueprintFilletLeaderUsesItsVisibleGeneratedFace() async throws {
         let history = makeHistory()
-        var draft = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let draft = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let sketch = try await add(.sketch(SketchParameters(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)], to: history)
         try await append(Feature(.extrude(ExtrudeParameters(distance: 8)), inputs: [.profile(sketch.id)]), to: history)
         let stock = try firstBody(in: history)
         let edgeKey = try stock.edgeKey { points in
             points.count == 2 && points.allSatisfy { abs($0.z - 8) < 1e-4 && abs($0.y) < 1e-4 }
         }
-        let (rounded, fillet) = try await addBody(.fillet(1.5), inputs: [.target(stock.version), .edge(stock.version, edgeKey)], to: history)
+        let (rounded, _) = try await addBody(.fillet(1.5), inputs: [.target(stock.version), .edge(stock.version, edgeKey)], to: history)
         let anchors = BlueprintFaceAnchors(mesh: rounded.scene.mesh, faces: rounded.scene.mesh.filletFaceKeys)
         XCTAssertFalse(rounded.scene.mesh.filletFaceKeys.isEmpty)
         var camera = Camera()
@@ -7473,7 +7473,7 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     @MainActor func testFitSelectionFramesAThousandthMillimeterStepInOneWideBody() async throws {
-        let geometry = geometry, history = makeHistory(), far = 90_000.0, inset = far - 0.001
+        let history = makeHistory(), far = 90_000.0, inset = far - 0.001
         let points = [Point2.zero, Point2(far, 0), Point2(far, 20), Point2(inset, 20), Point2(inset, 10), Point2(0, 10)]
         let draft = SketchDraft(entities: points.indices.map { index in
             SketchEntity(.line(points[index], points[(index + 1) % points.count]))
@@ -7855,7 +7855,7 @@ final class PhaseTwoTests: XCTestCase {
         let frame = SketchFrame(.xy), arc = SketchEntity(.arc(center: .zero, radius: 5, startAngle: 0, sweep: .pi))
         let chord = SketchEntity(.line(Point2(5, 0), Point2(-5, 0))), history = makeHistory()
         let profile = try await add(.sketch(.init(frame: frame, draft: SketchDraft(entities: [arc, chord]))), inputs: [.datum(.xy)], to: history)
-        let extrude = try await add(Feature.extrude(profile.id, distance: 8), to: history)
+        try await add(Feature.extrude(profile.id, distance: 8), to: history)
         let original = try firstBody(in: history), solid = original.scene.solid, mesh = original.scene.mesh
         let longitudinal = try mesh.edges.compactMap { edge -> (key: String, x: Double)? in
             let endpoints = mesh.edgePoints[edge.points].map(mesh.worldPoint)
@@ -7894,7 +7894,7 @@ final class PhaseTwoTests: XCTestCase {
     }
 
     func testAVisibleForegroundFaceOccludesAnotherTargetBody() async throws {
-        var square = try SketchDraft.rectangle(.zero, Point2(20, 20))
+        let square = try SketchDraft.rectangle(.zero, Point2(20, 20))
         func body(at z: Double, thickness: Double = 5) async throws -> EvaluatedBody {
             let frame = SketchFrame(origin: SIMD3(0, 0, z), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
             let models = try await geometry.extrude(square, frame: frame, distance: thickness)
@@ -8143,7 +8143,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testCancelSketchRestoresTheCommittedSelectionAfterSolidInspection() async throws {
         let history = makeHistory(), frame = SketchFrame(.xy)
-        var draft = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let draft = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let profile = Feature.sketch(draft), extrusion = Feature.extrude(profile.id, distance: 8)
         try await append([profile, extrusion], to: history)
         let document = try await openDocument(copyOf: history.current.package, assertNoError: false)
@@ -8177,7 +8177,7 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.selectedBody, body.id)
         XCTAssertEqual(document.picks, [face])
         XCTAssertEqual(document.part.package.manifest.revision, revision)
-        var newDraft = try SketchDraft.rectangle(Point2(10, 10), Point2(20, 20))
+        let newDraft = try SketchDraft.rectangle(Point2(10, 10), Point2(20, 20))
         let newSketch = SketchSession(frame: frame, support: .datum(.xy), draft: newDraft)
         document.showSketch(newSketch)
         await document.finishSketchAndWait()
@@ -8292,7 +8292,7 @@ final class PhaseTwoTests: XCTestCase {
         let output = try XCTUnwrap(history.current.package.manifest.features[1].outputs.first)
         let originalCaps = try XCTUnwrap(output.sweepCaps)
         let support = try await geometry.frame(of: originalCaps.start, on: original.scene.solid)
-        var detail = try SketchDraft.rectangle(Point2(15, 2), Point2(20, 5))
+        let detail = try SketchDraft.rectangle(Point2(15, 2), Point2(20, 5))
         let dependent = try await add(.sketch(.init(frame: support, draft: detail)), inputs: [.face(original.version, originalCaps.start)], to: history)
         let committed = history.current.package
         for sign in [-1.0, 1.0] {
@@ -8410,10 +8410,10 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testHistoricalExtrudeFittingUsesEarlierSketchesWhilePreviewIncludesLaterVisibleSketches() async throws {
         let history = makeHistory(), frame = SketchFrame(.xy)
-        var profileDraft = try SketchDraft.rectangle(.zero, Point2(10, 6))
+        let profileDraft = try SketchDraft.rectangle(.zero, Point2(10, 6))
         let profile = try await add(.sketch(.init(frame: frame, draft: profileDraft)), inputs: [.datum(.xy)], to: history)
         let extrusion = try await add(Feature.extrude(profile.id, distance: 8), to: history)
-        var laterDraft = try SketchDraft.rectangle(Point2(90, 0), Point2(110, 6))
+        let laterDraft = try SketchDraft.rectangle(Point2(90, 0), Point2(110, 6))
         let later = try await add(.sketch(.init(frame: frame, draft: laterDraft)), inputs: [.datum(.xy)], to: history)
         let document = try await saveAndOpenDocument(history, named: "Historical Input Overlays.maccad", assertNoError: false)
         func displayedProfiles() -> Set<CADID> { Set(document.viewportSketches.map(\.reference.profile)) }
@@ -9650,7 +9650,7 @@ final class PhaseTwoTests: XCTestCase {
         let segments = corners.indices.map { SketchEntity(.line(corners[$0], corners[($0 + 1) % corners.count])) }
         let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: SketchDraft(entities: segments))),
                               inputs: [.datum(.xy)], to: history)
-        let stock = try await add(Feature.extrude(profile.id, distance: 8), to: history)
+        try await add(Feature.extrude(profile.id, distance: 8), to: history)
         let body = try firstBody(in: history)
         let outside = SketchDraft(entities: [SketchEntity(.circle(center: Point2(90, 50), radius: 2))])
         let cutter = try await add(Feature.sketch(outside), to: history)
@@ -10096,7 +10096,7 @@ final class PhaseTwoTests: XCTestCase {
 
     @MainActor func testCollapsedOrMissingProjectionBlocksDependentsAndCanBeReplaced() async throws {
         let history = makeHistory()
-        var rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let rectangle = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let stockSketch = Feature.sketch(rectangle), stock = Feature.extrude(stockSketch.id, distance: 8)
         try await append([stockSketch, stock], to: history)
         let stockVersion = try XCTUnwrap(history.current.bodies.first?.version), shift = SIMD3<Double>(10, 20, 0)

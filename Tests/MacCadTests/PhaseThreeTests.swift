@@ -1190,7 +1190,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testDifferentExtrusionContoursReuseOneSketchThroughNamedEditsAndReopen() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         let stockOutline = try Feature.rectSketch(Point2(-5, -5), Point2(45, 30))
         let stock = Feature.extrude(stockOutline.id, distance: 8)
         try await append([stockOutline, stock], to: history)
@@ -2290,7 +2290,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testExtrusionStartOffsetMovesSymmetricStockCapsAndShellTogether() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         let profile = try Feature.rectSketch(.zero, Point2(40, 30))
         func elevation(_ text: String) throws -> DocumentParameter {
             .init(name: "elevation", kind: .length, formula: try ParameterFormula(text, unit: .mm))
@@ -3748,7 +3748,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testJoinedMirrorKeepsSourceReferencesAndAnIndependentSupportThroughNamedEdits() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()
         let sides = try draft.rectangle(.zero, Point2(36, 26), dimensioned: true)
         try draft.positionedCircle(center: Point2(13, 8), radius: 3)
@@ -3835,7 +3835,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testMirrorResultModeRestoresCopyAndKeepsPreviousPreviewForInvalidJoin() async throws {
-        let (history, half, stock) = try await makeStockHistory(size: Point2(36, 26), thickness: 12)
+        let (history, half, _) = try await makeStockHistory(size: Point2(36, 26), thickness: 12)
         let mirror = try await add(.bodyMirror(try .init(offset: 0)), inputs: [.target(half.version), .datum(.yz)], to: history)
         let copy = try bodyFor(mirror.id, in: history)
         var named = history.current.package
@@ -4028,7 +4028,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testJoinedTilePatternPreservesCapAndBoresThroughPitchEditsAndExchange() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()
         try draft.rectangle(.zero, Point2(20, 16), dimensioned: true)
         try draft.positionedCircle(center: Point2(10, 8), radius: 3)
@@ -4404,7 +4404,7 @@ final class PhaseThreeTests: XCTestCase {
         return (move, stop, face)
     }
 
-    private func patternCaps(on body: EvaluatedBody, normal: SIMD3<Double>, using service: GeometryService)
+    private func patternCaps(on body: EvaluatedBody, normal: SIMD3<Double>, using service: GeometryService, isolation: isolated (any Actor)? = #isolation)
         async throws -> [(key: String, area: Double, center: SIMD3<Double>)] {
         let mesh = body.scene.mesh
         var caps: [(key: String, area: Double, center: SIMD3<Double>)] = []
@@ -5635,7 +5635,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testShellOfAMovedCylinderKeepsItsFloorReferenceThroughReplay() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()
         try draft.positionedCircle(center: Point2(7, 3), radius: 18)
         let sketch = Feature.sketch(draft), extrusion = Feature.extrude(sketch.id, distance: 12)
@@ -6575,7 +6575,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testHoleSketchCentersKeepSurvivingFaceReferencesThroughReplay() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         let (stock, _) = try await makeStock(in: history, size: Point2(65, 45), thickness: 22)
         let entry = try XCTUnwrap(history.current.shellOpenings(for: stock.version).end)
         let bottom = try XCTUnwrap(history.current.shellOpenings(for: stock.version).start)
@@ -7465,7 +7465,7 @@ final class PhaseThreeTests: XCTestCase {
         var draft = SketchDraft()
         try draft.positionedRegularPolygon(center: Point2(32, -9), radius: 16 / cos(.pi / 6), sides: 6, orientation: .vertexRight)
         let sketch = Feature.sketch(draft)
-        let tool = Feature(.extrude(try .init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
+        let tool = Feature(.extrude(.init(distance: 20, draftAngle: atan(0.25))), inputs: [.profile(sketch.id)])
         try await append([sketch, tool], to: history)
         let stock = try firstBody(in: history), version = stock.version
         let caps = history.current.shellOpenings(for: version)
@@ -8301,7 +8301,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(history.current.active, [source.id: source.version])
             XCTAssertTrue(history.current.bodies.first?.scene.solid === source.scene.solid)
         }
-        let valid = try await add(.bodySplit(try .init(offset: -1)), inputs: [.target(source.version), .datum(.xz)], to: history)
+        try await add(.bodySplit(try .init(offset: -1)), inputs: [.target(source.version), .datum(.xz)], to: history)
         XCTAssertEqual(history.current.package.manifest.revision, baseline.revision + 1)
         let negative = try XCTUnwrap(history.current.bodies.first { $0.id == source.id })
         let positive = try XCTUnwrap(history.current.bodies.first { $0.id != source.id })
@@ -8434,7 +8434,7 @@ final class PhaseThreeTests: XCTestCase {
         }
         XCTAssertEqual(part.current.package.manifest, before)
         let extensionSketch = try await addSketch(SketchDraft.rectangle(Point2(5, 0), Point2(15, 10)))
-        let (joined, join) = try await addBody(.extrude(.init(distance: 5, mode: .join)),
+        let (joined, _) = try await addBody(.extrude(.init(distance: 5, mode: .join)),
                            inputs: [.profile(extensionSketch.id), .target(original.version)], to: part)
         XCTAssertEqual(joined.id, original.id)
         XCTAssertEqual(joined.scene.properties.volume, 750, accuracy: 1e-6)
@@ -8909,7 +8909,7 @@ final class PhaseThreeTests: XCTestCase {
             if item.feature.id == angled.id { try history.commit(candidate) }
         }
         let bevelVersion = BodyVersion(stock.id, angled.id)
-        let (shifted, shift) = try await addBody(.transform(.init(translation: SIMD3(10, 12, 3))), inputs: [.target(bevelVersion)], to: history)
+        let (shifted, _) = try await addBody(.transform(.init(translation: SIMD3(10, 12, 3))), inputs: [.target(bevelVersion)], to: history)
         let normal = SIMD3<Double>(0, -0.5, sqrt(3) / 2)
         XCTAssertEqual(shifted.scene.mesh.chamferFaceKeys.count, 1)
         let movedPath = try XCTUnwrap(BlueprintFacePath(from: bevelVersion, to: shifted, in: history.current))
@@ -9622,7 +9622,7 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor func testRevolveContoursShareAnAxisForStockAndGrooveThroughReplay() async throws {
         let service = geometry, evaluator = PartEvaluator(geometry: service)
-        let history = PartHistory(evaluator: evaluator), frame = SketchFrame(.xy)
+        let history = PartHistory(evaluator: evaluator)
         var draft = SketchDraft()
         let shaft = try draft.rectangle(.zero, Point2(50, 12), dimensioned: true)
         let groove = try draft.rectangle(Point2(20, 9), Point2(25, 14), dimensioned: true)
@@ -12408,7 +12408,6 @@ final class PhaseThreeTests: XCTestCase {
 
     @MainActor func testHollowMixedLoftReplaysNamedDimensionsAndPreservesItsEditableOpenEnds() async throws {
         let service = geometry, history = makeHistory(geometry: service), up = SIMD3<Double>(0, 0, 1)
-        let frame = SketchFrame(.xy)
         let inlet = try Feature.rectSketch(Point2(-30, -20), Point2(30, 20), name: "Rectangular Inlet")
         var outletDraft = SketchDraft()
         let circle = try outletDraft.positionedCircle(center: Point2(4, -2), radius: 15)
@@ -12677,7 +12676,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testRoundedLoftKeepsExactRimsAndNamedWallsThroughReversalAndReopen() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         let up = SIMD3<Double>(0, 0, 1)
         let stations: [RoundedLoftStation] = [.init(origin: Point2(-30, -20), width: 60, depth: 40, radius: 8, z: 0),
             .init(origin: Point2(-18, -16), width: 44, depth: 32, radius: 6, z: 18),
@@ -12789,7 +12788,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testRoundToRoundedLoftKeepsExactSectionsAndReplaysAnEditableOpenTransition() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         let up = SIMD3<Double>(0, 0, 1)
         let defaultStations: [RoundedLoftStation] = [.circle(center: .zero, radius: 12, z: 0),
             .circle(center: Point2(1, 1), radius: 11, z: 8),
@@ -13281,12 +13280,12 @@ final class PhaseThreeTests: XCTestCase {
         }
         var large = SketchDraft()
         try large.positionedRegularPolygon(center: Point2(20, 0), radius: 20, sides: 8, orientation: .vertexRight)
-        try await assertGeometryFailure("Accepted a polygon reaching the loop axis.") {
+        try await expectGeometryFailure("Accepted a polygon reaching the loop axis.") {
             _ = try await geometry.sweep(large.entities, frame: frame, path: [route], pathFrame: pathFrame,
                                          parameters: solid, id: id)
         } verify: { XCTAssertEqual($0.fields, [.profile], $0.message) }
         let closed = try SweepParameters(pathEntityIds: [route.id], wallThickness: 19)
-        try await assertGeometryFailure("Accepted a wall thicker than the apothem.") {
+        try await expectGeometryFailure("Accepted a wall thicker than the apothem.") {
             _ = try await geometry.sweep(large.entities, frame: frame, path: [route], pathFrame: pathFrame,
                                          parameters: closed, id: id)
         } verify: { XCTAssertEqual($0.fields, [.amount], $0.message) }
@@ -15437,7 +15436,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     private func namedHinges(on face: String, in body: EvaluatedBody,
-                             with service: GeometryService) async throws -> [(key: String, hinge: SketchHinge)] {
+                             with service: GeometryService, isolation: isolated (any Actor)? = #isolation) async throws -> [(key: String, hinge: SketchHinge)] {
         let ordinals = try await service.hingeEdgeOrdinals(on: face, of: body.scene.solid)
         var hinges: [(String, SketchHinge)] = []
         for ordinal in ordinals {
@@ -15939,7 +15938,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testParameterRenamePreservesLinkedGeometryAndShowsDownstreamUses() async throws {
-        let geometry = geometry, history = makeHistory()
+        let history = makeHistory()
         let stock = try DocumentParameter(name: "stock_width", kind: .length, formula: .init("20 mm", unit: .mm))
         let wall = try DocumentParameter(name: "wall", kind: .length, formula: .init("stock_width / 4", unit: .mm))
         try await setParameters([stock, wall], in: history)
@@ -20277,7 +20276,7 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testBooleanIntersectKeepsToolAndReplaysItsFaceThroughAnUpstreamEdit() async throws {
-        let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
+        let service = geometry, history = makeHistory(geometry: service)
         func addStock(_ lower: Point2, _ upper: Point2, height: Double) async throws -> EvaluatedBody {
             let profile = try Feature.rectSketch(lower, upper), solid = Feature.extrude(profile.id, distance: height)
             try await append([profile, solid], to: history)
@@ -22299,13 +22298,13 @@ final class PhaseThreeTests: XCTestCase {
         let points: [Point2] = [.zero, Point2(100, 0), Point2(100, 80), Point2(0, 80)]
         let outline = try (0..<4).map { index in SketchEntity(.line(points[index], points[(index + 1) % 4]), id: try id()) }
         let profile = try await sketch(outline, name: "Plate Sketch")
-        let extrusion = try await add(.extrude(.init(distance: 10)), inputs: [.profile(profile)], id: try id(), to: part)
+        try await add(.extrude(.init(distance: 10)), inputs: [.profile(profile)], id: try id(), to: part)
         let centers = [(15, 15), (35, 15), (55, 15), (75, 15), (15, 35), (35, 35), (55, 35), (75, 35), (15, 55), (35, 55), (55, 55)]
         for (index, center) in centers.enumerated() {
             let circle = SketchEntity(.circle(center: Point2(Double(center.0), Double(center.1)), radius: 2), id: try id())
             let profile = try await sketch([circle], name: "Hole \(index + 1) Sketch")
             let body = try XCTUnwrap(part.current.bodies.first?.version)
-            let cut = try await add(.extrude(.init(distance: 10, mode: .cut)), inputs: [.profile(profile), .target(body)],
+            try await add(.extrude(.init(distance: 10, mode: .cut)), inputs: [.profile(profile), .target(body)],
                               name: "Hole \(index + 1)", id: try id(), to: part)
         }
         let body = try firstBody(in: part), mesh = body.scene.mesh
@@ -25920,7 +25919,7 @@ final class PhaseThreeTests: XCTestCase {
         try Data("copied".utf8).write(to: root.appendingPathComponent(role + ".result"), options: .atomic)
     }
 
-    private func waitForFileDriverMarker(_ url: URL) async throws {
+    private func waitForFileDriverMarker(_ url: URL, isolation: isolated (any Actor)? = #isolation) async throws {
         let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(30))
         while !FileManager.default.fileExists(atPath: url.path) {
             guard clock.now < deadline else { throw POSIXError(.ETIMEDOUT) }

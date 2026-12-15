@@ -1553,7 +1553,7 @@ final class PhaseOneTests: XCTestCase {
         let (key, top) = try await stock.topFace(at: 0.5, geometry: geometry)
         let radius = 0.1
         let parameters = try HoleParameters(frame: top, center: Point2(1.25, 1), diameter: 2 * radius, depth: .throughAll)
-        let hole = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, key)], to: history)
+        try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, key)], to: history)
         let drilled = try firstBody(in: history).scene.solid
         let distant = try await geometry.transform(drilled, by: .init(translation: SIMD3(94_000, -95_000, 57_000)))
         for solid in [drilled, distant] {

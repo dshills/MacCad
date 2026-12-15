@@ -777,7 +777,7 @@ struct ShopDrawingPanel: View {
     private var drawingControls: some View {
         HStack(spacing: 10) {
             Text("Section plane")
-            Picker("Section plane", selection: Binding(get: { draft.section.axis }, set: selectSectionAxis)) {
+            Picker("Section plane", selection: Binding(get: { draft.section.axis }, set: { @MainActor in selectSectionAxis($0) })) {
                 ForEach(ShopDrawingSettings.SectionAxis.allCases.reversed(), id: \.self) { axis in
                     Text(axis.planeLabel).tag(axis)
                 }
@@ -881,7 +881,7 @@ struct ShopDrawingPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Text("Position")
-                Picker("Section position mode", selection: Binding(get: { draft.section.mode }, set: selectPositionMode)) {
+                Picker("Section position mode", selection: Binding(get: { draft.section.mode }, set: { @MainActor in selectPositionMode($0) })) {
                     ForEach(PositionMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
                 }
                 .labelsHidden()

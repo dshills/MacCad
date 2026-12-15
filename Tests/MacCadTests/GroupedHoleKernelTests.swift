@@ -197,7 +197,7 @@ final class GroupedHoleKernelTests: XCTestCase {
         }
     }
 
-    private func lateralStock() async throws -> (Solid, Solid, SIMD3<Double>, Solid) {
+    private func lateralStock(isolation: isolated (any Actor)? = #isolation) async throws -> (Solid, Solid, SIMD3<Double>, Solid) {
         let left = try await geometry.box(width: 12, depth: 12, height: 4)
         let right = try await geometry.transform(left, by: .init(translation: SIMD3(16, 0, 0)))
         let origin = SIMD3<Double>(5, 6, 4)
@@ -205,7 +205,7 @@ final class GroupedHoleKernelTests: XCTestCase {
     }
 
     private func hole(at origin: SIMD3<Double>, depth: HoleParameters.Depth, entrance: HoleParameters.Entrance = .standard,
-                      length: Double, point: Double? = nil) async throws -> Solid {
+                      length: Double, point: Double? = nil, isolation: isolated (any Actor)? = #isolation) async throws -> Solid {
         let frame = SketchFrame(origin: origin, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
         let parameters = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: depth,
                                             entrance: entrance, drillPointAngle: point)

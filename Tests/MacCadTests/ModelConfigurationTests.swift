@@ -76,7 +76,7 @@ final class ModelConfigurationTests: XCTestCase {
         XCTAssertTrue(document.productConfigurations.isEmpty)
         XCTAssertEqual(document.part.package.manifest.parameters, baseline.parameters)
         XCTAssertEqual(try XCTUnwrap(document.part.assembledBodies.first).scene.properties.maximum.z, 4, accuracy: 1e-7)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testConfigurationComparisonKeepsLivePartAndAppliesThePreviewedSolidIDs() async throws {

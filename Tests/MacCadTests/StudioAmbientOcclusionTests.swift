@@ -97,7 +97,7 @@ final class StudioAmbientOcclusionTests: XCTestCase {
         }
     }
 
-    private func recess() async throws -> Recess {
+    private func recess(isolation: isolated (any Actor)? = #isolation) async throws -> Recess {
         let service = geometry
         let base = try await service.scene(for: service.box(width: 70, depth: 55, height: 5))
         let upright = try await service.scene(for: service.box(width: 54, depth: 5, height: 26))

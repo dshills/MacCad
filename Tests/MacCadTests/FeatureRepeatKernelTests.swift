@@ -108,7 +108,7 @@ final class FeatureRepeatKernelTests: XCTestCase {
         }
     }
 
-    private func lateralStock() async throws -> (left: Solid, right: Solid, seed: Solid) {
+    private func lateralStock(isolation: isolated (any Actor)? = #isolation) async throws -> (left: Solid, right: Solid, seed: Solid) {
         let box = try await geometry.box(width: 12, depth: 12, height: 4)
         let right = try await geometry.transform(box, by: .init(translation: SIMD3(16, 0, 0)))
         let frame = SketchFrame(origin: SIMD3(3, 6, 4), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))

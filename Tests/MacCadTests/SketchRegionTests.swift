@@ -195,8 +195,8 @@ final class SketchRegionTests: XCTestCase {
         XCTAssertEqual(reopened.command?.profileRegion, lens.reference)
         XCTAssertEqual(reopened.profileRegionOptions.count, 3)
         reopened.cancelEditing()
-        await document.discardRecovery()
-        await reopened.discardRecovery()
+        await assertDiscardRecovery(document)
+        await assertDiscardRecovery(reopened)
     }
 
     @MainActor func testNativeViewportPicksExtrudesAndReopensOnlyTheClickedRegion() async throws {
@@ -236,8 +236,8 @@ final class SketchRegionTests: XCTestCase {
         XCTAssertEqual(reopened.command?.profileRegion, picked)
         XCTAssertEqual(reopened.profileRegionOptions.count, 2)
         reopened.cancelEditing()
-        await document.discardRecovery()
-        await reopened.discardRecovery()
+        await assertDiscardRecovery(document)
+        await assertDiscardRecovery(reopened)
     }
 
     @MainActor func testSelectedRegionRebuildsResizesAndFailsWhenItsDividerIsRemoved() async throws {

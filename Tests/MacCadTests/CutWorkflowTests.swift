@@ -697,7 +697,7 @@ final class CutWorkflowTests: XCTestCase {
             var draft = SketchDraft()
             try draft.positionedCircle(center: Point2(startX, 20), radius: 3)
             let profile = try await add(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)], to: history)
-            let (drilled, cut) = try await addBody(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
+            let (drilled, _) = try await addBody(.extrude(.init(distance: 10, mode: .cut, extent: .throughAll)),
                               inputs: [.profile(profile.id), .target(stock.version)], to: history)
             let rim = try drilled.holeRim(center: Point2(startX, 20), height: 10, radius: 3)
             let finish = try await add(.chamfer(0.2), inputs: [.target(drilled.version), .edge(drilled.version, rim)], to: history)
@@ -749,7 +749,7 @@ final class CutWorkflowTests: XCTestCase {
         let rearRight = try edge(in: stock) { abs($0.x - 60) < 1e-7 && abs($0.y - 40) < 1e-7 }
         let (first, corners) = try await addBody(.chamfer(1), inputs: [.target(stock.version), .edge(stock.version, frontLeft)], to: history)
         let angle = 0.3, translation = SIMD3<Double>(3, 4, 2)
-        let (moved, transform) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: translation)),
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: translation)),
                                 inputs: [.target(first.version)], to: history)
         let rearOrigin = SIMD3(-40 * sin(angle), 40 * cos(angle), 10) + translation
         func isRearTop(_ point: SIMD3<Double>) -> Bool {
@@ -804,7 +804,7 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testTemporarySweepCuttersCanExtendPastTheFinishedBodyEnvelope() async throws {
         let (history, initial, _) = try await makeStockHistory(thickness: 10)
-        let (stock, move) = try await addBody(.transform(.init(translation: SIMD3(0, 0, 99_989))), inputs: [.target(initial.version)], to: history)
+        let (stock, _) = try await addBody(.transform(.init(translation: SIMD3(0, 0, 99_989))), inputs: [.target(initial.version)], to: history)
         let top = try await stock.topFace(at: 99_999, geometry: geometry)
         let support = FeatureInput.face(stock.version, top.key)
         var circle = SketchDraft()
@@ -895,10 +895,10 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testNegativePartialSweepRotatesSlotOnXZPlane() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8, plane: .xz)
-        var slot = try SketchDraft.rectangle(Point2(43, 19), Point2(47, 21))
+        let slot = try SketchDraft.rectangle(Point2(43, 19), Point2(47, 21))
         let sketch = try await add(Feature.sketch(slot, on: .xz), to: history)
         let pattern = try CircularCutPattern(count: 2, center: Point2(30, 20), sweep: -.pi / 2)
-        let (cut, feature) = try await addBody(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll, pattern: .circular(pattern))),
+        let (cut, _) = try await addBody(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll, pattern: .circular(pattern))),
                               inputs: [.profile(sketch.id), .target(stock.version)], to: history)
         XCTAssertEqual(cut.scene.properties.volume, (2400 - 2 * 8) * 8, accuracy: 0.001)
         let mesh = cut.scene.mesh, worldCorners = mesh.corners.map(mesh.worldPoint)
@@ -938,7 +938,7 @@ final class CutWorkflowTests: XCTestCase {
         let pattern = try CircularCutPattern(count: 2, center: Point2(-80_000, 20), sweep: requested), radius = 0.004
         let draft = try SketchDraft.circle(center: seed, radius: radius, positioned: true)
         let profile = try await add(Feature.sketch(draft), to: history)
-        let cut = try await add(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll, pattern: .circular(pattern))),
+        try await add(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll, pattern: .circular(pattern))),
                           inputs: [.profile(profile.id), .target(stock.version)], to: history)
         let volume = stock.scene.properties.volume - 2 * .pi * radius * radius * 8
         XCTAssertEqual(try firstBody(in: history).scene.properties.volume, volume, accuracy: 1e-7)
@@ -1002,7 +1002,7 @@ final class CutWorkflowTests: XCTestCase {
         ]
         for (entrance, volumeOverPi) in variants {
             let parameters = try HoleParameters(frame: top.frame, center: center, diameter: 4, depth: .blind(5), entrance: entrance)
-            let (result, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+            let (result, _) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
             XCTAssertEqual(result.id, stock.id)
             XCTAssertEqual(result.scene.properties.volume, 2400 * 12 - .pi * volumeOverPi, accuracy: 0.001)
             _ = try result.holeRim(center: center, height: 7)
@@ -1046,7 +1046,7 @@ final class CutWorkflowTests: XCTestCase {
         let extraShallowSeat = 0.001 * ((shallowRadius * shallowRadius + 2 * shallowRadius + 4) / 3 - 4)
         for (holeParameters, removedOverPi) in [(blind, 56.0 / 3 + 0.004), (shallow, 40 + extraShallowSeat)] {
             XCTAssertEqual(try JSONDecoder().decode(HoleParameters.self, from: JSONEncoder().encode(holeParameters)), holeParameters)
-            let (result, hole) = try await addBody(.hole(holeParameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+            let (result, _) = try await addBody(.hole(holeParameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
             assertSolid(result.scene.properties, volume: 24_000 - .pi * removedOverPi, volumeAccuracy: 1e-8)
             if case .blind = holeParameters.depth {
                 let floor = try await result.topFace(at: 10 - 2.001, geometry: geometry)
@@ -1117,7 +1117,7 @@ final class CutWorkflowTests: XCTestCase {
         var draft = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let firstOpening = try draft.positionedCircle(center: Point2(10, 10), radius: 2)
         let profile = try await add(.sketch(.init(frame: frame, draft: draft)), inputs: [.datum(.xy)], to: history)
-        let extrusion = try await add(Feature.extrude(profile.id, distance: 12), to: history)
+        try await add(Feature.extrude(profile.id, distance: 12), to: history)
         let stock = try firstBody(in: history)
         let top = try await stock.topFace(at: 12, geometry: geometry)
         let bore = try HoleParameters(frame: top.frame, center: Point2(45, 30), diameter: 2, depth: .blind(2))
@@ -1150,7 +1150,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(replay.active[body.id], body.version)
         let replayed = try firstBody(in: replay)
         XCTAssertEqual(replayed.scene.properties.volume, 28_800 - 110 * .pi, accuracy: 1e-5)
-        var newOutline = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let newOutline = try SketchDraft.rectangle(.zero, Point2(60, 40))
         let differentBody = try await prepareEdit(history, editing: profile.id) { $0.manifest.features[0].parameters = .sketch(.init(frame: frame, draft: newOutline)) }
         XCTAssertEqual(differentBody.downstreamProblems.map(\.id), [hole.id])
         XCTAssertNil(differentBody.result.active[stock.id])
@@ -1160,7 +1160,7 @@ final class CutWorkflowTests: XCTestCase {
         let evaluator = PartEvaluator(geometry: geometry), history = PartHistory(evaluator: evaluator)
         let (stock, _) = try await makeStock(in: history, thickness: 8)
         let angle = Double.pi / 6
-        let (moved, move) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: SIMD3(90_000, 90_000, 0))),
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: SIMD3(90_000, 90_000, 0))),
                            inputs: [.target(stock.version)], to: history)
         let outward = SIMD3(cos(angle), sin(angle), 0)
         let side = try await moved.planarFaceFrame(geometry: geometry) { simd_dot($0.normal, outward) > 0.999999 }
@@ -1188,7 +1188,7 @@ final class CutWorkflowTests: XCTestCase {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let angle = Double.pi / 4, translation = SIMD3<Double>(90_000, 90_000, 0)
         let along = SIMD3(cos(angle), sin(angle), 0), across = SIMD3(-sin(angle), cos(angle), 0)
-        let (moved, move) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: translation)),
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, angle), translation: translation)),
                            inputs: [.target(stock.version)], to: history)
         let side = try await moved.planarFaceFrame(geometry: geometry) { simd_dot($0.normal, across) > 0.999999 }
         func local(_ world: SIMD3<Double>, in frame: SketchFrame) -> Point2 {
@@ -1391,7 +1391,7 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testHoleViewportPickNearShiftedFaceEdgePreservesTrimmedCenter() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (shifted, move) = try await addBody(.transform(.init(translation: SIMD3(0.00045, 0, 0))), inputs: [.target(stock.version)], to: history)
+        let (shifted, _) = try await addBody(.transform(.init(translation: SIMD3(0.00045, 0, 0))), inputs: [.target(stock.version)], to: history)
         let top = try await shifted.topFace(at: 8, geometry: geometry)
         let click = SIMD3<Double>(0.00048, 20, 8)
         let inside = try await geometry.contains(click, onPlanarFace: top.key, of: shifted.scene.solid)
@@ -1849,7 +1849,7 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testFaceBodyPatternCenterSnapsToTheResolvedCentroidAndCancelsFaceLookup() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (support, tilt) = try await addBody(.transform(RigidTransform(rotation: SIMD3(.pi / 6, 0, 0), translation: SIMD3(12, 5, 10))),
+        let (support, _) = try await addBody(.transform(RigidTransform(rotation: SIMD3(.pi / 6, 0, 0), translation: SIMD3(12, 5, 10))),
                            inputs: [.target(stock.version)], to: history)
         let normal = SIMD3<Double>(0, -0.5, sqrt(3) / 2)
         let face = try await support.planarFace(normal: normal, geometry: geometry)
@@ -2036,7 +2036,7 @@ final class CutWorkflowTests: XCTestCase {
         let center = Point2(23, 17)
         let parameters = try HoleParameters(frame: top.frame, center: center, diameter: 4, depth: .throughAll,
                                             entrance: .counterbore(diameter: 8, depth: 2))
-        let (bored, bore) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let (bored, _) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
         let seat = try await bored.topFace(at: 10, geometry: geometry)
         let inputs: [FeatureInput] = [.target(bored.version), .face(bored.version, seat.key)]
         let revision = history.current.package.manifest.revision
@@ -2365,7 +2365,7 @@ final class CutWorkflowTests: XCTestCase {
         try draft.rectangle(.zero, Point2(60, 40))
         draft.entities.append(SketchEntity(.circle(center: initialOpening, radius: openingRadius)))
         let sketch = try await add(Feature.sketch(draft), to: history)
-        let extrusion = try await add(Feature.extrude(sketch.id, distance: thickness), to: history)
+        try await add(Feature.extrude(sketch.id, distance: thickness), to: history)
         let stock = try firstBody(in: history)
         let top = try await Self.topFace(of: stock, at: thickness, geometry: service)
         let pitch = try HoleParameters.PitchCircle(diameter: 20, seedAngle: 0)
@@ -2721,9 +2721,9 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(restored.downstreamProblems.isEmpty)
         XCTAssertEqual(restored.result.states[secondSketch.id], .valid)
         try history.commit(restored)
-        let move = try await add(.transform(.init(translation: SIMD3(3, 4, 2))), inputs: [.target(through.version)], to: history)
+        try await add(.transform(.init(translation: SIMD3(3, 4, 2))), inputs: [.target(through.version)], to: history)
         let movedVersion = try XCTUnwrap(history.current.bodies.first?.version), rotation = 0.25
-        let (turned, turn) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, rotation), translation: SIMD3(7, -4, 3))),
+        let (turned, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, rotation), translation: SIMD3(7, -4, 3))),
                            inputs: [.target(movedVersion)], to: history)
         let turnedBottom = try await turned.planarFaceFrame(geometry: geometry) { $0.normal.z < -0.9 }
         let movedSketch = try await add(.sketch(.init(frame: turnedBottom.frame, draft: SketchDraft())),
@@ -2747,10 +2747,10 @@ final class CutWorkflowTests: XCTestCase {
         for x in [15.0, 45.0] {
             let bottom = try await drilled.planarFaceFrame(geometry: geometry) { $0.normal.z < -0.9 && abs($0.origin.z) < 1e-6 }
             let parameters = try HoleParameters(frame: bottom.frame, center: Point2(x, -20), diameter: 4, depth: .blind(8))
-            let drill = try await add(.hole(parameters), inputs: [.target(drilled.version), .face(drilled.version, bottom.key)], to: history)
+            try await add(.hole(parameters), inputs: [.target(drilled.version), .face(drilled.version, bottom.key)], to: history)
             drilled = try firstBody(in: history)
         }
-        let (moved, move) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, 0.3), translation: SIMD3(3, 4, 2))),
+        let (moved, _) = try await addBody(.transform(.init(rotation: SIMD3(0, 0, 0.3), translation: SIMD3(3, 4, 2))),
                            inputs: [.target(drilled.version)], to: history)
         let top = try await moved.topFace(at: 12, geometry: geometry)
         // The earlier naming stream hashed both retained roles and the final transform.
@@ -2811,7 +2811,7 @@ final class CutWorkflowTests: XCTestCase {
         let toolProfile = try await add(Feature.rectSketch(Point2(15, 10), Point2(45, 30)), to: history)
         let toolExtrusion = try await add(Feature.extrude(toolProfile.id, distance: 7), to: history)
         let tool = try bodyFor(toolExtrusion.id, in: history)
-        let lift = try await add(.transform(.init(translation: SIMD3(0, 0, 7))), inputs: [.target(tool.version)], to: history)
+        try await add(.transform(.init(translation: SIMD3(0, 0, 7))), inputs: [.target(tool.version)], to: history)
         let raised = try XCTUnwrap(history.current.bodies.first { $0.id == tool.id })
         let toolTop = try await raised.topFace(at: 14, geometry: geometry)
         func toolPassage(_ depth: HoleParameters.Depth) throws -> HoleParameters {
@@ -2888,7 +2888,7 @@ final class CutWorkflowTests: XCTestCase {
         let reopenedBody = try firstBody(in: reopened)
         let after = try await geometry.measure(reopenedBody.scene.solid, key: underside.key, kind: .area).0
         XCTAssertEqual(after, 2370 - 4 * .pi, accuracy: 1e-8)
-        var slot = try SketchDraft.rectangle(Point2(28, -5), Point2(32, 45))
+        let slot = try SketchDraft.rectangle(Point2(28, -5), Point2(32, 45))
         let split = try await prepareFeatureEdit(profile.id, in: history) { $0.parameters = .sketch(.init(frame: SketchFrame(.xy), draft: slot)) }
         XCTAssertEqual(split.result.states[cut.id], .valid)
         guard case .blocked? = split.result.states[child.id] else { return XCTFail("A split stock face must stay ambiguous.") }
@@ -2903,7 +2903,7 @@ final class CutWorkflowTests: XCTestCase {
         let (pocketed, cut) = try await addBody(.extrude(.init(distance: 4, mode: .cut)), inputs: [.profile(profile.id), .target(stock.version)], to: history)
         let bottom = try await pocketed.planarFaceFrame(geometry: geometry) { $0.normal.z < -0.9 && abs($0.origin.z) < 1e-7 }
         let sketch = try await add(.sketch(.init(frame: bottom.frame, draft: SketchDraft())), inputs: [.face(pocketed.version, bottom.key)], to: history)
-        var slot = try SketchDraft.rectangle(Point2(28, -5), Point2(32, 45))
+        let slot = try SketchDraft.rectangle(Point2(28, -5), Point2(32, 45))
         let split = try await prepareEdit(history, editing: profile.id) { $0.manifest.features[2].parameters = .sketch(.init(frame: SketchFrame(.xy), draft: slot)) }
         XCTAssertEqual(split.result.states[cut.id], .valid)
         XCTAssertEqual(split.downstreamProblems.map(\.id), [sketch.id])
@@ -2914,7 +2914,7 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testCoincidentCircularExtrudeCutKeepsLegacyFloorAndReplaysPatternEdits() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 10)
-        let frame = SketchFrame(.xy), center = Point2(30, 20)
+        let center = Point2(30, 20)
         let circleId = try JSONDecoder().decode(CADID.self, from: Data("\"00000000-0000-4000-9000-000000000051\"".utf8))
         let profile = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: center, radius: 5), id: circleId)
         ]))
@@ -2960,7 +2960,7 @@ final class CutWorkflowTests: XCTestCase {
                              pattern: CircularCutPattern) async throws -> Double {
             let (history, stock, _) = try await makeStockHistory(thickness: 10)
             let profile = try await add(Feature.sketch(draft), to: history)
-            let cut = try await add(.extrude(.init(distance: depth, mode: .cut, extent: extent, pattern: .circular(pattern))),
+            try await add(.extrude(.init(distance: depth, mode: .cut, extent: extent, pattern: .circular(pattern))),
                               inputs: [.profile(profile.id), .target(stock.version)], to: history)
             return try firstBody(in: history).scene.properties.volume
         }
@@ -3448,7 +3448,7 @@ final class CutWorkflowTests: XCTestCase {
         for circular in [false, true] {
             let (history, stock, _) = try await makeStockHistory(thickness: 10)
             let firstSupport = try await stock.topFace(at: 10, geometry: geometry)
-            let prior = try await add(.hole(try HoleParameters(frame: firstSupport.frame, center: boreCenter, diameter: 4, depth: .throughAll)),
+            try await add(.hole(try HoleParameters(frame: firstSupport.frame, center: boreCenter, diameter: 4, depth: .throughAll)),
                                 inputs: [.target(stock.version), .face(stock.version, firstSupport.key)], to: history)
             let opened = try firstBody(in: history)
             let support = try await opened.topFace(at: 10, geometry: geometry)
@@ -3637,7 +3637,7 @@ final class CutWorkflowTests: XCTestCase {
         }
         let pivot = Point2(30.0005, 20), orbit = try CircularCutPattern(count: 2, center: pivot, sweep: 2 * .pi)
         let smallOffset = try HoleParameters(frame: top.frame, center: center, diameter: 10, depth: .throughAll, pattern: .circular(orbit))
-        let shifted = try await add(.hole(smallOffset), inputs: inputs, to: history)
+        try await add(.hole(smallOffset), inputs: inputs, to: history)
         let distance = 2 * (pivot.x - center.x), intersection = 2 * radius * radius * acos(distance / (2 * radius))
             - (distance / 2) * sqrt(4 * radius * radius - distance * distance)
         let bothVolumes = 10 * (2 * .pi * radius * radius - intersection), result = try firstBody(in: history)
@@ -3664,7 +3664,7 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertEqual(measured, area, accuracy: 1e-8)
             XCTAssertEqual(centroid.z, height, accuracy: 1e-8)
             let support = try await geometry.frame(of: key, on: drilled.scene.solid)
-            var draft = try SketchDraft.rectangle(Point2(30, 20), Point2(31, 21))
+            let draft = try SketchDraft.rectangle(Point2(30, 20), Point2(31, 21))
             let sketch = try await add(.sketch(.init(frame: support, draft: draft)), inputs: [.face(drilled.version, key)], to: history)
             dependents.append(sketch)
         }
@@ -3987,10 +3987,10 @@ final class CutWorkflowTests: XCTestCase {
 
     @MainActor func testPatternedHoleFloorDoesNotRebindToOneSideOfASplit() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 12)
-        var channel = try SketchDraft.rectangle(Point2(48, -5), Point2(49, 45))
+        let channel = try SketchDraft.rectangle(Point2(48, -5), Point2(49, 45))
         let frame = SketchFrame(.xy)
         let profile = try await add(.sketch(.init(frame: frame, draft: channel)), inputs: [.datum(.xy)], to: history)
-        let (channeled, cut) = try await addBody(.extrude(.init(distance: 8, mode: .cut)), inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        let (channeled, _) = try await addBody(.extrude(.init(distance: 8, mode: .cut)), inputs: [.profile(profile.id), .target(stock.version)], to: history)
         let top = try await channeled.topFace(at: 12, geometry: geometry)
         let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0))
         let (drilled, pair) = try await addBody(.hole(try .init(frame: top.frame, center: Point2(25, 20), diameter: 8, depth: .blind(5), pattern: pattern)),
@@ -3999,7 +3999,7 @@ final class CutWorkflowTests: XCTestCase {
         let support = try await geometry.frame(of: key, on: drilled.scene.solid)
         let child = try await add(.hole(try .init(frame: support, center: Point2(57, 20), diameter: 2, depth: .blind(2))),
                             inputs: [.target(drilled.version), .face(drilled.version, key)], to: history)
-        var slit = try SketchDraft.rectangle(Point2(54, -5), Point2(56, 45))
+        let slit = try SketchDraft.rectangle(Point2(54, -5), Point2(56, 45))
         let split = try await prepareEdit(history, editing: profile.id) { $0.manifest.features[2].parameters = .sketch(.init(frame: frame, draft: slit)) }
         XCTAssertEqual(split.result.states[pair.id], .valid)
         XCTAssertEqual(split.result.states[child.id], .blocked("The support face is missing or ambiguous."))
@@ -4599,10 +4599,10 @@ final class CutWorkflowTests: XCTestCase {
         let visible = try XCTUnwrap(anchors.visiblePoint(in: wide, on: result.version, bodies: uncovered))
         try verifyRim(visible, in: wide, bodies: uncovered, x: 45)
         XCTAssertNil(anchors.visiblePoint(in: wide, on: result.version, bodies: [result, seedCover, copyCover]))
-        let first = try await add(.transform(.init(rotation: SIMD3(.pi / 2, 0, 0), translation: SIMD3(200, 300, 400))),
+        try await add(.transform(.init(rotation: SIMD3(.pi / 2, 0, 0), translation: SIMD3(200, 300, 400))),
                             inputs: [.target(result.version)], to: history)
         let intermediate = try firstBody(in: history)
-        let second = try await add(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(-100, 40, 7))),
+        try await add(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(-100, 40, 7))),
                              inputs: [.target(intermediate.version)], to: history)
         let moved = try firstBody(in: history)
         let placement = try XCTUnwrap(BlueprintRigidPlacement(from: result.version, to: moved.version, in: history.current))
@@ -4764,13 +4764,13 @@ final class CutWorkflowTests: XCTestCase {
         let grid = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 30, rowSpacing: 0)
         let pattern = try HoleParameters(frame: frame, center: Point2(15, 20), diameter: 4, depth: .blind(5),
                                          entrance: .counterbore(diameter: 8, depth: 1), pattern: .rectangular(grid))
-        let (drilled, feature) = try await addBody(.hole(pattern), inputs: [.target(stock.version), .face(stock.version, entry.key)], to: history)
+        let (drilled, _) = try await addBody(.hole(pattern), inputs: [.target(stock.version), .face(stock.version, entry.key)], to: history)
         XCTAssertEqual(stock.scene.properties.volume - drilled.scene.properties.volume, 48 * .pi, accuracy: 1e-6)
         func cut(_ a: Point2, _ b: Point2, at z: Double, depth: Double,
                  direction: ExtrudeParameters.Direction) async throws -> EvaluatedBody {
             let target = try firstBody(in: history), draft = try SketchDraft.rectangle(a, b)
             let profile = try await add(.sketch(.init(frame: xy, draft: draft, planeOffset: z)), inputs: [.datum(.xy)], to: history)
-            let cut = try await add(.extrude(.init(distance: depth, direction: direction, mode: .cut)),
+            try await add(.extrude(.init(distance: depth, direction: direction, mode: .cut)),
                               inputs: [.profile(profile.id), .target(target.version)], to: history)
             return try firstBody(in: history)
         }
@@ -4923,14 +4923,14 @@ final class CutWorkflowTests: XCTestCase {
             return points.count >= 2 && points.allSatisfy { abs($0.x) < 1e-7 && abs($0.y) < 1e-7 }
         })
         let cornerKey = try XCTUnwrap(mesh.edgeReferences[corner.key])
-        let (finished, finish) = try await addBody(.chamfer(0.8), inputs: [.target(drilled.version), .edge(drilled.version, cornerKey)], to: history)
-        let move = try await add(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(100, 4, 3))),
+        let (finished, _) = try await addBody(.chamfer(0.8), inputs: [.target(drilled.version), .edge(drilled.version, cornerKey)], to: history)
+        try await add(.transform(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(100, 4, 3))),
                            inputs: [.target(finished.version)], to: history)
         func machine(_ a: Point2, _ b: Point2, z: Double, depth: Double, direction: ExtrudeParameters.Direction = .normal,
                      mode: ExtrudeParameters.Mode = .cut) async throws -> EvaluatedBody {
             let target = try firstBody(in: history), draft = try SketchDraft.rectangle(a, b)
             let profile = try await add(.sketch(.init(frame: xy, draft: draft, planeOffset: z)), inputs: [.datum(.xy)], to: history)
-            let feature = try await add(.extrude(.init(distance: depth, direction: direction, mode: mode)),
+            try await add(.extrude(.init(distance: depth, direction: direction, mode: mode)),
                                   inputs: [.profile(profile.id), .target(target.version)], to: history)
             return try firstBody(in: history)
         }
@@ -7074,7 +7074,7 @@ final class CutWorkflowTests: XCTestCase {
         let parameters = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8), center: Point2(10, 15),
                                             diameter: 4, depth: .throughAll, entrance: .counterbore(diameter: 8, depth: 1),
                                             pattern: .rectangular(grid))
-        let (drilled, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+        let (drilled, _) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
                                               name: "Mounting Holes", to: history)
         func offset(_ value: Int) throws -> DocumentParameter {
             try .init(name: "parting_line", kind: .length, formula: .init("\(value) mm", unit: .mm))

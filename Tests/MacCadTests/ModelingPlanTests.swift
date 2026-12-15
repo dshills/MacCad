@@ -65,7 +65,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(document.part.active, [stock.id: stock.version])
         document.redo()
         XCTAssertEqual(document.part.active, [one.id: one.version, two.id: two.version])
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testTypedSketchAndEdgeFinishesShareTheNativePlanReview() async throws {
@@ -131,7 +131,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.features, baseline.features)
         document.redo()
         XCTAssertEqual(document.part.active, Dictionary(uniqueKeysWithValues: geometry.map { ($0.id, $0.version) }))
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor private func captureEdgeFinishesIfRequested(_ bodies: [EvaluatedBody]) async throws {
@@ -329,7 +329,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [sketch.id, extrusion.id])
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testCancelWhilePreparingDiscardsAnAlreadyAcceptedPrivateStep() async throws {
@@ -371,7 +371,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertThrowsError(try document.applyModelingPlan(id: planID))
         XCTAssertEqual(document.part.package.manifest.revision, revision)
         XCTAssertEqual(document.part.package.manifest.features.map(\.id), [sketch.id, extrusion.id])
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testInvalidNativeStepCannotPublishPartOfThePlan() async throws {
@@ -445,8 +445,8 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(document.part.sketches[faceSketch]).frame.origin.z, 14, accuracy: 1e-7)
         XCTAssertEqual(try document.firstBody().version, proposed.version)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 16_800 - 54 * .pi, accuracy: 1e-7)
-        await interactive.discardRecovery()
-        await document.discardRecovery()
+        await assertDiscardRecovery(interactive)
+        await assertDiscardRecovery(document)
     }
 
     @MainActor func testStartCapPocketCanCutThroughAndConvertToAnEditableBlindDepth() async throws {
@@ -470,7 +470,7 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertEqual(finished.id, body.id)
         XCTAssertEqual(finished.version.featureId.description, steps[1]["featureID"] as? String)
         XCTAssertEqual(finished.scene.properties.volume, 14_400 - 48 * 3, accuracy: 1e-7)
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 
     private func platePlan() throws -> MacCadModelingPlan {

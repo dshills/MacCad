@@ -40,8 +40,8 @@ final class ModelingWorkflowTests: XCTestCase {
         XCTAssertTrue(destination.part.bodies.isEmpty)
         destination.redo()
         XCTAssertEqual(try destination.firstBody().id, proposed.id)
-        await source.discardRecovery()
-        await destination.discardRecovery()
+        await assertDiscardRecovery(source)
+        await assertDiscardRecovery(destination)
     }
 
     @MainActor func testFinishPaletteIncludesEachPresetOnceAndRendersColorSwatches() throws {
@@ -99,7 +99,7 @@ final class ModelingWorkflowTests: XCTestCase {
         doc.keepChange()
         XCTAssertEqual(doc.bodyAppearance(for: a.id), gold)
         XCTAssertEqual(doc.bodyAppearance(for: b.id), gold)
-        await doc.discardRecovery()
+        await assertDiscardRecovery(doc)
     }
 
     @MainActor func testWorkflowLibraryReopensImportsNewIdentityAndPreservesDamagedFile() throws {
@@ -170,6 +170,6 @@ final class ModelingWorkflowTests: XCTestCase {
         XCTAssertNil(document.workflowRecordingIssue)
         XCTAssertNoThrow(try document.startWorkflowRecording())
         document.discardWorkflowRecording()
-        await document.discardRecovery()
+        await assertDiscardRecovery(document)
     }
 }

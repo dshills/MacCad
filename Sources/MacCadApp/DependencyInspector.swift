@@ -179,7 +179,7 @@ struct DependencyInspector: View {
     }
 
     private var directionPicker: some View {
-        Picker("Direction", selection: Binding(get: { browser.direction }, set: browser.setDirection)) {
+        Picker("Direction", selection: Binding(get: { browser.direction }, set: { @MainActor in browser.setDirection($0) })) {
             Text("Inputs").tag(DependencyTrace.Direction.inputs)
             Text("Affected Outputs").tag(DependencyTrace.Direction.outputs)
         }.pickerStyle(.segmented).labelsHidden()

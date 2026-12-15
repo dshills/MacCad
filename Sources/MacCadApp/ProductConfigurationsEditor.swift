@@ -188,7 +188,7 @@ struct ProductConfigurationsEditor: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Picker("Drawing Body", selection: Binding(get: { document.configurationFabricationDrawingBodyID },
-                                                          set: document.selectConfigurationFabricationDrawingBody)) {
+                                                          set: { @MainActor in document.selectConfigurationFabricationDrawingBody($0) })) {
                     Text("Choose a body").tag(nil as CADID?)
                     ForEach(Array(bodies.enumerated()), id: \.element.id) { index, body in
                         let name = (nameCounts[body.name] ?? 0) > 1 ? "\(body.name) · Body \(index + 1)" : body.name
