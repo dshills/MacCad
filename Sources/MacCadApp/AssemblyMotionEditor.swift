@@ -33,7 +33,7 @@ struct AssemblyMotionEditor: View {
         var viewportRole: SceneDocument.AssemblyMotionFaceRole { self == .parent ? .parent : .child }
     }
 
-    private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset, axis(AssemblyJoint.Axis, String) }
+    private enum TextInput: Hashable { case name, minimum, maximum, position, lead, offset, axis(AssemblyJoint.Axis, String), follower(String) }
 
     private struct AnchorDraft: Equatable {
         var bodyID: CADID?
@@ -99,6 +99,39 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private struct FollowerDraft: Equatable {
+        var cam = false, spring = false
+        var rise = "120", dwell = "60", fall = "120", rate = "5", neutral = "0"
+        var angle = "0", load = "0"
+
+        init(_ saved: AssemblyJoint? = nil) {
+            if let profile = saved?.cam {
+                cam = true
+                rise = String(profile.riseDegrees)
+                dwell = String(profile.highDwellDegrees)
+                fall = String(profile.returnDegrees)
+            }
+            if let value = saved?.spring {
+                spring = true
+                rate = String(value.rateNPerMM)
+                neutral = String(value.neutralMM)
+            }
+        }
+
+        func number(_ text: String) throws -> Double {
+            guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite else {
+                throw SketchError.invalid("Enter a finite number in each active cam or spring field.")
+            }
+            return value
+        }
+        func profile() throws -> AssemblyJoint.Cam? {
+            try cam ? .init(riseDegrees: number(rise), highDwellDegrees: number(dwell), returnDegrees: number(fall)) : nil
+        }
+        func restoringSpring() throws -> AssemblyJoint.Spring? {
+            try spring ? .init(rateNPerMM: number(rate), neutralMM: number(neutral)) : nil
+        }
+    }
+
     private struct JointDraft: Identifiable, Equatable {
         let id: CADID
         var name: String
@@ -112,11 +145,13 @@ struct AssemblyMotionEditor: View {
         var offset: NumberDraft
         var suggestKind = false
         var coordinates: [CoordinateDraft]
+        var follower = FollowerDraft()
 
         init(_ joint: AssemblyJoint, unit: LengthUnit) {
             id = joint.id
             name = joint.name
             kind = joint.kind
+            follower = FollowerDraft(joint)
             coordinates = joint.kind.secondaryAxes.map { CoordinateDraft($0, saved: joint.axes?[$0.rawValue], unit: unit) }
             parent = AnchorDraft(joint.parent)
             child = AnchorDraft(joint.child)
@@ -144,6 +179,7 @@ struct AssemblyMotionEditor: View {
 
         mutating func setKind(_ kind: AssemblyJoint.Kind, unit: LengthUnit) {
             guard self.kind != kind else { return }
+            follower = FollowerDraft()
             self.kind = kind
             coordinates = kind.secondaryAxes.map { CoordinateDraft($0, unit: unit) }
             if kind.usesPlanes || kind == .gearMesh {
@@ -179,7 +215,7 @@ struct AssemblyMotionEditor: View {
                                      leadMMPerTurn: kind == .helical ? lead.value(kind: .slider, unit: unit) : nil,
                                      axes: Dictionary(uniqueKeysWithValues: coordinates.map {
                                          ($0.id.rawValue, try $0.coordinate(unit: unit))
-                                     }))
+                                     }), cam: follower.profile(), spring: follower.restoringSpring())
         }
 
         func sliderRange(unit: LengthUnit) -> ClosedRange<Double>? {
@@ -616,6 +652,54 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private func followerFields(_ draft: JointDraft) -> some View {
+        let fields = draft.follower
+        let limits = draft.sliderRange(unit: unit)
+        func field(_ title: String, _ path: WritableKeyPath<FollowerDraft, String>) -> some View {
+            LabeledContent(title) {
+                TextField(title, text: draftBinding(draft, (\JointDraft.follower).appending(path: path)))
+                    .labelsHidden().frame(maxWidth: 90).focused($editingText, equals: .follower(title))
+            }
+        }
+        func preview(_ value: Double) {
+            update(draft.id, livePreview: true) { $0.position = NumberDraft(value, kind: draft.kind, unit: unit) }
+        }
+        return VStack(alignment: .leading, spacing: 7) {
+            Toggle("Cam follower", isOn: draftBinding(draft, \.follower.cam))
+            if fields.cam {
+                Text("One revolution lifts the follower between both stops. Unused degrees hold it at the lower stop.")
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                field("Rise (°)", \.rise)
+                field("High dwell (°)", \.dwell)
+                field("Return (°)", \.fall)
+                if let cam = try? fields.profile(), let limits {
+                    field("Cam angle (°)", \.angle)
+                    let angle = try? fields.number(fields.angle)
+                    Button("Set from angle") {
+                        if let angle { preview(cam.position(atDegrees: angle, limits: limits)) }
+                    }.disabled(angle == nil)
+                    Text("Apply and use Move Joint → Cycle to play the profile.").foregroundStyle(.secondary)
+                }
+            }
+            Toggle("Return spring", isOn: draftBinding(draft, \.follower.spring))
+            if fields.spring {
+                field("Rate (N/mm)", \.rate)
+                field("Neutral (mm)", \.neutral)
+                if let spring = try? fields.restoringSpring(), let limits {
+                    field("External load (N)", \.load)
+                    if let balance = try? spring.equilibrium(loadN: fields.number(fields.load), limits: limits) {
+                        LabeledContent("Balanced position", value: amount(balance.position, kind: .slider))
+                        LabeledContent("Stop reaction", value: Dimensions.formatMeasurement(balance.reactionN, fractionDigits: 4) + " N")
+                        Button("Set from load") { preview(balance.position) }
+                        Text("This static check releases the cam and ignores friction.").foregroundStyle(.secondary)
+                    } else {
+                        Text("Enter a load within ±10¹² N.").foregroundStyle(.orange)
+                    }
+                }
+            }
+        }.font(.callout)
+    }
+
     private func motionFields(_ draft: JointDraft) -> some View {
         let symbol = draft.kind.isAngular ? "°" : unit.rawValue
         let title = switch draft.kind {
@@ -679,6 +763,10 @@ struct AssemblyMotionEditor: View {
             if draft.kind == .helical, let joint = try? draft.joint(unit: unit) {
                 LabeledContent("Axial offset", value: amount(joint.axialOffset(at: joint.position), kind: .slider))
                     .monospacedDigit()
+            }
+            if draft.kind.acceptsFollower {
+                Divider()
+                followerFields(draft)
             }
             if let axis = axisText(for: draft.id) {
                 LabeledContent("Axis X, Y, Z", value: axis)

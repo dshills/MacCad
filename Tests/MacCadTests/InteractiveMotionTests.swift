@@ -6,6 +6,72 @@ import XCTest
 @testable import MacCadCore
 
 final class InteractiveMotionTests: XCTestCase {
+    func testFollowerProfileAndPreloadedStopEquilibrium() throws {
+        let limits = -10.0...20
+        let cam = try AssemblyJoint.Cam(riseDegrees: 60, highDwellDegrees: 60, returnDegrees: 180)
+        for (angle, position) in [(0.0, -10.0), (30, 5), (60, 20), (100, 20), (210, 5), (310, -10), (-150, 5), (390, 5)] {
+            XCTAssertEqual(cam.position(atDegrees: angle, limits: limits), position, accuracy: 1e-10)
+        }
+        XCTAssertEqual(cam.riseAngle(at: 5, limits: limits), 30, accuracy: 1e-10)
+        let spring = try AssemblyJoint.Spring(rateNPerMM: 2, neutralMM: -15)
+        for (load, position, reaction) in [(0.0, -10.0, 10.0), (12, -9, 0), (80, 20, -10)] {
+            let state = try spring.equilibrium(loadN: load, limits: limits)
+            XCTAssertEqual(state.position, position)
+            XCTAssertEqual(state.reactionN, reaction)
+            XCTAssertEqual(spring.force(at: position) + load + state.reactionN, 0)
+        }
+        XCTAssertThrowsError(try spring.equilibrium(loadN: .nan, limits: limits))
+        XCTAssertThrowsError(try AssemblyJoint.Spring(rateNPerMM: 0, neutralMM: 1))
+        XCTAssertThrowsError(try AssemblyJoint.Cam(riseDegrees: 0, highDwellDegrees: 0, returnDegrees: 100))
+        XCTAssertThrowsError(try AssemblyJoint.Cam(riseDegrees: 180, highDwellDegrees: 1, returnDegrees: 180))
+    }
+
+    @MainActor func testMirzamCamCycleUsesPrimarySlideAndMCPBalancesTheLoadedGrip() async throws {
+        let doc = try await example("224 Mirzam Slotted Crank")
+        defer { doc.cancelOperations() }
+        let baseline = doc.part.package.manifest
+        let joint = try XCTUnwrap(baseline.assemblyJoints.first { $0.kind == .cylindrical })
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_edit_joint", "arguments": [
+                "jointID": joint.id.description, "camDegrees": 60,
+                "cam": ["riseDegrees": 120, "highDwellDegrees": 60, "returnDegrees": 120],
+                "spring": ["rateNPerMM": 5, "neutralMM": 1.2]
+            ]],
+            ["command": "maccad_edit_joint", "arguments": ["jointID": joint.id.description, "loadN": 30]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Spring follower", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: doc, revision: baseline.revision)
+        try await waitUntil(iterations: 1500) { doc.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(doc.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Follower preview failed") }
+        XCTAssertEqual(try XCTUnwrap(ready.results.first?["position"] as? Double), 3.6, accuracy: 1e-8)
+        XCTAssertEqual(ready.results.last?["stopReactionN"] as? Double, -6)
+        XCTAssertEqual(doc.part.package.manifest, baseline)
+        try doc.applyModelingPlan(id: ready.id)
+        let saved = try XCTUnwrap(doc.assemblyMotionJoints.first { $0.id == joint.id })
+        XCTAssertEqual(saved.axes, joint.axes)
+        XCTAssertEqual(saved.position, 6)
+        XCTAssertEqual(saved.spring?.force(at: 6), -24)
+        XCTAssertEqual(try XCTUnwrap(saved.spring?.energyJ(at: 6)), 0.0576, accuracy: 1e-10)
+        XCTAssertEqual(try JSONDecoder().decode(AssemblyJoint.self, from: JSONEncoder().encode(saved)), saved)
+        XCTAssertNil(try InteractiveMotion(id: joint.id, in: doc.part, coordinate: .spin).cam)
+        let motion = try InteractiveMotion(id: joint.id, in: doc.part)
+        var playback = JointPlayback(motion, bodies: doc.part.assembledBodies)
+        playback.advance(seconds: 1)
+        XCTAssertEqual(playback.position, 6)
+        playback.advance(seconds: 3)
+        XCTAssertEqual(playback.position, 3.6, accuracy: 1e-8)
+        playback.advance(seconds: 2)
+        XCTAssertEqual(playback.position, 1.2)
+        XCTAssertEqual(try motion.configuration(at: playback.position).joints.first { $0.id == joint.id }?.cam, saved.cam)
+        playback.stopAtContact = true
+        XCTAssertEqual(playback.nextPosition(seconds: 15), 1.2)
+        XCTAssertEqual(playback.nextPosition(seconds: 15), 6)
+        doc.undo()
+        XCTAssertEqual(doc.assemblyMotionJoints, baseline.assemblyJoints)
+        _ = await doc.discardRecovery()
+    }
+
     @MainActor func testSarosEnvelopeContainsIntermediateOrientationsInEitherDirection() async throws {
         let doc = try await example("215 Saros Crank")
         defer { doc.cancelOperations() }
@@ -175,8 +241,24 @@ final class InteractiveMotionTests: XCTestCase {
 
     @MainActor private func captureIfRequested() async throws {
         guard let folder = ProcessInfo.processInfo.environment["MACCAD_JOINT_SHOT"] else { return }
-        let mirzam = ProcessInfo.processInfo.environment["MACCAD_MIRZAM_SHOT"] == "1"
+        let follower = ProcessInfo.processInfo.environment["MACCAD_MIRZAM_SHOT"] == "cam"
+        let mirzam = follower || ProcessInfo.processInfo.environment["MACCAD_MIRZAM_SHOT"] == "1"
         let document = try await example(mirzam ? "224 Mirzam Slotted Crank" : "215 Saros Crank")
+        if follower {
+            let joint = try XCTUnwrap(document.assemblyMotionJoints.first { $0.kind == .cylindrical })
+            let steps: [MacCadMCP.Object] = [
+                ["command": "maccad_edit_joint", "arguments": [
+                    "jointID": joint.id.description,
+                    "cam": ["riseDegrees": 120, "highDwellDegrees": 60, "returnDegrees": 120],
+                    "spring": ["rateNPerMM": 5, "neutralMM": 1.2]
+                ]]
+            ]
+            let plan = try MacCadModelingPlan(label: "Grip lift", objects: steps)
+            try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: document.part.package.manifest.revision)
+            try await waitUntil(iterations: 1500) { document.modelingPlan?.phase != .preparing }
+            try document.applyModelingPlan(id: XCTUnwrap(document.modelingPlan?.id))
+            await document.waitUntilIdle()
+        }
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil }, attachWorkspace: true)
         let window = try XCTUnwrap(controller.window)
         window.ignoresMouseEvents = true
@@ -193,7 +275,7 @@ final class InteractiveMotionTests: XCTestCase {
         XCTAssertNotNil(document.jointPlayback)
         if mirzam {
             let joint = try XCTUnwrap(document.assemblyMotionJoints.first { $0.kind == .cylindrical })
-            document.selectMovingJoint(joint.id, coordinate: .spin)
+            document.selectMovingJoint(joint.id, coordinate: follower ? nil : .spin)
         }
         func capture(_ name: String) async throws {
             try await Task.sleep(for: .milliseconds(80))
@@ -223,10 +305,10 @@ final class InteractiveMotionTests: XCTestCase {
                 try await capture(String(format: "%02d", step))
             }
         }
-        document.scrubJoint(to: .pi / 2, finish: true)
+        document.scrubJoint(to: follower ? 6 : .pi / 2, finish: true)
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyJointPosition, document.error ?? "")
-        try await capture(mirzam ? "mirzam" : "quarter")
+        try await capture(follower ? "follower" : mirzam ? "mirzam" : "quarter")
         document.cancelAssemblyMotion()
     }
 

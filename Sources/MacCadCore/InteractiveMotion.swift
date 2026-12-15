@@ -22,6 +22,8 @@ public struct InteractiveMotion: Identifiable, Sendable {
     public let members: Set<CADID>
     public let translating: Set<CADID>
     public let lead: Double
+    public var cam: AssemblyJoint.Cam? { coordinate == nil ? configuration.joints.first { $0.id == id }?.cam : nil }
+    public var spring: AssemblyJoint.Spring? { coordinate == nil ? configuration.joints.first { $0.id == id }?.spring : nil }
     private let referenceID: UUID
     private let nutTravel: ScrewDrive.Travel?
     private let configuration: AssemblyConfiguration

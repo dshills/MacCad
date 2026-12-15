@@ -54,6 +54,9 @@ extension MacCadMCP {
             result["minimum"] = motion.limits.lowerBound
             result["maximum"] = motion.limits.upperBound
             result["position"] = playback.position
+            result["camDegrees"] = playback.camDegrees
+            result["springForceN"] = motion.spring?.force(at: playback.position)
+            result["springEnergyJ"] = motion.spring?.energyJ(at: playback.position)
             result["unit"] = motion.angular ? "rad" : "mm"
             result["axialPositionMM"] = motion.axialPosition(playback.position)
             result["movingBodyIDs"] = motion.members.sorted().map(\.description)
@@ -135,6 +138,10 @@ extension MacCadMCP {
         } else if let index = configuration.joints.firstIndex(where: { $0.id == id && $0.kind.hasTravel }) {
             let joint = configuration.joints[index]
             configuration.joints[index] = try joint.withPosition(target, on: coordinate)
+            if coordinate == nil {
+                receipt["springForceN"] = joint.spring?.force(at: target)
+                receipt["springEnergyJ"] = joint.spring?.energyJ(at: target)
+            }
             receipt["previousPosition"] = try joint.coordinate(coordinate).position
             if let lead = joint.leadMMPerTurn {
                 receipt["leadMMPerTurn"] = lead
@@ -209,22 +216,39 @@ extension MacCadMCP {
                                     requiring: ["body", "featureID", "reference"])
         let coordinate = modelingObject(["position": number, "minimum": number, "maximum": number], requiring: [])
         let axes = modelingObject(Dictionary(uniqueKeysWithValues: AssemblyJoint.Axis.allCases.map { ($0.rawValue, coordinate) }), requiring: [])
-        return ["axes": axes, "revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
+        let cam = modelingObject(["riseDegrees": number, "highDwellDegrees": number, "returnDegrees": number],
+                                 requiring: ["riseDegrees", "highDwellDegrees", "returnDegrees"])
+        let spring = modelingObject(["rateNPerMM": number, "neutralMM": number], requiring: ["rateNPerMM", "neutralMM"])
+        return ["axes": axes, "cam": cam, "spring": spring, "camDegrees": number, "loadN": number,
+                "revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
                 "parent": anchor, "child": anchor, "parentEdge": string, "childEdge": string, "position": number,
                 "minimum": number, "maximum": number, "leadMMPerTurn": number]
     }
 
+    private static let followerHelp = " Slider, cylindrical and pinSlot accept a harmonic cam (rise, high dwell and return totaling at most 360 degrees, remaining low dwell) and linear spring on the primary slide. Cycle in joint_playback spans both stops. Instead of position, supply camDegrees for lift or loadN for frictionless spring equilibrium with cam released and signed stop reaction."
+
     static var createJointTool: Tool {
-        tool("create_joint", "Preview a motion joint or geometric constraint. For distance, position is the signed face separation in mm. Use matched circular anchors for concentric, tangent and fastener. Gear Mesh derives spacing and tooth phase from two native gears. Use the paired anchors from maccad_suggest_joints or choose planar face selectors from maccad_get_topology in authored space. Rim offsets use mm and phases use radians. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge, ball yaw and helical, mm for slider, cylindrical slide and pinSlot or planar U (along parentEdge). Set axes with independent position, minimum, maximum. Use spin (rad) for cylindrical, pinSlot and planar, v (mm) for planar, pitch and roll (rad) for ball. V is normal cross U. Ball uses intrinsic yaw, pitch, roll. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
+        tool("create_joint", "Preview a motion joint or geometric constraint. For distance, position is the signed face separation in mm. Use matched circular anchors for concentric, tangent and fastener. Gear Mesh derives spacing and tooth phase from two native gears. Use the paired anchors from maccad_suggest_joints or choose planar face selectors from maccad_get_topology in authored space. Rim offsets use mm and phases use radians. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge, ball yaw and helical, mm for slider, cylindrical slide and pinSlot or planar U (along parentEdge). Set axes with independent position, minimum, maximum. Use spin (rad) for cylindrical, pinSlot and planar, v (mm) for planar, pitch and roll (rad) for ball. V is normal cross U. Ball uses intrinsic yaw, pitch, roll. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan." + followerHelp,
              jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
     }
 
     static var editJointTool: Tool {
-        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Change secondary axes independently using axes with spin, v, pitch or roll and position, minimum or maximum as in create_joint. Switching to helical requires signed leadMMPerTurn. Apply or cancel the plan.",
-             jointArguments.merging(["jointID": string]) { _, value in value }, requiring: ["revision", "jointID"])
+        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Change secondary axes independently using axes with spin, v, pitch or roll and position, minimum or maximum as in create_joint. Switching to helical requires signed leadMMPerTurn. Apply or cancel the plan. Use removeCam or removeSpring to clear the saved profile." + followerHelp,
+             jointArguments.merging(["jointID": string, "removeCam": boolean, "removeSpring": boolean]) { _, value in value }, requiring: ["revision", "jointID"])
     }
 
     private func includeAxes(of joint: AssemblyJoint, in item: inout Object) {
+        if let cam = joint.cam {
+            item["cam"] = ["riseDegrees": cam.riseDegrees, "highDwellDegrees": cam.highDwellDegrees, "returnDegrees": cam.returnDegrees]
+        }
+        if let spring = joint.spring {
+            item["spring"] = ["rateNPerMM": spring.rateNPerMM, "neutralMM": spring.neutralMM]
+            item["springForceN"] = spring.force(at: joint.position)
+            item["springEnergyJ"] = spring.energyJ(at: joint.position)
+        }
+        if joint.kind.acceptsFollower {
+            item["atStop"] = joint.position == joint.minimum || joint.position == joint.maximum
+        }
         guard let axes = joint.axes else { return }
         item["axes"] = axes.mapValues { value -> Object in
             ["position": value.position, "minimum": value.minimum, "maximum": value.maximum]
@@ -315,11 +339,31 @@ extension MacCadMCP {
         let defaults = kind.defaultTravelRange
         let parent = try await anchor("parent", prior: prior?.parent)
         let child = try await anchor("child", prior: prior?.child)
+        let minimum: Double = try args.optional("minimum") ?? existing?.minimum ?? defaults.lowerBound
+        let maximum: Double = try args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound
+        guard minimum <= maximum else { throw MCPFailure("Order the joint travel stops before previewing.") }
+        let dropCam = try args.optional("removeCam") ?? false
+        let dropSpring = try args.optional("removeSpring") ?? false
+        guard !(dropCam && args.values["cam"] != nil), !(dropSpring && args.values["spring"] != nil),
+              ["position", "camDegrees", "loadN"].filter({ args.values[$0] != nil }).count <= 1 else {
+            throw MCPFailure("Set or remove each follower option and choose at most one of position, camDegrees or loadN.")
+        }
+        let cam: AssemblyJoint.Cam? = try dropCam ? nil : args.optional("cam") ?? existing?.cam
+        let spring: AssemblyJoint.Spring? = try dropSpring ? nil : args.optional("spring") ?? existing?.spring
+        let position: Double
+        if let degrees: Double = try args.optional("camDegrees") {
+            guard let cam, degrees.isFinite else { throw MCPFailure("Provide a cam profile and a finite cam angle.") }
+            position = cam.position(atDegrees: degrees, limits: minimum...maximum)
+        } else if let load: Double = try args.optional("loadN") {
+            guard let spring else { throw MCPFailure("Provide a return spring before applying an external load.") }
+            position = try spring.equilibrium(loadN: load, limits: minimum...maximum).position
+        } else {
+            position = try args.optional("position") ?? existing?.position ?? 0
+        }
         return try AssemblyJoint(id: prior?.id ?? CADID(), name: name, kind: kind, parent: parent, child: child,
-                                 position: args.optional("position") ?? existing?.position ?? 0,
-                                 minimum: args.optional("minimum") ?? existing?.minimum ?? defaults.lowerBound,
-                                 maximum: args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound,
-                                 leadMMPerTurn: args.optional("leadMMPerTurn") ?? existing?.leadMMPerTurn, axes: axes)
+                                 position: position, minimum: minimum, maximum: maximum,
+                                 leadMMPerTurn: args.optional("leadMMPerTurn") ?? existing?.leadMMPerTurn, axes: axes,
+                                 cam: cam, spring: spring)
     }
 
     func jointStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory,
@@ -357,6 +401,11 @@ extension MacCadMCP {
             candidate = try await history.prepareAssemblyJoints(joints)
             affected.formUnion(AssemblyJoint.movingBodies(from: joint.child.bodyID, with: joints, in: candidate.result))
             result = jointSummary(joint, in: candidate.result)
+            result["camDegrees"] = args.values["camDegrees"]
+            if let load: Double = try args.optional("loadN"), let spring = joint.spring {
+                result["loadN"] = load
+                result["stopReactionN"] = try spring.equilibrium(loadN: load, limits: joint.minimum...joint.maximum).reactionN
+            }
         }
         try Task.checkCancellation()
         try history.acceptModelingPlanStep(candidate)

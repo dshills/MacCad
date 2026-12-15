@@ -10,6 +10,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
         /// Positive U follows the fixed face's clocking edge.
         public var slidesInPlane: Bool { self == .pinSlot || self == .planar }
+        public var acceptsFollower: Bool { self == .slider || self == .pinSlot || self == .cylindrical }
 
         public var secondaryAxes: [Axis] {
             switch self {
@@ -56,6 +57,76 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["position", "minimum", "maximum"])
             try self.init(position: object.get("position"), minimum: object.get("minimum"), maximum: object.get("maximum"))
+        }
+    }
+
+    /// Harmonic translating follower, one revolution per cycle. Stops define the
+    /// stroke. The cam drives the primary slide only, leaving spin independent.
+    public struct Cam: Codable, Equatable, Sendable {
+        public let riseDegrees, highDwellDegrees, returnDegrees: Double
+        public init(riseDegrees: Double, highDwellDegrees: Double, returnDegrees: Double) throws {
+            guard riseDegrees >= 1, returnDegrees >= 1, highDwellDegrees >= 0,
+                  riseDegrees + highDwellDegrees + returnDegrees <= 360 else {
+                throw SketchError.invalid("Use at least 1° each for rise and return, a nonnegative dwell and at most 360° total.")
+            }
+            self.riseDegrees = riseDegrees
+            self.highDwellDegrees = highDwellDegrees
+            self.returnDegrees = returnDegrees
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.wireContainer(requiring: ["riseDegrees", "highDwellDegrees", "returnDegrees"])
+            try self.init(riseDegrees: fields.get("riseDegrees"), highDwellDegrees: fields.get("highDwellDegrees"),
+                          returnDegrees: fields.get("returnDegrees"))
+        }
+
+        public var returnStart: Double { riseDegrees + highDwellDegrees }
+        public var returnEnd: Double { returnStart + returnDegrees }
+
+        public func position(atDegrees degrees: Double, limits: ClosedRange<Double>) -> Double {
+            let phase = degrees.truncatingRemainder(dividingBy: 360)
+            let angle = phase < 0 ? phase + 360 : phase
+            if angle == 0 || angle >= returnEnd { return limits.lowerBound }
+            if angle >= riseDegrees && angle <= returnStart { return limits.upperBound }
+            let u = angle < riseDegrees ? angle / riseDegrees : (returnEnd - angle) / returnDegrees
+            let lift = (1 - cos(u * .pi)) / 2
+            return min(limits.upperBound, max(limits.lowerBound, limits.lowerBound + (limits.upperBound - limits.lowerBound) * lift))
+        }
+
+        /// Resume on the rise after a free drag without jumping the follower.
+        public func riseAngle(at position: Double, limits: ClosedRange<Double>) -> Double {
+            let span = limits.upperBound - limits.lowerBound
+            guard span > 0 else { return 0 }
+            let u = (position - limits.lowerBound) / span
+            return riseDegrees * (acos(min(1, max(-1, 1 - 2 * u))) / .pi)
+        }
+    }
+
+    /// A bilateral linear spring. A neutral point beyond either stop models preload.
+    public struct Spring: Codable, Equatable, Sendable {
+        public let rateNPerMM, neutralMM: Double
+
+        public init(rateNPerMM: Double, neutralMM: Double) throws {
+            guard (0.000001...1e9).contains(rateNPerMM), ModelLimits.signedOffset.contains(neutralMM) else {
+                throw SketchError.invalid("Use 0.000001 to 1 billion N/mm and a neutral position within ±100,000 mm.")
+            }
+            self.rateNPerMM = rateNPerMM
+            self.neutralMM = neutralMM
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.wireContainer(requiring: ["rateNPerMM", "neutralMM"])
+            try self.init(rateNPerMM: fields.get("rateNPerMM"), neutralMM: fields.get("neutralMM"))
+        }
+
+        public func force(at mm: Double) -> Double { rateNPerMM * (neutralMM - mm) }
+        public func energyJ(at mm: Double) -> Double { force(at: mm) * (neutralMM - mm) / 2000 }
+
+        public func equilibrium(loadN: Double, limits: ClosedRange<Double>) throws -> (position: Double, reactionN: Double) {
+            guard abs(loadN) <= 1e12 else { throw SketchError.invalid("Enter a finite load within ±10¹² N.") }
+            let free = neutralMM + loadN / rateNPerMM
+            let x = min(limits.upperBound, max(limits.lowerBound, free))
+            return (x, limits.contains(free) ? 0 : -(loadN + force(at: x)))
         }
     }
 
@@ -254,7 +325,8 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     /// Signed axial travel per positive turn around the parent face normal.
     public let leadMMPerTurn: Double?
     public let axes: [String: Coordinate]?
-
+    public let cam: Cam?
+    public let spring: Spring?
 
     public func axialOffset(at value: Double) -> Double {
         if let leadMMPerTurn { return value / (2 * .pi) * leadMMPerTurn }
@@ -263,7 +335,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: CADID = CADID(), name: String, kind: Kind, parent: Anchor, child: Anchor,
                 position: Double = 0, minimum: Double = 0, maximum: Double = 0, leadMMPerTurn: Double? = nil,
-                axes: [String: Coordinate]? = nil) throws {
+                axes: [String: Coordinate]? = nil, cam: Cam? = nil, spring: Spring? = nil) throws {
         guard (1...128).contains(name.unicodeScalars.count), name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw SketchError.invalid("Enter an assembly joint name from 1 to 128 characters.")
         }
@@ -302,6 +374,13 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         self.minimum = minimum
         self.maximum = maximum
         self.leadMMPerTurn = leadMMPerTurn
+        if cam != nil || spring != nil {
+            guard kind.acceptsFollower, minimum < maximum else {
+                throw SketchError.invalid("Use a slider, pin-slot or cylindrical joint with distinct travel stops for a cam or spring.")
+            }
+        }
+        self.cam = cam
+        self.spring = spring
         let supported = kind.secondaryAxes
         guard (axes ?? [:]).keys.allSatisfy({ key in supported.contains { $0.rawValue == key } }) else {
             throw SketchError.invalid("Choose only the independent axes of this joint type.")
@@ -320,11 +399,11 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn", "axes"])
+        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn", "axes", "cam", "spring"])
         try self.init(id: object.get("id"), name: object.get("name"), kind: object.get("kind"),
                       parent: object.get("parent"), child: object.get("child"), position: object.get("position"),
                       minimum: object.get("minimum"), maximum: object.get("maximum"), leadMMPerTurn: object.getPresent("leadMMPerTurn"),
-                      axes: object.getPresent("axes"))
+                      axes: object.getPresent("axes"), cam: object.getPresent("cam"), spring: object.getPresent("spring"))
     }
 
     public var movableCoordinates: [Axis?] {
@@ -351,7 +430,8 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             updated?[axis.rawValue] = Coordinate(position: value, minimum: limits.minimum, maximum: limits.maximum)
         }
         return try Self(id: id, name: name, kind: kind, parent: parent, child: child,
-                 position: axis == nil ? value : position, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn, axes: updated)
+                 position: axis == nil ? value : position, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn,
+                 axes: updated, cam: cam, spring: spring)
     }
 
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }

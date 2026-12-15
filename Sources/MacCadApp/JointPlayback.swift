@@ -12,6 +12,7 @@ struct JointPlayback {
     var playing = false
     var speed = 1.0
     private var forward = true
+    private(set) var camDegrees: Double?
     var stopAtContact = false
     var contact: InteractiveMotion.ContactLimit?
     var contactBounds: [Bool: InteractiveMotion.ContactLimit] = [:]
@@ -20,6 +21,7 @@ struct JointPlayback {
     init(_ motion: InteractiveMotion, bodies: [EvaluatedBody]) {
         self.motion = motion
         position = motion.saved
+        camDegrees = motion.cam?.riseAngle(at: motion.saved, limits: motion.limits)
         let axis = motion.axis.direction, origin = motion.axis.origin
         var radius = SIMD3<Double>.zero, center = origin, extent = 0.0
         var nut: SIMD3<Double>?
@@ -67,9 +69,23 @@ struct JointPlayback {
             position = requested
         }
         pose = motion.pose(at: position)
+        if let cam = motion.cam, let angle = camDegrees, abs(cam.position(atDegrees: angle, limits: motion.limits) - position) > 1e-10 {
+            camDegrees = cam.riseAngle(at: position, limits: motion.limits)
+        }
     }
 
     mutating func nextPosition(seconds: Double) -> Double {
+        if let cam = motion.cam, let angle = camDegrees {
+            // Keep the existing 12 second cycle. With contact checks enabled
+            // visit both extrema even if a frame spans an entire short rise.
+            var next = angle + seconds * speed * 30
+            if stopAtContact {
+                let turn = angle < cam.riseDegrees ? cam.riseDegrees : angle < cam.returnEnd ? cam.returnEnd : 360
+                next = min(next, turn)
+            }
+            camDegrees = next.truncatingRemainder(dividingBy: 360)
+            return cam.position(atDegrees: next, limits: motion.limits)
+        }
         let distance = seconds * speed * motion.span / 6
         if stopAtContact {
             // Check every turnaround even if a frame spans both sides of it.
@@ -248,6 +264,43 @@ struct JointPlaybackOverlay: View {
     }
 }
 
+/// One cam revolution, with exact transition samples so even a 1° rise
+/// or short high dwell remains visible on a compact inspector.
+private struct FollowerTrace: View {
+    let cam: AssemblyJoint.Cam
+    let degrees: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let width = size.width - 12, height = size.height - 14
+            func point(_ angle: Double) -> CGPoint {
+                let lift = cam.position(atDegrees: angle, limits: 0...1)
+                return CGPoint(x: 6 + width * angle / 360, y: 7 + height * (1 - lift))
+            }
+            var grid = Path()
+            for angle in [cam.riseDegrees, cam.returnStart, cam.returnEnd] {
+                let x = point(angle).x
+                grid.move(to: CGPoint(x: x, y: 5))
+                grid.addLine(to: CGPoint(x: x, y: size.height - 5))
+            }
+            context.stroke(grid, with: .color(.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            var curve = Path()
+            curve.move(to: point(0))
+            for i in 1...80 { curve.addLine(to: point(cam.riseDegrees * Double(i) / 80)) }
+            curve.addLine(to: point(cam.returnStart))
+            for i in 1...80 { curve.addLine(to: point(cam.returnStart + cam.returnDegrees * Double(i) / 80)) }
+            curve.addLine(to: point(360))
+            context.fill(curve, with: .color(.cyan.opacity(0.13)))
+            context.stroke(curve, with: .color(.cyan), lineWidth: 2)
+            let cursor = point(degrees)
+            context.fill(Path(ellipseIn: CGRect(x: cursor.x - 4, y: cursor.y - 4, width: 8, height: 8)), with: .color(.orange))
+        }
+        .frame(height: 58)
+        .background(Color.black.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityHidden(true)
+    }
+}
+
 struct JointPlaybackInspector: View {
     @ObservedObject var document: SceneDocument
     let playback: JointPlayback
@@ -309,6 +362,17 @@ struct JointPlaybackInspector: View {
                         Text("\(motion.members.count) moving").foregroundStyle(.secondary)
                     }
                     position
+                    if let cam = motion.cam, let angle = playback.camDegrees {
+                        LabeledContent("Cam follower", value: Dimensions.formatMeasurement(angle, fractionDigits: 1) + "°")
+                            .monospacedDigit()
+                        FollowerTrace(cam: cam, degrees: angle)
+                    }
+                    if let spring = motion.spring {
+                        LabeledContent("Spring force", value: Dimensions.formatMeasurement(spring.force(at: playback.position), fractionDigits: 3) + " N")
+                            .monospacedDigit()
+                        LabeledContent("Stored energy", value: Dimensions.formatMeasurement(spring.energyJ(at: playback.position), fractionDigits: 5) + " J")
+                            .monospacedDigit()
+                    }
                     Toggle("Stop at contact", systemImage: "hand.raised", isOn: Binding(
                         get: { playback.stopAtContact }, set: { document.setJointContact($0) }))
                         .help("Reset to the saved position and check the path before moving. Hidden bodies are included.")

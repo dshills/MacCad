@@ -12853,7 +12853,7 @@ final class SceneDocument: ObservableObject {
             let child = try await capture(joint.child, prior: before?.child)
             prepared.append(try AssemblyJoint(id: joint.id, name: joint.name, kind: joint.kind, parent: parent, child: child,
                                               position: joint.position, minimum: joint.minimum, maximum: joint.maximum,
-                                              leadMMPerTurn: joint.leadMMPerTurn, axes: joint.axes))
+                                              leadMMPerTurn: joint.leadMMPerTurn, axes: joint.axes, cam: joint.cam, spring: joint.spring))
         }
         return prepared
     }
