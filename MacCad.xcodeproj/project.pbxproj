@@ -45,6 +45,7 @@
 		539036DBD86C4676BD94A328 /* MCPGearTrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BF5E80423FF4FC1B0FD4CD0 /* MCPGearTrain.swift */; };
 		48B110257AD94687BD161BC7 /* MCPRecognizeTurning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */; };
 		DA2F7EF545604FC9996E503D /* MCPRecognizePlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */; };
+		370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */; };
 		B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */; };
 		D90AB5FBA2144E37BA2DEE93 /* MCPFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC237AFA2F824174ACC1B5A2 /* MCPFixture.swift */; };
 		EB5BFF88970348D6B68ACC54 /* MCPPlanetary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C7BE0A63DDA4325A7B8D8F8 /* MCPPlanetary.swift */; };
@@ -438,6 +439,7 @@
 		3BF5E80423FF4FC1B0FD4CD0 /* MCPGearTrain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPGearTrain.swift; sourceTree = "<group>"; };
 		76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRecognizeTurning.swift; sourceTree = "<group>"; };
 		B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPRecognizePlate.swift; sourceTree = "<group>"; };
+		98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMatchPlate.swift; sourceTree = "<group>"; };
 		542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFitBoltCircle.swift; sourceTree = "<group>"; };
 		EC237AFA2F824174ACC1B5A2 /* MCPFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPFixture.swift; sourceTree = "<group>"; };
 		0C7BE0A63DDA4325A7B8D8F8 /* MCPPlanetary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPlanetary.swift; sourceTree = "<group>"; };
@@ -1069,6 +1071,7 @@
 				3BF5E80423FF4FC1B0FD4CD0 /* MCPGearTrain.swift */,
 				76A9934D4B754F1AAA00BCBC /* MCPRecognizeTurning.swift */,
 				B97C9E547659418F986B5BDD /* MCPRecognizePlate.swift */,
+				98F8056C8B7E46079C3C0367 /* MCPMatchPlate.swift */,
 				542443F4A8864F8F90BF4588 /* MCPFitBoltCircle.swift */,
 				EC237AFA2F824174ACC1B5A2 /* MCPFixture.swift */,
 				0C7BE0A63DDA4325A7B8D8F8 /* MCPPlanetary.swift */,
@@ -1524,6 +1527,7 @@
 				539036DBD86C4676BD94A328 /* MCPGearTrain.swift in Sources */,
 				48B110257AD94687BD161BC7 /* MCPRecognizeTurning.swift in Sources */,
 				DA2F7EF545604FC9996E503D /* MCPRecognizePlate.swift in Sources */,
+				370B9B99DD99493F82147F32 /* MCPMatchPlate.swift in Sources */,
 				B1AF49D22ABF410C8C652180 /* MCPFitBoltCircle.swift in Sources */,
 				D90AB5FBA2144E37BA2DEE93 /* MCPFixture.swift in Sources */,
 				EB5BFF88970348D6B68ACC54 /* MCPPlanetary.swift in Sources */,

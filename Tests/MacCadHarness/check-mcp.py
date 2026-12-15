@@ -340,6 +340,7 @@ def check(client, scratch):
     check_recover_turning(client, scratch)
     check_recover_family(client, scratch)
     check_recover_plate(client, scratch)
+    check_match_plate(client, scratch)
     check_exploded_view(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
@@ -6034,6 +6035,51 @@ def check_recover_turning(client, scratch):
     assert len(lands) == 3 and changed["volumeMM3"] > rebuilt["volumeMM3"]
     assert any(s["fromMM"] == [23, 66] for s in changed["segments"])
     client.call("save_document", document=doc, path=str(scratch / "Editable spindle.maccad"))
+    client.call("close_document", document=doc)
+
+
+def check_match_plate(client, scratch):
+    examples = Path(__file__).resolve().parents[2] / "Examples"
+    name = "233 Chertan Fixture Plate.maccad"
+    copy = shutil.copytree(examples / name, scratch / name)
+    source = client.call("open_document", path=str(copy), compact=True)
+    doc, rev = source["id"], source["revision"]
+    manifest = client.call("get_model", document=doc)["manifest"]
+    body = manifest["bodies"][0]["id"]
+    for suffix in ("c", "b"):
+        reference = client.call("new_document")["id"]
+        path = examples / f"exchange/233-chertan-{suffix}.step"
+        loaded = client.call("import_step", document=reference, revision=0, path=str(path))
+        target = dict(document=reference, revision=loaded["revision"], body=loaded["bodies"][0]["id"])
+        if suffix == "b":
+            move = client.call("move_body", **target, pivot="origin", translationMM=[51, 20, -19], rotationDegrees=[23, -18, 14])
+            wait_for_plan(client, reference, move, "ready")
+            target["revision"] = client.call("apply_plan", document=reference, planId=move["planId"])["revision"]
+        request = dict(document=doc, revision=rev, body=body)
+        client.call("match_plate", **request, target=dict(target, revision=0), error=True)
+        proposal = client.call("match_plate", **request, target=target)
+        changes = {item["name"]: item["to"] for item in proposal["changes"]}
+        ready = wait_for_plan(client, doc, proposal, "ready")
+        proof, = ready["results"]
+        assert proof["verified"] and proof["extraMM3"] == proof["missingMM3"] == 0
+        assert proof["targetRevision"] == target["revision"]
+        plan = dict(document=doc, planId=ready["planId"])
+        if suffix == "c":
+            assert changes == {"pitch_diameter_1": 84, "phase_1": 12}
+            delta = client.call("material_difference", **plan, revision=rev, body=body, includeImage=False)
+            assert abs(delta["netChangeMM3"]) < 1e-6 and delta["removedMM3"] > 3800
+            assert "Dial" in client.call("apply_plan", **plan, requirements="saved", error=True)
+            client.call("cancel_plan", **plan)
+            assert client.call("get_model", document=doc)["manifest"] == manifest
+        else:
+            assert changes == {"hole_2_diameter": 9.5, "hole_4_diameter": 5.8, "hole_5_diameter": 46}
+            rev = client.call("apply_plan", **plan, requirements="saved")["revision"]
+            same = client.call("match_plate", document=doc, revision=rev, body=body, target=target)
+            assert same["status"] == "unchanged" and same["verified"] and "planId" not in same
+        assert client.call("get_model", document=reference)["manifest"]["revision"] == target["revision"]
+        client.call("save_document", document=reference, path=str(scratch / f"Revision {suffix}.maccad"))
+        client.call("close_document", document=reference)
+    client.call("save_document", document=doc)
     client.call("close_document", document=doc)
 
 

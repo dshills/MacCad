@@ -109,6 +109,7 @@ struct PlateRecipe {
     var cuts: [Cut] { holeGroups.flatMap(\.cuts) }
     private(set) var circles: [Object] = []
     private(set) var groups: [Object] = []
+    private(set) var driverValues: [String: (value: Double, kind: ParameterKind)] = [:]
     private(set) var parameters: [Object] = []
     private(set) var steps: [Object] = []
 
@@ -227,6 +228,7 @@ struct PlateRecipe {
 
     private mutating func driver(_ name: String, _ value: Double, angle: Bool = false) -> String {
         let unit = angle ? "deg" : "mm"
+        driverValues[name] = (value, angle ? .angle : .length)
         parameters.append(["name": name, "kind": angle ? "angle" : "length",
                            "formula": ["text": "\(value) \(unit)", "lengthUnit": "mm"]])
         return name

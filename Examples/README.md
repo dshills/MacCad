@@ -3092,3 +3092,7 @@ Repeat the fit with a pitch diameter tolerance of **±0.5 mm**. A rotation toler
 Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks…** and select **Dial on twelve pins**. Look at the pieces of material on opposite sides of pin 1. Use the [Failure control](../docs/screenshots/chertan-checks.png) to inspect another pin and read its entry coordinates.
 
 [![Pin 1 shown with a red obstruction and copper missing stock](screenshots/233-chertan-pins.png)](screenshots/233-chertan-pins.png)
+
+**Try a supplier revision.** [Match two STEP revisions](../docs/mcp.md#match-a-revised-step-plate) against separate copies of Chertan. [Revision B](exchange/233-chertan-b.step) changes three diameters and fits both fixtures. [Revision C](exchange/233-chertan-c.step) has the same volume as the original but moves all twelve dial holes. Ask for a material comparison to see the change.
+
+[![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.png)](screenshots/233-chertan-revision.png)

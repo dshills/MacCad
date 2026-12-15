@@ -51,6 +51,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Match a supplier revision and check the old fixture](#match-a-revised-step-plate) | Two revisions of Chertan |
 | [Recover two drill layouts and a bolt circle](#recover-a-drilled-plate-from-step) | Chertan’s fixture plate |
 | [Recover a family from several STEP sizes](#recover-a-family-from-step-samples) | Shaula’s independent bearing seats |
 | [Rebuild a STEP turning as an editable part](#recover-an-editable-turning-from-step) | Proxima’s hollow spindle |
@@ -130,6 +131,25 @@ To examine another pin, use the returned `fixtureInspection` with `maccad_inspec
 **To capture your own fixture**, run `maccad_recognize_plate` and select the appropriate `group` from the returned list. Call `maccad_capture_fixture` with that group, the document, revision, body and a name. For Chertan’s group 4, use `pinDiameterMM: 5`, `landInsideDiameterMM: 6` and `landWidthMM: 1.5`. This requires a clear Ø5 mm cylinder and a solid annulus from Ø6 to Ø9 mm along the straight bore. The annulus starts below any counterbore or countersink. Review the returned `requirement` and `passed` result. Use `maccad_get_requirements` and include any checks you want to keep when replacing the list with `maccad_set_requirements`. Save the document to persist them.
 
 Pins are fixed in assembly coordinates from the entry face to the original floor or exit. Moving the plate relative to the fixture can fail. The check covers the specified cylinders and lands in one body. It does not test a longer insertion path, other bodies, or screw head seating. Use up to 64 pins per fixture and 128 across checks and tolerance corners, including study rows.
+
+### Match a revised STEP plate
+
+> A supplier sent two revisions. For each one, find the edits that reproduce it on our editable plate, show me the material changes, and tell me whether the original fixture still fits. Leave both reference files alone.
+
+Start with a separate copy of [Chertan](../Examples/README.md#233-chertan-fixture-plate) for each comparison. Import [revision B](../Examples/exchange/233-chertan-b.step) or [revision C](../Examples/exchange/233-chertan-c.step) into another document with `maccad_import_step`. Use the `plate` catalog or the full server.
+
+1. Call `maccad_match_plate` on the editable document with its `revision` and `body`. Supply a `target` object with the other document’s `document`, `revision` and `body`.
+2. Inspect `changes` for proposed values in millimeters and degrees. Wait for `maccad_plan_status` to return **ready** and read `results[0]`. MacCad aligns the rebuilt plate to the target for the comparison. It accepts a match only when the volumes agree and both `extraMM3` and `missingMM3` are zero. This compares shapes independently of their placement. The target stays unchanged. If the shapes already match, the tool returns **unchanged** without opening a plan.
+3. Use `maccad_material_difference` with the editable body and `planId` to compare the proposal to your original. Run `maccad_verify_design` with the same plan, `requirements: "saved"` and `includeFailureImage: true`. Repeat the requirements on `maccad_apply_plan` to enforce the fixture, or discard the proposal with `maccad_cancel_plan`.
+
+| Reference | Inferred edits | Fixture result |
+| --- | --- | --- |
+| B | Corner bores Ø9 → 9.5 mm, dial bores Ø5.5 → 5.8 mm, center bore Ø45 → 46 mm | Both checks pass. About 1,588.67 mm³ is removed. |
+| C | Pitch diameter 78 → 84 mm and phase 15° → 12° | The dial pins fail. About 3,857.734 mm³ is removed and the same amount added, leaving total volume unchanged. |
+
+[![Revision C removes and adds twelve equal-volume regions at different positions](../Examples/screenshots/233-chertan-revision.png)](../Examples/screenshots/233-chertan-revision.png)
+
+Match one fully rebuilt editable plate using its recovered parameter names and the same `linkMargins` and `inferCircles` settings. The matching tool expects corresponding groups, sides and driver order. A reoriented plate with reversed axes, new holes, a group that splits, renamed drivers or changed formulas can prevent a match. Locked and dependent dimensions stay protected. For a structural revision, recover the reference as a separate model.
 
 ## Recover an editable turning from STEP
 
