@@ -327,7 +327,7 @@ extension MacCadMCP {
     }
 
     static var checkProperties: Object {
-        let interval = modelingObject(["metric": choice(DesignChecks.Metric.allCases.map(\.rawValue)),
+        let interval = modelingObject(["metric": choice(DesignChecks.Metric.allCases.filter { !$0.transmission }.map(\.rawValue)),
                                        "minimum": number, "maximum": number], requiring: ["metric"])
         return ["bodyIDs": strings,
                 "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,

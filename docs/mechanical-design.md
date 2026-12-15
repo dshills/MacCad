@@ -156,6 +156,7 @@ Call `maccad_engineering` without arguments to get each input name, unit and exa
 
 | Calculation | Scope |
 | --- | --- |
+| `transmission` | [Two-stage drive, backlash, output shaft bending, preload and operating margin](#inspect-a-loaded-transmission). |
 | `gears` | [Speed and torque](https://make.cs.umass.edu/uc/gears.html) for a single ratio. Enter efficiency as a fraction. |
 | `bearing` | Basic L10 life for a catalog ball bearing. Enter the equivalent dynamic load on that bearing. |
 | `shaft` | [Simply supported beam](https://www.purdue.edu/freeform/me323/wp-content/uploads/sites/2/2026/03/practice-exam.pdf#page=13) under a central point load. Set bore to zero for solid stock. |
@@ -236,3 +237,57 @@ With the sample 3∶1 drive and 0.6 N·m opposing load, the output reaches about
 Via MCP, use `maccad_measure` with `kind:"mass"`, `visible:true` and `useBodyDensities:true`. Take X, Y or Z from `inertiaDiagonalKgM2`. Call `maccad_engineering` with `calculation:"spinUp"` to discover the inputs. Copy the sample values by key into `inputs`, replace `loadInertiaKgM2` with the measurement and repeat the call. Inspect `stalled`, `results` and the 101-point `trace` for speed, torque, acceleration, power and stored energy.
 
 This analytical model starts from rest with a linear motor torque–speed curve. It applies forward transmission loss after rotor acceleration, with sliding friction and viscous drag at the output. The load opposes forward motion. A stalled load stays at rest. Electrical limits, compliance, reverse driving, heat and contact forces require separate analysis. Playback follows the saved kinematics independently.
+
+## Inspect a loaded transmission
+
+See how a gear load bends a shaft and uses up clearance inside a warm sleeve. Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) and choose **Model → Mechanical Design… → Calculations → Loaded transmission**. The example supplies a journal and a liner. The two spur meshes, support span, load and temperatures below are illustrative inputs for a proposed drive.
+
+[![Native shaft diagram with bearing reactions, torque, deflection and remaining radial clearance](../Examples/screenshots/225-achernar-transmission.png)](../Examples/screenshots/225-achernar-transmission.png)
+
+1. Start with **Reset inputs**. The two stages reduce 1,800 rpm to **150 rpm**. At 95% efficiency per mesh, 4 N·m becomes 11.4 N·m on the countershaft and **43.32 N·m** at the output.
+2. Choose **Cycle load**. The diagram ramps input torque up and down while speed, thrust and temperatures stay fixed. The displayed bending is exaggerated. Color shows local equivalent stress relative to the peak at full load. Pause and drag the slider to compare a lighter load with **Full load**.
+3. Under full load, raise **Shaft temperature change** from 55 to **150 °C**. The 40 mm journal expands more than the liner. A negative radial margin flags contact with the assumed sleeve envelope. Return to 55 °C.
+4. Increase **External thrust** from 160 to **500 N**. With 240 N initial preload per bearing, the left bearing unloads axially. Try −500 N to reverse the response. Reset before comparing designs.
+
+The output angle lost on reversal equals the second mesh take-up plus the first mesh take-up divided by the second reduction. Enter tangential backlash at each pitch circle. At the default wheel diameters, **0.06 mm** and **0.05 mm** of lash give about **0.086°** at the output.
+
+The second wheel loads a uniform shaft between two simple supports. The solver resolves tangential and separating loads from delivered torque and pressure angle. It evaluates bending and twist stress at the wheel and finds the maximum deflection analytically, which can occur away from the wheel. Axial reactions assume opposed bearings with equal linear stiffness until one unloads. The peak reaction is the resultant force on one bearing. Use a separate bearing model to estimate rating life.
+
+The margin subtracts peak deflection from the freely expanded radial gap along a coaxial sleeve envelope. A negative result measures the predicted interference before contact redistributes the load. The model omits tooth flexibility, axial stress, local features, fatigue, transient effects, bearing compliance in bending and contact deformation. Use it to compare alternatives within those assumptions.
+
+## Rank designs across operating conditions
+
+1. In **Loaded transmission**, expand **Compare shaft diameters in the model**. Set **Shaft Ø** to `journal` and **Sleeve Ø** to `bore`. These bindings replace the two calculator diameters at each trial. Other inputs stay as entered.
+2. Choose **Compare five sizes** with a **0.01 mm** step, **0.01 mm** minimum radial margin, **120 MPa** stress limit and a material rate of **10 per kg**. MacCad rebuilds five journals from **39.98** to **40.02 mm**. It checks cold and operating temperatures at full torque, along with the saved spindle rotation requirement.
+3. Compare cost, remaining micrometers and stress. The **40.02 mm** journal leaves **8.54 µm** under hot load and misses the 10 µm minimum. The **39.98 mm** option leaves **28.53 µm**. **Preview** the least expensive feasible size, **39.98 mm**. Check the workspace preview and apply it or cancel. One **Undo** restores the original dimensions.
+
+Cost uses the modeled mass of visible bodies and a common material rate. It excludes raw stock waste, tooling and machine time. Use the [batch estimator](solid-modeling.md#estimate-the-cost-of-a-batch) to examine those assumptions separately.
+
+### Repeat the comparison through MCP
+
+From the project root run the following with a fresh output directory. [The script](../Scripts/compare-transmission.py) opens a disposable copy, compares two conditions, previews the best feasible journal, applies it, verifies the result and checks one-step undo. The output includes the revised package, JSON measurements, full-load diagram of the baseline and an interactive Studio comparison. Omit `--output` for a temporary exercise.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Scripts/compare-transmission.py \
+  /Applications/MacCad.app/Contents/MacOS/MacCad --output /tmp/AchernarReview
+```
+
+Call `maccad_engineering` with `calculation:"transmission"` for field names and sample inputs. Supply the complete numeric `inputs` object for results and a station-by-station `trace`. Optional `diagramFraction` between 0 and 1 adds the native PNG at that fraction of input torque. Numeric results always use the full input.
+
+Use `operatingCases` with [maccad_design_study](mcp.md#run-a-design-study) or `maccad_check_design`. Each case supplies all fields except those in `bindings`. Bindings map engineering inputs to parameter names, with lengths in mm and angles in degrees. For example, construct the following object from the returned sample values.
+
+```python
+operating = {field["key"]: field["sample"] for field in calculation["fields"]}
+del operating["shaftMM"], operating["boreMM"]
+operatingCases = {
+    "bindings": {"shaftMM": "journal", "boreMM": "bore"},
+    "costPerKg": 10,
+    "cases": [
+        {"name": "Operating", "inputs": operating},
+        {"name": "Cold", "inputs": dict(operating, shaftDeltaC=0, boreDeltaC=0)}
+    ]
+}
+```
+
+All 1–8 cases must meet each specified interval. Inspect the per-case readings in `metrics.operatingCases`. For ranking, `outputTorqueNm`, `retainedPreloadN` and `runningMarginMM` use the minimum across conditions. `peakBearingN`, `lostMotionDegrees`, `equivalentMPa` and `peakDeflectionMM` use the maximum. `materialCost` needs `costPerKg` and saved body densities. Vary up to three dimensions, rank by cost with peak deflection as the tradeoff and inspect the feasible frontier before selecting a preview. MacCad rechecks the engineering limits at tolerance corners and again in preview.

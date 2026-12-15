@@ -248,6 +248,12 @@ struct MechanicalDesignSheet: View {
             }
             if let inertiaError { Text(inertiaError).foregroundStyle(.red) }
         }
+        if calculation == .transmission, case let .success(report) = answer {
+            let numbers = Dictionary(uniqueKeysWithValues: calculation.fields.compactMap { field in
+                (try? parse(value(field))).map { (field.key, $0) }
+            })
+            TransmissionPanel(document:document,report:report,inputs:numbers,close:close)
+        }
         ForEach(calculation.fields,id:\.key) { field in
             HStack {
                 Text(field.label)
@@ -258,7 +264,7 @@ struct MechanicalDesignSheet: View {
         }
         switch answer {
         case .success(let result):
-            if !result.trace.isEmpty {
+            if calculation == .spinUp {
                 let stalled = (result.values["startMarginNm"] ?? 0) <= 0
                 Label(stalled ? "Stalled at rest" : "Output speed · rpm", systemImage:stalled ? "exclamationmark.triangle" : "gauge.with.dots.needle.67percent")
                     .font(.headline).foregroundStyle(stalled ? Color.orange : Color.accentColor)
@@ -270,7 +276,7 @@ struct MechanicalDesignSheet: View {
             VStack(alignment:.leading,spacing:6) {
                 ForEach(result.values.keys.sorted(),id:\.self) { key in
                     HStack {
-                        Text(Self.labels[key] ?? key)
+                        Text(Self.labels[key] ?? TransmissionAnalysis.labels[key] ?? key)
                         Spacer()
                         Text((result.values[key] ?? 0).formatted(.number.precision(.significantDigits(1...7))))
                             .font(.headline).monospacedDigit().foregroundStyle(.tint)

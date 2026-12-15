@@ -963,6 +963,17 @@ extension ParameterValue {
         case volumeMM3, massGrams, widthMM, depthMM, heightMM, gapMM
         case centerXMM, centerYMM, centerZMM, inertiaXXKgM2, inertiaYYKgM2, inertiaZZKgM2
 
+        case peakDeflectionMM, equivalentMPa, runningMarginMM, retainedPreloadN, peakBearingN
+        case outputTorqueNm, lostMotionDegrees, materialCost
+
+        var transmission: Bool {
+            switch self {
+            case .peakDeflectionMM, .equivalentMPa, .runningMarginMM, .retainedPreloadN,
+                 .peakBearingN, .outputTorqueNm, .lostMotionDegrees, .materialCost: true
+            default: false
+            }
+        }
+
         var needsMoments: Bool {
             switch self {
             case .centerXMM, .centerYMM, .centerZMM, .inertiaXXKgM2, .inertiaYYKgM2, .inertiaZZKgM2: true
@@ -978,6 +989,7 @@ extension ParameterValue {
     private let bodyIDs: [CADID]?
     private let pair: [CADID]?
     private let constraints: [Constraint]
+    private let operating: TransmissionCases?
     private let requested: Set<Metric>
     private let deviations: [DesignStudy.Deviation]
     var cornerNames: [String] { deviations.map(\.name) }
@@ -1021,6 +1033,15 @@ extension ParameterValue {
         pair = try args.optional("clearancePair")
         constraints = try args.optional("constraints") ?? []
         requested = Set(constraints.map(\.metric) + [objective, secondary].compactMap { $0 })
+        operating = try args.optional("operatingCases")
+        if let operating {
+            _ = try operating.evaluate(part.package.manifest)
+            if requested.contains(.materialCost), operating.costPerKg == nil {
+                throw MCPFailure("Supply costPerKg for a material cost study.")
+            }
+        } else if requested.contains(where: \.transmission) {
+            throw MCPFailure("Include operatingCases for transmission metrics.")
+        }
         guard !requested.isEmpty, deviations.isEmpty || !constraints.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
         guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
             throw MCPFailure("Use at most one interval per metric.")
@@ -1052,11 +1073,13 @@ extension ParameterValue {
         var problems: [String] = []
         var clearance: String?
         var overlap: Double?
+        var loadResults: [Object]?
 
         var object: Object {
             var result: Object = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value as Any) })
             result["clearance"] = clearance
             result["overlapMM3"] = overlap
+            result["operatingCases"] = loadResults
             result["problems"] = problems
             return result
         }
@@ -1077,6 +1100,25 @@ extension ParameterValue {
         var r = Reading(values: [.volumeMM3: totals.volume, .widthMM: totals.size.x,
                                  .depthMM: totals.size.y, .heightMM: totals.size.z])
         r.values[.massGrams] = totals.massGrams
+        if let operating {
+            let cases = try operating.evaluate(part.package.manifest)
+            if let cost = operating.costPerKg, let mass = totals.massGrams {
+                r.values[.materialCost] = mass * cost / 1000
+            }
+            let metrics = Metric.allCases.filter { $0.transmission && $0 != .materialCost }
+            r.loadResults = cases.map { item in
+                var record: Object = ["name":item.name]
+                for key in metrics { record[key.rawValue] = item.results[key.rawValue] }
+                return record
+            }
+            for key in metrics {
+                let values = cases.compactMap { $0.results[key.rawValue] }
+                switch key {
+                case .retainedPreloadN, .runningMarginMM, .outputTorqueNm: r.values[key] = values.min()
+                default: r.values[key] = values.max()
+                }
+            }
+        }
         if requested.contains(where: \.needsMoments) {
             let densities = try bodies.map { body -> Double in
                 guard let density = records[body.id]?.densityKgM3 else {
@@ -1107,6 +1149,19 @@ extension ParameterValue {
             throw MCPFailure("Assign physical densities to all measured bodies for a mass study.")
         }
         for rule in constraints {
+            // Objectives aggregate the worst case. For intervals, each individual
+            // condition must meet both limits, including the opposite extreme.
+            if rule.metric.transmission, rule.metric != .materialCost, let loads = r.loadResults {
+                for load in loads {
+                    guard let name = load["name"] as? String, let raw = load[rule.metric.rawValue] as? Double else {
+                        throw MCPFailure("An operating condition could not be evaluated.")
+                    }
+                    let label = "\(name) · \(rule.metric.rawValue) \(StudySheet.number(raw))"
+                    if let low = rule.minimum, low - raw > 16 * raw.ulp { r.problems.append("\(label) below \(low)") }
+                    if let high = rule.maximum, raw - high > 16 * raw.ulp { r.problems.append("\(label) above \(high)") }
+                }
+                continue
+            }
             guard let value = r.values[rule.metric] else { continue }
             // A nominal 76.5 mm extent may arrive as 76.50000000000001.
             // Gap errors depend on both world points, even for tiny clearances.
@@ -1240,12 +1295,14 @@ extension MacCadMCP {
     }
 
     static var designStudyTools: [Tool] {
-        let metric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
+        let metric = choice(DesignChecks.Metric.allCases.filter { !$0.transmission }.map(\.rawValue))
+        let operatingMetric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
+        let operatingInterval = modelingObject(["metric": operatingMetric, "minimum": number, "maximum": number], requiring: ["metric"])
         let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,
             "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         let direction = choice(["minimize", "maximize", "target"])
-        let tradeoff = modelingObject(["metric": metric, "direction": direction, "target": number], requiring: ["metric", "direction"])
+        let tradeoff = modelingObject(["metric": operatingMetric, "direction": direction, "target": number], requiring: ["metric", "direction"])
         let probe = modelingObject(["name": string, "step": number], requiring: ["name", "step"])
         let driver = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         let count: Object = ["type": "integer", "minimum": 0.0, "maximum": 16.0]
@@ -1271,8 +1328,8 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "probes": ["type": "array", "items": probe, "minItems": 1, "maxItems": 16] as Object],
                  requiring: ["revision", "objective"]),
-            tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
-                 checkProperties.merging(["revision": integer, "requirePass": boolean]) { _, new in new },
+            tool("check_design", "Optional operatingCases binds transmission inputs to named parameters. Supply other fields from engineering calculation transmission per case. Evaluates worst case (minimum output torque, running margin and retained preload, maxima otherwise). Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Optional signed deviations also check all endpoint combinations after edits, up to 32 corners per plan. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
+                 checkProperties.merging(["revision": integer, "requirePass": boolean, "operatingCases": transmissionSchema, "constraints": ["type":"array", "items":operatingInterval, "minItems":1, "maxItems":6] as Object]) { _, new in new },
                  requiring: ["revision", "constraints"], readOnly: true),
             tool("tolerance_study", "Rebuild nominal and all 2–32 limit combinations of 1–5 unlocked inputs. Supply signed deviations lower ≤ 0 ≤ upper relative to each current value in mm, degrees or numbers. Poll study_status for corners, measured objective range and effects. Endpoint samples do not bound nonlinear interiors. Diagnostic only.",
                  ["revision": integer, "objective": metric, "bodyIDs": strings,
@@ -1280,14 +1337,14 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Or supply searchTrials (8–512) and exactly [lower,upper] for each axis. A repeatable bounded search refines the best feasible candidate while continuing global exploration. Sampled optimum only. Explicit searchTrials raises the following workload limits by 64× (512 assembly checks, 4096 drive positions). Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
-                 ["revision": integer, "searchTrials": ["type":"integer","minimum":8,"maximum":512] as Object,
+            tool("design_study", "Include operatingCases for 1–8 transmission conditions as in check_design, binding fields to parameter names and supplying remaining engineering inputs per condition. materialCost uses selected mass in kg times costPerKg. Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Or supply searchTrials (8–512) and exactly [lower,upper] for each axis. A repeatable bounded search refines the best feasible candidate while continuing global exploration. Sampled optimum only. Explicit searchTrials raises the following workload limits by 64× (512 assembly checks, 4096 drive positions). Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
+                 ["revision": integer, "operatingCases": transmissionSchema, "searchTrials": ["type":"integer","minimum":8,"maximum":512] as Object,
                   "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
-                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
+                  "constraints": ["type": "array", "items": operatingInterval, "maxItems": 6] as Object,
                   "allowedBodyIDs": strings, "materialLimits": materialLimitsSchema,
-                  "objective": metric, "direction": direction, "target": number, "tradeoff": tradeoff, "requirements": requirementSource],
+                  "objective": operatingMetric, "direction": direction, "target": number, "tradeoff": tradeoff, "requirements": requirementSource],
                  requiring: ["revision", "axes", "objective"]),
             tool("goal_seek", "Solve for one continuous unlocked input by bracketed bisection. Specify parameter, lower and upper in mm, degrees or numbers. Supply target and positive tolerance in objective units. Center and inertia use saved densities. Poll study_status. Only a measured feasible result within tolerance may be previewed.",
                  ["revision": integer, "parameter": string, "lower": number, "upper": number, "objective": metric,

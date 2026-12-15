@@ -89,6 +89,14 @@ extension DesignChecks.Metric {
 
     var label: (name: String, unit: String) {
         switch self {
+        case .peakDeflectionMM: ("Peak deflection", "mm")
+        case .equivalentMPa: ("Peak equivalent stress", "MPa")
+        case .runningMarginMM: ("Minimum running margin", "mm")
+        case .retainedPreloadN: ("Minimum preload", "N")
+        case .peakBearingN: ("Peak bearing load", "N")
+        case .outputTorqueNm: ("Minimum torque", "N·m")
+        case .lostMotionDegrees: ("Output backlash", "°")
+        case .materialCost: ("Material cost", "currency")
         case .volumeMM3: ("Volume", "mm³")
         case .massGrams: ("Mass", "g")
         case .widthMM: ("Width", "mm")

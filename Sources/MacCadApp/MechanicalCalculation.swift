@@ -2,7 +2,7 @@ import Foundation
 
 enum MechanicalCalculation: String, CaseIterable {
     case gears, bearing, shaft, spring, beltLength, beltCenters, fastener, expansion
-    case runningFit, rotor, toothContact, spinUp
+    case runningFit, rotor, toothContact, spinUp, transmission
 
     struct Field {
         let key, label: String
@@ -14,6 +14,7 @@ enum MechanicalCalculation: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .transmission: "Loaded transmission"
         case .spinUp: "Motor spin-up"
         case .gears: "Speed and torque"
         case .bearing: "Bearing life"
@@ -31,6 +32,7 @@ enum MechanicalCalculation: String, CaseIterable {
 
     var fields: [Field] {
         switch self {
+        case .transmission: TransmissionAnalysis.fields
         case .spinUp: [
             .init("loadInertiaKgM2","Load inertia · kg·m²",0.00928929),
             .init("rotorInertiaKgM2","Motor inertia · kg·m²",0.00035),
@@ -91,7 +93,7 @@ enum MechanicalCalculation: String, CaseIterable {
         let equation, limits: String
         let trace: [[String:Double]]
         init(_ values: [String: Double], _ equation: String, _ limits: String, trace: [[String:Double]] = []) throws {
-            guard trace.allSatisfy({ $0.values.allSatisfy(\.isFinite) }) else { throw MCPFailure("Motor response exceeds the calculation range.") }
+            guard trace.allSatisfy({ $0.values.allSatisfy(\.isFinite) }) else { throw MCPFailure("Response exceeds the calculation range.") }
             self.trace = trace
             guard values.values.allSatisfy(\.isFinite) else { throw MCPFailure("These inputs exceed the calculation range.") }
             self.values = values; self.equation = equation; self.limits = limits
@@ -110,6 +112,8 @@ enum MechanicalCalculation: String, CaseIterable {
             return value
         }
         switch self {
+        case .transmission:
+            return try TransmissionAnalysis.evaluate(values, trace:true)
         case .spinUp:
             let load = try number("loadInertiaKgM2"), rotor = try number("rotorInertiaKgM2", zero:true)
             let ratio = try number("reduction"), eta = try number("efficiency")
@@ -264,13 +268,19 @@ extension MacCadMCP {
     static var engineeringTool: Tool {
         let fields = Set(MechanicalCalculation.allCases.flatMap { $0.fields.map(\.key) })
         let inputs = modelingObject(Dictionary(uniqueKeysWithValues: fields.map { ($0, number) }), requiring: [])
-        return Tool("maccad_engineering", "Read-only metric calculations. Omit inputs for the required fields, units and example values. Pass calculation, inputs and for bearing a catalog code. Returns formulas and limitations. spinUp simulates 101 time points for a geared motor with opposing load, sliding friction and viscous drag. Use maccad_measure with kind mass for inertia. See iso_fit, shaft_fit and tolerance_stack for fit calculations.",
-                    ["calculation":choice(MechanicalCalculation.allCases.map(\.rawValue)), "inputs":inputs, "code":string], readOnly:true)
+        return Tool("maccad_engineering", "Read-only metric calculations. Omit inputs for the required fields, units and example values. Pass calculation, inputs and for bearing a catalog code. Returns formulas and limitations. transmission models two spur meshes, backlash, shaft loading, bearing preload and thermally adjusted running clearance. Use diagramFraction from 0 to 1 for a PNG at that fraction of input torque. spinUp simulates 101 time points for a geared motor with opposing load, sliding friction and viscous drag. Use maccad_measure with kind mass for inertia. See iso_fit, shaft_fit and tolerance_stack for fit calculations.",
+                    ["calculation":choice(MechanicalCalculation.allCases.map(\.rawValue)), "inputs":inputs, "code":string, "diagramFraction":number], readOnly:true)
     }
 
-    func engineering(_ args: Arguments) throws -> Object {
+    func engineering(_ args: Arguments, pngs: inout [Data]) throws -> Object {
         let chosen = try args.choice("calculation", as: MechanicalCalculation.self)
         let options = MechanicalCalculation.allCases.filter { chosen == nil || chosen == $0 }
+        let fraction: Double? = try args.optional("diagramFraction")
+        if let fraction {
+            guard (0...1).contains(fraction), chosen == .transmission, args.values["inputs"] != nil else {
+                throw MCPFailure("Choose transmission with inputs and a diagramFraction between 0 and 1.")
+            }
+        }
         if args.values["inputs"] == nil {
             let records: [Object] = options.map { item in
                 let fields: [Object] = item.fields.map { ["key":$0.key,"label":$0.label,"sample":$0.sample] }
@@ -288,7 +298,11 @@ extension MacCadMCP {
                               "equation":result.equation, "assumptions":result.limits]
         if !result.trace.isEmpty {
             report["trace"] = result.trace
-            report["stalled"] = (result.values["startMarginNm"] ?? 0) <= 0
+            if item == .spinUp { report["stalled"] = (result.values["startMarginNm"] ?? 0) <= 0 }
+            if let fraction {
+                pngs.append(try TransmissionDiagram.png(result, fraction:fraction))
+                report["diagramFraction"] = fraction
+            }
         }
         report["bearing"] = bearing?.info
         return report

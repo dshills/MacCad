@@ -745,7 +745,7 @@ struct RepairSuggestions: View {
                     TextField("Upper",value:$upper,format:.number)
                 }
                 Picker("Objective",selection:$objective) {
-                    ForEach(DesignChecks.Metric.allCases.filter { $0 != .gapMM },id:\.self) { metric in
+                    ForEach(DesignChecks.Metric.allCases.filter { !$0.transmission && $0 != .gapMM },id:\.self) { metric in
                         Text(metric.label.name + " · " + metric.label.unit).tag(metric)
                     }
                 }
