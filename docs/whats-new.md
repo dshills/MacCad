@@ -4,6 +4,8 @@
 
 ## Intelligent assemblies · local preview
 
+[Run the 472-body Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer), [resize the servo through MCP](mechanical-design.md#resize-the-atlas-servo) and compare the fixed sections in both PDFs. [Pyxis](../Examples/README.md#239-pyxis-motion-enclosure) shows how to turn a motion envelope into an editable enclosure.
+
 [Look through an assembly](mechanical-design.md#see-inside-an-assembly) to reveal interior parts, measure nearby gaps, animate the drive path, trace a parameter or plan installation.
 
 [Choose a component and estimate its performance](mechanical-design.md). Try [Dione’s twin-screw slide](../Examples/README.md#237-dione-linear-stage) at two lift heights, then calculate the pulley spacing for a longer belt.

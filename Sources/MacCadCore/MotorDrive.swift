@@ -5,7 +5,7 @@ import simd
 /// A kinematic study relative to the saved assembly. Stages are in transmission order.
 public struct MotorDrive: Codable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case motor, gear, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack, slideTrack
+        case motor, gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack, slideTrack
         public var keyed: Bool { self == .rotateTrack || self == .slideTrack }
         public var linear: Bool { self == .rack || self == .feed || self == .slideTrack }
         public var canDrive: Bool { !linear && self != .orbit && self != .planet && !keyed }
@@ -262,11 +262,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     public func resolve(in part: PartEvaluation) throws -> Resolved {
         try validate()
         let bodies = Dictionary(uniqueKeysWithValues: part.assembledBodies.map { ($0.id, $0) })
+        var screws = [CADID: LeadScrewParameters]()
         var gears = [CADID: SpurGearParameters](), racks = [CADID: GearRackParameters]()
         for feature in part.package.manifest.features {
             for output in feature.outputs {
                 switch feature.parameters {
                 case .spurGear(let gear): gears[output.bodyId] = gear
+                case .leadScrew(let screw): screws[output.bodyId] = screw
                 case .gearRack(let rack): racks[output.bodyId] = rack
                 default: break
                 }
@@ -316,7 +318,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                 guard driver == source.stage.body || drivingGear != nil else {
                     throw SketchError.invalid("Drive from a stage body or a native gear on that shaft.")
                 }
-                if (!stage.kind.linear && stage.axis != source.stage.axis) ||
+                if (!stage.kind.linear && stage.kind != .worm && stage.axis != source.stage.axis) ||
                     (stage.kind == .rack && stage.axis == source.stage.axis) {
                     throw SketchError.invalid("Use parallel wheel axes and a perpendicular rack direction.")
                 }
@@ -324,7 +326,27 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                    let module = gear?.module ?? racks[stage.body]?.module, abs(module - drivingGear.module) > 1e-7 {
                     throw SketchError.invalid("Meshing teeth need matching modules.")
                 }
-                if stage.kind == .carrier || stage.kind == .planet {
+                if stage.kind == .worm {
+                    guard let screw = screws[driver], let gear, !gear.isInternal,
+                          let wormVersion = part.active[driver], let wheelVersion = part.active[stage.body] else {
+                        throw SketchError.invalid("Drive an external gear from a native lead screw for worm motion.")
+                    }
+                    let wormAxis = source.stage.axis.vector
+                    func aligned(_ version: BodyVersion, _ axis: SIMD3<Double>) -> Bool {
+                        let actual = part.resolvedPlacement(for: version).rotation.act(SIMD3(0,0,1))
+                        return simd_length(simd_cross(actual,axis)) < 1e-8
+                    }
+                    guard stage.axis != source.stage.axis, aligned(wormVersion,wormAxis), aligned(wheelVersion,axis) else {
+                        throw SketchError.invalid("Align the motor and wheel with their native axes and keep them perpendicular.")
+                    }
+                    // A right-hand helix advances toward the negative input axis on positive rotation.
+                    let sense = simd_dot(simd_cross(axis, source.pivot-center),wormAxis)
+                    guard abs(sense) > 1e-6 else {
+                        throw SketchError.invalid("Offset the wheel axis from the worm axis.")
+                    }
+                    let sign = (sense > 0) == (screw.hand == .right) ? -1.0 : 1.0
+                    ratio = sign * source.ratio * Double(screw.starts) / Double(gear.teeth)
+                } else if stage.kind == .carrier || stage.kind == .planet {
                     guard stage.kind == .carrier || (source.stage.kind == .carrier && source.stage.body == driver) else {
                         throw SketchError.invalid("Choose an earlier planet carrier to drive the planet.")
                     }

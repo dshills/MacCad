@@ -2,6 +2,57 @@
 
 [MacCad](../README.md) · [MCP connection](mcp.md#connect-a-client) · [Fit a coupling](mcp.md#fit-a-coupling-to-two-shafts)
 
+## Resize the Atlas servo
+
+[Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer) packages a single-start worm, 60-tooth wheel, hollow spindle and opposed bearings inside a split housing. The inspection window exposes the worm. The encoder is underneath the slotted table. The motor, adapter and coupling pull apart in the saved exploded view.
+
+[![Servo side of the Atlas Rotary Indexer](../Examples/screenshots/238-atlas-servo.png)](../Examples/drawings/238-atlas-exploded.pdf)
+
+This exercise uses the development build. The drive models the kinematic ratio. The wheel is a helical gear and the worm is a trapezoidal screw. They illustrate a layout. Tooth contact, load capacity, backlash, bearing preload and brake performance require separate design work.
+
+### Try the mechanism
+
+1. Open a copy. Recall **Index table**, **Servo face** or **Inspection window** for the three Studio cameras.
+2. Return to Model and choose **Motion → Play Drive**. The study turns the worm 12 times and the table 72° in the opposite direction. In **Model → Assembly Lens → Power flow**, follow the input group in gold and the output group in cyan. The display uses the saved motor relationships.
+3. Choose **Motion → Edit Motor Drive**. The first stage is the X-axis **Bronze worm**. The second is a Z-axis **Worm wheel** driven by the first. Changing the screw start count or wheel tooth count updates the ratio. Swapping the hand changes the direction. Use **Reverse direction** to override it. Changing dimensions may invalidate the geometry, so recheck the assembled solids.
+4. Open **Drawing → Assembly Drawing…**. Sheets 2 and 3 hold their cuts at Y = 0 and Y = −68.65 mm. A fixed cut stays on its station as the flange grows. Compare the [assembled drawing](../Examples/drawings/238-atlas-assembly.pdf) and [exploded presentation](../Examples/drawings/238-atlas-exploded.pdf).
+
+The motor stage uses [KHK’s worm ratio](https://khkgears.net/product-category/worm-gear-pair/). Through MCP, use `maccad_motor` with a `motor` stage for the native lead screw and a `worm` stage with its `driver` set to that screw’s body ID. The driven body must be a native external gear. The axes must be perpendicular, offset and aligned with the respective solids. Inspect `stages[].ratio` after `action:"resolve"` before saving.
+
+### Ask an MCP client to redesign the adapter
+
+> On a copy of Atlas, change the servo flange from 54 to 60 mm, the mounting pitch from 42 to 48 mm and the shaft from 14 to 16 mm. Keep the spindle centerline. Show the proposed geometry, check the bores and pilot, and prove the motor can still come out. Wait for my approval before applying the change and exporting the assembly drawing.
+
+| Driver in Model → Parameters… | Original | Proposed | Driven parts |
+| --- | ---: | ---: | --- |
+| `servo_flange` | 54 mm | 60 mm | Flange, change plate and insulating spacer |
+| `servo_pitch` | 42 mm | 48 mm | Hole pattern, studs and socket caps |
+| `servo_diameter` | 14 mm | 16 mm | Motor journal and coupling bore |
+
+1. Read the manifest with `maccad_get_model`. Preserve the parameter list and update only the three formula texts. Send it as one `maccad_set_parameters` step to `maccad_preview_plan`. Wait for `maccad_plan_status` to report ready.
+2. Keep the revision and plan ID on every inspection. Use `maccad_review_changes` for the geometric comparison, `maccad_verify_design` with `requirements:"saved"` for both coupling bores and the pilot, and `maccad_check_assembly` for the whole model. Both radial gaps remain 0.03 mm and the pilot stays at 0.20 mm. The 472 bodies have 111,156 pairs with no positive overlaps at the saved pose.
+3. Read the saved **Servo** group from `maccad_exploded_view` with `action:"status"`. Add **Motor journal** to its body IDs and call `maccad_plan_removal` with `directions:["-x"]`. The 23 bodies withdraw 106.8 mm together. This checks a straight extraction in the modeled geometry. Cabling, thread engagement and tool access are outside the check.
+4. After approval, call `maccad_apply_plan` with `requirements:"saved"` on the copy. Use `maccad_assembly_drawing` with `action:"export"` and the new revision. Compare [the updated 28 sheets](../Examples/drawings/238-atlas-servo-change.pdf). Both cut stations stay put. The source example keeps its smaller motor.
+
+### Repeat the checks locally
+
+The [Python walkthrough](../Scripts/atlas-servo.py) uses the app’s local MCP server. From the repository root, run the first command for a numerical report. The second repeats the checks, applies the change to a temporary copy and saves both files in a new directory. Use an unused directory name. Set `APP` to your development executable if it lives elsewhere.
+
+```sh
+APP=".build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad"
+python3 Scripts/with-maccad-scratch.py python3 Scripts/atlas-servo.py "$APP"
+python3 Scripts/with-maccad-scratch.py python3 Scripts/atlas-servo.py "$APP" --output "$HOME/Desktop/Atlas redesign"
+```
+
+## Build an enclosure around a motion
+
+Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) to see a wheel and stop inside an open-top guard. To generate it, start with a copy of [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge).
+
+1. Call `maccad_list_motions` and read **Index wheel**’s `motionID`.
+2. Call `maccad_design_motion_enclosure` with the document, revision, motion ID, `start:0`, `target:6.283185307179586`, `unit:"rad"`, `clearanceMM:3` and `wallMM:2`. Read `interiorMM` (164 × 164 × 44.8) and `exteriorMM` (168 × 168 × 46.8). The calculation includes the chosen branch’s swept bounds and all solids at the saved pose, including hidden parts.
+3. Repeat with `preview:true`. When ready, inspect and apply the plan. Use **Model → Parameters…** to change `guard_wall` to 4 mm. The outside becomes 172 × 172 × 48.8 mm. The interior stays put.
+4. The enclosure records the sizing result as editable dimensions. Run sizing again after changing the mechanism. The insertion checks the current pose. Check actual travel separately with [`maccad_check_travel`](mcp.md#check-assembly-travel). This is a layout model with no safety rating.
+
 ## See inside an assembly
 
 Open [Dione](../Examples/README.md#237-dione-linear-stage) in the development build. Choose **Model → Assembly Lens → Dependencies**, then **lift**. Ten bodies turn cyan. The rails, belt and screw shafts stay in outline. Use the curved arrows to turn the view and **Copy Image** to share the projection. The view includes hidden bodies and leaves the document unchanged.

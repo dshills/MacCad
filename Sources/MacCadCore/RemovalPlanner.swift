@@ -65,10 +65,10 @@ public enum RemovalPlanner {
                      discoverUpTo: Int? = nil, fixed: [CADID] = [],
                      directions: [Direction], offset: Double, using geometry: GeometryService) async throws -> Plan {
         let ids = Set(target + removable)
-        guard (1...16).contains(target.count), removable.count <= 8, ids.count == target.count + removable.count,
+        guard (1...GeometryService.maximumAssemblyBodyCount).contains(target.count), removable.count <= 8, ids.count == target.count + removable.count,
               ids.isSubset(of: Set(bodies.map(\.id))), !directions.isEmpty, Set(directions).count == directions.count,
               (0.001...1_000).contains(offset) else {
-            throw GeometryFailure(.invalidInput, "Choose 1–16 active target bodies, up to 8 other removable parts, distinct pull directions and an exit offset of 0.001–1000 mm.")
+            throw GeometryFailure(.invalidInput, "Choose 1–\(GeometryService.maximumAssemblyBodyCount) active target bodies, up to 8 other removable parts, distinct pull directions and an exit offset of 0.001–1000 mm.")
         }
         guard discoverUpTo.map({ (1...8).contains($0) && removable.isEmpty }) ?? fixed.isEmpty,
               Set(fixed).count == fixed.count, ids.isDisjoint(with: fixed), Set(fixed).isSubset(of: Set(bodies.map(\.id))) else {

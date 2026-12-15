@@ -169,6 +169,8 @@ For a new connection, use `action: "link"` on an independent target with a sourc
 
 ## Fit a coupling to two shafts
 
+[Resize the Atlas servo](mechanical-design.md#resize-the-atlas-servo) to try a worm motor, three fit checks, a 23-body withdrawal and a drawing update on a copy. Use `maccad_design_motion_enclosure` to [build around a moving branch](mechanical-design.md#build-an-enclosure-around-a-motion).
+
 Call `maccad_assembly_lens` to [reveal components, gaps, drive paths, dependencies and assembly order](mechanical-design.md#see-inside-an-assembly). Use `maccad_engineering` for [mechanical estimates and their assumptions](mechanical-design.md#estimate-a-mechanism). For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
 
 > Join these opposed 14 and 18 mm journals with a turned sleeve. Keep 0.03 mm radial clearance, allow 16 mm engagement on each side and check the rest of the assembly before applying.
@@ -433,7 +435,7 @@ Open [Janus](../Examples/README.md#230-janus-captive-slide). Resolve the first t
 
 Repeat with `variation: [{"name":"key_width","value":15}]`. Both widths pass [the assembled interference check](#find-interference-across-an-assembly). The wider key hits both **Throat** bodies when it moves toward −Y. Find them in `initialPaths` under the key’s `blockedBy` list, then match the IDs to `obstacles`. Each direction lists the first 12 blockers and 12 unverified obstacles by ID with total counts, before any parts move.
 
-- **Scope** — Choose 1–16 target bodies to pull together and up to eight other bodies to set aside individually. All active solids count, including hidden obstacles. Each step moves beyond the original assembly bounds by `offsetMM` (default 2). Assume free space outside. Optional `directions` such as `["+x","-x"]` restrict only the final pull. The other parts can leave along any of the six world directions. A ready `planId` or a study row works too.
+- **Scope** — Choose 1–1,000 target bodies to pull together and up to eight other bodies to set aside individually. All active solids count, including hidden obstacles. Each step moves beyond the original assembly bounds by `offsetMM` (default 2). Assume free space outside. Optional `directions` such as `["+x","-x"]` restrict only the final pull. The other parts can leave along any of the six world directions. A ready `planId` or a study row works too.
 - **Result** — Only `clear` supplies verified steps. MacCad minimizes the number of pulls and then the total travel among verified routes. `blocked` rules out those straight pulls with the allowed parts. `unresolved` means a possible route still needs verification. Unsupported sweeps, kernel errors and the 1,024 pair probe limit can leave paths unverified.
 - **Limits** — MacCad checks a moving solid against stationary obstacles over the entire translation. It allows contact. A sampled collision can prove a blockage. Samples alone never establish a clear path. Check the starting assembly separately for existing interference, including between members of a rigid group. Joints, threaded engagement, tools, lifting forces, rotations and bent paths are outside this check.
 

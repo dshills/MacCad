@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 237 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 239 editable models](Examples/README.md)
 
 <a href="Examples/videos/218-aurelia.mp4">
   <picture>
@@ -39,6 +39,8 @@ Connect your AI client to MacCad’s [built-in local MCP server](docs/mcp.md#con
 The widest key measures **14.55 mm** at a **14.5 mm** opening. [Compare the 14.3 mm repair](Examples/studies/230-janus.html) or [follow the MCP walkthrough](docs/mcp.md#find-the-smallest-permitted-repair).
 
 MacCad can also [design a reducer from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio), [compare supplier revisions](docs/mcp.md#match-a-revised-step-plate) and [design an adapter that fits both bolt circles](docs/mcp.md#design-an-adapter-between-two-bolt-circles).
+
+**In development** · [Drive the 472-body Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer) and [resize its servo through MCP](docs/mechanical-design.md#resize-the-atlas-servo). Check the fit and withdrawal path before regenerating the shop drawings.
 
 ## Get started
 

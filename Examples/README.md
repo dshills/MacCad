@@ -4,6 +4,8 @@
 
 [Download the 234 models for 0.11.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**Development build** · [Drive Atlas](#238-atlas-rotary-indexer), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). Use the checkout for examples 235–239.
+
 **New in 0.11.0** · [Spin five planet gears](#229-hyperion-planetary-drive), [find the key that traps a slide](#230-janus-captive-slide) or [recover a spindle from STEP](#231-proxima-spindle). Models 225–234 also include a [mandrel family](#232-shaula-mandrel-family) and [an adapter for two bolt circles](#234-kraz-adapter). [Try the ten new examples](../docs/whats-new.md#maccad-0110).
 
 **New in 0.10.0** · Start with the [Aurelia Chronograph](#218-aurelia-chronograph), then explore [Lacerta’s independent axes](#219-lacerta-optical-stage) and the [Saros contact stop](#220-saros-contact-stop). Fold the [Grus instrument tray](#221-grus-instrument-tray) to try edge flanges. [Errai](#222-errai-control-housing) adds ribbed posts to an engraved housing. Rework the [Chara plate](#223-chara-selector-plate) from a STEP file. Try the [Mirzam crank](#224-mirzam-slotted-crank) to move a single axis or check grip and case compatibility.
@@ -3140,3 +3142,25 @@ Recall **Thrust face** in the development build. On a copy, change `front_wall` 
 [![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.png)](screenshots/237-dione.png)
 
 Choose **Model → Assembly Lens → Dependencies** in the development build to [see all ten linked parts](../docs/mechanical-design.md#see-inside-an-assembly). Close the view and recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.
+
+### 238 Atlas Rotary Indexer
+
+[Open Atlas](238%20Atlas%20Rotary%20Indexer.maccad) · [Exploded presentation](drawings/238-atlas-exploded.pdf) · [Assembly drawing](drawings/238-atlas-assembly.pdf) · [Larger servo drawing](drawings/238-atlas-servo-change.pdf) · [MCP walkthrough](../docs/mechanical-design.md#resize-the-atlas-servo)
+
+[![Atlas with its six-slot table, inspection window and servo drive](screenshots/238-atlas.png)](screenshots/238-atlas.png)
+
+| Servo side | Power flow |
+| --- | --- |
+| [![Atlas coupling and adapter](screenshots/238-atlas-servo.png)](screenshots/238-atlas-servo.png) | [![Worm drive in gold and table group in cyan](screenshots/238-atlas-power.png)](screenshots/238-atlas-power.png) |
+
+Use the development build. Recall **Inspection window** and look through the gold frame. Return to Model and choose **Motion → Play Drive**. Each full turn of the worm rotates the table 6° in the opposite direction. Explore the 15 groups in the saved exploded view. The motion illustrates a reduction ratio. The tooth forms are for layout studies.
+
+On a copy, set `servo_diameter` to 16 mm, `servo_flange` to 60 mm and `servo_pitch` to 48 mm in **Model → Parameters…**. Both coupling gaps stay at 0.03 mm and the servo pilot stays at 0.20 mm. Follow the [servo exercise](../docs/mechanical-design.md#ask-an-mcp-client-to-redesign-the-adapter) to verify withdrawal and regenerate both section views.
+
+### 239 Pyxis Motion Enclosure
+
+[Editable enclosure](239%20Pyxis%20Motion%20Enclosure.maccad) · [Build around a motion](../docs/mechanical-design.md#build-an-enclosure-around-a-motion)
+
+[![Pyxis index wheel and clamp inside a cobalt open-top case](screenshots/239-pyxis-enclosure.png)](screenshots/239-pyxis-enclosure.png)
+
+Open a copy in the development build. Change `guard_wall` from 2 to 4 mm under **Model → Parameters…**. The housing grows from 168 to 172 mm wide. The interior stays 164 mm wide and all 16 bodies clear at the saved pose.

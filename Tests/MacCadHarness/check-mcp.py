@@ -348,6 +348,7 @@ def check(client, scratch):
     check_bearing_carrier(client, scratch)
     check_coupling(client, scratch)
     check_exploded_view(client, scratch)
+    check_worm_motor(client, scratch)
     check_motor(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
@@ -11939,6 +11940,34 @@ def check_sheet_metal(client, scratch):
     client.call("close_document", document=reopened["id"])
 
 
+def check_worm_motor(client, scratch):
+    doc = client.call("new_document")["id"]
+    steps = [
+        dict(command="maccad_lead_screw", **{"as": "worm"}, arguments=dict(
+            family="trapezoidal", nominalDiameter=8, pitch=1, length=6, starts=2, hand="right")),
+        dict(command="maccad_move_body", arguments=dict(body="$worm.bodyID", rotationDegrees=[0, 90, 0],
+                                                       translationMM=[-3, -20, 0])),
+        dict(command="maccad_spur_gear", arguments=dict(teeth=24, module=1, faceWidth=4, boreDiameter=5))]
+    preview = client.call("preview_plan", document=doc, revision=0, steps=steps)
+    ready = wait_for_plan(client, doc, preview, "ready")
+    client.call("apply_plan", document=doc, planId=ready["planId"])
+    worm, wheel = (ready["results"][i]["bodyID"] for i in [0, 2])
+    stages = [dict(kind="motor", body=worm, axis="x"), dict(kind="worm", body=wheel, axis="z", driver=worm)]
+
+    def resolve(error=False):
+        return client.call("motor", document=doc, action="resolve", drive=dict(turns=1, rpm=100, stages=stages), error=error)
+
+    assert math.isclose(resolve()["stages"][1]["ratio"], -1/12)
+    stages[1]["reverse"] = True
+    assert math.isclose(resolve()["stages"][1]["ratio"], 1/12)
+    stages[1]["axis"] = "x"
+    resolve(error=True)
+    stages[1]["axis"] = "y"
+    resolve(error=True)
+    client.call("save_document", document=doc, path=str(scratch / "Worm.maccad"))
+    client.call("close_document", document=doc)
+
+
 def check_motor(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "205 Monarch Change Gear Train.maccad"
     path = shutil.copytree(source, scratch / "Motor.maccad")
@@ -12068,6 +12097,12 @@ def check_motion_requirements(client, scratch):
     assert measured["sweptBounds"]["sizeMM"][0] > measured["endpoints"]["sizeMM"][0] + 1
     for box, space in zip(measured["sweptBounds"]["sizeMM"], measured["guardInterior"]["sizeMM"]):
         assert math.isclose(space - box, 4)
+    guard = client.call("design_motion_enclosure", **model, motionID=sweep["motionID"], target=math.tau,
+                        start=0, unit="rad", clearanceMM=3, wallMM=2, preview=True)
+    assert all(math.isclose(a - b, d) for a, b, d in zip(
+        guard["exteriorMM"], guard["interiorMM"], [4, 4, 2], strict=True))
+    enclosure = wait_for_plan(client, opened["id"], guard, "ready")
+    client.call("cancel_plan", document=opened["id"], planId=enclosure["planId"])
     study = client.call("design_study", **model, axes=[dict(name="pin_diameter", values=[5.95, 6])],
                         objective="volumeMM3", direction="maximize", bodyIDs=[pin], requirements=[tight])
 

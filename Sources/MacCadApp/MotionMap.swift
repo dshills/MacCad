@@ -368,3 +368,58 @@ struct MotionMap: Sendable {
         return data
     }
 }
+
+extension MacCadMCP {
+    static var motionGuardTool: Tool {
+        var fields = travelProperties
+        fields.removeValue(forKey:"minimumClearanceMM")
+        fields.removeValue(forKey:"clearanceBodyID")
+        fields.merge(["revision":integer,"wallMM":number,"clearanceMM":number,"intervals":integer,
+                      "prefix":string,"preview":boolean]) { _, new in new }
+        return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke. Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks the enclosure at the current pose. Verify travel separately. Rerun sizing after edits to the mechanism.",
+                    fields,requiring:["revision","motionID","target","wallMM","clearanceMM"])
+    }
+
+    func designMotionEnclosure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try requireRevision(args,in:doc)
+        let wall: Double = try args.required("wallMM")
+        let margin: Double = try args.required("clearanceMM")
+        guard (0.1...500).contains(wall), (0.001...1000).contains(margin) else {
+            throw MCPFailure("Choose 0.1–500 mm walls and 0.001–1000 mm clearance.")
+        }
+        let source = try await variedInspection(args,in:doc)
+        let (measured,map) = try await Self.measureEnvelope(args,source:source,geometry:doc.geometry)
+        var lo = map.bounds.minimum, hi = map.bounds.maximum
+        for body in source.part.assembledBodies {
+            lo = simd_min(lo,body.scene.properties.minimum - SIMD3(repeating:margin))
+            hi = simd_max(hi,body.scene.properties.maximum + SIMD3(repeating:margin))
+        }
+        let extent = hi-lo, center = (hi+lo)/2
+        let outer = extent + SIMD3(2*wall,2*wall,wall)
+        guard max(outer.x,outer.y,outer.z) <= 100000 else { throw MCPFailure("Enclosure exceeds the modeling range.") }
+        var recipe = MechanicalRecipe(prefix:try args.optional("prefix") ?? "guard")
+        let skin = try recipe.length("wall",wall)
+        let width = try recipe.length("width",extent.x)
+        let depth = try recipe.length("depth",extent.y)
+        let height = try recipe.length("height",extent.z)
+        let base = try recipe.length("base",lo.z)
+        func outline(_ w: String, _ d: String) -> Object {
+            ["shape":"rectangle","id":"frame","anchor":"center","x":center.x,"y":center.y,"width":w,"height":d]
+        }
+        recipe.add("create_sketch_geometry",["name":"Enclosure footprint","plane":"XY","offset":lo.z-wall,
+                   "offsetFormula":"\(base) - \(skin)","entities":[],"profiles":[outline(width+" + 2 * "+skin,depth+" + 2 * "+skin)]],as:"stock")
+        recipe.add("extrude",["sketch":"$stock","distance":outer.z,"distanceFormula":"\(height) + \(skin)"],as:"blank")
+        recipe.add("create_sketch_geometry",["name":"Motion envelope","plane":"XY","offset":lo.z,"offsetFormula":base,
+                   "entities":[],"profiles":[outline(width,depth)]],as:"interior")
+        recipe.add("extrude",["sketch":"$interior","mode":"cut","target":"$blank.bodyID","termination":["type":"throughAll"]])
+        recipe.add("set_body",["body":"$blank.bodyID","name":"Motion enclosure","appearance":"cobaltMetallic","densityKgM3":2700])
+        var report = measured
+        report["interiorMM"] = vector(extent)
+        report["exteriorMM"] = vector(outer)
+        report["interiorCenterMM"] = vector(center)
+        report["parameters"] = recipe.definitions.map(\.name)
+        report["scope"] = "Open top. Includes the requested path and all bodies at the saved pose. Check interference along travel separately."
+        try source.validate()
+        return try checkedInsertion(args,in:doc,recipe:recipe,label:"Design Motion Enclosure",report:report)
+    }
+}

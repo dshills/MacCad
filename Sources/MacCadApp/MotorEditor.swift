@@ -94,6 +94,7 @@ extension MotorDrive.Kind {
         switch self {
         case .motor: "Motor"
         case .gear: "Gear mate"
+        case .worm: "Worm wheel"
         case .belt: "Open belt"
         case .crossedBelt: "Crossed belt"
         case .rack: "Rack and pinion"
@@ -372,6 +373,10 @@ struct MotorEditor: View {
         }
         if let track = Binding(link.track) {
             MotionTrackEditor(track: track, linear: current.kind.linear)
+        }
+        if current.kind == .worm {
+            Text("Use a native lead screw as the input stage and an external gear on a perpendicular axis. The start and tooth counts set the ratio. Check contact separately.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if current.kind == .feed {
             field("mm / turn", Binding(get: { current.feedMM ?? 1 }, set: { link.feedMM.wrappedValue = $0 }))

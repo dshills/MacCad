@@ -4,7 +4,7 @@ import MacCadSketch
 
 extension MacCadMCP {
     static var removalProperties: Object {
-        ["bodyIDs": ["type": "array", "items": string, "minItems": 1, "maxItems": 16, "uniqueItems": true] as Object,
+        ["bodyIDs": ["type": "array", "items": string, "minItems": 1, "maxItems": GeometryService.maximumAssemblyBodyCount, "uniqueItems": true] as Object,
          "removableBodyIDs": ["type": "array", "items": string, "maxItems": 8, "uniqueItems": true] as Object,
          "discoverUpTo": ["type": "integer", "minimum": 1, "maximum": 8] as Object,
          "fixedBodyIDs": ["type": "array", "items": string, "uniqueItems": true] as Object,
