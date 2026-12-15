@@ -3131,6 +3131,8 @@ On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to
 
 **Test a longer grip.** Choose **Model → Recover Turning… → Plan Lathe Setup… → Simulate…**. Set the grip to **70 mm**. Inspect the flagged insert entering the opposite jaws. [Simulate stock removal](../docs/solid-modeling.md#simulate-stock-removal).
 
+**Plan the spindle from round stock.** In **Plan Lathe Setup…**, choose **Size stock to fit… → Round up to 5 mm**, then **Simulate… → Auto sequence**. Set **Nose R** to **0.6 mm**. Open [Setup & inspection](../docs/solid-modeling.md#plan-machining-and-inspection) and compare the [nine-sheet spindle packet](drawings/231-proxima-setup.pdf). The Ø80 × 150 mm blank yields **26.4%** finished material across 39 features and 67 inspection checks.
+
 [![Proxima spindle and chuck during the turning cycle](../docs/screenshots/proxima-stock.png)](../docs/screenshots/proxima-stock.png)
 
 ### 232 Shaula Mandrel Family
@@ -3180,6 +3182,8 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 [![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.png)](screenshots/233-chertan-revision.png)
 
 **Step through the bores.** Choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. Step 7, **Through bore**, advances through 12 stations. [Inspect the remaining stock](../docs/solid-modeling.md#simulate-stock-removal).
+
+**Plan both faces.** In **Plan Mill Setup…**, choose **Size stock to fit… → Round up to 5 mm**, then **Simulate… → Auto sequence**. Open [Setup & inspection](../docs/solid-modeling.md#plan-machining-and-inspection). In the [nine-sheet plate packet](drawings/233-chertan-setup.pdf), each pilot precedes its recess. The 185 × 125 × 20 mm blank yields **62.2%** finished material. The inspection plan has 100 checks.
 
 [![The Chertan plate during a milling operation](../docs/screenshots/chertan-stock.png)](../docs/screenshots/chertan-stock.png)
 
