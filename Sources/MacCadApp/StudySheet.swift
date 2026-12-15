@@ -85,20 +85,22 @@ struct StudySheet {
 }
 
 extension DesignChecks.Metric {
-    var caption: String {
+    var caption: String { label.name + " · " + label.unit }
+
+    var label: (name: String, unit: String) {
         switch self {
-        case .volumeMM3: "Volume · mm³"
-        case .massGrams: "Mass · g"
-        case .widthMM: "Width · mm"
-        case .depthMM: "Depth · mm"
-        case .heightMM: "Height · mm"
-        case .gapMM: "Gap · mm"
-        case .centerXMM: "Center X · mm"
-        case .centerYMM: "Center Y · mm"
-        case .centerZMM: "Center Z · mm"
-        case .inertiaXXKgM2: "Ixx · kg·m²"
-        case .inertiaYYKgM2: "Iyy · kg·m²"
-        case .inertiaZZKgM2: "Izz · kg·m²"
+        case .volumeMM3: ("Volume", "mm³")
+        case .massGrams: ("Mass", "g")
+        case .widthMM: ("Width", "mm")
+        case .depthMM: ("Depth", "mm")
+        case .heightMM: ("Height", "mm")
+        case .gapMM: ("Gap", "mm")
+        case .centerXMM: ("Center X", "mm")
+        case .centerYMM: ("Center Y", "mm")
+        case .centerZMM: ("Center Z", "mm")
+        case .inertiaXXKgM2: ("Ixx", "kg·m²")
+        case .inertiaYYKgM2: ("Iyy", "kg·m²")
+        case .inertiaZZKgM2: ("Izz", "kg·m²")
         }
     }
 }
@@ -214,5 +216,34 @@ extension StudySheet {
                 } else { label("Excluded by constraints", 155, y, 18, muted) }
             }
         }
+    }
+}
+
+extension StudySheet {
+    /// Keep model strings outside markup and executable code. The offline
+    /// template reads UTF-8 JSON and inserts labels only as text nodes.
+    @MainActor static func explorer(_ panels: [Panel], entries: [MacCadMCP.Object],
+                                    summary: MacCadMCP.Object, view: Camera, preset: StudioSettings.Preset) async throws -> Data {
+        guard let template = Bundle.main.url(forResource: "StudyExplorer", withExtension: "html"),
+              let camera = view.framedForHD(meshes: panels.flatMap(\.bodies).map(\.mesh), fill: 0.89) else {
+            throw MCPFailure("The study template and visible geometry are required for export.")
+        }
+        var payload = summary, images = entries
+        payload["captions"] = Dictionary(uniqueKeysWithValues: DesignChecks.Metric.allCases.map { ($0.rawValue, ["name": $0.label.name, "unit": $0.label.unit]) })
+        for (i, panel) in panels.enumerated() {
+            try Task.checkCancellation()
+            let frame = ViewportPNG.comparisonFrame(panel.bodies, camera: camera, preset: preset)
+            let image = try await ViewportPNG.image(frame, resolution: .viewport)
+            guard let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else {
+                throw ViewportPNG.Failure.encode
+            }
+            images[i]["jpeg"] = jpeg.base64EncodedString()
+        }
+        payload["panels"] = images
+        let encoded = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes]).base64EncodedString()
+        let html = try String(contentsOf: template, encoding: .utf8)
+            .replacingOccurrences(of: "__NONCE__", with: UUID().uuidString)
+            .replacingOccurrences(of: "__STUDY_DATA__", with: encoded)
+        return Data(html.utf8)
     }
 }

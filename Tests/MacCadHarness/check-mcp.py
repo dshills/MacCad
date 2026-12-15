@@ -6507,6 +6507,24 @@ def check_tolerance_study(client, scratch):
     sheet = call("render_study", **selection, indices=[0, 1], includeBaseline=False)
     assert [panel["cornersPassed"] for panel in sheet["panels"]] == [4, 3]
     assert sheet["panels"][1]["status"] == "rejected"
+    path = scratch / "Spindle limits.html"
+    unsafe = "Fit </template><script>throw 42</script> ± 0.01"
+    export = dict(selection, title=unsafe, path=str(path), indices=[0, 1])
+    path.write_bytes(b"existing")
+    call("export_study", **export, error=True)
+    call("export_study", **dict(export, indices=[0, 0]), overwrite=True, error=True)
+    call("export_study", **dict(export, revision=original["revision"] + 1), overwrite=True, error=True)
+    assert path.read_bytes() == b"existing"
+    receipt = call("export_study", **export, overwrite=True)
+    assert receipt["imageCount"] == 3
+    html = path.read_text()
+    assert unsafe not in html and "Content-Security-Policy" in html and str(scratch) not in html
+    encoded = html.split('<template id="data">', 1)[1].split('</template>', 1)[0]
+    payload = json.loads(base64.b64decode(encoded, validate=True))
+    assert payload["title"] == unsafe and payload["cornerAxes"] == ["journal", "bore"]
+    assert [p["status"] for p in payload["panels"]] == ["baseline", "feasible", "rejected"]
+    assert not payload["panels"][2]["corners"][1]["passed"]
+    assert all(base64.b64decode(p["jpeg"], validate=True).startswith(b"\xff\xd8") for p in payload["panels"])
     call("preview_study", **selection, index=1, error=True)
     bounds = dict(bodyIDs=ids, minimumClearanceMM=.015, maximumClearanceMM=.045, detailWidthMM=.18)
     limit = call("inspect_clearance", **selection, **bounds, index=0, cornerIndex=1)

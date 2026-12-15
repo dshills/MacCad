@@ -547,12 +547,29 @@ struct MacCadMCP {
             return review.value
         case "maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
-        case "maccad_render_study":
+        case "maccad_render_study", "maccad_export_study":
             try requireRevision(args, in: doc)
             let id: UUID = try args.required("studyID")
-            let name: String = try args.optional("preset") ?? "gallery"
-            guard let study = doc.designStudy, study.id == id, let preset = StudioSettings.Preset(rawValue: name) else {
+            let presetName: String = try args.optional("preset") ?? "gallery"
+            guard let study = doc.designStudy, study.id == id, let preset = StudioSettings.Preset(rawValue: presetName) else {
                 throw MCPFailure("Choose the current study and a valid Studio preset.")
+            }
+            if name == "maccad_export_study" {
+                let url = try args.path(extensions: ["html"])
+                let overwrite = try args.optional("overwrite") ?? false
+                let title: String = try args.optional("title") ?? "Design study"
+                guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
+                    throw MCPFailure("Use a nonempty study title up to 240 UTF-8 bytes.")
+                }
+                let indices: [Int] = try args.required("indices")
+                try await withModelExportTicket(in: window) { ticket in
+                    let data = try await study.explorer(indices: indices, title: title, preset: preset, in: doc)
+                    try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                        try data.write(to: staged)
+                    }
+                }
+                return ["path": url.path, "revision": study.revision, "indices": indices, "preset": presetName,
+                        "studyID": id.uuidString, "imageCount": indices.count + 1]
             }
             let (info, png) = try await study.render(indices: args.required("indices"),
                                                     includeBaseline: args.optional("includeBaseline") ?? true,

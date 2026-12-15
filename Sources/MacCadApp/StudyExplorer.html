@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<title>MacCad design study</title>
+<style>
+:root{color-scheme:dark;--ink:#eff5fc;--hint:#a4b4c7;--line:#293442;--panel:#111b27;--aqua:#69e0d1;--amber:#ffbf6a}
+*{box-sizing:border-box}
+body{background:#09111b;color:var(--ink);margin:auto;max-width:1560px;padding:0 clamp(16px,3vw,54px) 32px;font:15px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:clamp(24px,2.4vw,38px);font-weight:620;letter-spacing:-.032em;margin:26px 0 18px}
+h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+small,.tag{font-weight:600;font-size:12px;color:var(--hint);letter-spacing:.055em}
+.tag{text-transform:uppercase}
+header,.bar,.control,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:20px 0;border-bottom:1px solid var(--line)}
+strong{font-size:19px;letter-spacing:-.025em}
+header span{margin-left:18px;padding-left:18px;border-left:1px solid var(--line)}
+svg{vertical-align:middle;margin-right:7px}
+main{display:grid;grid-template-columns:minmax(0,1.91fr) minmax(330px,1fr);gap:18px;align-items:start}
+article,aside,.tile{border:1px solid var(--line);border-radius:15px;overflow:hidden;background:var(--panel)}
+.bar{padding:16px 20px;flex-wrap:wrap}
+.control{padding:14px 20px}
+input{accent-color:var(--aqua);cursor:pointer;min-width:0}
+input[type=range]{width:100%;margin:0}
+button{cursor:pointer;color:var(--ink);font:inherit;background:#192635;border:1px solid #354352;border-radius:8px;padding:6px 12px}
+button:disabled{opacity:.35;cursor:default}
+button:hover:enabled{background:#243546}
+:focus-visible{outline:2px solid var(--aqua);outline-offset:-3px}
+#stage{aspect-ratio:16/9;position:relative;background:#0c131f}
+img{position:absolute;width:100%;height:100%;display:block}
+#ref{clip-path:inset(0 50% 0 0)}
+#seam{position:absolute;width:2px;height:100%;background:white;box-shadow:0 0 7px #000;left:50%}
+#seam::after{content:'↔';position:absolute;top:50%;transform:translate(-50%,-50%);background:#eef5fc;color:#0a1724;font-size:20px;padding:3px 7px;border-radius:99px}
+#split{position:absolute;inset:0;height:100%;opacity:0;cursor:ew-resize}
+#stage:focus-within{outline:2px solid var(--aqua)}
+.badge{position:absolute;left:12px;top:12px;background:#08101dd9;padding:4px 10px;border-radius:6px;font-size:13px}
+#right{left:auto;right:12px}
+#title{font-weight:600;font-size:19px;overflow-wrap:anywhere}
+#status{color:var(--aqua)}
+#rows{max-height:472px;overflow:auto;border-top:1px solid var(--line)}
+#rows button{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;display:grid;align-items:center;grid-template-columns:34px 1fr auto;gap:12px;padding:12px 18px;text-align:left}
+#rows button:hover{background:#1a2939}
+#rows button[aria-current=true]{box-shadow:inset 3px 0 var(--aqua);background:#173337}
+#rows b{font-weight:550;overflow-wrap:anywhere}
+#rows small{font-weight:500}
+#rows em{font-size:13px;font-style:normal;text-align:right;overflow-wrap:anywhere}
+.good{color:var(--aqua)}
+.warn,#status.warn{color:var(--amber)}
+#note{color:var(--hint);padding:16px 20px;overflow-wrap:anywhere}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:12px;margin:16px 0}
+.tile{padding:14px 18px;min-width:0}
+.tile b{font-size:23px;font-weight:550;letter-spacing:-.014em;display:block;overflow-wrap:anywhere}
+.tile small{display:block;margin-bottom:5px}
+#limits{display:grid;gap:8px}
+#trade{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px 22px}
+#trade .bar{padding:0;gap:6px}
+#graph{position:relative;height:186px;margin:26px 56px 36px 114px;background:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:25% 25%;border:solid var(--line);border-width:0 1px 1px 0}
+#graph button{position:absolute;transform:translate(-50%,50%);background:#283949;border:2px solid var(--hint);border-radius:50%;padding:0;width:31px;height:31px;font-size:12px;font-weight:650}
+#graph button.good{border-color:var(--aqua);background:#133638}
+#graph button[aria-current=true],#graph button:hover,#graph button:focus-visible{z-index:1;outline:2px solid white;outline-offset:3px}
+#graph small{position:absolute;letter-spacing:0;white-space:nowrap}
+.ylabel{right:calc(100% + 24px);transform:translateY(50%)}
+.xlabel{top:calc(100% + 20px);transform:translateX(-50%)}
+.limit{border-bottom:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;overflow-wrap:anywhere}
+footer{font-size:13px;color:var(--hint);margin-top:24px;flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:920px){main{grid-template-columns:1fr}#rows{max-height:225px}header span{display:none}}
+@media(max-width:480px){.bar,.control{padding:12px}#metrics{grid-template-columns:1fr 1fr}.tile{padding:12px}.tile b{font-size:18px}#title{font-size:16px}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}button,#rows,.control,header label{display:none!important}main{display:block}article,aside,.tile{break-inside:avoid}aside{margin-top:12px}}
+</style>
+</head>
+<body>
+<header>
+ <div><svg width="26" height="29" viewBox="0 0 26 29" fill="none" stroke="#69e0d1" stroke-width="1.7" stroke-linejoin="round"><path d="M13 1 25 8v13l-12 7-12-7V8zM1 8l12 7 12-7M13 15v13M7 11.5l12-7"/></svg>
+ <strong>MacCad</strong><span class="tag">Design study</span></div>
+ <small id="meta"></small>
+</header>
+<noscript>Enable JavaScript to compare the embedded MacCad renders.</noscript>
+<h1 id="name"></h1>
+<main>
+ <article>
+  <div class="bar"><div id="title" aria-live="polite"></div><label><input type="checkbox" id="compare"> Compare with baseline</label></div>
+  <div id="stage">
+   <img id="current" alt="">
+   <div id="overlay" hidden>
+    <img id="ref" alt="Baseline">
+    <span id="seam"></span><span class="badge">Baseline</span><span id="right" class="badge"></span>
+    <input id="split" aria-label="Baseline width" type="range" min="0" max="100" value="50">
+   </div>
+  </div>
+  <div class="control">
+   <button id="prev" aria-label="Previous design">←</button>
+   <input type="range" min="0" id="choose" value="0" aria-label="Selected design">
+   <button id="next" aria-label="Next design">→</button>
+  </div>
+ </article>
+ <aside>
+  <div class="bar"><h2>Alternatives</h2><span class="tag" id="status"></span></div>
+  <div id="rows"></div>
+  <p id="note"></p>
+ </aside>
+</main>
+<section id="metrics" aria-label="Measurements"></section>
+<section id="trade" hidden>
+ <div class="bar"><h2>Tradeoffs</h2><small>Included feasible rows · <span class="good">Frontier</span> / Dominated</small></div>
+ <div id="graph" role="group" aria-label="Select a design"></div>
+ <div class="bar"><span id="axes"></span><span id="point" class="good"></span></div>
+</section>
+<section id="limits" aria-label="Tolerance results"></section>
+<footer><p id="scope"></p><p>Offline review · Studio renders from MacCad</p></footer>
+<template id="data">__STUDY_DATA__</template>
+<script nonce="__NONCE__">
+'use strict'
+const el = id => document.getElementById(id)
+const study = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(el('data').content.textContent), c => c.charCodeAt(0))))
+el('data').remove()
+const {panels, captions, objective, tradeoff} = study
+const caption = k => captions[k].name+' · '+captions[k].unit
+const number = n => Number(n.toPrecision(7)).toString()
+const format = (n, key) => key.startsWith('center') && n && Math.abs(n)<1e-10 ? '≈ 0' : number(n)
+function add(parent, tag, text, style='') {
+ const node = document.createElement(tag)
+ node.textContent = text
+ node.className = style
+ parent.appendChild(node)
+ return node
+}
+function verdict(p) {
+ if (p.status === 'baseline') return 'Baseline'
+ if (p.status === 'outsideTolerance') return 'Outside target'
+ if (p.status !== 'feasible') return 'Rejected'
+ if (p.onFrontier === true) return 'Frontier'
+ if (p.onFrontier === false) return 'Dominated'
+ if (p.index === study.best) return 'First ranked'
+ return 'Feasible'
+}
+const id = p => p.index === undefined ? 'Base' : 'Row ' + p.index
+const flagged = p => !['feasible','baseline'].includes(p.status) || p.metrics.problems.length
+const image = p => 'data:image/jpeg;base64,' + p.jpeg
+const buttons = panels.map((p, i) => {
+ const b = add(el('rows'),'button','')
+ add(b,'small',p.index === undefined ? 'Base' : String(p.index).padStart(2,'0'))
+ const info = add(b,'div','')
+ add(info,'b',p.inputs)
+ add(info,'div',verdict(p),flagged(p) ? 'warn' : p.onFrontier || p.index === study.best ? 'good' : '')
+ add(b,'em',format(p.metrics[objective],objective)+' '+captions[objective].unit)
+ b.onclick = () => select(i)
+ return b
+})
+document.title = study.title + ' · MacCad'
+el('name').textContent = study.title
+el('meta').textContent = 'Revision '+study.revision+'   /   '+(panels.length-1)+' samples'
+el('scope').textContent = study.scope
+el('choose').max = panels.length-1
+el('ref').src = image(panels[0])
+const markers = new Map()
+if(tradeoff){
+ const value = (n,t) => t===undefined ? n : Math.abs(n-t)
+ const label = (key,t) => caption(key)+(t===undefined ? '' : ' (absolute error)')
+ const points = panels.flatMap((p,i)=>p.status!=='feasible'?[]:[{
+  i, x:value(p.metrics[objective],study.target), y:value(p.metrics[tradeoff],study.secondaryTarget)
+ }])
+ if(points.length>1){
+  el('trade').hidden=false
+  el('axes').textContent='X    '+label(objective,study.target)+'    /    Y    '+label(tradeoff,study.secondaryTarget)
+  function scale(key,metric,style) {
+   const values = points.map(p=>p[key])
+   const min = Math.min(...values), max = Math.max(...values)
+   const pos = v => min===max ? '50%' : 100*(v/2-min/2)/(max/2-min/2)+'%'
+   for(const v of new Set([min,max])){
+    const tick=add(el('graph'),'small',format(v,metric),key+'label')
+    tick.style[style]=pos(v)
+   }
+   return pos
+  }
+  const x=scale('x',objective,'left'),y=scale('y',tradeoff,'bottom')
+  for(const point of points) {
+   const p=panels[point.i]
+   const marker=add(el('graph'),'button',p.index,p.onFrontier?'good':'')
+   marker.style.left=x(point.x)
+   marker.style.bottom=y(point.y)
+   marker.title=id(p)+' · '+p.inputs+' · '+verdict(p)
+   marker.setAttribute('aria-label',marker.title)
+   marker.onclick=()=>select(point.i)
+   markers.set(point.i,{marker,point})
+  }
+ }
+}
+function compare() {
+ el('overlay').hidden = !el('compare').checked || el('compare').disabled
+}
+el('compare').onchange = compare
+el('split').oninput = e => {
+ el('ref').style.clipPath = 'inset(0 '+(100-e.target.value)+'% 0 0)'
+ el('seam').style.left = e.target.value+'%'
+}
+function select(i) {
+ const p = panels[i]
+ el('title').textContent = id(p)+'   /   '+p.inputs
+ el('right').textContent = id(p)
+ el('current').alt = p.inputs
+ el('current').src = image(p)
+ el('compare').disabled = i===0
+ compare()
+ el('prev').disabled = i===0
+ el('next').disabled = i===panels.length-1
+ el('choose').value = i
+ el('choose').setAttribute('aria-valuetext',el('title').textContent)
+ el('status').textContent = verdict(p)
+ el('status').className = flagged(p) ? 'tag warn' : 'tag'
+ buttons.forEach((b,j) => b.setAttribute('aria-current',i===j))
+ el('point').textContent=''
+ markers.forEach(({marker,point},j)=>{
+  marker.setAttribute('aria-current',i===j)
+  if(i===j) el('point').textContent=id(p)+'   /   X  '+format(point.x,objective)+'   ·   Y  '+format(point.y,tradeoff)
+ })
+ const b = buttons[i], list = el('rows')
+ const offset = b.getBoundingClientRect().top - list.getBoundingClientRect().top
+ if(offset<0 || offset+b.offsetHeight>list.clientHeight) list.scrollTop += offset - (list.clientHeight-b.offsetHeight)/2
+ const notes = [study.goals,...p.metrics.problems]
+ if(p.corners) notes.push(p.cornersPassed+' of '+p.cornersTested+' endpoint combinations pass.')
+ if(p.dominatedBy?.length) notes.push('Better alternatives in the study include '+p.dominatedBy.map(n=>'row '+n).join(', ')+'.')
+ if(study.cornerAxes && !p.corners) notes.push('Nominal values only.')
+ el('note').textContent = notes.join(' ')
+ el('metrics').replaceChildren()
+ for(const key of new Set([objective,tradeoff,...study.constraints,'gapMM','volumeMM3','massGrams','heightMM'])) {
+  if(!key || !(key in p.metrics)) continue
+  const tile = add(el('metrics'),'div','','tile')
+  add(tile,'small',caption(key))
+  add(tile,'b',format(p.metrics[key],key))
+  const base = panels[0].metrics[key]
+  if(i && base!==undefined) {
+   const delta = p.metrics[key]-base
+   const unchanged=Math.abs(delta)<=16*Number.EPSILON*Math.max(Math.abs(base),Math.abs(p.metrics[key]))
+   add(tile,'span',unchanged?'Unchanged':(delta>0?'+':'')+format(delta,key)+' vs baseline')
+  }
+  if(el('metrics').childElementCount===5) break
+ }
+ el('limits').replaceChildren()
+ if(p.corners) {
+  add(el('limits'),'h2','Tolerance checks')
+  for(const c of p.corners) {
+   const line = add(el('limits'),'div','','limit')
+   add(line,'b','Corner '+c.index+'   /   '+c.values.map((v,j)=>study.cornerAxes[j]+' '+number(v)).join(' · '))
+   const details = c.error || study.constraints.map(k=>captions[k].name+'   '+format(c.metrics[k],k)+' '+captions[k].unit).join('   /   ')
+   add(line,'span',details+'   ·   '+(c.passed?'Pass':'Fail'),c.passed?'good':'warn')
+  }
+  add(el('limits'),'small','Endpoint samples only. Intermediate values can behave differently.')
+ }
+}
+el('choose').oninput = e => select(Number(e.target.value))
+el('prev').onclick = () => select(Number(el('choose').value)-1)
+el('next').onclick = () => select(Number(el('choose').value)+1)
+select(1)
+</script>
+</body>
+</html>

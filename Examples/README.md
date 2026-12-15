@@ -2282,6 +2282,8 @@ Try [a plan with a balance check](../docs/mcp.md#require-a-design-check-before-a
 
 [![Three Wasat positions above a plot of measured center error and Z inertia](screenshots/176-wasat-frontier.png)](screenshots/176-wasat-frontier.png)
 
+Download [the interactive Wasat study](studies/176-wasat.html) and open it in a browser. Select point **5** on the plot and drag the **Compare with baseline** divider across the red weight. [Export your own comparison](../docs/mcp.md#share-an-interactive-study) with a different slider position.
+
 ### 177 Syrma Trim Rotor
 
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)
@@ -2894,3 +2896,5 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 **Save bronze.** [Rank five bore sizes](../docs/mcp.md#choose-a-bore-that-passes-at-the-limits) by liner volume. At ±0.010 mm, **40.07 mm** should win. The **40.08 mm** bore saves more material but opens the gap to **0.050 mm** at one corner.
 
 [![The rejected 40.08 mm bore with a measured 0.050 mm gap at the loose corner](screenshots/225-achernar-loose.png)](../docs/mcp.md#inspect-a-rejected-corner)
+
+Open the downloaded [interactive fit study](studies/225-achernar.html) in a browser. Select row **4** to see which combination fails. Switch to row **3** to see the loose corner meet the upper limit.

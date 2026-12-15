@@ -163,6 +163,26 @@ Call `maccad_render_study` with the returned study ID, `indices: [0, 3, 5]` and 
 - `frontierIndices` keeps the rows for which no other feasible sample does as well on both goals and strictly better on at least one. Equal choices stay on the list. Each feasible row’s `dominatedBy` lists the frontier alternatives that beat it.
 - Constraints and optional tolerance checks still apply first. The comparison uses nominal values, applies no weights and only covers the sampled designs. Preview any feasible row with `maccad_preview_study`.
 
+## Share an interactive study
+
+Ask your client to “make an offline comparison of the Wasat balance positions, including the original design and one position that loses on both goals.” Finish the [two-goal study](#trade-balance-against-inertia) and call `maccad_export_study` before starting another study or changing the document.
+
+```json
+{
+  "document": "<document>", "revision": 13, "studyID": "<study>",
+  "path": "/absolute/path/Wasat.html", "title": "Wasat · Balance and inertia",
+  "indices": [0, 2, 3, 4, 5, 7], "preset": "gallery"
+}
+```
+
+Open the saved HTML in a browser with JavaScript enabled. Everything runs offline. To try the exported examples, open [Wasat](../Examples/studies/176-wasat.html) or [Achernar](../Examples/studies/225-achernar.html) from your local checkout. On GitHub, download the HTML first.
+
+1. Select **Row 5** for the balanced position. Click **Compare with baseline** and drag the vertical divider to see where the red weight moved. Use the slider below the picture or its arrow keys to step between the included rows.
+2. On the plot, select **7**. The picture and measurements follow your selection. The study names the rows that improve on this choice. The numbers refer to the full study, even if the export includes only a subset.
+3. Try the [Achernar bore study](#choose-a-bore-that-passes-at-the-limits) with indices `[0, 1, 2, 3, 4]`. Choose row 4 and inspect the failed clearance in the table beneath the image.
+
+Choose 1–12 distinct measured rows. MacCad adds the baseline, frames the visible assembly at a common scale and embeds Studio images, input names, body labels and measured results. The file contains no editable solids. To keep an alternative, preview and apply its nominal row in MacCad. Use an absolute local `.html` path and pass `overwrite: true` only when replacing an existing file.
+
 ## Require a design check before applying edits
 
 Set a measurable acceptance condition for a plan. Try this on [Wasat](../Examples/README.md#176-wasat-balance-beam) with the two densities from [goal seek](#balance-a-mechanism-with-goal-seek). Ask the client to keep the two weights under **130 g** and their center within **±0.001 mm** of the pivot.

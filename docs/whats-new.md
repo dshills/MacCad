@@ -28,6 +28,8 @@ Choose the [smallest liner by volume](mcp.md#choose-a-bore-that-passes-at-the-li
 
 [![Wasat balance and inertia study](../Examples/screenshots/176-wasat-frontier.png)](../Examples/screenshots/176-wasat-frontier.png)
 
+[Share a study as a single offline page](mcp.md#share-an-interactive-study). Pick a point on the tradeoff plot, drag a divider between two Studio views and read the measurements for each design.
+
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.
 
 ## MacCad 0.10.0

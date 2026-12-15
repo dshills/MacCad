@@ -380,15 +380,15 @@ import simd
         return result
     }
 
-    func render(indices: [Int], includeBaseline: Bool, preset: StudioSettings.Preset,
-                in doc: SceneDocument) async throws -> (Object, Data) {
+    private func comparison(indices: [Int], includeBaseline: Bool, limit: Int, in doc: SceneDocument)
+        async throws -> (panels: [StudySheet.Panel], metadata: [Object]) {
         let count = indices.count + (includeBaseline ? 1 : 0)
-        guard state == "completed", (2...4).contains(count), Set(indices).count == indices.count,
+        guard state == "completed", (2...limit).contains(count), Set(indices).count == indices.count,
               indices.allSatisfy({ rows.indices.contains($0) && rows[$0]["metrics"] != nil }) else {
-            throw MCPFailure("Choose distinct measured rows for two to four panels including the optional baseline.")
+            throw MCPFailure("Choose distinct measured rows for 2–\(limit) panels including the baseline if shown.")
         }
         try check(doc)
-        let view = doc.camera, manifest = doc.part.package.manifest
+        let manifest = doc.part.package.manifest
         let best = ranking.min(by: Score.ordered)?.index
         let leaders = tradeoff == nil ? [] : frontier.map(\.index)
         let order: [Int?] = (includeBaseline ? [nil] : []) + indices.map(Optional.some)
@@ -421,7 +421,8 @@ import simd
                 return "\(axis.name)  \(StudySheet.number(display))\(unit)"
             }
             var label = "BASELINE"
-            var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline"]
+            var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline",
+                                "inputs": dimensions.joined(separator: "  ·  ")]
             let missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
             var flagged = !reading.problems.isEmpty || missed
             if let index {
@@ -449,6 +450,14 @@ import simd
                                 label: label, dimensions: dimensions.joined(separator: "    ·    "),
                                 measurement: "\(objective.caption)    \(StudySheet.display(measured, metric: objective))", flagged: flagged))
         }
+        return (panels, metadata)
+    }
+
+    func render(indices: [Int], includeBaseline: Bool, preset: StudioSettings.Preset,
+                in doc: SceneDocument) async throws -> (Object, Data) {
+        let view = doc.camera
+        let (panels, metadata) = try await comparison(indices: indices, includeBaseline: includeBaseline, limit: 4, in: doc)
+        let leaders = tradeoff == nil ? [] : frontier.map(\.index)
         let plot = tradeoff.map { other in
             func title(_ metric: DesignChecks.Metric, _ goal: Direction, _ target: Double?) -> String {
                 if let target { return metric.caption + "   /   Distance from " + StudySheet.number(target) }
@@ -467,6 +476,40 @@ import simd
         try check(doc)
         return (["studyID": id.uuidString, "revision": revision, "axes": axes.map(\.name), "objective": objective.rawValue,
                  "preset": preset.rawValue, "panels": metadata], png)
+    }
+
+    func explorer(indices: [Int], title: String, preset: StudioSettings.Preset, in doc: SceneDocument) async throws -> Data {
+        let view = doc.camera
+        let (panels, metadata) = try await comparison(indices: indices, includeBaseline: true, limit: 13, in: doc)
+        let leaders = frontier
+        var entries = metadata
+        for (i, index) in indices.enumerated() {
+            entries[i + 1]["corners"] = rows[index]["corners"]
+            if tradeoff != nil, let score = ranking.first(where: { $0.index == index }) {
+                entries[i + 1]["dominatedBy"] = leaders.filter { $0.dominates(score) }.map(\.index)
+            }
+        }
+        func goal(_ metric: DesignChecks.Metric, _ direction: Direction, _ target: Double?) -> String {
+            let label = metric.label
+            if let target { return "Target \(label.name) at \(StudySheet.number(target)) \(label.unit)." }
+            return "\(direction.rawValue.capitalized) \(label.name)."
+        }
+        var goals = [isCornerStudy ? "Measure \(objective.caption) at the input limits." : goal(objective, direction, target)]
+        if let other = tradeoff { goals.append(goal(other.metric, other.direction, other.target)) }
+        if let tolerance { goals.append("Target tolerance ±\(StudySheet.number(tolerance)).") }
+        goals += checks.limitLabels
+        var data: Object = ["title": title, "revision": revision, "objective": objective.rawValue,
+                            "goals": goals.joined(separator: " "), "scope": checks.scope(in: doc.part),
+                            "constraints": checks.constraintKeys]
+        data["best"] = ranking.min(by: Score.ordered)?.index
+        data["tradeoff"] = tradeoff?.metric.rawValue
+        data["target"] = target
+        data["secondaryTarget"] = tradeoff?.target
+        if checks.cornerCount > 0 { data["cornerAxes"] = checks.cornerNames }
+        let html = try await StudySheet.explorer(panels, entries: entries, summary: data, view: view, preset: preset)
+        try check(doc)
+        guard doc.designStudy === self else { throw MCPFailure("Study changed during export.") }
+        return html
     }
 
     /// Inspection may include rejected rows. Rebuild privately without creating
@@ -549,6 +592,28 @@ import simd
     private let deviations: [DesignStudy.Deviation]
     var cornerNames: [String] { deviations.map(\.name) }
     var cornerCount: Int { deviations.isEmpty ? 0 : 1 << deviations.count }
+    var constraintKeys: [String] { constraints.map { $0.metric.rawValue } }
+    var limitLabels: [String] {
+        constraints.map { c in
+            let (name, unit) = c.metric.label
+            let low = c.minimum.map { " ≥ " + StudySheet.number($0) } ?? ""
+            let high = c.maximum.map { " ≤ " + StudySheet.number($0) } ?? ""
+            if let minimum = c.minimum, let maximum = c.maximum {
+                return "\(name) between \(StudySheet.number(minimum)) and \(StudySheet.number(maximum)) \(unit)."
+            }
+            return name + low + high + " " + unit + "."
+        }
+    }
+
+    func scope(in part: PartEvaluation) -> String {
+        let names = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0.name) })
+        func list(_ ids: [CADID]) -> String {
+            ids.count > 4 ? "\(ids.count) selected bodies" : ids.compactMap { names[$0] }.joined(separator: " + ")
+        }
+        var text = bodyIDs.map { "Measured on " + list($0) } ?? "Measured on visible bodies"
+        if let pair { text += "  ·  Gap between " + list(pair) }
+        return text
+    }
 
     func cornerManifest(_ nominal: PartManifest, values: [Double]) throws -> PartManifest {
         try DesignStudy.adjusted(nominal, axes: DesignStudy.cornerAxes(deviations, in: nominal), values: values)
@@ -766,6 +831,11 @@ extension MacCadMCP {
                   "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                   "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 4] as Object],
                  requiring: ["revision", "studyID", "indices"], readOnly: true),
+            tool("export_study", "Save one offline interactive .html review with the baseline, 1–12 measured study rows, native Studio images, body labels, measurements and sampled tolerance results. Uses visible assembly and current view direction. No model edits. Supply an absolute path.",
+                 ["revision": integer, "studyID": string, "title": string, "path": string, "overwrite": boolean,
+                  "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
+                  "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 12] as Object],
+                 requiring: ["revision", "studyID", "indices", "path"]),
             tool("study_status", "Read progress and ranked feasible row indices for the latest design study. Values follow axis order. Check current before preview.",
                  ["studyID": string], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),
