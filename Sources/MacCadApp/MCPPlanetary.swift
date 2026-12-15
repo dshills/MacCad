@@ -9,6 +9,8 @@ struct PlanetarySearch: Sendable {
     let rim, pressure, pin, helix: Double
     let pair: Bool
     let objective: String
+    let millTravel, maxBlankMass: Double?
+    let patternLimit: Int?
     var thickness: Double { max(0.5, request.faceWidth / 3) }
     var gap: Double { request.module / 3 }
 
@@ -21,7 +23,14 @@ struct PlanetarySearch: Sendable {
         helix = try args.optional("helixAngleDegrees") ?? 0
         pair = try args.optional("twoStage") ?? false
         objective = try args.optional("objective") ?? "compact"
-        guard pair || args.values["objective"] == nil else { throw MCPFailure("Use objective with twoStage.") }
+        millTravel = try args.optional("maxMillTravelMM")
+        maxBlankMass = try args.optional("maxBlankMassGrams")
+        patternLimit = try args.optional("maxGearPatterns")
+        guard pair || (args.values["objective"] == nil && millTravel == nil && maxBlankMass == nil && patternLimit == nil)
+            else { throw MCPFailure("Use ranking and workshop constraints with twoStage.") }
+        guard ["compact", "stock", "workshop", "mass"].contains(objective),
+              [millTravel, maxBlankMass].compactMap({ $0 }).allSatisfy({ $0.isFinite && $0 > 0 }),
+              (3...6).contains(patternLimit ?? 6) else { throw MCPFailure("Check the ranking and machine limits.") }
         guard pin == 0 || (0.002...300).contains(pin) else { throw MCPFailure("Choose a valid planet bore.") }
         guard (2...5).contains(count), SpurGearParameters.rimThicknessRange.contains(rim),
               request.thinning > 0 else {
@@ -82,21 +91,26 @@ struct PlanetarySearch: Sendable {
 
     struct Pair: Sendable {
         let input, output: Layout
-        let stock, error: Double
+        let stock, mass, error, millSpan: Double
         let setups: Int
         var od: Double { max(input.outer, output.outer) }
         var ratio: Double { input.reduction * output.reduction }
     }
 
     // Compare turned blanks before cutting teeth, with the carrier holes removed.
-    func blankVolume(_ set: Layout) -> Double {
+    func blanks(_ set: Layout) -> (volume: Double, grams: Double, span: Double) {
         let m = request.module, n = Double(count)
         let plate = (Double(set.ring) - 2.5) * m
         let sun = Double(set.sun + 2) * m, planet = Double(set.planet + 2) * m
-        let circles = sun*sun - request.bore*request.bore + n*(planet*planet - pin*pin)
+        let suns = sun*sun - request.bore*request.bore, planets = n*(planet*planet - pin*pin)
         let ring = set.outer*set.outer - plate*plate
         let web = plate*plate - request.bore*request.bore - n*pin*pin
-        return Double.pi/4 * (request.faceWidth * (circles + ring) + thickness * web)
+        let steel = Double.pi / 4 * request.faceWidth * suns
+        let brass = Double.pi / 4 * request.faceWidth * ring
+        let aluminum = Double.pi / 4 * (request.faceWidth * planets + thickness * web)
+        // Conservative diameter of the complete pin pattern including tool radius on each side.
+        let span = pin > 0 ? 2 * set.orbit + pin : 0
+        return (steel + brass + aluminum, 1e-6 * (steel * 7850 + brass * 8500 + aluminum * 2700), span)
     }
 
     func paired() throws -> [Pair] {
@@ -108,12 +122,18 @@ struct PlanetarySearch: Sendable {
                 let error = 100 * (a.reduction*b.reduction - request.target)/request.target
                 guard abs(error) <= request.tolerance + 1e-10 else { continue }
                 let setups = 3 + (a.ring == b.ring ? 0 : 1) + (a.planet == b.planet ? 0 : 1) + (a.sun == b.sun ? 0 : 1)
-                results.append(Pair(input:a,output:b,stock:blankVolume(a)+blankVolume(b),error:error,setups:setups))
+                let x = blanks(a), y = blanks(b)
+                let grams = x.grams + y.grams, span = max(x.span, y.span)
+                guard setups <= (patternLimit ?? 6), grams <= (maxBlankMass ?? .infinity) + 1e-9,
+                      span <= (millTravel ?? .infinity) + 1e-9 else { continue }
+                results.append(Pair(input: a, output: b, stock: x.volume + y.volume, mass: grams,
+                                    error: error, millSpan: span, setups: setups))
             }
         }
         func score(_ pair: Pair) -> Double {
             switch objective {
             case "stock": pair.stock
+            case "mass": pair.mass
             case "workshop": Double(pair.setups)
             default: pair.od
             }
@@ -130,12 +150,14 @@ struct PlanetarySearch: Sendable {
 
 extension MacCadMCP {
     static var planetaryTool: Tool {
-        Tool("maccad_design_planetary", "Find a fixed-ring planetary reducer for the requested input sun speed / output carrier speed. Use 2–5 equally spaced planets (default 3). centerDistanceMM is the orbit radius. Outside diameter includes the ring rim (default 3 modules). Bore applies to the sun and defaults the planet pin diameter. Supply a pressure angle and signed sun helix if needed. With twoStage, search two serial stages within the ratio tolerance. Rank by compact OD, stock volume or workshop gear pattern count. Preview inputSteps then outputSteps on one new document. Bind the returned motor template by replacing @input.ALIAS and @output.ALIAS with bodyID results before saving. Returns ranked choices and one preview_plan for a new document with native gears, a carrier plate and initial clearance checks. Optional signed motorRPM saves motion for one carrier turn. Shafts and bearings are left to the designer. No document required.",
+        Tool("maccad_design_planetary", "Find a fixed-ring planetary reducer for the requested input sun speed / output carrier speed. Use 2–5 equally spaced planets (default 3). centerDistanceMM is the orbit radius. Outside diameter includes the ring rim (default 3 modules). Bore applies to the sun and defaults the planet pin diameter. Supply a pressure angle and signed sun helix if needed. With twoStage, search two serial stages within the ratio tolerance. Rank by compact OD, stock volume, mass of blanks, or workshop gear pattern count. Optional maxMillTravelMM screens the carrier pin envelope, maxGearPatterns limits distinct patterns and maxBlankMassGrams uses steel suns, brass rings, aluminum planets and carriers. Recheck finished mass after building. Preview inputSteps then outputSteps on one new document. Bind the returned motor template by replacing @input.ALIAS and @output.ALIAS with bodyID results before saving. Returns ranked choices and one preview_plan for a new document with native gears, a carrier plate and initial clearance checks. Optional signed motorRPM saves motion for one carrier turn. Shafts and bearings are left to the designer. No document required.",
              ["reduction": range(1...100), "moduleMM": range(SpurGearParameters.moduleRange),
               "faceWidthMM": range(SpurGearParameters.faceWidthRange), "boreDiameterMM": range(0...300),
               "toothThinningMM": range(0...1.25), "rimThicknessMM": range(SpurGearParameters.rimThicknessRange),
               "maxOutsideDiameterMM": range(0.001...1000), "centerDistanceMM": range(0.001...1000),
-              "twoStage": boolean, "objective": choice(["compact","stock","workshop"]),
+              "twoStage": boolean, "objective": choice(["compact","stock","workshop","mass"]),
+              "maxMillTravelMM": number, "maxBlankMassGrams": number,
+              "maxGearPatterns": ["type": "integer", "minimum": 3, "maximum": 6] as Object,
               "pressureAngleDegrees": range(14.5...25), "pinDiameterMM": range(0...300),
               "helixAngleDegrees": range(-45...45),
               "planetCount": ["type": "integer", "minimum": 2, "maximum": 5] as Object,
@@ -184,12 +206,14 @@ extension MacCadMCP {
         let pitch = input.faceWidth + search.thickness + 2*search.gap
         let rows: [Object] = pairs.prefix(10).enumerated().map { i, pair in
             ["rank": i+1, "reduction":pair.ratio, "errorPercent":pair.error, "outsideDiameterMM":pair.od,
+             "blankMassGrams":pair.mass, "millSpanMM":pair.millSpan,
              "gearPatterns":pair.setups,"blankVolumeMM3":pair.stock,"bodyCount":2*(3+search.count),
              "inputTeeth":[pair.input.sun,pair.input.planet,pair.input.ring],
              "outputTeeth":[pair.output.sun,pair.output.planet,pair.output.ring]]
         }
         var result: Object = ["candidates":rows, "matchingCount":pairs.count, "objective":search.objective,
                               "stagePitchMM":pitch, "depthMM":2*pitch-search.gap, "rank":input.rank]
+        result["densityKgM3"] = ["sun":7850, "ring":8500, "planet":2700, "carrier":2700]
         guard pairs.indices.contains(input.rank-1) else {
             result["status"] = pairs.isEmpty ? "noLayout" : "rankUnavailable"
             return result

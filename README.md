@@ -10,7 +10,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">241&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">242&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0120">What’s&nbsp;new</a>
 </p>
 

@@ -4,7 +4,7 @@
 
 [Download the 240 models for 0.12.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.12.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development build** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. Use a current build for the new clutch settings.
+**Development build** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. Use a current build for the new clutch settings. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass.
 
 **New in 0.12.0** · [Drive Atlas](#238-atlas-rotary-indexer), [check Mintaka’s full stroke](#240-mintaka-travel-case), [raise Dione’s slide](#237-dione-linear-stage) or [size the Pyxis enclosure](#239-pyxis-motion-enclosure). [Meet the six new models](../docs/whats-new.md#maccad-0120).
 
@@ -3211,7 +3211,7 @@ On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. 
 
 ### 241 Antikythera Precision Gearbox
 
-[Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf)
+[Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Moving cutaway](videos/241-antikythera-cutaway.mp4) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf)
 
 [![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.png)](videos/241-antikythera.mp4)
 
@@ -3220,3 +3220,13 @@ On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. 
 On a copy, choose **Motion → Edit Motor Drive**. Select **Output Carrier**, then change **Link** from **Planet carrier** to **Carrier · Direct drive**. At 90 rpm input, the output changes from **7.5** to **24.55 rpm**. Lock the input carrier too for **90 rpm**. Restore both to **Planet carrier** before playing the original eight-second cycle. [See the four settings](../docs/assembly-motion.md#shift-a-planetary-drive).
 
 Choose **Model → Design Checks** to inspect the assembled position. For a moving cutaway use [Section sweep](../docs/assembly-motion.md#export-a-movie). This is a kinematic concept model. The clutch states assume perfect engagement. The assembly drawing illustrates the design and omits machining tolerances, preload and lubrication specifications.
+
+### 242 Lyra Lightweight Reducer
+
+[Editable reducer](242%20Lyra%20Lightweight%20Reducer.maccad) · [Three-sheet assembly drawing](drawings/242-lyra.pdf) · [Generate the alternatives](../docs/mcp.md#rank-a-gearbox-by-weight)
+
+[![Lyra’s helical sun and three planets inside the brass ring](screenshots/242-lyra.png)](drawings/242-lyra.pdf)
+
+Lyra is the lightest of three generated 12∶1 gear sets. Its 12 parts weigh an estimated **383.2 g** using the assigned densities. The comparison covers gears and carriers. The housing, pins, shafts and bearings are separate design work.
+
+On a copy choose **Motion → Edit Motor Drive**. Lower the input from 90 to **60 rpm**. The output carrier now turns at **5 rpm**, completing one revolution in **12 seconds**. Choose **Model → Design Checks** to run the fit, package and mass checks.

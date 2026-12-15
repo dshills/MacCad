@@ -401,7 +401,7 @@ final class MotorDriveTests: XCTestCase {
         var request: MacCadMCP.Object = ["reduction":12.0,"twoStage":true,"boreDiameterMM":20.0,
             "pinDiameterMM":6.0,"moduleMM":1.6,"faceWidthMM":8.0,"pressureAngleDegrees":25.0,
             "helixAngleDegrees":12.0,"motorRPM":90.0,"maxOutsideDiameterMM":120.0]
-        for objective in ["compact","workshop","stock"] {
+        for objective in ["compact","workshop","stock","mass"] {
             request["objective"] = objective
             let report = try await MacCadMCP.designPlanetary(.init(values:request))
             XCTAssertEqual(report["status"] as? String,"matched")
@@ -416,6 +416,18 @@ final class MotorDriveTests: XCTestCase {
                 XCTAssertEqual(steps.last?["command"] as? String,"maccad_check_clearances")
                 XCTAssertLessThanOrEqual(steps.count-1,MacCadModelingPlan.maximumModeledEdits)
             }
+        }
+        let ranked = try await MacCadMCP.designPlanetary(.init(values: request))
+        let rows = try XCTUnwrap(ranked["candidates"] as? [MacCadMCP.Object])
+        let masses = rows.compactMap { $0["blankMassGrams"] as? Double }
+        XCTAssertEqual(masses, masses.sorted())
+        let minimum = try XCTUnwrap(masses.first)
+        XCTAssertGreaterThan(minimum, 0)
+        for (key, bound) in [("maxMillTravelMM", 20.0), ("maxBlankMassGrams", minimum - 1)] {
+            var bounded = request
+            bounded[key] = bound
+            let report = try await MacCadMCP.designPlanetary(.init(values: bounded))
+            XCTAssertEqual(report["status"] as? String, "noLayout")
         }
         request["maxOutsideDiameterMM"] = 30.0
         let failed = try await MacCadMCP.designPlanetary(.init(values:request))

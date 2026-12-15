@@ -438,6 +438,23 @@ Set `twoStage:true` in `maccad_design_planetary`. Choose `objective` of `compact
 
 Run `inputSteps` then `outputSteps` as separate previews in one fresh document. Inspect each clearance result before applying. With `motorRPM`, substitute the corresponding plan result’s `bodyID` for each stage-qualified alias in `motorTemplate`. The second sun rotates with the first carrier. The script saves the drive and checks its ratio. Check physical supports, load limits and full travel separately.
 
+### Rank a gearbox by weight
+
+[Lyra](../Examples/README.md#242-lyra-lightweight-reducer) needs a 20 mm shaft and room for a 96.8 mm ring. To build it with two alternatives, run the following with a current development build and a fresh destination.
+
+```sh
+python3 Scripts/compound-reducer.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad \
+  --objective mass --mill-travel 66 --blank-grams 650 --patterns 6 --compare ~/Desktop/Light
+```
+
+[![Three mass-ranked 12 to 1 gear sets and their envelope and part checks](screenshots/planetary-mass.png)](screenshots/planetary-mass.png)
+
+The MCP search uses `twoStage: true`, `objective: "mass"`, `maxMillTravelMM: 66`, `maxBlankMassGrams: 650` and `maxGearPatterns: 6`. The lathe diameter limit applies to each ring. The mill travel limit covers the carrier’s pin circle plus one pin diameter. Gear patterns count distinct tooth counts per role. Try `--helix 0` for straight teeth. Check cutter availability, holding, approach and load ratings separately.
+
+The search ranks estimated annular blanks. It assigns 7,850 kg/m³ to steel suns, 8,500 to brass rings and 2,700 to aluminum planets and carriers. The comparison sorts the resulting shortlist by finished solid mass. Model numbers retain their original search ranks. This run gave **383.2, 410.1 and 442.6 g**. The smallest gear set by diameter is 26.9 g heavier than Lyra. Each package includes saved static interference, mass and envelope checks. Its companion PDF shows the assembly. The drawing omits production tolerances.
+
+For external spur gears, try `--layout reverted --reduction 9 --module 2 --shaft 12 --width 190 --output ~/Desktop/External.maccad`. The generator uses `maccad_design_gear_train` to build two coaxial 18/54 stages, six clear pairs, an output of 10 rpm and a **184 mm** overall span. At 180 mm available width there is no exact match. Use `--layout inline` to separate the input and output axes or `--layout pair --reduction 2` to reverse the output with one stage.
+
 ## Find interference across an assembly
 
 > Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.
