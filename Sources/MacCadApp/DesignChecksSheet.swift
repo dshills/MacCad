@@ -515,12 +515,23 @@ struct LiveDesignChecks: View {
                 .lineLimit(1).foregroundStyle(n > 0 ? Color.orange : Color.accentColor)
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $showReview) { DiagnosticReview(report: screen) }
+        .popover(isPresented: $showReview) {
+            DiagnosticReview(report: screen) { edit in
+                guard let app = NSApp.delegate as? Application, reportID == document.part.evaluationID else {
+                    throw MCPFailure("Review the current design again.")
+                }
+                try edit.preview(in:document,using:MacCadMCP(application:app),
+                                 tolerance:screen.nominalToleranceMM,minimumWall:screen.minimumWallMM)
+                showReview = false
+            }
+        }
     }
 }
 
 struct DiagnosticReview: View {
     let report: DesignDiagnostics
+    var preview: ((DesignDiagnostics.JournalEdit) throws -> Void)?
+    @State private var issue: String?
 
     var body: some View {
         let warnings = report.warnings
@@ -537,6 +548,18 @@ struct DiagnosticReview: View {
                     ForEach(warnings.indices, id: \.self) { i in
                         Label(warnings[i].message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let preview, !report.journalEdits.isEmpty {
+                        Divider()
+                        Text("Try a journal diameter").font(.headline)
+                        Text("Nominal and clearance trials. Check your application’s fit and tolerance.").font(.caption)
+                        ForEach(report.journalEdits.indices,id:\.self) { i in
+                            let trial = report.journalEdits[i]
+                            Button("Preview \(trial.name) · Ø\(trial.diameterMM.formatted(.number.precision(.fractionLength(0...6)))) mm") {
+                                do { try preview(trial) } catch { issue = error.localizedDescription }
+                            }
+                        }
+                        if let issue { Text(issue).foregroundStyle(.orange) }
                     }
                     if !report.drawingReview.isEmpty {
                         Divider()
@@ -556,7 +579,7 @@ struct DiagnosticReview: View {
                     Text(report.scope).foregroundStyle(.secondary).font(.caption)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.font(.body).padding(18).frame(width: 350, height: 420).background(Color(nsColor: .windowBackgroundColor))
+        }.font(.body).padding(18).frame(width: 350, height: report.journalEdits.isEmpty ? 420 : 570).background(Color(nsColor: .windowBackgroundColor))
     }
 
 }

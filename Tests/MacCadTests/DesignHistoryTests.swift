@@ -268,8 +268,18 @@ final class DesignHistoryTests: XCTestCase {
         let changed = try await DesignDiagnostics.evaluate(doc.part, previous: doc.previousEvaluation)
         XCTAssertEqual(changed.findings.filter { $0.kind == "journal" }.map(\.alternatives), [["6207"], ["6207"]])
         XCTAssertEqual(changed.drawingReview, ["Assembly · Overview", "Section A–A"])
+        XCTAssertEqual(changed.journalEdits.count,3)
+        let trialID = doc.part.evaluationID
+        for (i,edit) in changed.journalEdits.enumerated() {
+            XCTAssertEqual(edit.diameterMM,40-0.02*Double(i),accuracy:0.0001)
+            try edit.preview(in:doc,using:client,tolerance:0.05,minimumWall:1)
+            try await waitUntil(iterations:600) { doc.modelingPlan?.phase != .preparing }
+            XCTAssertEqual(doc.modelingPlan?.phase,.ready)
+            doc.cancelEditing()
+            XCTAssertEqual(doc.part.evaluationID,trialID)
+        }
         if let shot = ProcessInfo.processInfo.environment["MACCAD_ADVISORY_SHOT"] {
-            try await captureSheet(DiagnosticReview(report: changed), size: NSSize(width: 350, height: 420), path: shot)
+            try await captureSheet(DiagnosticReview(report:changed,preview:{ _ in }),size:NSSize(width:350,height:570),path:shot)
         }
     }
 

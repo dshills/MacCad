@@ -4,15 +4,17 @@
 
 ## Development build
 
-[![Antikythera with its brass ring and three helical planets](../Examples/screenshots/241-antikythera.png)](../Examples/videos/241-antikythera.mp4)
+[![Antikythera with an oxidized barrel and anodized bezel](../Examples/screenshots/241-patina.png)](../Examples/videos/241-antikythera-cutaway.mp4)
 
-**[Shift Antikythera through four ratios](../Examples/README.md#241-antikythera-precision-gearbox)**. Its 75 bodies include a two-stage reducer designed through MCP. Set the input to 90 rpm, watch the output turn once in eight seconds, then lock both stages for direct drive. Use a current build from source for the new clutch settings. The 0.12.0 download predates these changes.
+**[Watch the Antikythera cutaway](../Examples/videos/241-antikythera-cutaway.mp4)**. MacCad generated the two-stage reducer design through MCP. The [75-body gearbox](../Examples/README.md#241-antikythera-precision-gearbox) has four clutch settings. At 90 rpm the output turns once in eight seconds in low gear. Lock both stages for direct drive. [Review all four sampled runs](assembly-motion.md#repeat-the-antikythera-motion-checks).
 
-- [Generate several reducers](mcp.md#generate-a-two-stage-helical-reducer) for the same shaft. Compare outside diameter, stock and finished volume, then open the editable design you prefer.
-- [Find a repair](assembly-motion.md#review-design-checks) when a saved check fails. Widen the Janus key to 14.4 mm and preview the smallest passing change in 0.1 mm steps.
-- [Save an alternative](getting-started.md#compare-and-restore-designs) with a note explaining the decision. Recover selected dimensions or [capture a pending MCP preview](mcp.md#compare-and-restore-design-snapshots) before applying it.
-- [Estimate an operating fit, rotor response or gear contact](mechanical-design.md#estimate-a-mechanism). Then [check lathe stock and tool reach](solid-modeling.md#plan-a-lathe-setup) for the Proxima spindle and record inspection readings.
-- [Export a cinematic orbit or moving section](assembly-motion.md#export-a-movie). Movie progress now displays whole percentages.
+Use a current build from source. The 0.12.0 download predates these workflows.
+
+- **Find problems as you edit.** [Change the Atlas spindle](assembly-motion.md#review-design-advisories) to see which seats and drawing views need attention. [Compare three repairs](mcp.md#find-the-smallest-permitted-repair) when a Janus withdrawal check fails.
+- **Generate a drive from requirements.** [Compare alternatives by weight and tooling](mcp.md#rank-a-gearbox-by-weight). Open [Lyra](../Examples/README.md#242-lyra-lightweight-reducer) for a helical planetary drive or [Talos](../Examples/README.md#243-talos-reverted-drive) for a reverted train with just two gear patterns.
+- **Take a part to the shop.** Try the [mill](solid-modeling.md#plan-a-mill-setup) and [lathe](solid-modeling.md#plan-a-lathe-setup) panels. Play the cuts, inspect tool access and save an illustrated setup sheet with actual measurements.
+- **Show what happens inside.** [Customize surface grain](solid-modeling.md#custom-surface-textures), [ghost the housing or animate installation](assembly-motion.md#export-a-movie), and [draw a patent figure](shop-drawings.md#export-an-exploded-assembly-drawing). [Map stress on Proxima](mechanical-design.md#read-a-shaft-stress-map) or [estimate an operating fit, rotor response or gear contact](mechanical-design.md#estimate-a-mechanism).
+- **Explore alternatives without losing the original.** [Save a branch](getting-started.md#compare-and-restore-designs) with a decision note. [Replay the steps and compare regression checks](mcp.md#replay-and-merge-a-branch) before accepting a dimension or previewing a three-way merge.
 
 ## MacCad 0.12.0
 

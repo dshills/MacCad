@@ -30,7 +30,7 @@ MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the 
 
 [Original PDF](Examples/drawings/238-atlas-assembly.pdf) · [Revised PDF](Examples/drawings/238-atlas-servo-change.pdf) · [Follow the redesign](docs/mechanical-design.md#resize-the-atlas-servo) · [Run the MCP script](Scripts/atlas-servo.py)
 
-**[In development](docs/whats-new.md#development-build)** · Give MacCad a shaft size and a target ratio. [Compare three gear trains](docs/mcp.md#generate-a-two-stage-helical-reducer), then [watch the winning design drive Antikythera](Examples/videos/241-antikythera.mp4).
+**[In development](docs/whats-new.md#development-build)** · Give MacCad a shaft size and a target ratio. [Compare three gear trains](docs/mcp.md#generate-a-two-stage-helical-reducer), then [watch Antikythera turn through a cinematic cutaway](Examples/videos/241-antikythera-cutaway.mp4).
 
 ## From a sketch to a toolroom lathe
 

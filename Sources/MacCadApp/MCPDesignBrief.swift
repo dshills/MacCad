@@ -57,7 +57,15 @@ extension MacCadMCP {
         let diagnostics = try await DesignDiagnostics.evaluate(source.part, previous: previous,
                                                                 minimumWall: wall, tolerance: tolerance)
         try source.validate()
-        response["diagnostics"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(diagnostics))
+        var output = try json(diagnostics) as? Object ?? [:]
+        if args.values["planId"] == nil {
+            output["journalEdits"] = try diagnostics.journalEdits.map { edit in
+                var row = try json(edit) as? Object ?? [:]
+                row["steps"] = edit.steps
+                return row
+            }
+        } else { output["journalEdits"] = [] }
+        response["diagnostics"] = output
         response["planId"] = args.values["planId"]
         return response
     }

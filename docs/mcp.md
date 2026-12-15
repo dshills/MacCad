@@ -690,6 +690,8 @@ Open a disposable copy of [Atlas Bearing Cartridge](../Examples/README.md#236-at
 
 Look for two `journal` findings, both listing **6207** as a nominal bore match. The housing size, bearing type and load capacity need separate review. `drawingReview` identifies associated layouts to revisit. Cancel the plan and repeat the original brief to confirm the journals fit again.
 
+To try a repair on the disposable copy, apply the 35 mm change and read a fresh brief with diagnostics. The `journals` array identifies the measured components, shafts and diameters. For a directly editable journal, pass one entry’s `journalEdits[].steps` to `maccad_preview_plan` at that entry’s revision. Review the ready plan using another brief. Atlas returns 40, 39.98 and 39.96 mm trials. All three bring both seats within the default nominal range. Use `maccad_verify_design` for saved checks when present and verify the engineering fit separately. Cancel each trial before starting another. A pending preview never offers nested edits.
+
 The screen covers all bodies even when the brief is filtered. It uses the dimensions of fitted parts, unmodified extrusion stock and shells, plus coaxial journals through recognized catalog parts at the bore midpoint. Keep the catalog body names intact. Defaults are 1 mm for `minimumWallMM` and 0.05 mm for `nominalToleranceMM` on diameter. Use saved requirements for precise acceptance limits and interference checks for the rest of the assembly.
 
 ## Pick a face from a picture

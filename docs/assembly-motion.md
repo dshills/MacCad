@@ -36,7 +36,9 @@ Updates require a refresh. Opening a model uses the last accepted values and nev
 
 Change a journal and see which bearing seats and drawings need attention. The sidebar scans after edits even if the document has no saved checks. Click the advisory line to review nominal fits, thin stock, rebuild issues and associated drawings. The switch pauses automatic checks in all windows. You can still run **Model → Design Checks** manually.
 
-Try [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) on a copy. Save an assembly drawing, edit the first sketch and change the spindle’s outer radius from 20 to 17.5 mm. Two 40 mm bearings now surround a 35 mm spindle. A 6207 has a matching bore, but a different outside diameter, width and load rating. Check the housing and application before substituting it. Undo to restore the cartridge.
+Try [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) on a copy. Save an assembly drawing, edit the first sketch and change the spindle’s outer radius from 20 to 17.5 mm. Two 40 mm bearings now surround a 35 mm spindle. A 6207 has a matching bore, but a different outside diameter, width and load rating. Check the housing and application before substituting it. Open **Review design** and select a journal diameter. On Atlas, preview 40 mm nominal or trial diameters of 39.98 and 39.96 mm. Cancel before trying the next one. MacCad rechecks the journal and saved requirements before accepting the preview. Use **Undo** to restore the cartridge after the exercise.
+
+Suggestions require one identifiable extruded circle with a directly editable radius and matching measured seats. Formula-driven radii, projected edges and ambiguous profiles need manual review. The clearance trials illustrate the screening range. Establish application-specific fit and manufacturing tolerances independently.
 
 ![Two journal warnings and two drawing views to review on Atlas](screenshots/atlas-diagnostics.png)
 

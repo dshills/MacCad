@@ -15,6 +15,49 @@ struct DesignDiagnostics: Encodable, Sendable {
         var alternatives: [String] = []
     }
 
+    /// A suggestion describes an edit, never a fit specification. Restrict
+    /// automatic journal editing to one unambiguous, directly dimensioned circle.
+    struct JournalEdit: Encodable, Sendable {
+        let shaft, sketch, constraint: CADID
+        let name: String
+        let boreMM, diameterMM: Double
+        let revision: UInt64
+
+        @MainActor var steps: [MacCadMCP.Object] {
+            let change: MacCadMCP.Object = ["type":"setDimension","constraint":constraint.description,
+                                           "field":"scalar","value":diameterMM/2]
+            let args: MacCadMCP.Object = ["sketch":sketch.description,"edits":[change]]
+            return [["command":"maccad_edit_sketch_geometry","arguments":args]]
+        }
+
+        @MainActor func preview(in document: SceneDocument, using client: MacCadMCP,
+                                tolerance: Double, minimumWall: Double) throws {
+            let plan = try MacCadModelingPlan(label:"Review \(name) · Ø\(diameterMM.formatted()) mm",objects:steps)
+            let original = document.part
+            try client.beginPlan(plan,in:document,revision:revision) { history, geometry in
+                let candidate = history.current
+                let result = try await DesignDiagnostics.evaluate(candidate,previous:nil,minimumWall:minimumWall,tolerance:tolerance)
+                guard result.interfacesChecked >= 1, candidate.rebuildIssues.isEmpty,
+                      !result.warnings.contains(where:{ $0.bodyIDs.contains(shaft) }),
+                      result.journals.contains(where: { $0.shaft == shaft && abs($0.diameter - diameterMM) < 1e-5 }) else {
+                    throw MCPFailure("This preview did not resolve the measured journal. Inspect the edited profile and seats.")
+                }
+                if original.package.manifest.designRequirements != nil {
+                    let checks = try MacCadMCP.requirements(.init(values:["requirements":"saved"]),in:original.package.manifest)
+                    let report = try await MacCadMCP.regression(checks,on:candidate,geometry:geometry)
+                    guard report["passed"] as? Bool == true else { throw MCPFailure("The changed journal fails saved checks.") }
+                }
+            }
+        }
+    }
+
+    struct Interface: Encodable, Sendable {
+        let shaft, component: CADID
+        let diameter, bore: Double
+    }
+
+    var journals: [Interface] = []
+    var journalEdits: [JournalEdit] = []
     var findings: [Finding] = []
     var stock: [Finding] { findings.filter { $0.kind == "extrusionThickness" } }
     var warnings: [Finding] { findings.filter { $0.kind != "extrusionThickness" } }
@@ -50,6 +93,7 @@ struct DesignDiagnostics: Encodable, Sendable {
             }
         }
         try result.reviewInterfaces(in: part, names: names)
+        try result.suggestJournalEdits(in:part,names:names)
         if let previous, previous.package.manifest.documentId == manifest.documentId {
             let old = previous.package.manifest
             result.referenceRevision = old.revision
@@ -142,6 +186,39 @@ struct DesignDiagnostics: Encodable, Sendable {
         return nil
     }
 
+    private mutating func suggestJournalEdits(in part: PartEvaluation, names: [CADID:String]) throws {
+        let manifest = part.package.manifest
+        let shafts = Set(findings.filter { $0.kind == "journal" }.compactMap { $0.bodyIDs.last })
+        for shaft in shafts.sorted() {
+            try Task.checkCancellation()
+            let seats = journals.filter { $0.shaft == shaft }
+            guard let seat = seats.first, seats.allSatisfy({ abs($0.diameter-seat.diameter) < 1e-5 && abs($0.bore-seat.bore) < 1e-5 }),
+                  let feature = manifest.features.first(where:{ $0.outputs.contains(where:{ $0.bodyId == shaft }) }),
+                  case .extrude(let ext) = feature.parameters, ext.thinWallThickness == nil, ext.pattern == nil,
+                  case .profile(let id)? = feature.inputs.first, let source = manifest.features.first(where:{ $0.id == id }),
+                  case .sketch(let sketch) = source.parameters,
+                  !source.inputs.contains(where:{ if case .projectedEdge = $0 { return true }; return false }),
+                  let resolved = part.sketches[id] else { continue }
+            let circles = resolved.solution.sketch.entities.filter { entity in
+                guard entity.contributesToProfile, case .circle(_,let radius) = entity.curve else { return false }
+                return abs(radius*2-seat.diameter) < 1e-5
+            }
+            guard circles.count == 1, let circle = circles.first else { continue }
+            let constraints = sketch.constraints.filter { $0.refs.contains(where:{ $0.entityId == circle.id }) }
+            guard !constraints.contains(where:{ $0.kind == .lockCurve || $0.kind == .equalRadius }),
+                  let radius = constraints.first(where:{ $0.kind == .radius }),
+                  !source.expressions.contains(where:{ $0.field == .sketchDimension(.scalar(radius.id)) }) else { continue }
+            // Show nominal and two nearby diametral gaps within the screen.
+            // Never infer a press fit or override a driven radius.
+            let step = min(nominalToleranceMM/2,0.02,seat.bore/100)
+            for index in 0..<(step >= 1e-5 ? 3 : 1) {
+                let value = ((seat.bore - Double(index)*step) * 1e6).rounded() / 1e6
+                journalEdits.append(.init(shaft:shaft,sketch:id,constraint:radius.id,name:names[shaft] ?? "Journal",
+                                          boreMM:seat.bore,diameterMM:value,revision:manifest.revision))
+            }
+        }
+    }
+
     private mutating func reviewInterfaces(in part: PartEvaluation, names: [CADID: String]) throws {
         let parts = part.assembledBodies
         var cache = [CADID: [Cylinder]]()
@@ -179,6 +256,7 @@ struct DesignDiagnostics: Encodable, Sendable {
             }
             guard let (id, diameter) = closest else { continue }
             interfacesChecked += 1
+            journals.append(.init(shaft:id,component:part.id,diameter:diameter,bore:bore.diameter))
             guard abs(diameter - bore.diameter) > nominalToleranceMM + 1e-6 else { continue }
             let alternatives = bearing ? CatalogBearing.all.filter { abs($0.bore - diameter) <= nominalToleranceMM + 1e-6 }.map(\.code) : []
             let hint = alternatives.isEmpty ? "Review the seat or resize the component." :

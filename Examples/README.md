@@ -3175,7 +3175,7 @@ The 46 solids illustrate the input stack and the stepped sleeve blank before ret
 
 [![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.png)](screenshots/236-atlas-cartridge.png)
 
-Try the [journal fit exercise](../docs/assembly-motion.md#review-design-advisories). Change the first sketch’s outside radius from 20 to 17.5 mm on a copy. Check the two bearing warnings and undo.
+Try the [journal fit exercise](../docs/assembly-motion.md#review-design-advisories). Change the first sketch’s outside radius from 20 to 17.5 mm on a copy. Open **Review design** in the sidebar. Preview Ø40, Ø39.98 and Ø39.96 mm one at a time, canceling each before trying the next. Both bearing warnings clear in each preview under the default 0.05 mm screen. Undo to restore the original.
 
 Recall **Thrust face**. On a copy, change `front_wall` in **Model → Parameters…** from 7 to 6 mm and run the assembly interference check. All 146 bodies clear one another. Try 8 mm instead to find six overlaps, including the front flange. The rolling elements illustrate the bearing layout.
 
