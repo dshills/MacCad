@@ -377,6 +377,9 @@ public struct CutPatternDiagnostics: Equatable, Sendable {
 // The handle is immutable and only the serial worker dereferences or releases it.
 public final class Solid: @unchecked Sendable {
     fileprivate let pointer: OpaquePointer
+    // Accessed only on GeometryService.worker. The shape is immutable and
+    // its unit-density moments are independent of material and assembly use.
+    fileprivate var geometricMoments: BodyMassProperties?
     private let didRelease: (@Sendable () -> Void)?
 
     fileprivate init(_ pointer: OpaquePointer, didRelease: (@Sendable () -> Void)?) {
@@ -866,9 +869,13 @@ public final class GeometryService: Sendable {
     }
 
     private static func measureMassProperties(_ solid: Solid) throws -> BodyMassProperties {
+        dispatchPrecondition(condition: .onQueue(worker))
+        if let cached = solid.geometricMoments { return cached }
         var result = MCGMassProperties()
         try check(mcg_mass_properties(solid.pointer, &result))
-        return BodyMassProperties(result)
+        let measured = BodyMassProperties(result)
+        solid.geometricMoments = measured
+        return measured
     }
 
     /// Treat each solid as a separate uniform-density component, counting
@@ -899,14 +906,9 @@ public final class GeometryService: Sendable {
                     }
                 }
             }
-            // A Solid is immutable. Measure a shared handle only once but
-            // apply the individual density to every occurrence.
-            var measured = [ObjectIdentifier: BodyMassProperties]()
             let parts = try solids.enumerated().map { index, solid -> AssemblyMoments in
                 try cancellation()
-                let id = ObjectIdentifier(solid)
-                let properties = try measured[id] ?? Self.measureMassProperties(solid)
-                measured[id] = properties
+                let properties = try Self.measureMassProperties(solid)
                 return try AssemblyMoments(properties, densityKgM3: densitiesKgM3?[index])
             }
             return try AssemblyMoments(combining: parts, millimetersPerUnit: densitiesKgM3 == nil ? 1 : 1000) { try cancellation() }
