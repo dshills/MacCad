@@ -49,6 +49,7 @@ extension SceneDocument {
     }
 
     func closeMotor() {
+        clearSimulationOverlay()
         guard motorEditorID != nil else { return }
         pauseMotor()
         handCrank = nil
@@ -64,11 +65,18 @@ extension SceneDocument {
     func positionMotor(_ motion: MotorDrive.Resolved, at fraction: Double) {
         motorFraction = min(1, max(0, fraction))
         motorPose = motion.pose(at: motorFraction)
+        if simulationDrive != nil {
+            let gap = motion.steps.first(where: { $0.indexer != nil })?.indexer?.gap(at: motion.drive.clock.position(motorFraction))
+            if simulationGapMM != gap { simulationGapMM = gap }
+        }
     }
 
     func turnMotor(_ motion: MotorDrive.Resolved, radians: Double) {
         pauseMotor()
-        positionMotor(motion, at: motorFraction + radians / motion.inputAngle)
+        let clock = motion.drive.clock
+        guard !clock.stalled else { return }
+        let position = min(1,max(0,clock.position(motorFraction) + radians / motion.inputAngle))
+        positionMotor(motion, at: clock.seconds(at: position) / clock.duration)
     }
 
     func playMotor(_ motion: MotorDrive.Resolved) {
@@ -122,17 +130,17 @@ struct MotorEditor: View {
     @State private var minimum = 0.0
     @State private var budget = 4096
     @State private var sweep: MotorDrive.Resolved.Sweep?
-    enum Tab { case stages, clearance, space }
+    enum Tab { case stages, clearance, space, simulation }
     @State private var tab: Tab
     @State private var resolved: Result<MotorDrive.Resolved, Error>
 
     init(document: SceneDocument, tab: Tab = .stages) {
         self.document = document
-        _tab = State(initialValue: tab)
+        _tab = State(initialValue: document.simulationTrail == nil ? tab : .simulation)
         let first = document.selectedBody ?? document.part.assembledBodies.first?.id ?? CADID()
         let drive = document.part.package.manifest.motorDrive ??
             MotorDrive(rpm: 15, turns: 1, stages: [.init(body: first, kind: .motor, axis: .z)])
-        if let selected = document.selectedBody,
+        if let selected = document.simulationTrail ?? document.selectedBody,
            let stage = drive.stages.firstIndex(where: { $0.members.contains(selected) || $0.fixedRing == selected }) {
             _selected = State(initialValue: stage)
         }
@@ -208,12 +216,25 @@ struct MotorEditor: View {
             .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             Picker("Motor controls", selection: $tab) {
                 Text("Stages").tag(Tab.stages)
+                Text("Simulate").tag(Tab.simulation)
                 Text("Clearance").tag(Tab.clearance).disabled(document.part.active.count < 2)
                 Text("Space").tag(Tab.space)
             }
             .labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
-            .disabled(scan != nil || motion == nil)
-            if tab == .space, let motion {
+            .disabled(scan != nil)
+            if tab == .simulation {
+                ScrollView {
+                    DisclosureGroup("Motor load and requirements") {
+                        SimulationSettings(drive: $draft).padding(.vertical, 6)
+                    }.padding(.bottom, 6)
+                    if let motion {
+                        SimulationPanel(document: document, drive: $draft, selection: $selected, motion: motion)
+                    } else if case .failure(let error) = resolved {
+                        Text(error.localizedDescription).font(.caption).foregroundStyle(.orange)
+                        Button("Edit stages") { tab = .stages }
+                    }
+                }
+            } else if tab == .space, let motion {
                 ScrollView {
                     MotorSpacePanel(document: document, motion: motion, scan: $scan)
                 }
@@ -308,7 +329,7 @@ struct MotorEditor: View {
                             Text(name(step.stage.body)).lineLimit(1)
                             Spacer()
                             if let g = step.indexer {
-                                Text("\(g.phase(at: document.motorFraction)) · \(g.clearanceMM, specifier: "%.3f") mm play")
+                                Text("\(g.phase(at: motion.drive.clock.position(document.motorFraction))) · \(g.clearanceMM, specifier: "%.3f") mm play")
                             } else if let track = step.stage.track {
                                 Text("\(track.keys.count) keys × \(track.cycles)")
                             } else {
@@ -435,6 +456,11 @@ struct MotorEditor: View {
                 var stage = current
                 stage.kind = kind
                 stage.contact = nil
+                stage.slider = nil
+                stage.crossTravel = nil
+                stage.independentRPM = nil
+                stage.transmission = nil
+                stage.eccentric = nil
                 stage.driver = kind.keyed ? nil : (stage.driver ?? drivers.first)
                 stage.track = kind.keyed ? .init(keys: [
                     .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45),
@@ -472,12 +498,14 @@ struct MotorEditor: View {
         } else if current.kind == .planet {
             Text("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else if current.contact == nil {
+        } else if current.contact == nil && current.eccentric == nil {
             Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
         }
         if current.kind == .rotateTrack, let crank = draft.stages.first {
             Toggle("Roller and slot contact", isOn: Binding(get: { current.contact != nil }, set: { enabled in
                 var stage = current
+                stage.independentRPM = nil
+                stage.transmission = nil
                 stage.contact = enabled ? .init(roller: crank.body, wheel: current.body, slots: 6) : nil
                 stage.reverse = nil
                 stage.track = enabled ? nil : .init(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)])
@@ -493,6 +521,10 @@ struct MotorEditor: View {
                 Stepper("Slots · \(contact.wrappedValue.slots)", value: contact.slots, in: 3...32)
                 Text("Use one revolution. Start the roller farthest from the wheel. Slot width and throw follow the model.").font(.caption)
             }
+        }
+        if current.kind.keyed {
+            let cams = draft.stages.prefix(selected).filter { $0.kind == .rotateTrack && $0.contact == nil }.flatMap(\.members)
+            StageResponseEditor(stage: link, cams: cams, name: name)
         }
         if let track = Binding(link.track) {
             MotionTrackEditor(track: track, linear: current.kind.linear)
@@ -939,6 +971,9 @@ struct MotionControls: View {
                     .buttonStyle(.borderedProminent)
                     .help("Watch the saved groups move apart")
             }
+            if let issue = document.driveReviewIssue {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(issue)
+            }
             Button("Motion", systemImage: "play.circle") { showing.toggle() }
                 .help("Animate parts, connect joints or export a movie")
                 .popover(isPresented: $showing) {
@@ -964,8 +999,11 @@ private struct MotionChoices: View {
                 Text("Close Section and Blueprint to play a motor or export a movie.")
                     .font(.callout).foregroundStyle(.secondary).padding(8)
             }
+            if let issue = document.driveReviewIssue {
+                Text(issue).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }
             row(hasDrive ? "Edit Motor Drive" : "Set Up Motor Drive", "gearshape.2",
-                hasDrive ? "Adjust speed, scrub the drive or check for collisions." : "Spin a body, then connect gears, belts or a sliding rack.",
+                hasDrive ? "Use Simulate for graphs and trails, or check for collisions." : "Spin a body, then connect gears, belts or a sliding rack.",
                 document.canBeginMotor, document.beginMotor)
             if document.hasMovableJoint {
                 row("Move Joint", "hand.draw", "Drag a part, turn a shaft or cycle a joint between its limits.",
@@ -1023,7 +1061,7 @@ struct DriveTransport: View {
                 if let step = motion.steps.first(where: { $0.stage.kind.linear && !$0.stage.kind.keyed }) {
                     let unit = document.unit
                     let distance = abs(step.ratio * motion.drive.turns) / unit.multiplier
-                    Text("Travel  \(number(distance * document.motorFraction)) / \(number(distance)) \(unit.rawValue)")
+                    Text("Travel  \(number(distance * motion.drive.clock.position(document.motorFraction))) / \(number(distance)) \(unit.rawValue)")
                         .foregroundStyle(.secondary).help(document.bodyDisplayNames.label(for: step.stage.body))
                         .lineLimit(1)
                 }
@@ -1197,7 +1235,7 @@ struct PlaybackControls: View {
     @ViewBuilder private func ring(_ crank: HandCrank, size: CGSize) -> some View {
         let lens = camera.value
         let matrix = lens.matrix(aspect: Float(max(size.width, 1) / max(1, size.height)), relativeTo: lens.center)
-        let angle = drive.inputAngle * document.motorFraction
+        let angle = drive.inputAngle * drive.drive.clock.position(document.motorFraction)
         if let outline = crank.ring(camera: lens, size: size),
            let knob = lens.screenPoint(crank.point(angle), matrix: matrix, size: size) {
             let path = Path(outline)
@@ -1226,7 +1264,7 @@ struct PlaybackControls: View {
     }
 }
 
-private struct MotionTrackEditor: View {
+struct MotionTrackEditor: View {
     @Binding var track: MotorDrive.Track
     let linear: Bool
 

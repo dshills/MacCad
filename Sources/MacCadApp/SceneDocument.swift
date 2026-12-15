@@ -406,6 +406,23 @@ final class SceneDocument: ObservableObject {
     private var explosionTask: Task<Void, Never>?
     @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
     private(set) var explodedAutomationPreview: UUID?
+    @Published private(set) var driveReviewIssue: String?
+    private var driveReviewTask: Task<Void,Never>?
+    private func reviewDrive() {
+        driveReviewTask?.cancel()
+        driveReviewIssue = nil
+        guard let drive = part.package.manifest.motorDrive, drive.intent != nil || drive.load != nil else { return }
+        let model = part
+        driveReviewTask = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { () -> String? in
+                do {
+                    return try drive.resolve(in: model).findings.first(where: { !$0.passed })?.recommendation
+                } catch { return error.localizedDescription }
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.driveReviewIssue = result
+        }
+    }
     @Published var simulationDrive: MotorDrive.Resolved?
     @Published var simulationTrail: CADID?
     @Published var simulationGhosts = true
@@ -14924,6 +14941,7 @@ final class SceneDocument: ObservableObject {
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil, previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
         part = history.current
+        reviewDrive()
         if let activeComponentID, !componentRows.contains(where: { $0.id == activeComponentID }) {
             updateComponentContext(nil)
         }

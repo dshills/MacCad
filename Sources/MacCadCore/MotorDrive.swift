@@ -44,7 +44,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
         }
 
-        fileprivate func value(at fraction: Double) -> Double {
+        public func value(at fraction: Double) -> Double {
             let time = fraction * Double(cycles)
             let t = fraction == 1 ? 1 : time - floor(time)
             for (a, b) in zip(keys, keys.dropFirst()) where t <= b.fraction {
@@ -96,6 +96,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         public var spinTurns: Double?
         public var track: Track?
         public var contact: IndexContact?
+        /// Travel of a spring-loaded carriage relative to its commanded anchor.
+        public var slider: Slider?
+        public var transmission: Transmission?
+        public var independentRPM: Double?
+        public var crossTravel: Track?
+        /// Circular cam on a previous rotation track acting on this flat slide.
+        public var eccentric: CADID?
         public var reverse: Bool?
         public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, fixedRing: CADID? = nil, followers: [CADID]? = nil,
                     pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
@@ -115,6 +122,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     public var rpm: Double
     public var turns: Double
     public var stages: [Stage]
+    public var load: Load?
+    public var intent: Intent?
+    public var clock: Clock { Clock(rpm: rpm, turns: turns, load: load) }
     public init(rpm: Double, turns: Double, stages: [Stage]) {
         self.rpm = rpm; self.turns = turns; self.stages = stages
     }
@@ -122,6 +132,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
     public func validate() throws {
         guard (0.1...3000).contains(abs(rpm)), (0.001...1000).contains(turns), (1...100).contains(stages.count) else {
             throw SketchError.invalid("Use 0.1–3,000 RPM in either direction, 0.001–1,000 turns and 1–100 stages.")
+        }
+        try load?.validate()
+        try intent?.validate()
+        if intent != nil && stages.filter({ $0.contact != nil }).count != 1 {
+            throw SketchError.invalid("Choose one Geneva wheel for the indexing requirements.")
+        }
+        guard clock.duration.isFinite, clock.duration <= 600001 else {
+            throw SketchError.invalid("Reduce the drive time or raise available torque.")
         }
         var used = Set<CADID>(), sources = Set<CADID>()
         for (index, stage) in stages.enumerated() {
@@ -135,9 +153,27 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                       stages[0].members.contains(contact.roller), stage.members.contains(contact.wheel) else {
                     throw SketchError.invalid("Use one crank revolution, a roller on the motor and a 3–32 slot wheel on the index stage. Remove angle keys and reverse only the motor.")
                 }
+            } else if let cam = stage.eccentric {
+                guard stage.kind == .slideTrack, stage.track == nil, stage.reverse != true, used.contains(cam) else {
+                    throw SketchError.invalid("Choose an eccentric on an earlier rotating shaft and remove slide keys and reverse.")
+                }
+            } else if let speed = stage.independentRPM {
+                guard stage.kind == .rotateTrack, stage.track == nil, (0.001...30000).contains(abs(speed)),
+                      clock.duration * abs(speed) <= 6000000 else {
+                    throw SketchError.invalid("Choose an independent rotation speed up to 30,000 RPM and at most 100,000 turns.")
+                }
             } else if stage.kind.keyed != (stage.track != nil) {
                 throw SketchError.invalid("Supply keys only for rotation or slide tracks.")
             }
+            guard stage.slider == nil || (stage.kind == .slideTrack && stage.track != nil),
+                  stage.transmission == nil || (stage.kind == .rotateTrack && stage.track != nil),
+                  stage.crossTravel == nil || (stage.kind == .slideTrack && stage.axis != .z && stage.track != nil),
+                  stage.independentRPM == nil || (stage.contact == nil && stage.eccentric == nil),
+                  stage.contact == nil || stage.eccentric == nil else {
+                throw SketchError.invalid("Use a spring or Z transfer on a slide, and backlash or ratchet on a rotation track.")
+            }
+            try stage.slider?.validate()
+            try stage.crossTravel?.validate(linear: true)
             try stage.track?.validate(linear: stage.kind.linear)
             guard (stage.kind.isCarrier) == (stage.fixedRing != nil) else {
                 throw SketchError.invalid("Choose a fixed internal ring only for a planet carrier.")
@@ -187,11 +223,14 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             public let pitch: Double?
             fileprivate let carrier: Int?
             public internal(set) var indexer: IndexGeometry? = nil
+            public internal(set) var response: Response? = nil
+            public internal(set) var cam: Cam? = nil
         }
         public let drive: MotorDrive
         public let steps: [Step]
         fileprivate let evaluationID: UUID
-        public var duration: Double { drive.turns * 60 / abs(drive.rpm) }
+        public var duration: Double { drive.clock.duration }
+        public internal(set) var envelopeMM: Double = 0
         /// Signed angle swept by the input shaft over the entire study.
         public var inputAngle: Double { (drive.rpm < 0 ? -1 : 1) * drive.turns * steps[0].ratio * 2 * .pi }
         /// Monotone interpolation keeps each leg inside its two keys. A track
@@ -201,23 +240,34 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             for step in steps {
                 guard let track = step.stage.track else { continue }
                 let values = track.keys.map(\.value)
-                let extrema = [values.min(), values.max()].compactMap { $0 }.map { value in
+                var extrema = [values.min(), values.max()].compactMap { $0 }.map { value in
                     let amount = value * step.ratio, axis = step.stage.axis.vector
                     return Motion(pivot: step.pivot, axis: axis, angle: step.stage.kind.linear ? 0 : amount * .pi / 180,
                                   translation: step.stage.kind.linear ? amount * axis : .zero, carrierPivot: nil)
+                }
+                if let transfer = step.stage.crossTravel {
+                    let z = transfer.keys.map(\.value)
+                    extrema = extrema.flatMap { motion in
+                        [z.min(),z.max()].compactMap { $0 }.map { height in
+                            Motion(pivot: motion.pivot, axis: motion.axis, angle: motion.angle,
+                                   translation: motion.translation + SIMD3(0,0,height), carrierPivot: nil)
+                        }
+                    }
                 }
                 for id in step.stage.members { result[id] = extrema }
             }
             return result
         }
         public func pose(at fraction: Double) -> [CADID: Motion] {
-            let progress = min(1, max(0, fraction))
+            let progress = drive.clock.position(fraction)
             let input = (drive.rpm < 0 ? -1.0 : 1.0) * drive.turns * progress
             var result: [CADID: Motion] = [:]
             for step in steps {
                 let axis = step.stage.axis.vector
                 let amount: Double
-                if let indexer = step.indexer {
+                if let cam = step.cam {
+                    amount = cam.lift(at: progress)
+                } else if let indexer = step.indexer {
                     amount = indexer.angle(at: progress) / (2 * .pi)
                 } else if let track = step.stage.track {
                     amount = step.ratio * track.value(at: progress) / (step.stage.kind.linear ? 1 : 360)
@@ -231,7 +281,8 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                     let orbit = simd_quatd(angle: parent.ratio * input * 2 * .pi, axis: axis)
                     translation = orbit.act(offset) - offset
                 } else {
-                    translation = step.stage.kind.linear ? amount * axis : .zero
+                    let cross = step.stage.crossTravel?.value(at: progress) ?? 0
+                    translation = step.stage.kind.linear ? amount * axis + SIMD3(0, 0, cross) : .zero
                 }
                 let motion = Motion(pivot: step.pivot, axis: axis, angle: step.stage.kind.linear ? 0 : amount * 2 * .pi,
                                     translation: translation, carrierPivot: parent?.pivot)
@@ -285,7 +336,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
 
         fileprivate func eccentricRotation(of body: EvaluatedBody, step: Step, using geometry: GeometryService)
             async throws -> EccentricRotation? {
-            guard !step.stage.kind.linear, step.carrier == nil, step.stage.track == nil else { return nil }
+            guard drive.load == nil, !step.stage.kind.linear, step.carrier == nil, step.stage.track == nil else { return nil }
             let props = body.scene.properties, axis = step.stage.axis.vector
             let center = (props.minimum + props.maximum) * 0.5
             let radius = simd_length(simd_cross(center - step.pivot, axis))
@@ -306,7 +357,8 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             var best: (axis: Axis, distance: Double)?
             for axis in Axis.allCases {
                 guard stages.allSatisfy({ step in
-                    step.stage.kind.linear ? step.stage.axis != axis : step.stage.axis == axis
+                    if step.stage.crossTravel != nil && axis == .z { return false }
+                    return step.stage.kind.linear ? step.stage.axis != axis : step.stage.axis == axis
                 }) else { continue }
                 let distance = simd_dot(separation, axis.vector)
                 if distance > (best?.distance ?? 0) { best = (axis, distance) }
@@ -321,19 +373,23 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             let lhs = steps.first { $0.stage.members.contains(a.id) }
             let rhs = steps.first { $0.stage.members.contains(b.id) }
             if lhs?.stage.body == rhs?.stage.body { return 0 }
+            let clock = drive.clock
+            let range = clock.position(range.lowerBound)...clock.position(range.upperBound)
             let turns = drive.turns * (range.upperBound - range.lowerBound)
             func travel(_ step: Step?, _ body: EvaluatedBody) -> Double {
                 guard let step else { return 0 }
                 let stage = step.stage
                 let input: Double
-                if let indexer = step.indexer {
+                if let cam = step.cam {
+                    return cam.radius * cam.command.travel(in: range) * .pi / 180
+                } else if let indexer = step.indexer {
                     // Travel is monotonic through take-up, drive and seating.
                     input = abs(indexer.angle(at: range.upperBound) - indexer.angle(at: range.lowerBound)) / (2 * .pi)
                 } else {
                     input = stage.track.map { $0.travel(in: range) / (stage.kind.linear ? 1 : 360) } ?? turns
                 }
                 let amount = abs(step.ratio) * input
-                if stage.kind.linear { return amount }
+                if stage.kind.linear { return amount + (stage.crossTravel?.travel(in: range) ?? 0) }
                 let box = body.scene.properties, axis = stage.axis.vector
                 let extent = simd_max(simd_abs(box.minimum - step.pivot), simd_abs(box.maximum - step.pivot))
                 var arc = amount * simd_length(simd_cross(extent, axis))
@@ -579,6 +635,36 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             }
             var resolvedStage = stage
             var indexer: IndexGeometry?
+            var response: Response?
+            var cam: Cam?
+            if let id = stage.eccentric {
+                guard let disk = bodies[id], let source = steps.first(where: { $0.stage.members.contains(id) }),
+                      source.stage.kind == .rotateTrack, source.indexer == nil,
+                      let command = source.stage.track, source.stage.axis != stage.axis else {
+                    throw SketchError.invalid("Select a circular cam on a perpendicular independent rotation track.")
+                }
+                let n = source.stage.axis.vector
+                let edges = disk.scene.mesh.circularEdges.filter { abs(simd_dot($0.normal,n)) > 0.999999 }
+                guard let rim = edges.max(by: { $0.radius < $1.radius }) else {
+                    throw SketchError.invalid("Select the eccentric disk with a circular outer edge.")
+                }
+                let v = disk.scene.mesh.origin + rim.center - source.pivot
+                let offset = v - n * simd_dot(n, v)
+                let r = simd_length(offset)
+                guard r > 1e-6, r < rim.radius else { throw SketchError.invalid("Offset the cam center inside its rim.") }
+                let u = stage.axis.vector
+                let a = simd_dot(offset, u)
+                cam = Cam(command: command, radius: r, a: a, b: simd_dot(simd_cross(n, offset),u) * source.ratio)
+                resolvedStage.track = Track(keys: [.init(fraction: 0, value: 0), .init(fraction: 0.5, value: -r-a),
+                                                    .init(fraction: 1, value: r-a)])
+            } else if let speed = stage.independentRPM {
+                let angle = speed * clock.duration * 6
+                resolvedStage.track = Track(keys: [.init(fraction: 0,value: 0), .init(fraction: 1,value: angle)], curve: .linear)
+            } else if let track = stage.track {
+                if let slider = stage.slider { response = try Response.integrate(slider, anchor: track, clock: clock) }
+                if let coupling = stage.transmission { response = try Response.transmit(coupling, command: track) }
+                if let response { resolvedStage.track = response.track }
+            }
             if let contact = stage.contact, let crank = steps.first {
                 let index = try contact.resolve(bodies: bodies, crank: crank, pivot: center, axis: stage.axis,
                                                 direction: crank.ratio * rpm)
@@ -588,9 +674,18 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                                                    .init(fraction: 1, value: index.angle(at: 1) * 180 / .pi)])
                 indexer = index
             }
-            steps.append(.init(stage: resolvedStage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier, indexer: indexer))
+            steps.append(.init(stage: resolvedStage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier, indexer: indexer, response: response, cam: cam))
         }
-        return Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
+        var result = Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
+        if let first = bodies.values.first?.scene.properties {
+            var lo = first.minimum, hi = first.maximum
+            for body in bodies.values {
+                lo = simd_min(lo, body.scene.properties.minimum)
+                hi = simd_max(hi, body.scene.properties.maximum)
+            }
+            result.envelopeMM = (hi - lo).max()
+        }
+        return result
     }
 }
 
@@ -626,11 +721,19 @@ extension MotorDrive.Resolved {
             func shifted(_ box: Box, by offset: SIMD3<Double>) -> Box {
                 Box(minimum: box.minimum + offset, maximum: box.maximum + offset)
             }
+            if drive.clock.stalled {
+                rows.append(.init(id: body.id, start: initial, end: initial, sampled: initial, envelope: initial, curvatureAllowance: .zero, intervals: 1))
+                continue
+            }
             if step.stage.kind.linear {
                 let end = shifted(initial, by: final.translation)
                 var box = initial.including(end)
                 for key in step.stage.track?.keys ?? [] {
                     box = box.including(shifted(initial, by: axis * (step.ratio * key.value)))
+                }
+                if let travel = step.stage.crossTravel {
+                    let extent = box
+                    for key in travel.keys { box = box.including(shifted(extent, by: SIMD3(0,0,key.value))) }
                 }
                 rows.append(.init(id: body.id, start: initial, end: end, sampled: box, envelope: box,
                                   curvatureAllowance: .zero, intervals: 1))

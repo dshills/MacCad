@@ -96,7 +96,9 @@ extension MacCadMCP {
             guard args.values["endFraction"] == nil, let pitches = pair.pitches, pitches > 0 else {
                 throw MCPFailure("For oneTooth choose directly meshed native gears and omit endFraction.")
             }
-            end = start + 1 / pitches
+            let clock = pair.motor.drive.clock
+            guard !clock.stalled else { throw MCPFailure("A stalled drive cannot advance one tooth.") }
+            end = clock.seconds(at: clock.position(start) + 1 / pitches) / clock.duration
             if abs(end - 1) <= 1e-14 { end = 1 }
         }
         guard (2...61).contains(count), start >= 0, start < end, end <= 1 else {
@@ -149,7 +151,7 @@ extension MacCadMCP {
         if !failures.isEmpty {
             result["problem"] = "Drive \(worst.status) at fraction \(worst.fraction), gap \(worst.gap.distance) mm."
         }
-        if !adaptive, let pitches = pair.pitches {
+        if !adaptive, pair.motor.drive.load == nil, let pitches = pair.pitches {
             let step = pitches * (end - start) / Double(count - 1)
             result["toothPitchesPerStep"] = step
             if step.rounded() >= 1, abs(step - step.rounded()) < 1e-9 {
@@ -288,7 +290,7 @@ struct DriveClearanceScan {
             let status = ClearanceReport.Status(gap, minimum: minimum)
             let high = status == .clear && maximum.map { gap.exceeds($0) } == true
             return Sample(fraction: fraction, gap: gap, status: high ? "aboveMaximum" : status.rawValue,
-                          degrees: motor.inputAngle * fraction * 180 / .pi)
+                          degrees: motor.inputAngle * motor.drive.clock.position(fraction) * 180 / .pi)
         }
         var symmetry: (body: CADID, axis: MotorDrive.Axis)?
         var eccentricity: MotorDrive.Resolved.EccentricRotation?

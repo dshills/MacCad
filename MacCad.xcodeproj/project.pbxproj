@@ -103,6 +103,7 @@
 		06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */; };
 		29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */; };
 		8AEA58EC706A1A65A21D62A3 /* MotorDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 900DCB091F232CAEDF5BACDE /* MotorDrive.swift */; };
+		466EFEA2EDF26B1ED69EC3FE /* MachineSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA574DDDD34D408AECA8C133 /* MachineSimulation.swift */; };
 		46A8D61668FCBA99949E4B7D /* IndexContact.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EBBEC7B10CB1381070046F3 /* IndexContact.swift */; };
 		F1614F86BA2D4AF6BAC84669 /* RemovalPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18A099767F64351A6030BD8 /* RemovalPlanner.swift */; };
 		C62F0EF8A18540A3AFE827C5 /* SavedDesignChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77A36AB3EC7E41A794CBF6F9 /* SavedDesignChecks.swift */; };
@@ -188,6 +189,8 @@
 		CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */; };
 		48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD075BBF0F4353A2A04676AD /* MCPMotor.swift */; };
 		266EB2C8AC8C13C2C9330C99 /* MotionTrailOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */; };
+		B7CB2E061C94504D183C2F92 /* MCPSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2384E299E9353E56CAEF953 /* MCPSimulation.swift */; };
+		E516F6256666627ECDCA3032 /* SimulationPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DE81787C1EA3F4619ECFE2 /* SimulationPanel.swift */; };
 		F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */; };
 		A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017D638808D038083C49416A /* MechanismCatalog.swift */; };
 		C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */; };
@@ -534,6 +537,7 @@
 		06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyConstraints.swift; sourceTree = "<group>"; };
 		A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMotion.swift; sourceTree = "<group>"; };
 		900DCB091F232CAEDF5BACDE /* MotorDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotorDrive.swift; sourceTree = "<group>"; };
+		BA574DDDD34D408AECA8C133 /* MachineSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineSimulation.swift; sourceTree = "<group>"; };
 		7EBBEC7B10CB1381070046F3 /* IndexContact.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexContact.swift; sourceTree = "<group>"; };
 		E18A099767F64351A6030BD8 /* RemovalPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemovalPlanner.swift; sourceTree = "<group>"; };
 		77A36AB3EC7E41A794CBF6F9 /* SavedDesignChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedDesignChecks.swift; sourceTree = "<group>"; };
@@ -661,6 +665,8 @@
 		CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssemblyMotion.swift; sourceTree = "<group>"; };
 		CD075BBF0F4353A2A04676AD /* MCPMotor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMotor.swift; sourceTree = "<group>"; };
 		56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTrailOverlay.swift; sourceTree = "<group>"; };
+		B2384E299E9353E56CAEF953 /* MCPSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSimulation.swift; sourceTree = "<group>"; };
+		39DE81787C1EA3F4619ECFE2 /* SimulationPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulationPanel.swift; sourceTree = "<group>"; };
 		9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingPlan.swift; sourceTree = "<group>"; };
 		017D638808D038083C49416A /* MechanismCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanismCatalog.swift; sourceTree = "<group>"; };
 		7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionMovie.swift; sourceTree = "<group>"; };
@@ -1040,6 +1046,7 @@
 				06FA53D07E8A419C8FB039A1 /* AssemblyConstraints.swift */,
 				A1C4B76A09134A47BF5E6EE7 /* InteractiveMotion.swift */,
 				900DCB091F232CAEDF5BACDE /* MotorDrive.swift */,
+				BA574DDDD34D408AECA8C133 /* MachineSimulation.swift */,
 				7EBBEC7B10CB1381070046F3 /* IndexContact.swift */,
 				E18A099767F64351A6030BD8 /* RemovalPlanner.swift */,
 				77A36AB3EC7E41A794CBF6F9 /* SavedDesignChecks.swift */,
@@ -1211,6 +1218,8 @@
 				CCD7CE32AD6EE845C792DD90 /* MCPAssemblyMotion.swift */,
 				CD075BBF0F4353A2A04676AD /* MCPMotor.swift */,
 				56130BF5456AB39A7080CBA8 /* MotionTrailOverlay.swift */,
+				B2384E299E9353E56CAEF953 /* MCPSimulation.swift */,
+				39DE81787C1EA3F4619ECFE2 /* SimulationPanel.swift */,
 				9CB290E51EF087B2408A2624 /* ManufacturingPlan.swift */,
 				017D638808D038083C49416A /* MechanismCatalog.swift */,
 				7A540F00D60DBD2C06F4D474 /* MotionMovie.swift */,
@@ -1728,6 +1737,8 @@
 				CCD7CE32AD6EE845C792DD91 /* MCPAssemblyMotion.swift in Sources */,
 				48F2CBEA38886BA575625CA5 /* MCPMotor.swift in Sources */,
 				266EB2C8AC8C13C2C9330C99 /* MotionTrailOverlay.swift in Sources */,
+				B7CB2E061C94504D183C2F92 /* MCPSimulation.swift in Sources */,
+				E516F6256666627ECDCA3032 /* SimulationPanel.swift in Sources */,
 				F065E2CEDB5AF6EE140519DC /* ManufacturingPlan.swift in Sources */,
 				A5259E564B53D2AD5A61ACE4 /* MechanismCatalog.swift in Sources */,
 				C2298F7C34DD3EB9BB37AD07 /* MotionMovie.swift in Sources */,
@@ -1791,6 +1802,7 @@
 				06FA53D07E8A419C8FB039A2 /* AssemblyConstraints.swift in Sources */,
 				29E29078687548AAA6EB8B5C /* InteractiveMotion.swift in Sources */,
 				8AEA58EC706A1A65A21D62A3 /* MotorDrive.swift in Sources */,
+				466EFEA2EDF26B1ED69EC3FE /* MachineSimulation.swift in Sources */,
 				46A8D61668FCBA99949E4B7D /* IndexContact.swift in Sources */,
 				F1614F86BA2D4AF6BAC84669 /* RemovalPlanner.swift in Sources */,
 				C62F0EF8A18540A3AFE827C5 /* SavedDesignChecks.swift in Sources */,

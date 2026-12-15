@@ -45,7 +45,7 @@ extension MacCadMCP {
         if let fraction {
             let drive = try DrivePair(ids, in: part, requireMotion: false)
             bodies = try await drive.positioned(at: fraction, using: doc.geometry)
-            positionLabel = "    /    INPUT " + StudySheet.number(drive.motor.inputAngle * fraction * 180 / .pi) + "°"
+            positionLabel = "    /    INPUT " + StudySheet.number(drive.motor.inputAngle * drive.motor.drive.clock.position(fraction) * 180 / .pi) + "°"
         } else {
             bodies = try ids.map { id in
                 guard let version = part.active[id], let body = part.assembledBody(version) else {
