@@ -1162,6 +1162,10 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 **Allow for machining variation.** Run [the diameter limit check](requirements/83-sextans-limits.json). It should fail at **6.02 mm** even though **6.00 mm** clears. [Compare two smaller pins](studies/83-sextans-limits.html) with a tighter **0.130 mm** minimum. [Repeat the study](../docs/mcp.md#check-motion-at-manufacturing-limits) and check why only the **5.95 mm** pin clears at both limits.
 
+[Replay the failed corner](../docs/mcp.md#replay-a-failed-clearance-check) on the original model. Compare **0.115 mm** at the upper limit with **0.125 mm** at nominal size, both at **123.37°**.
+
+[![Sextans pin at its 6.02 mm upper limit](screenshots/83-sextans-upper-limit.png)](screenshots/83-sextans-upper-limit.png)
+
 ### 84 Sextans Drilled Bezel
 
 [Editable assembly](84%20Sextans%20Drilled%20Bezel.maccad) · [Radial clearance](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)

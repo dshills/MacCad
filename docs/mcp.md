@@ -258,6 +258,18 @@ Start with the **6.00 mm** pin in Sextans. Run `maccad_verify_design` with [the 
 
 Supply one or two unlocked parameters with signed deviations. Each travel requirement runs once at nominal size and at both endpoints or all four endpoint combinations. Two rows with one toleranced input cost six travel checks. Use at most four ranges and eight travel checks per request or study. The 32-corner budget includes these endpoints. These samples do not guarantee clearance at intermediate sizes.
 
+### Replay a failed clearance check
+
+> Show me the gap when the pin is at its upper diameter limit. Compare it with the nominal pin at exactly the same wheel angle. Leave the document unchanged.
+
+1. Run [the diameter limit check](../Examples/requirements/83-sextans-limits.json) on Sextans. Copy all fields of `results[0].corners[1].inspection` into `maccad_inspect_clearance`. Include the same document, revision and any plan or study selection. Set `detailWidthMM` to **0.75** to keep the magnification constant.
+2. Inspect the **6.02 mm** pin at **123.37°**. The gap is **0.115 mm**, below the **0.120 mm** limit. Repeat without `variation` to see **0.125 mm** at the original **6.00 mm** diameter.
+3. To replay the full turn, combine the original `travel` fields with `inspection.variation` in `maccad_check_travel`. For [an offline report](#share-a-motion-study), use `maccad_export_travel` with the same request plus `inspection.bodyIDs` and a new absolute HTML path.
+
+[![Upper diameter pin at 123.37 degrees, showing the measured clearance](../Examples/screenshots/83-sextans-upper-limit.png)](../Examples/screenshots/83-sextans-upper-limit.png)
+
+A variation temporarily sets up to five independent unlocked drivers. Use absolute values, such as `[{"name":"pin_diameter","value":6.02}]`, in millimeters, degrees or unitless numbers. MacCad rebuilds the selected revision, pending plan or measured study row with these values before positioning the assembly. It leaves the document, Undo history and pending proposal alone. For a failing study row, find the replay fields in `rows[i].requirements[j].corners[k].inspection`. A missing measurement or overlap alone cannot supply a positive gap for a magnified section.
+
 ## Compare designs in Photo Studio
 
 Try [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your client to “show the original gear train alongside four, eight and ten spokes and rank by least material.” Recall **Open web** with `maccad_saved_view` to set the camera angle.

@@ -12,11 +12,12 @@ extension MacCadMCP {
         properties["studyID"] = string
         properties["index"] = integer
         properties["cornerIndex"] = integer
+        properties["variation"] = variationSchema
         properties["path"] = string
         properties["overwrite"] = boolean
         properties["title"] = string
         properties["preset"] = choice(StudioSettings.Preset.allCases.map(\.rawValue))
-        return tool("export_travel", "Save one interactive offline .html report with Studio frames and gap measurements for two bodyIDs at the adaptive check_travel positions. At least one body must move. Provide a saved motionID and target. Optional start, unit, axis and clearance rules as in check_travel. Supports ready planId or studyID with index. The pair graph shows samples, not a continuous minimum. Absolute path. No model edits.",
+        return tool("export_travel", "Save one interactive offline .html report with Studio frames and gap measurements for two bodyIDs at the adaptive check_travel positions. At least one body must move. Provide a saved motionID and target. Optional start, unit, axis and clearance rules as in check_travel. Supports ready planId or studyID with index, plus optional variation of unlocked drivers in mm, degrees or numbers. The pair graph shows samples, not a continuous minimum. Absolute path. No model edits.",
                     properties, requiring: ["revision", "motionID", "target", "bodyIDs", "path"])
     }
 
@@ -30,7 +31,7 @@ extension MacCadMCP {
               !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 240 else {
             throw MCPFailure("Choose a Studio preset and a nonempty title up to 240 UTF-8 bytes.")
         }
-        let source = try await inspectionSource(args, in: doc)
+        let source = try await variedInspection(args, in: doc)
         let part = source.part, camera = doc.camera
         let ids: [CADID] = try args.required("bodyIDs")
         let pair = Set(ids)

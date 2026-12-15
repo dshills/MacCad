@@ -3,6 +3,14 @@ import MacCadCore
 import MacCadSketch
 import simd
 
+private extension ParameterValue {
+    var studyValue: Double { kind == .angle ? value * 180 / .pi : value }
+    var studyLabel: String {
+        let unit = kind == .angle ? "°" : kind == .length ? " mm" : ""
+        return StudySheet.number(studyValue) + unit
+    }
+}
+
 /// A bounded experiment against one committed revision. Retain measurements,
 /// never an array of evaluations or a candidate that could bypass preview.
 @MainActor final class DesignStudy {
@@ -159,11 +167,10 @@ import simd
         let current = try m.parameterValues()
         return try limits.map { band in
             guard band.lower <= 0, band.upper >= 0, band.lower < band.upper,
-                  let input = current[band.name],
-                  let definition = m.parameters?.first(where: { $0.name == band.name }) else {
+                  let input = current[band.name] else {
                 throw MCPFailure("Use a named driver with signed deviations spanning zero and distinct endpoints.")
             }
-            let nominal = definition.kind == .angle ? input.value * 180 / .pi : input.value
+            let nominal = input.studyValue
             return Axis(name: band.name, values: [nominal + band.lower, nominal + band.upper])
         }
     }
@@ -479,12 +486,9 @@ import simd
             let values = try m.parameterValues()
             var inputs = [Double]()
             var dimensions = try axes.map { axis -> String in
-                guard let definition = m.parameters?.first(where: { $0.name == axis.name }),
-                      let v = values[axis.name]?.value else { throw MCPFailure("Missing study input.") }
-                let display = definition.kind == .angle ? v * 180 / .pi : v
-                inputs.append(display)
-                let unit = definition.kind == .angle ? "°" : definition.kind == .length ? " mm" : ""
-                return "\(axis.name)  \(StudySheet.number(display))\(unit)"
+                guard let input = values[axis.name] else { throw MCPFailure("Missing study input.") }
+                inputs.append(input.studyValue)
+                return "\(axis.name)  \(input.studyLabel)"
             }
             if probes != nil { dimensions = [index.map { dimensions[$0 / 2] } ?? "Current dimensions"] }
             var label = "BASELINE"
@@ -918,6 +922,36 @@ extension DesignStudy {
 }
 
 extension MacCadMCP {
+    static var variationSchema: Object {
+        let input = modelingObject(["name": string, "value": number], requiring: ["name", "value"])
+        return ["type": "array", "items": input, "minItems": 1, "maxItems": 5]
+    }
+
+    /// The live part, a proposed edit or a study row is the reference for this
+    /// temporary rebuild. Never install the result in document history.
+    func variedInspection(_ args: Arguments, in doc: SceneDocument) async throws -> InspectionSource {
+        let source = try await inspectionSource(args, in: doc)
+        guard args.values["variation"] != nil else { return source }
+        struct Input: Decodable { let name: String; let value: Double }
+        let inputs: [Input] = try args.required("variation")
+        let axes = inputs.map { DesignStudy.Axis(name: $0.name, values: [$0.value]) }
+        let base = source.part.package.manifest
+        _ = try DesignStudy.combinations(axes, in: base, maxAxes: 5)
+        let manifest = try DesignStudy.adjusted(base, axes: axes, values: inputs.map(\.value))
+        let candidate = manifest == base ? source.part :
+            try await PartHistory.evaluateParameters(manifest, from: source.part, geometry: doc.geometry)
+        try source.validate()
+        guard candidate.rebuildIssues.isEmpty else { throw MCPFailure(candidate.rebuildIssues.joined(separator: " ")) }
+        let values = try candidate.package.manifest.parameterValues()
+        var details = source.details
+        details["variation"] = args.values["variation"]
+        details["variationLabel"] = try inputs.map { input in
+            guard let value = values[input.name] else { throw MCPFailure("Missing input after rebuild.") }
+            return "\(input.name) \(value.studyLabel)"
+        }.joined(separator: "  ·  ")
+        return InspectionSource(part: candidate, details: details, validate: source.validate)
+    }
+
     static var designStudyTools: [Tool] {
         let metric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
         let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,

@@ -850,7 +850,7 @@ struct MacCadMCP {
         case "maccad_list_motions": return motionList(in: doc.part)
         case "maccad_export_travel": return try await exportTravel(args, in: window)
         case "maccad_check_travel":
-            let source = try await inspectionSource(args, in: doc)
+            let source = try await variedInspection(args, in: doc)
             return try await Self.travelReport(args, source: source, geometry: doc.geometry)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
         default:

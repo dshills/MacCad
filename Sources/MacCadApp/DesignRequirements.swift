@@ -117,11 +117,22 @@ import MacCadCore
         if requirePass, let problem = problems.first { throw MCPFailure(problem) }
         result["passed"] = problems.isEmpty
         if let bands: [DesignStudy.Deviation] = try input.optional("deviations") {
-            let corners = try await DesignStudy.evaluateCorners(bands, in: source.part, requirePass: requirePass, rebuild: { manifest in
+            var corners = try await DesignStudy.evaluateCorners(bands, in: source.part, requirePass: requirePass, rebuild: { manifest in
                 try source.validate()
                 return try await PartHistory.evaluateParameters(manifest, from: source.part, geometry: geometry)
             }, evaluate: run)
             try source.validate()
+            // The same fields can be replayed against the source document,
+            // plan or row. Keep the request independent of the current window.
+            for i in corners.indices {
+                let details = corners[i]["travel"] as? Object ?? corners[i]
+                guard let gap = details["smallestSampledShortfall"] as? Object,
+                      let values = corners[i]["values"] as? [Double] else { continue }
+                var inspection = gap.filter { ["pose", "bodyIDs"].contains($0.key) }
+                inspection["minimumClearanceMM"] = details["minimumClearanceMM"]
+                inspection["variation"] = zip(bands, values).map { ["name": $0.name, "value": $1] as Object }
+                corners[i]["inspection"] = inspection
+            }
             result["nominalPassed"] = problems.isEmpty
             result["axes"] = bands.map(\.name)
             result["corners"] = corners

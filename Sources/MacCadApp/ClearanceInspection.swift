@@ -5,9 +5,9 @@ import simd
 
 extension MacCadMCP {
     static var inspectClearanceTool: Tool {
-        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional pose from check_travel measures at a specific position. No changes.",
+        tool("inspect_clearance", "Measure the nearest gap between two bodies, check optional inclusive minimumClearanceMM and maximumClearanceMM, return a native PNG with a magnified section. Set detailWidthMM to 3–20 times the gap. Contact, overlap or unresolved section returns measurements and imageUnavailable. Inspect the current revision, a ready planId, or a measured studyID with index and optional cornerIndex for a tolerance case. Optional variation sets 1–5 unlocked drivers to absolute values in mm, degrees or numbers before posing. Pass a failing travel corner’s inspection fields directly. No changes.",
              ["revision": integer, "planId": string, "studyID": string, "index": integer, "cornerIndex": integer,
-              "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
+              "variation": variationSchema, "pose": modelingObject(["motionID": string, "axis": choice(AssemblyJoint.Axis.allCases.map(\.rawValue)),
                                       "target": number, "unit": choice(["mm", "rad"])], requiring: ["motionID", "target", "unit"]),
               "minimumClearanceMM": number, "maximumClearanceMM": number, "detailWidthMM": number,
               "bodyIDs": ["type": "array", "items": string, "minItems": 2, "maxItems": 2, "uniqueItems": true] as Object],
@@ -20,7 +20,7 @@ extension MacCadMCP {
         if let maximum, !maximum.isFinite || maximum < minimum {
             throw MCPFailure("Choose a finite maximum clearance at least as large as the minimum.")
         }
-        let source = try await inspectionSource(args, in: doc)
+        let source = try await variedInspection(args, in: doc)
         let camera = doc.camera
         var part = source.part
         var positionLabel = ""
@@ -94,6 +94,7 @@ extension MacCadMCP {
         }
         else if source.details["planId"] != nil { subject = "PLAN PREVIEW" }
         else { subject = "MACCAD" }
+        if let label = source.details["variationLabel"] as? String { positionLabel += "    /    " + label }
         let png = try section.sheet(photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject + positionLabel)
         try source.validate()
         result["sectionOriginMM"] = vector(section.center)
@@ -217,7 +218,7 @@ extension ClearanceInspection {
         } else {
             limit = minimum > 0 ? (below ? "Below" : "Meets") + " minimum of " + StudySheet.number(minimum) + " mm" : "Positive clearance"
         }
-        label(subject + "    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 760, height: 40), 20, aqua)
+        label(subject + "    /    CLEARANCE INSPECTION", CGRect(x: 34, y: 1022, width: 1080, height: 40), 20, aqua)
         label(names.joined(separator: "   ×   "), CGRect(x: 32, y: 964, width: 1100, height: 64), 40, .white)
         label(distance, CGRect(x: 1140, y: 999, width: 506, height: 80), 52, .white, align: .right)
         label(limit, CGRect(x: 1100, y: 965, width: 546, height: 38), 21, below || above ? amber : aqua, align: .right)

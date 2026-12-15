@@ -9,12 +9,12 @@
 *{box-sizing:border-box}
 body{margin:auto;background:var(--bg);color:#f4f8ff;font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums;max-width:1420px;padding:26px clamp(14px,4vw,56px)}
 header,.row,nav,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{margin-bottom:20px}
+header{margin-bottom:20px}header>div{min-width:0}
 h1,h2,p{margin:0;overflow-wrap:anywhere}
 h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.03em}
 h2{font-size:19px;font-weight:550}
 p{color:var(--muted)}
-small{font-weight:650;letter-spacing:.13em;color:var(--aqua);font-size:12px;text-transform:uppercase}
+small{overflow-wrap:anywhere;font-weight:650;letter-spacing:.13em;color:var(--aqua);font-size:12px;text-transform:uppercase}
 #verdict{padding:7px 14px;border:1px solid currentColor;border-radius:24px;color:var(--aqua);font-weight:600}
 main{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr);gap:14px}
 article,aside,section{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
@@ -74,7 +74,7 @@ const num=n=>Number(n.toPrecision(7)).toString(), pos=n=>num(deg(n))+(angular?'�
 const status={clear:'Full path clear',belowMinimum:'Below minimum',observedOverlap:'Overlap found',unresolved:'Path unresolved'};
 const first=rows.findIndex(row=>row.position===data.firstSampledViolation);
 let index=data.closestIndex,zoom=false,points=[];
-el('brand').textContent='MacCad   /   Motion study   ·   Rev '+data.revision+(data.preview?'   ·   '+data.preview:'');
+el('brand').textContent='MacCad   /   Motion study   ·   Rev '+data.revision+(data.preview?'   ·   '+data.preview:'')+(data.variationLabel?'   ·   '+data.variationLabel:'');
 document.title=el('title').textContent=data.title;
 el('verdict').textContent=status[data.travelStatus]||'Path unverified';
 el('verdict').classList.toggle('warn',data.travelStatus!=='clear');

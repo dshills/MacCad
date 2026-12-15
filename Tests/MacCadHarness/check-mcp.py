@@ -11245,6 +11245,12 @@ def check_motion_requirements(client, scratch):
     low, high = full["corners"]
     assert low["passed"] and not high["passed"] and high["values"] == [6.02]
     assert math.isclose(high["travel"]["smallestSampledShortfall"]["distanceMM"], .115)
+    replay = high["inspection"]
+    assert replay["variation"] == [{"name": "pin_diameter", "value": 6.02}]
+    bad_fit = client.call("inspect_clearance", **model, planId=plan, **replay)
+    assert bad_fit["status"] == "belowMinimum" and math.isclose(bad_fit["distanceMM"], .115)
+    assert "imageUnavailable" not in bad_fit
+    client.call("inspect_clearance", **model, planId=plan, **dict(replay, variation=replay["variation"] * 2), error=True)
     failure = client.call("apply_plan", document=opened["id"], planId=plan, requirements=limits, error=True)
     assert "corner 1" in failure and "pin_diameter" in failure and "belowMinimum" in failure
     result = client.call("apply_plan", document=opened["id"], planId=plan, requirements=[requirement])

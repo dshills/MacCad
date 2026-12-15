@@ -374,8 +374,8 @@ extension MacCadMCP {
 
     static var checkTravelTool: Tool {
         let extra: Object = ["adaptive": boolean, "revision": integer, "planId": string, "studyID": string,
-                             "index": integer, "cornerIndex": integer]
-        return tool("check_travel", "Check a saved motion from start (default saved pose) to absolute target on the current model, a ready planId or a studyID with index and optional cornerIndex. Optional unit guards against changes to the axis units. Other axes stay fixed. minimumClearanceMM defaults to zero for overlap only. clearanceBodyID restricts positive gap checks to pairs involving that body. All moving pairs still check overlap. smallestSampledShortfall supplies bodyIDs and pose for inspect_clearance. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+                             "index": integer, "cornerIndex": integer, "variation": variationSchema]
+        return tool("check_travel", "Check a saved motion from start (default saved pose) to absolute target on the current model, a ready planId or a studyID with index and optional cornerIndex. Optional variation sets 1–5 unlocked drivers in mm, degrees or numbers for inspection. Optional unit guards against changes to the axis units. Other axes stay fixed. minimumClearanceMM defaults to zero for overlap only. clearanceBodyID restricts positive gap checks to pairs involving that body. All moving pairs still check overlap. smallestSampledShortfall supplies bodyIDs and pose for inspect_clearance. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
                     travelProperties.merging(extra) { _, value in value }, requiring: ["motionID", "target", "revision"], readOnly: true)
     }
 
