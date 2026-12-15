@@ -37,7 +37,7 @@ In the [development build](development.md#build-and-test), leave `args` as `["--
 | `inspect` | Open an existing model, pick geometry, trace dependencies, measure and check clearances |
 | `studio` | Set materials, lighting and saved views, render images and export motion |
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
-| `plate` | Rebuild drilled STEP stock, change a bolt circle and check the resulting solid |
+| `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
 | `motion` | Design gear trains in new documents, work with joints and motors, check travel and export animation |
 
@@ -51,6 +51,7 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 | Ask your client to… | Try it on |
 | --- | --- |
+| [Bridge two incompatible bolt circles](#design-an-adapter-between-two-bolt-circles) | Kraz’s turned brass adapter |
 | [Match a supplier revision and check the old fixture](#match-a-revised-step-plate) | Two revisions of Chertan |
 | [Recover two drill layouts and a bolt circle](#recover-a-drilled-plate-from-step) | Chertan’s fixture plate |
 | [Recover a family from several STEP sizes](#recover-a-family-from-step-samples) | Shaula’s independent bearing seats |
@@ -150,6 +151,27 @@ Start with a separate copy of [Chertan](../Examples/README.md#233-chertan-fixtur
 [![Revision C removes and adds twelve equal-volume regions at different positions](../Examples/screenshots/233-chertan-revision.png)](../Examples/screenshots/233-chertan-revision.png)
 
 Match one fully rebuilt editable plate using its recovered parameter names and the same `linkMargins` and `inferCircles` settings. The matching tool expects corresponding groups, sides and driver order. A reoriented plate with reversed axes, new holes, a group that splits, renamed drivers or changed formulas can prevent a match. Locked and dependent dimensions stay protected. For a structural revision, recover the reference as a separate model.
+
+## Design an adapter between two bolt circles
+
+> Can we keep the original mounting holes and use revision C? Design a 12 mm thick adapter. Tell me how far the other part needs to turn, and keep both patterns as checks.
+
+[![Kraz with the two mounting patterns interleaved](../Examples/screenshots/234-kraz.png)](../Examples/README.md#234-kraz-adapter)
+
+Open [Chertan](../Examples/233%20Chertan%20Fixture%20Plate.maccad) and import [revision C](../Examples/exchange/233-chertan-c.step) into a separate document with `maccad_import_step`. In the `plate` catalog, call `maccad_design_adapter` with the first document’s `document`, `revision` and `body`. Supply the second set of identifiers in `other`. When there are multiple patterns, use the one-based `circle` number from `maccad_recognize_plate` on the corresponding side.
+
+| Argument | Value for Kraz |
+| --- | --- |
+| `outsideDiameterMM`, `boreDiameterMM`, `thicknessMM` | 100, 52, 12 |
+| `minimumWebMM` | 2 |
+| `frontCounterbore` | `{"diameterMM":10.5,"depthMM":5.5}` |
+| `clocking` | First `"fixed"`, then `"maximizeGap"` |
+
+1. With the recovered X and Y axes aligned, the two sets of twelve Ø5.5 mm drills sit on Ø78 mm at 15° and Ø84 mm at 12°. The fixed pattern overlaps by **4.327 mm**. No preview is created.
+2. If the mating part is free to turn, `"maximizeGap"` suggests **−12°**, setting the back phase to 0° and leaving **2.983 mm** of projected material. Read `backPhaseWindowsDegrees` for all usable back phases, about 0°–1.464° and 28.536°–30° in each 30° repeat. Adding the same `backCounterbore` leaves only 0.483 mm at best, so omit it for Kraz.
+3. To build the part, repeat the feasible request with `preview: true` and `preservePatterns: {"radialAllowanceMM":0.25,"landWidthMM":1.5}`. MacCad checks for one solid with the expected volume (57,773.89 mm³) and tests 24 Ø5 mm pins with Ø6 to Ø9 mm annular lands. Use the **new** document `id` and `planId` with `maccad_plan_status`. Once ready, run `maccad_apply_plan` with `requirements: "saved"`, then save under a new name. The [example](../Examples/README.md#234-kraz-adapter) adds a turned brass finish and three Studio views.
+
+The ring inherits drill sizes. Specify recesses separately. Web clearance uses the largest projected cut on either face. Check available rotation, seating, hardware access and strength for the real assembly. The two source documents stay unchanged. The saved gauges retain the chosen alignment even after both sources close.
 
 ## Recover an editable turning from STEP
 

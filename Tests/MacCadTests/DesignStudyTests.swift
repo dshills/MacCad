@@ -5,8 +5,31 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testAdapterChecksBothRimsAndRejectsIncompatibleRecesses() throws {
+        let first = PlateRecipe.Ring(count: 12, diameter: 78, phase: 15, cutRadius: 5.25, pitchName: "p", phaseName: "a", holeDiameter: 5.5)
+        let second = PlateRecipe.Ring(count: 12, diameter: 84, phase: 12, cutRadius: 5.25, pitchName: "p", phaseName: "a", holeDiameter: 5.5)
+        let cb = AdapterRing.Seat(diameterMM: 10.5, depthMM: 5.5)
+        func design(outside: Double = 100, bore: Double = 52, fixed: Bool = false, recess: Bool = false) throws -> PlateAdapter {
+            try PlateAdapter(front: .init(source: first, seat: cb), back: .init(source: second, seat: recess ? cb : nil),
+                             outside: outside, bore: bore, thickness: 12, web: 2, rotate: !fixed)
+        }
+        let bad = try design(fixed: true)
+        XCTAssertFalse(bad.feasible)
+        XCTAssertLessThan(bad.chosenWeb, 0)
+        XCTAssertEqual(bad.windows.count, 2)
+        let cleared = try design()
+        XCTAssertTrue(cleared.feasible)
+        XCTAssertEqual(cleared.chosenWeb, 2.983032053, accuracy: 1e-8)
+        XCTAssertEqual(cleared.turn(to: cleared.phase), -12, accuracy: 1e-8)
+        XCTAssertEqual(cleared.volume, 57773.8889, accuracy: 1e-4)
+        XCTAssertFalse(try design(outside: 93).feasible)
+        XCTAssertFalse(try design(bore: 64).feasible)
+        XCTAssertTrue(try design(recess: true).windows.isEmpty)
+        XCTAssertThrowsError(try design(bore: 101))
+    }
+
     func testBoltCircleToleranceCatchesAnInteriorMinimumAndClosesTheLastWindow() throws {
-        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 15, cutRadius: 4, pitchName: "pitch", phaseName: "angle")
+        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 15, cutRadius: 4, pitchName: "pitch", phaseName: "angle", holeDiameter: 8)
         let fixed = [PlateRecipe.Cut(center: SIMD2(106, 65), radius: 3, ring: nil)]
         let phase = Double.pi / 12
         var fit = PlateClocking(center: SIMD2(65, 65), ring: ring, fixed: fixed, radius: 40)
@@ -26,7 +49,7 @@ final class DesignStudyTests: XCTestCase {
     }
 
     func testClockingFindsNarrowWindowsAndExplainsBlockedRotations() throws {
-        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 0, cutRadius: 4, pitchName: "pitch", phaseName: "angle")
+        let ring = PlateRecipe.Ring(count: 12, diameter: 80, phase: 0, cutRadius: 4, pitchName: "pitch", phaseName: "angle", holeDiameter: 8)
         let edge = PlateClocking(center: SIMD2(80, 45), ring: ring, fixed: [], radius: 40)
         let best = edge.optimum(near: 0)
         XCTAssertEqual(best, .pi / 12, accuracy: 1e-8)

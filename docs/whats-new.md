@@ -4,6 +4,8 @@
 
 ## MCP design studies · local preview
 
+[Design an adapter between two bolt circles](mcp.md#design-an-adapter-between-two-bolt-circles). MacCad reads both parts, finds a rotation with room for the fasteners and builds an editable ring. [Kraz](../Examples/README.md#234-kraz-adapter) keeps both patterns as independent checks for future edits.
+
 [Compare supplier revisions](mcp.md#match-a-revised-step-plate). MacCad can infer editable changes from another STEP plate, prove the proposed geometry matches and check it against the original fixture.
 
 [Recover a two-sided plate from STEP](solid-modeling.md#recover-a-drilled-plate-from-step) from the Model menu or [through MCP](mcp.md#recover-a-drilled-plate-from-step). [Chertan](../Examples/README.md#233-chertan-fixture-plate) turns 39 holes into seven editable Hole features. Resize or rotate the twelve countersinks together with two parameters. [Try the layout in your browser](../Examples/studies/233-chertan.html) or [solve for the best angle in MacCad](mcp.md#find-a-bolt-circle-that-clears-both-faces). [Save a pin fixture](mcp.md#protect-a-mounting-pattern-with-a-pin-fixture) to catch lost mounting material or holes that no longer align.

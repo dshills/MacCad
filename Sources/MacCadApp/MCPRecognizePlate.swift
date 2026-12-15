@@ -96,6 +96,7 @@ struct PlateRecipe {
     struct Ring {
         let count: Int, diameter: Double, phase: Double, cutRadius: Double
         let pitchName: String, phaseName: String
+        let holeDiameter: Double
     }
     struct Cut {
         let center: Center, radius: Double, ring: Int?
@@ -310,7 +311,7 @@ struct PlateRecipe {
                 let diameter = driver("pitch_diameter_\(i)", ring.diameter), clock = driver("phase_\(i)", ring.phase, angle: true)
                 let n = ring.ordered.count
                 rings.append(Ring(count: n, diameter: ring.diameter, phase: ring.phase, cutRadius: (drill.recess ?? drill.diameter) / 2,
-                                  pitchName: diameter, phaseName: clock))
+                                  pitchName: diameter, phaseName: clock, holeDiameter: drill.diameter))
                 circles.append(["circle": i, "count": n, "diameterMM": ring.diameter, "phaseDegrees": ring.phase,
                                 "diameterParameter": diameter, "phaseParameter": clock, "holeDiameterMM": drill.diameter])
                 for (j, p) in ring.ordered.enumerated() {

@@ -6071,6 +6071,22 @@ def check_match_plate(client, scratch):
             assert "Dial" in client.call("apply_plan", **plan, requirements="saved", error=True)
             client.call("cancel_plan", **plan)
             assert client.call("get_model", document=doc)["manifest"] == manifest
+            # The alternative leaves both source plates alone and preserves their
+            # bolt circles in a third document with independent pin fixtures.
+            adapter = client.call("design_adapter", **request, other=target, outsideDiameterMM=100, boreDiameterMM=52,
+                                  thicknessMM=12, minimumWebMM=2, frontCounterbore=dict(diameterMM=10.5, depthMM=5.5),
+                                  clocking="maximizeGap", preservePatterns=dict(radialAllowanceMM=.25, landWidthMM=1.5),
+                                  preview=True)
+            assert adapter["fixturePins"] == 24 and adapter["backTurnDegrees"] == -12 and adapter["feasible"]
+            fresh = adapter["id"]
+            assert fresh not in (doc, reference)
+            ready = wait_for_plan(client, fresh, adapter, "ready")
+            assert math.isclose(ready["bodies"][0]["volumeMM3"], adapter["volumeMM3"])
+            client.call("apply_plan", document=fresh, planId=ready["planId"], requirements="saved")
+            assert len(client.call("get_requirements", document=fresh)["requirements"]) == 2
+            client.call("save_document", document=fresh, path=str(scratch / "New adapter.maccad"))
+            client.call("close_document", document=fresh)
+            assert client.call("get_model", document=doc)["manifest"] == manifest
         else:
             assert changes == {"hole_2_diameter": 9.5, "hole_4_diameter": 5.8, "hole_5_diameter": 46}
             rev = client.call("apply_plan", **plan, requirements="saved")["revision"]

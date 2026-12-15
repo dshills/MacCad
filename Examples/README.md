@@ -16,6 +16,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Join two incompatible bolt circles | [Kraz Adapter](#234-kraz-adapter) | [Design an adapter](../docs/mcp.md#design-an-adapter-between-two-bolt-circles) |
 | Recover a drilled plate and resize its bolt circle | [Chertan Fixture Plate](#233-chertan-fixture-plate) | [Recover a plate from STEP](../docs/mcp.md#recover-a-drilled-plate-from-step) |
 | Recover related sizes as one editable family | [Shaula Mandrel Family](#232-shaula-mandrel-family) | [Compare three STEP files](../docs/mcp.md#recover-a-family-from-step-samples) |
 | Turn a STEP spindle back into a parametric model | [Proxima Spindle](#231-proxima-spindle) | [Recover a turning](../docs/mcp.md#recover-an-editable-turning-from-step) |
@@ -3096,3 +3097,13 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 **Try a supplier revision.** [Match two STEP revisions](../docs/mcp.md#match-a-revised-step-plate) against separate copies of Chertan. [Revision B](exchange/233-chertan-b.step) changes three diameters and fits both fixtures. [Revision C](exchange/233-chertan-c.step) has the same volume as the original but moves all twelve dial holes. Ask for a material comparison to see the change.
 
 [![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.png)](screenshots/233-chertan-revision.png)
+
+### 234 Kraz Adapter
+
+[Editable adapter](234%20Kraz%20Adapter.maccad) · [Design an adapter between two bolt circles](../docs/mcp.md#design-an-adapter-between-two-bolt-circles)
+
+[![Kraz’s turned brass adapter with alternating recessed and plain holes in Photo Studio](screenshots/234-kraz.png)](screenshots/234-kraz.png)
+
+Kraz joins Chertan’s original mounting pattern to revision C. Compare the **Front** and **Back** Studio views, then open **Patterns** to see how the two sets of twelve holes interleave.
+
+On a copy, open **Model → Parameters…** and increase `center_bore` from 52 to 58 mm. Open **Model → Design Checks…**. All 24 pins still fit. On a fresh copy, change `back_phase` from 0° to 1°. The back fixture fails while the front still fits. The holes clear one another, but the back pins no longer line up.

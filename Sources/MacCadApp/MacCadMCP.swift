@@ -202,7 +202,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, matchPlateTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -583,6 +583,7 @@ struct MacCadMCP {
                                                     preset: preset, in: doc)
             pngs = [png]
             return info
+        case "maccad_design_adapter": return try await designAdapter(args, in: doc)
         case "maccad_match_plate": return try await matchPlate(args, in: doc)
         case "maccad_capture_fixture": return try await captureFixture(args, in: doc)
         case "maccad_fit_bolt_circle": return try await fitBoltCircle(args, in: doc)
@@ -1796,11 +1797,15 @@ struct MacCadMCP {
         try await doc.evaluateMCPModel(at: args.required("revision"), prepare: edit.prepare)
     }
 
-    func beginPlan(_ plan: MacCadModelingPlan, in document: SceneDocument, revision: UInt64) throws {
+    typealias RecipeCheck = @MainActor (PartHistory, GeometryService) async throws -> Void
+
+    func beginPlan(_ plan: MacCadModelingPlan, in document: SceneDocument, revision: UInt64, check: RecipeCheck? = nil) throws {
         let geometry = document.geometry
         let componentID = document.activeComponentID ?? document.part.package.manifest.components.first?.id
         try document.beginModelingPlan(plan, revision: revision) { history, progress in
-            try await execute(plan, in: history, geometry: geometry, componentID: componentID, progress: progress)
+            let results = try await execute(plan, in: history, geometry: geometry, componentID: componentID, progress: progress)
+            try await check?(history, geometry)
+            return results
         }
     }
 

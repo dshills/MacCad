@@ -39,14 +39,14 @@ extension MacCadMCP {
         return InspectedTurning(source: source, body: body, turning: turning)
     }
 
-    func openRecipePreview(_ plan: MacCadModelingPlan, from doc: SceneDocument) throws -> Object {
+    func openRecipePreview(_ plan: MacCadModelingPlan, from doc: SceneDocument, check: RecipeCheck? = nil) throws -> Object {
         guard application.mcpWindows.contains(where: { $0.sceneDocument === doc }) else {
             throw MCPFailure("The source document closed during recovery.")
         }
         let window = try application.mcpNewWindow()
         let copy = window.sceneDocument
         do {
-            try beginPlan(plan, in: copy, revision: copy.part.package.manifest.revision)
+            try beginPlan(plan, in: copy, revision: copy.part.package.manifest.revision, check: check)
         } catch {
             window.window?.close()
             throw error

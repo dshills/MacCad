@@ -16,12 +16,14 @@ struct PlateClocking {
     let radius: Double
     var radiusTolerance = 0.0
     var phaseTolerance = 0.0
+    var outsideRadius: Double?
     var inner: Double { radius - radiusTolerance }
     var outer: Double { radius + radiusTolerance }
     var pitch: Double { 2 * .pi / Double(ring.count) }
     var neighborWeb: Double { 2 * (inner * sin(pitch / 2) - ring.cutRadius) }
     var edges: [(String, Double, Double)] {
-        [("right", center.x, 0), ("top", center.y, .pi / 2),
+        if outsideRadius != nil { return [] }
+        return [("right", center.x, 0), ("top", center.y, .pi / 2),
          ("left", center.x, .pi), ("bottom", center.y, -.pi / 2)]
     }
 
@@ -32,6 +34,7 @@ struct PlateClocking {
 
     func windows(web: Double) -> [Span] {
         guard neighborWeb >= web else { return [] }
+        if let outsideRadius, outsideRadius - outer - ring.cutRadius < web { return [] }
         let clearance = ring.cutRadius + web
         var result: [Span] = [0...pitch]
         func exclude(_ bearing: Double, _ cosine: Double) {
@@ -117,6 +120,11 @@ struct PlateClocking {
         var witness: Object = ["kind": "neighbor", "movingMM": xy(center + inner * direction(phase)),
                                "otherMM": xy(center + inner * direction(phase + pitch)),
                                "atDiameterMM": inner * 2, "phaseDriftDegrees": 0]
+        if let outsideRadius, outsideRadius - outer - ring.cutRadius < web {
+            web = outsideRadius - outer - ring.cutRadius
+            witness = ["kind": "rim", "movingMM": xy(center + outer * direction(phase)),
+                       "atDiameterMM": outer * 2, "phaseDriftDegrees": 0]
+        }
         for (edge, distance, normal) in edges {
             let (angle, drift) = closest(normal)
             let gap = distance - outer * cos(angle - normal) - ring.cutRadius
