@@ -74,6 +74,8 @@ Use a [local build](development.md#build-and-test) for the experiments below. Ma
 
 [![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.png)](../Examples/README.md#233-chertan-fixture-plate)
 
+You can also inspect the groups in [Model → Recover Plate…](solid-modeling.md#recover-a-drilled-plate-from-step).
+
 1. Import [Chertan STEP](../Examples/exchange/233-chertan.step) into a new document with `maccad_import_step`. Use its document ID, revision and body ID with `maccad_recognize_plate`. The report gives a **180 × 120 × 16 mm** blank, seven groups, and one 12-hole circle at **78 mm** and **15°**. Positions are relative to the recovered lower corner. Use `originMM`, `xAxis`, `yAxis` and `normal` to locate them on a rotated source.
 2. Call `maccad_recover_plate` with the same identifiers. You can skip recognition if you only need the editable copy. Both tools build the actual recipe, align it to the source and check the volume and both solid differences. Recovery opens a new unsaved preview only after those checks pass. Use the returned **id** as the document for `maccad_plan_status`. When ready, call `maccad_apply_plan` with the returned `planId`, or cancel with `maccad_cancel_plan`.
 3. On the copy, set `pitch_diameter_1` to `84 mm`, `phase_1` to `12 deg` and `blank_width` to `200 mm` using three `maccad_edit_parameter` steps in a single `maccad_preview_plan`. Review and apply. Run recognition using the new body ID and revision. Expect twelve holes on the new centered circle and a volume increase of **38,400 mm³**. The two changes to the bolt circle alone preserve the volume.

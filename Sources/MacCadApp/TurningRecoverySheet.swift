@@ -3,16 +3,24 @@ import MacCadSketch
 import SwiftUI
 
 extension SceneDocument {
-    var canRecoverTurning: Bool { canReviewDesign && !part.active.isEmpty }
+    var canRecoverSolid: Bool { canReviewDesign && !part.active.isEmpty }
 }
 
-struct TurningRecoverySheet: View {
+struct SolidRecoverySheet: View {
+    enum Kind { case turning, plate }
+    enum Analysis {
+        case turning(MacCadMCP.InspectedTurning)
+        case plate(MacCadMCP.VerifiedPlate)
+    }
+    let kind: Kind
     @ObservedObject var document: SceneDocument
     let client: MacCadMCP
-    let finish: (MacCadMCP.InspectedTurning?, Bool) -> Void
+    let finish: (Analysis?, Bool) -> Void
     @State private var chosen: CADID?
     @State private var linked = true
-    @State private var inspected: MacCadMCP.InspectedTurning?
+    @State private var inferCircles = true
+    @State private var inspected: Analysis?
+    @State private var completed: String?
     @State private var issue: String?
 
     private var bodies: [BodyRecord] {
@@ -24,18 +32,20 @@ struct TurningRecoverySheet: View {
         return bodies.first(where: \.visible)?.id ?? bodies.first?.id
     }
 
-    private var verified: MacCadMCP.InspectedTurning? {
-        guard inspected?.body.id == selection, inspected?.source.part.evaluationID == document.part.evaluationID else { return nil }
-        return inspected
+    private var request: String {
+        let options = kind == .plate ? "\(linked)/\(inferCircles)" : ""
+        return "\(document.part.evaluationID)/\(selection?.description ?? "")/\(options)"
     }
+
+    private var verified: Analysis? { completed == request ? inspected : nil }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.title).foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Recover Turning").font(.title2.weight(.semibold))
-                    Text("Find the dimensions behind a turned solid.").foregroundStyle(.secondary)
+                    Text(kind == .plate ? "Recover Plate" : "Recover Turning").font(.title2.weight(.semibold))
+                    Text(kind == .plate ? "Inspect the blank and its drilling layouts." : "Find the dimensions behind a turned solid.").foregroundStyle(.secondary)
                 }
                 Spacer()
                 Picker("Body", selection: Binding(get: { selection }, set: { chosen = $0 })) {
@@ -46,39 +56,63 @@ struct TurningRecoverySheet: View {
             }.padding(18)
             Divider()
             if let verified {
-                TurningSection(profile: verified.profile(linked: linked), volume: verified.turning.volume)
-                    .id(verified.body.id)
+                switch verified {
+                case .turning(let turned):
+                    TurningSection(profile: turned.profile(linked: linked), volume: turned.turning.volume).id(turned.body.id)
+                case .plate(let recovered):
+                    PlateLayoutView(plate: recovered.plate).id(recovered.id)
+                }
             } else if let issue {
-                ContentUnavailableView("Section unavailable", systemImage: "exclamationmark.triangle",
-                                       description: Text(issue + "\nChoose a coaxial solid with straight tapers and shoulders."))
+                ContentUnavailableView(kind == .plate ? "Plate unavailable" : "Section unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text(issue + (kind == .plate
+                                          ? "\nChoose rectangular stock drilled from one or both broad faces."
+                                          : "\nChoose a coaxial solid with straight tapers and shoulders.")))
             } else {
-                ProgressView("Checking section against the source…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView(kind == .plate ? "Rebuilding and comparing the solids…" : "Checking section against the source…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
             HStack(spacing: 14) {
-                Toggle("Link equal lands", isOn: $linked)
-                    .help("Equal outer diameters share one parameter. Equal bores form a separate group. Corners stay independent.")
+                if kind == .plate {
+                    Toggle("Link margins", isOn: $linked)
+                        .help("Keep mirrored rows and columns equally far from opposite edges.")
+                    Toggle("Infer bolt circles", isOn: $inferCircles)
+                        .help("Give regular centered groups of five or more holes a pitch diameter and phase.")
+                } else {
+                    Toggle("Link equal lands", isOn: $linked)
+                        .help("Equal outer diameters share one parameter. Equal bores form a separate group. Corners stay independent.")
+                }
                 Spacer()
                 Text("The preview opens in a new document.").font(.callout).foregroundStyle(.secondary)
                 Button("Cancel") { finish(nil, linked) }.keyboardShortcut(.cancelAction)
                 Button("Preview Copy") {
                     if let verified { finish(verified, linked) }
-                }.disabled(verified == nil || !document.canRecoverTurning).keyboardShortcut(.defaultAction)
+                }.disabled(verified == nil || !document.canRecoverSolid).keyboardShortcut(.defaultAction)
             }.padding(16)
         }
         .frame(minWidth: 760, minHeight: 510)
         .background(Color(nsColor: .windowBackgroundColor))
-        .task(id: "\(document.part.evaluationID)/\(selection?.description ?? "")") {
+        .task(id: request) {
+            let key = request
             inspected = nil
             issue = nil
             guard let selection else { issue = "No current solid."; return }
-            let args: MacCadMCP.Object = ["revision": document.part.package.manifest.revision, "body": selection.description]
+            var args: MacCadMCP.Object = ["revision": document.part.package.manifest.revision, "body": selection.description]
             do {
-                let result = try await client.inspectTurning(.init(values: args), in: document)
+                let result: Analysis
+                switch kind {
+                case .turning:
+                    result = .turning(try await client.inspectTurning(.init(values: args), in: document))
+                case .plate:
+                    args["linkMargins"] = linked
+                    args["inferCircles"] = inferCircles
+                    result = .plate(try await client.verifiedPlate(.init(values: args), in: document))
+                }
                 try Task.checkCancellation()
+                guard key == request else { return }
                 inspected = result
+                completed = key
             } catch {
-                if !Task.isCancelled { issue = error.localizedDescription }
+                if !Task.isCancelled, key == request { issue = error.localizedDescription }
             }
         }
     }

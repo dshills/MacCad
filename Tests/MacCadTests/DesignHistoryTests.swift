@@ -157,6 +157,32 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 1050, height: 750), path: shot)
     }
 
+    @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "233 Chertan Fixture Plate.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.cancelOperations() }
+        let body = try XCTUnwrap(doc.part.assembledBodies.first)
+        let plate = try PlateRecipe(body.scene.mesh, linkMargins: true, inferCircles: true)
+        XCTAssertEqual(plate.holeGroups.count, 7)
+        let plot = PlatePlot(plate: plate, size: CGSize(width: 640, height: 420))
+        for (i, group) in plate.holeGroups.enumerated() {
+            for cut in group.cuts { XCTAssertEqual(plot.pick(plot.point(cut.center)), i) }
+        }
+        XCTAssertNil(plot.pick(.zero))
+        let circle = try XCTUnwrap(plate.holeGroups.first { $0.cuts.first?.ring != nil })
+        XCTAssertEqual(circle.cuts.count, 12)
+        XCTAssertTrue(circle.drill.top)
+        let linear = try PlateRecipe(body.scene.mesh, linkMargins: false, inferCircles: false)
+        XCTAssertTrue(linear.rings.isEmpty)
+        XCTAssertGreaterThan(linear.parameters.count, plate.parameters.count)
+        guard let shot = ProcessInfo.processInfo.environment["MACCAD_PLATE_SHOT"] else { return }
+        let view = SolidRecoverySheet(kind: .plate, document: doc, client: MacCadMCP(application: Application())) { _, _ in }
+        try await captureSheet(view, size: NSSize(width: 1030, height: 660), path: shot)
+    }
+
     @MainActor func testProximaRecoveryHighlightsLinkedLandsAndPreservesSelectedRibWhenUnlinked() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "231 Proxima Spindle.maccad"
@@ -164,7 +190,7 @@ final class DesignHistoryTests: XCTestCase {
         try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
         let doc = try await openDocument(at: url)
         defer { doc.cancelOperations() }
-        XCTAssertTrue(doc.canRecoverTurning)
+        XCTAssertTrue(doc.canRecoverSolid)
         let tools = MacCadMCP(application: Application())
         let manifest = doc.part.package.manifest
         let id = try XCTUnwrap(manifest.bodies.first?.id)
@@ -188,7 +214,7 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(stations.first(where: { $0.indices.contains(chosen) })?.value, 57)
         XCTAssertEqual(doc.part.package.manifest, manifest)
         guard let shot = ProcessInfo.processInfo.environment["MACCAD_TURNING_SHOT"] else { return }
-        let view = TurningRecoverySheet(document: doc, client: tools) { _, _ in }
+        let view = SolidRecoverySheet(kind: .turning, document: doc, client: tools) { _, _ in }
         try await captureSheet(view, size: NSSize(width: 1030, height: 660), path: shot)
     }
 

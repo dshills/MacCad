@@ -68,6 +68,7 @@
 		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */; };
 		E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */; };
+		172685C3427D41638359558B /* PlateLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F4005EF737477284557EE9 /* PlateLayoutView.swift */; };
 		A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */; };
 		B47E677002ED48838DB20302 /* AssemblyInterference.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20301 /* AssemblyInterference.swift */; };
 		B47E677002ED48838DB20202 /* AssemblyJoints.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20201 /* AssemblyJoints.swift */; };
@@ -459,6 +460,7 @@
 		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationRepairReview.swift; sourceTree = "<group>"; };
 		C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurningRecoverySheet.swift; sourceTree = "<group>"; };
+		C8F4005EF737477284557EE9 /* PlateLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateLayoutView.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksEditor.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20301 /* AssemblyInterference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyInterference.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20201 /* AssemblyJoints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyJoints.swift; sourceTree = "<group>"; };
@@ -1027,6 +1029,7 @@
 				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				3DC89FFD95D0468EA500AA80 /* ConfigurationRepairReview.swift */,
 				C7C2881D02844E3DBA8A0F22 /* TurningRecoverySheet.swift */,
+				C8F4005EF737477284557EE9 /* PlateLayoutView.swift */,
 				A5C108A50000000000000007 /* ManufacturingChecksEditor.swift */,
 				3C45AB170000000000000021 /* PartLibraryThumbnail.swift */,
 				3C45AB170000000000000011 /* PartLibraryWindow.swift */,
@@ -1480,6 +1483,7 @@
 				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				17F21E029D5D4522B309CEC2 /* ConfigurationRepairReview.swift in Sources */,
 				E683D7DEF845423E896F8999 /* TurningRecoverySheet.swift in Sources */,
+				172685C3427D41638359558B /* PlateLayoutView.swift in Sources */,
 				A5C108A50000000000000008 /* ManufacturingChecksEditor.swift in Sources */,
 				3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */,
 				3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */,

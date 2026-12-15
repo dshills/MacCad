@@ -101,7 +101,12 @@ struct PlateRecipe {
         let center: Center, radius: Double, ring: Int?
     }
     private(set) var rings: [Ring] = []
-    private(set) var cuts: [Cut] = []
+    struct HoleGroup {
+        let drill: Drill
+        let cuts: [Cut]
+    }
+    private(set) var holeGroups: [HoleGroup] = []
+    var cuts: [Cut] { holeGroups.flatMap(\.cuts) }
     private(set) var circles: [Object] = []
     private(set) var groups: [Object] = []
     private(set) var parameters: [Object] = []
@@ -111,7 +116,7 @@ struct PlateRecipe {
         var height, diameter: Double
     }
 
-    private struct Drill: Hashable {
+    struct Drill: Hashable {
         let top: Bool
         let diameter: Double
         let blind, recess, depth, angle: Double?
@@ -322,8 +327,10 @@ struct PlateRecipe {
             let side = top ? "top" : "bottom", alias = side + "Layout"
             var points: [Object] = [], fixes: [Object] = [], references: [Center: String] = [:], locations: [Center: Object] = [:]
             for drill in tools {
-                for p in jobs[drill] ?? [] {
-                    cuts.append(Cut(center: p, radius: (drill.recess ?? drill.diameter) / 2, ring: ringIDs[p]))
+                let cuts = (jobs[drill] ?? []).map { Cut(center: $0, radius: (drill.recess ?? drill.diameter) / 2, ring: ringIDs[$0]) }
+                holeGroups.append(HoleGroup(drill: drill, cuts: cuts))
+                for cut in cuts {
+                    let p = cut.center
                     let id = "p\(points.count)"
                     points.append(["id": id, "type": "point", "position": [p.x, p.y]])
                     guard let x = polar[p]?.0 ?? xs[p.x], let y = polar[p]?.1 ?? ys[p.y] else {

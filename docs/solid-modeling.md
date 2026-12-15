@@ -10,6 +10,7 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
+| Rebuild drilled stock from STEP | [Recover Plate](#recover-a-drilled-plate-from-step) | Inspect the drilling on both faces and preserve bolt circles. |
 | Recover an editable spindle from STEP | [Recover Turning](#recover-a-turned-part-from-step) | Link equal diameters or give every seat its own control. |
 | Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
 | Add a seal, retaining ring and slotted nut | [Shaft Hardware](#fit-a-seal-retaining-ring-and-locknut) | Lengthen the drive end while keeping the seal on the shoulder. |
@@ -600,6 +601,21 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 3. For overlapping circles, click inside their shared lens. Review the curved preview and choose **Apply**. Edit a source circle’s radius to see the result rebuild. Use the same sketch in another feature to model a different region. If an intersection disappears, use **Edit Feature** to choose a replacement region.
 
 Selected Region uses lines, circles, and arcs. It keeps circular edges exact, including circular openings. Separate overlapping edges and curves that just touch away from a shared endpoint. Use **Whole Sketch** or **Selected Contours** for closed spline contours. Construction geometry and standalone points stay outside region boundaries.
+
+## Recover a drilled plate from STEP
+
+Change the bolt circle on a supplier’s part without redrawing its hole layouts. Start with the [Chertan STEP file](../Examples/exchange/233-chertan.step) in a [development build](development.md#build-and-test).
+
+1. Choose **File → Open STEP…**, open Chertan and choose **Model → Recover Plate…**. Use the **Body** menu if the document has several solids.
+2. Click one of the twelve countersinks around the center bore. MacCad highlights all twelve and shows the 78 mm pitch diameter, 15° phase and parameter names. Use the list to select an **Underside** group. Dashed circles show the recesses drilled from below, projected onto the same top view.
+3. Keep **Link margins** on so mirrored rows follow opposite edges. Keep **Infer bolt circles** on for centered patterns of five or more identical, evenly spaced holes. Turn it off for rows and columns instead. Changing these options rebuilds and verifies the copy.
+4. Choose **Preview Copy** and then **Apply Plan** in the new document. Under **Model → Parameters…**, set `pitch_diameter_1` to **84 mm**. All twelve countersinks move outward by 3 mm. Save the copy under its own name.
+
+[![Verified Chertan plate with the bolt circle selected](screenshots/chertan-recovery.png)](screenshots/chertan-recovery.png)
+
+The result is a blank on XY, one layout per drilled face and one Hole feature per group. MacCad places the reconstructed solid back on the source for comparison and rejects any remaining material in either direction. The original stays open. Use a rectangular blank with parallel through or flat-bottom blind holes, optionally with one counterbore or countersink each. Pockets, side holes, rounds or chamfers can prevent a match.
+
+[Try the finished example](../Examples/README.md#233-chertan-fixture-plate) or [ask an MCP client to check the web around the bolt circle](mcp.md#find-a-bolt-circle-that-clears-both-faces).
 
 ## Recover a turned part from STEP
 

@@ -3077,7 +3077,7 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 
 ### 233 Chertan Fixture Plate
 
-[Editable plate](233%20Chertan%20Fixture%20Plate.maccad) · [Original STEP](exchange/233-chertan.step) · [Recover the hole layouts through MCP](../docs/mcp.md#recover-a-drilled-plate-from-step)
+[Editable plate](233%20Chertan%20Fixture%20Plate.maccad) · [Original STEP](exchange/233-chertan.step) · [Recover Plate](../docs/solid-modeling.md#recover-a-drilled-plate-from-step) · [Recover the hole layouts through MCP](../docs/mcp.md#recover-a-drilled-plate-from-step)
 
 [![Chertan’s titanium plate with a recessed center bore and twelve countersinks in MacCad Photo Studio](screenshots/233-chertan.png)](screenshots/233-chertan.png)
 
