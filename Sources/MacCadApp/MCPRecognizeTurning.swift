@@ -4,9 +4,27 @@ import MacCadPersistence
 import MacCadSketch
 
 extension MacCadMCP {
+    static var machineInput: Object {
+        let keys = ["swingMM","betweenCentersMM","stockDiameterMM","stockLengthMM","toolWidthMM","barDiameterMM","reachMM"]
+        return modelingObject(Dictionary(uniqueKeysWithValues: keys.map { ($0,number) }), requiring:keys)
+    }
+
+    static var readingInput: Object {
+        let item = modelingObject(["dimension":string,"actualMM":number,"lowerMM":number,"upperMM":number],
+                                  requiring:["dimension","actualMM","lowerMM","upperMM"])
+        return ["type":"array","items":item,"maxItems":256]
+    }
+
+    private func setupReport(_ args: Arguments, profile: TurningProfile, volume: Double) throws -> Any? {
+        guard args.values["machine"] != nil || args.values["readings"] != nil else { return nil }
+        let machine: TurningSetup.Tooling = try args.optional("machine") ?? TurningSetup.sample(profile)
+        let readings: [TurningSetup.Reading] = try args.optional("readings") ?? []
+        return try json(TurningSetup.plan(profile,volume:volume,tooling:machine,readings:readings))
+    }
+
     static var recognizeTurningTool: Tool {
-        tool("recognize_turning", "Recover a closed straight-sided axial profile from one turned solid, including imported STEP. Cylindrical lands, bores, shoulders, grooves and tapers only. Independently revolves and compares the solid in assembled coordinates. Segment ends are [station, diameter] in mm. Optional includeSteps returns a preview_plan recipe for a NEW EMPTY document, normalized to +X at zero. Each station has one coordinate. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false to size each cylindrical run independently. No document changes.",
-             ["revision": integer, "body": string, "includeSteps": boolean, "linkEqualLands": boolean], requiring: ["revision", "body"], readOnly: true)
+        tool("recognize_turning", "Recover a closed straight-sided axial profile from one turned solid, including imported STEP. Cylindrical lands, bores, shoulders, grooves and tapers only. Independently revolves and compares the solid in assembled coordinates. Segment ends are [station, diameter] in mm. Optional includeSteps returns a preview_plan recipe for a NEW EMPTY document, normalized to +X at zero. Each station has one coordinate. Equal outer lands share a diameter by default, separately from bores and corners. Set linkEqualLands false to size each cylindrical run independently. Pass machine or readings for a round-stock and reach screen with inspection results. Reading limits are signed offsets from nominal in mm. Pass readings:[] to see sample tooling. No document changes.",
+             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "includeSteps": boolean, "linkEqualLands": boolean], requiring: ["revision", "body"], readOnly: true)
     }
 
     static var recoverTurningTool: Tool {
@@ -128,6 +146,7 @@ extension MacCadMCP {
         report["stationsMM"] = profile.stations
         report["diametersMM"] = profile.diameters
         report["segments"] = profile.segments
+        report["shop"] = try setupReport(args,profile:profile,volume:turning.volume)
         if try args.optional("includeSteps") == true {
             report["destination"] = "newEmptyDocument"
             report["steps"] = profile.steps
@@ -282,8 +301,8 @@ struct TurningProfile {
 
 extension MacCadMCP {
     static var exportTurningTool: Tool {
-        tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning.",
-             ["revision": integer, "body": string, "linkEqualLands": boolean, "focusParameter": string,
+        tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning. Pass machine or readings as in recognize_turning for a printable setup sheet.",
+             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "linkEqualLands": boolean, "focusParameter": string,
               "title": string, "path": string, "overwrite": boolean], requiring: ["revision", "body", "path"])
     }
 
@@ -311,6 +330,7 @@ extension MacCadMCP {
                                "linkEqualLands": linked, "stations": profile.stations, "diameters": profile.diameters,
                                "segments": profile.segments]
         summary["focus"] = focus
+        summary["shop"] = try setupReport(args,profile:profile,volume:turning.volume)
         try await withModelExportTicket(in: window) { ticket in
             let html = try await StudySheet.offlineReport("TurningExplorer", frames: [frame], entries: [[:]],
                                                          summary: summary, view: view, preset: .gallery)
@@ -453,5 +473,113 @@ extension TurningProfile {
             self.steps = steps
             configurations = configs
         }
+    }
+}
+
+/// Axial reach screening for a straight boring bar and a rectangular OD insert.
+/// All positions use the recovered profile datum, independent of assembly pose.
+struct TurningSetup {
+    struct Tooling: Codable {
+        var swingMM, betweenCentersMM, stockDiameterMM, stockLengthMM: Double
+        var toolWidthMM, barDiameterMM, reachMM: Double
+        var valid: Bool {
+            [swingMM,betweenCentersMM,stockDiameterMM,stockLengthMM,toolWidthMM,barDiameterMM,reachMM]
+                .allSatisfy { $0.isFinite && (0.001...1e6).contains($0) }
+        }
+    }
+
+    struct Reading: Codable {
+        let dimension: String
+        let actualMM, lowerMM, upperMM: Double
+    }
+
+    struct Operation: Codable, Identifiable {
+        let id: Int
+        let operation: String
+        let startMM, endMM, firstDiameterMM, lastDiameterMM: Double
+        let side: String
+        let issue: String?
+    }
+
+    struct Inspection: Codable {
+        let reading: Reading
+        let nominalMM, deviationMM: Double
+        let passed: Bool
+    }
+
+    struct Report: Codable {
+        let machine: Tooling
+        let stockVolumeMM3, removalMM3: Double
+        let warnings: [String]
+        let operations: [Operation]
+        let inspection: [Inspection]
+        let scope: String
+    }
+
+    static func sample(_ profile: TurningProfile) -> Tooling {
+        let diameter = ceil((profile.points.map(\.y).max() ?? 0)*2 + 2)
+        let length = ceil((profile.points.map(\.x).max() ?? 0) + 4)
+        return .init(swingMM:250,betweenCentersMM:500,stockDiameterMM:diameter,stockLengthMM:length,
+                     toolWidthMM:3,barDiameterMM:12,reachMM:80)
+    }
+
+    static func plan(_ profile: TurningProfile, volume: Double, tooling t: Tooling,
+                     readings: [Reading] = []) throws -> Report {
+        let points = profile.points
+        guard t.valid, let length = points.map(\.x).max(), let radius = points.map(\.y).max(),
+              volume > 0, volume.isFinite, t.stockDiameterMM >= radius*2 - 1e-7,
+              t.stockLengthMM >= length - 1e-7 else {
+            throw MCPFailure("Use positive machine and tool dimensions and a round blank enclosing the entire profile.")
+        }
+        let stock = Double.pi/4 * t.stockDiameterMM * t.stockDiameterMM * t.stockLengthMM
+        var warnings = [String]()
+        if t.stockDiameterMM > t.swingMM { warnings.append("Stock exceeds machine swing.") }
+        if t.stockLengthMM > t.betweenCentersMM { warnings.append("Stock exceeds the distance between centers.") }
+        var operations = [Operation]()
+        let bore = points.indices.filter { points[$0].x > points[($0+1)%points.count].x }
+        for i in points.indices {
+            let p = points[i], q = points[(i+1)%points.count]
+            guard p.x != q.x, p.y != 0 || q.y != 0 else { continue }
+            let outer = p.x < q.x
+            let a = outer ? p : q, b = outer ? q : p
+            let shoulder = points[(i+points.count-1)%points.count].y > p.y &&
+                points[(i+2)%points.count].y > q.y
+            let groove = outer && shoulder && p.y == q.y
+            let kind = groove ? "Groove" : (outer ? "Turn" : "Bore") + (p.y == q.y ? " land" : " taper")
+            var issue: String?
+            var left = b.x <= t.reachMM, right = length-a.x <= t.reachMM
+            if !outer {
+                for index in bore {
+                    let start = points[index], end = points[(index+1)%points.count]
+                    if min(start.y,end.y)*2 <= t.barDiameterMM {
+                        if end.x < b.x { left = false }
+                        if start.x > a.x { right = false }
+                    }
+                }
+                if !left && !right { issue = "Check bar diameter, approach and depth" }
+            } else if groove && b.x-a.x < t.toolWidthMM {
+                issue = "Insert wider than groove"
+            } else if !left && !right {
+                issue = "Split the cut or review reach"
+            }
+            let side = !left && !right ? "Review" : (left && (!right || b.x <= length-a.x) ? "Left" : "Right")
+            let op = Operation(id:i+1,operation:kind,startMM:a.x,endMM:b.x,firstDiameterMM:a.y*2,
+                               lastDiameterMM:b.y*2,side:side,issue:issue)
+            operations.append(op)
+            if let issue { warnings.append("Edge \(i+1) · " + issue) }
+        }
+        let inspection = try readings.map { sample -> Inspection in
+            guard let value = profile.diameters[sample.dimension] ?? profile.stations[sample.dimension],
+                  sample.actualMM >= 0, sample.lowerMM <= sample.upperMM,
+                  [sample.actualMM,sample.lowerMM,sample.upperMM].allSatisfy(\.isFinite) else {
+                throw MCPFailure("Use a recovered dimension, a nonnegative reading and ordered signed limits.")
+            }
+            return Inspection(reading:sample, nominalMM:value, deviationMM:sample.actualMM-value,
+                              passed:sample.actualMM >= value+sample.lowerMM-1e-9 &&
+                                     sample.actualMM <= value+sample.upperMM+1e-9)
+        }
+        return Report(machine:t,stockVolumeMM3:stock,removalMM3:max(0,stock-volume),warnings:warnings,
+                      operations:operations,inspection:inspection,
+                      scope:"Round stock and axial reach only. Review facing, chuck grip, holder collisions, tool clearance and setups separately. No machine code.")
     }
 }

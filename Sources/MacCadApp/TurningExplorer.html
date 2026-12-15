@@ -60,6 +60,12 @@ footer{font-size:12px;margin-top:20px;display:flex;gap:15px;justify-content:spac
 @media(max-width:900px){main{grid-template-columns:1fr}#list{max-height:257px}aside{display:grid;grid-template-columns:1fr 1fr}figure{align-self:center}}
 @media(max-width:640px){.controls,.bar,#transfer{padding:14px}aside{display:block}#message{padding:0 14px 16px}#list button{padding:11px 15px}header small{display:none}.values{width:100%}input{flex:1}.tag{font-size:10px}textarea{height:138px}}
 figure{margin:0}
+#shop{margin:20px 0;padding:20px;overflow:auto}
+#shop table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+#shop td,#shop th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+#shop p{margin:10px 0}
+#shop .warn{color:var(--gold)}
+@media print{#shop{break-before:page}#shop tr{break-inside:avoid}#shop *{color:black!important}}
 </style>
 <header>
  <div class="brand"><svg viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16 1 31 9v18l-15 8L1 27V9ZM1 9l15 9 15-9M16 18v17M8.5 4.8 24 13v9l-8 4.5"/></svg>MacCad <small> / &nbsp; Turning explorer</small></div>
@@ -96,6 +102,7 @@ figure{margin:0}
  <figure><img id="studio" alt="Original body in MacCad Photo Studio"><figcaption>Original solid · <span id="volume"></span></figcaption></figure>
 </aside>
 </main>
+<section id="shop" hidden><h2>Lathe setup · original geometry</h2></section>
 <footer><span>Select an edge or a dimension. Dashed outlines show the original after a change.</span><span>MacCad · Offline review · Millimeters</span></footer>
 <template id="data">__STUDY_DATA__</template>
 <script nonce="__NONCE__">
@@ -115,6 +122,37 @@ const svg = el('plot')
 const mint='#69e6cd', gold='#ffc777', pale='#abc8de'
 const length = Math.max(...initial.map(p=>p[0]))
 const largest = Math.max(...initial.map(p=>p[1]))
+if(model.shop){
+ const box=el('shop'), plan=model.shop, m=plan.machine
+ box.hidden=false
+ const add=(tag,text,parent=box)=>{
+   const item=document.createElement(tag)
+   item.textContent=text
+   parent.append(item)
+   return item
+ }
+ const mm=x=>String(Number(x.toFixed(5)))
+ add('p',`Stock Ø${mm(m.stockDiameterMM)} × ${mm(m.stockLengthMM)} mm · Swing ${mm(m.swingMM)} · Centers ${mm(m.betweenCentersMM)} · Insert ${mm(m.toolWidthMM)} · Bar Ø${mm(m.barDiameterMM)} · Reach ${mm(m.reachMM)} mm`)
+ add('p',`Remove ${mm(plan.removalMM3/1000)} cm³ from ${mm(plan.stockVolumeMM3/1000)} cm³ of round stock. ${plan.scope}`)
+ for(const warning of plan.warnings) add('p',warning).className='warn'
+ function grid(head,rows){
+    const table=add('table',''),tr=add('tr','',add('thead','',table))
+    head.forEach(key=>add('th',key,tr))
+    const body=add('tbody','',table)
+    for(const row of rows){
+      const line=add('tr','',body)
+      row.forEach(value=>add('td',value,line))
+    }
+ }
+ grid(['Edge','Operation','Approach','Station · mm','Diameter · mm','Review'],
+      plan.operations.map(o=>[o.id,o.operation,o.side,mm(o.startMM)+' – '+mm(o.endMM),mm(o.firstDiameterMM)+' → '+mm(o.lastDiameterMM),o.issue||'']))
+ if(plan.inspection.length){
+   add('h3','Inspection record')
+   grid(['Dimension','Nominal','Limits','Reading','Deviation','Result'],
+        plan.inspection.map(r=>[r.reading.dimension,mm(r.nominalMM),mm(r.reading.lowerMM)+' / '+mm(r.reading.upperMM),
+        mm(r.reading.actualMM),mm(r.deviationMM),r.passed?'Within limits':'Outside limits']))
+ }
+}
 document.title = model.title + ' · MacCad'
 el('title').textContent=model.title
 el('meta').textContent='Verified source  /  Rev '+model.revision

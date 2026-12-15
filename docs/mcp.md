@@ -325,6 +325,25 @@ Start from a size that rebuilds. Each driver must be captured in the selected co
 
 ### Explore a turning in a browser
 
+Use the [Proxima setup sheet](../Examples/studies/231-proxima-setup.html) for a worked inspection. Open the downloaded HTML locally.
+
+### Record a turning inspection
+
+Send `readings: []` to `maccad_recognize_turning` with the current document, revision and body. Review `shop.machine`, adjust its seven dimensions in millimeters, then pass it back as `machine`. Inspect the ordered section edges in `shop.operations`, the global `warnings` and the assumptions in `scope`. The shop report always uses the original geometry. Browser edits affect the interactive section only.
+
+For Proxima’s 66 mm ribs, send the following field on recognition or `maccad_export_turning`. The first reading passes and the second exceeds the upper deviation by 0.01 mm. Use the same `linkEqualLands` setting when reusing dimension names. The HTML includes the measurements and can be printed offline.
+
+```json
+{
+  "readings": [
+    {"dimension":"land_diameter_7","actualMM":66.01,"lowerMM":-0.02,"upperMM":0.02},
+    {"dimension":"land_diameter_7","actualMM":66.03,"lowerMM":-0.02,"upperMM":0.02}
+  ]
+}
+```
+
+### Edit a section offline
+
 [Download Proxima’s interactive section](../Examples/studies/231-proxima.html) and open it locally in a browser. Choose **Outer land 7** in the dimension list. Change **Try mm** from 66 to 67. The amber highlights track all three ribs. The dashed outline traces the source. The estimated net volume grows by **936.195 mm³**.
 
 Select **Copy request** and paste into the MCP client that has the recovered model open. If the browser blocks clipboard access, copy the selected text manually. The request asks for a fresh native preview. The offline page never edits the document.

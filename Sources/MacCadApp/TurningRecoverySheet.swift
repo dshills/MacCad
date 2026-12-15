@@ -161,6 +161,7 @@ private struct TurningSection: View {
     let profile: TurningProfile
     let volume: Double
     @State private var stations = false
+    @State private var shop = false
     @State private var vertex: Int?
 
     private static let gold = Color(red: 1, green: 0.74, blue: 0.3)
@@ -192,6 +193,9 @@ private struct TurningSection: View {
                         if vertex == nil { vertex = focus?.indices.first }
                     }
                 }
+                Button("Plan Lathe Setup…",systemImage:"wrench.and.screwdriver") { shop = true }
+                    .padding(.horizontal,12).padding(.bottom,12)
+                    .sheet(isPresented:$shop) { TurningSetupSheet(profile:profile,volume:volume) }
             }.frame(width: 214)
             Divider()
             if let focus {
@@ -289,5 +293,126 @@ private struct TurningSection: View {
             }
         }
         .accessibilityLabel("Axial section, highlighted \(focus.title), \(mm(focus.value)) millimeters")
+    }
+}
+
+private struct TurningSetupSheet: View {
+    let profile: TurningProfile
+    let volume: Double
+    @Environment(\.dismiss) private var dismiss
+    @State private var tooling: TurningSetup.Tooling
+    @State private var selected = 0
+    @State private var dimension: String
+    @State private var actual: Double
+    @State private var tolerance = 0.02
+    @State private var readings: [TurningSetup.Reading] = []
+
+    init(profile: TurningProfile, volume: Double) {
+        self.profile = profile
+        self.volume = volume
+        _tooling = State(initialValue: TurningSetup.sample(profile))
+        let key = profile.diameters.keys.sorted().first ?? ""
+        _dimension = State(initialValue:key)
+        _actual = State(initialValue:profile.diameters[key] ?? 0)
+    }
+
+    private func field(_ name: String, _ binding: Binding<Double>) -> some View {
+        LabeledContent(name) {
+            TextField(name,value:binding,format:.number.precision(.fractionLength(0...5)))
+                .labelsHidden().textFieldStyle(.roundedBorder).frame(width:85)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                Label("Lathe setup",systemImage:"wrench.and.screwdriver").font(.title2.bold())
+                Text("Millimeters").foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Divider()
+            HStack(alignment:.top,spacing:18) {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("Machine and stock").font(.headline)
+                    field("Swing",$tooling.swingMM)
+                    field("Centers",$tooling.betweenCentersMM)
+                    field("Stock Ø",$tooling.stockDiameterMM)
+                    field("Stock length",$tooling.stockLengthMM)
+                    Divider()
+                    field("Insert width",$tooling.toolWidthMM)
+                    field("Bar Ø",$tooling.barDiameterMM)
+                    field("Reach",$tooling.reachMM)
+                    Divider()
+                    Text("Inspect a diameter").font(.headline)
+                    Picker("Diameter",selection:$dimension) {
+                        ForEach(profile.diameters.keys.sorted(),id:\.self) { key in
+                            Text(key).tag(key)
+                        }
+                    }.labelsHidden().onChange(of:dimension) { _,key in actual = profile.diameters[key] ?? 0 }
+                    field("Actual",$actual)
+                    field("Limit ±",$tolerance)
+                    HStack {
+                        Button("Record") {
+                            readings.append(.init(dimension:dimension,actualMM:actual,lowerMM: -tolerance,upperMM:tolerance))
+                        }.disabled(actual < 0 || tolerance < 0 || readings.count >= 256)
+                        Button("Undo reading") { _ = readings.popLast() }.disabled(readings.isEmpty)
+                    }
+                }.frame(width:216)
+                Divider()
+                if let report = try? TurningSetup.plan(profile,volume:volume,tooling:tooling,readings:readings) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text("Material removed   \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
+                        Canvas { context,size in
+                            let scale = min((size.width-18)/tooling.stockLengthMM,(size.height-16)/tooling.stockDiameterMM)
+                            let cy = size.height/2
+                            let x = (size.width-tooling.stockLengthMM*scale)/2
+                            let radius = tooling.stockDiameterMM*scale/2
+                            let blank = CGRect(x:x,y:cy-radius,width:tooling.stockLengthMM*scale,height:2*radius)
+                            context.fill(Path(blank),with:.color(.orange.opacity(0.22)))
+                            for side in [-1.0,1.0] {
+                                let vertices = profile.points.map { CGPoint(x:x+$0.x*scale,y:cy+side*$0.y*scale) }
+                                var part = Path()
+                                part.addLines(vertices)
+                                part.closeSubpath()
+                                context.fill(part,with:.color(.accentColor.opacity(0.6)))
+                                context.stroke(part,with:.color(.primary),lineWidth:1)
+                                if selected > 0 && selected <= vertices.count {
+                                    var edge = Path()
+                                    edge.addLines([vertices[selected-1],vertices[selected%vertices.count]])
+                                    context.stroke(edge,with:.color(.orange),lineWidth:4)
+                                }
+                            }
+                        }.frame(height:108)
+                        if !report.warnings.isEmpty {
+                            Text(report.warnings.joined(separator:" · ")).foregroundStyle(.orange).lineLimit(2)
+                                .help(report.warnings.joined(separator:"\n"))
+                        }
+                        List {
+                            ForEach(Array(report.inspection.enumerated().reversed()),id:\.offset) { _,entry in
+                                Text("\(entry.reading.dimension)   \(entry.reading.actualMM.formatted()) mm   \(entry.passed ? "Within limits" : "Outside limits")")
+                                    .foregroundStyle(entry.passed ? Color.primary : .orange)
+                            }
+                            ForEach(report.operations) { op in
+                                Button {
+                                    selected = op.id
+                                } label: {
+                                    HStack {
+                                        Text(op.side).frame(width:58,alignment:.leading)
+                                        Text(op.operation)
+                                        Spacer()
+                                        Text("\(op.startMM.formatted()) – \(op.endMM.formatted())")
+                                        if op.issue != nil { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange) }
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain).foregroundStyle(selected == op.id ? Color.accentColor : .primary)
+                            }
+                        }
+                        Text(report.scope + " Readings last until this panel closes.").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Check the stock diameter and length. Supply a blank large enough to enclose the profile and positive tool sizes.")
+                }
+            }
+        }.padding(18).frame(width:765,height:565)
     }
 }

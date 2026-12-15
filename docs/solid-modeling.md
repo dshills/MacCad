@@ -640,6 +640,14 @@ When **Review Modeling Plan** lists the proposed changes, choose **Compare Size�
 
 [![Saved and proposed Extended mandrels with the two changed dimensions](screenshots/shaula-review.png)](screenshots/shaula-review.png)
 
+### Plan a lathe setup
+
+Open [Proxima](../Examples/README.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup…**. Check the sample machine and change the stock, insert width, boring bar and reach to match your shop. The orange envelope shows round stock. Select an operation to highlight the corresponding edge on both sides of the axis. Left and right refer to the ends of the section diagram.
+
+A land must fit within the specified reach from one end. On a bore the bar must also fit through the intervening diameters. A short rectangular groove triggers a warning if the insert is wider. The panel flags excessive swing and stock length separately. It estimates the total removed volume from the difference between the blank and the verified solid. Review tool holders, workholding, allowances and collisions separately.
+
+Choose the diameter, enter a reading and symmetric tolerance, then choose **Record**. Readings last for the current panel. For a printable inspection record, [export the setup through MCP](mcp.md#record-a-turning-inspection).
+
 ## Choose an axis for Revolve
 
 1. Finish a closed profile or a [thin wall path](#revolve-a-thin-wall) and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.

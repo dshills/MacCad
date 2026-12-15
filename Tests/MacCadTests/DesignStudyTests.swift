@@ -5,6 +5,23 @@ import XCTest
 @testable import MacCadCore
 
 final class DesignStudyTests: XCTestCase {
+    func testTurningSetupRejectsUndersizeBlanksAndFlagsGaugingAndReach() throws {
+        let shape = TurningProfile([Point2(0,10),Point2(10,10),Point2(10,8),Point2(12,8),
+                                    Point2(12,10),Point2(30,10),Point2(30,4),Point2(0,4)])
+        var tools = TurningSetup.sample(shape)
+        tools.swingMM = 18
+        let land = try XCTUnwrap(shape.diameters.first { $0.value == 20 }?.key)
+        let readings = [20.01,20.02].map { TurningSetup.Reading(dimension:land,actualMM:$0,lowerMM:0,upperMM:0.01) }
+        let result = try TurningSetup.plan(shape,volume:1000,tooling:tools,readings:readings)
+        XCTAssertEqual(result.inspection.map(\.passed),[true,false])
+        XCTAssertTrue(result.operations.contains { $0.operation == "Groove" && $0.issue != nil })
+        XCTAssertTrue(result.operations.contains { $0.operation == "Bore land" && $0.side == "Review" })
+        XCTAssertTrue(result.warnings.contains { $0.contains("swing") })
+        XCTAssertEqual(result.removalMM3,Double.pi*121*34-1000,accuracy:1e-8)
+        tools.stockDiameterMM = 19
+        XCTAssertThrowsError(try TurningSetup.plan(shape,volume:1000,tooling:tools))
+    }
+
     func testAdapterChecksBothRimsAndRejectsIncompatibleRecesses() throws {
         let first = PlateRecipe.Ring(count: 12, diameter: 78, phase: 15, cutRadius: 5.25, pitchName: "p", phaseName: "a", holeDiameter: 5.5)
         let second = PlateRecipe.Ring(count: 12, diameter: 84, phase: 12, cutRadius: 5.25, pitchName: "p", phaseName: "a", holeDiameter: 5.5)
