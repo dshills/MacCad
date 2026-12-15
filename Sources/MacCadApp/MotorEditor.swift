@@ -374,12 +374,13 @@ struct MotorEditor: View {
         scan = Task { @MainActor in
             defer { if !Task.isCancelled { scan = nil } }
             do {
+                var sampler = motion.sampler(in: part)
                 for index in 0..<count {
                     try Task.checkCancellation()
                     let f = Double(index) / Double(count - 1)
                     document.positionMotor(motion, at: f)
                     message = "Checking position \(index + 1) of \(count)…"
-                    let report = try await motion.check(at: f, in: part, using: document.geometry)
+                    let report = try await sampler.check(at: f, using: document.geometry)
                     try Task.checkCancellation()
                     if let hit = report.overlaps.first {
                         message = "Overlap at \(f.formatted(.percent)) · \(name(hit.firstBodyID)) and \(name(hit.secondBodyID))"

@@ -193,8 +193,33 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             return result
         }
 
+        /// Reuse only the internal checks of one rigid stage, and only
+        /// after an entire pose passed on this immutable assembly.
+        public struct Sampler: Sendable {
+            fileprivate let motion: Resolved
+            fileprivate let part: PartEvaluation
+            fileprivate var verifiedStages = [CADID: Int]()
+
+            public mutating func check(at fraction: Double, using geometry: GeometryService) async throws -> AssemblyInterference.Report {
+                let report = try await motion.check(at: fraction, in: part, verifiedStages: verifiedStages, using: geometry)
+                if verifiedStages.isEmpty && report.isComplete && !report.hasViolation {
+                    for (i, step) in motion.steps.enumerated() where step.stage.members.count > 1 {
+                        for id in step.stage.members { verifiedStages[id] = i }
+                    }
+                }
+                return report
+            }
+        }
+
+        public func sampler(in part: PartEvaluation) -> Sampler { Sampler(motion: self, part: part) }
+
         /// Sample actual transformed OCCT solids. A missing body or exhausted check budget is never a clear result.
         public func check(at fraction: Double, in part: PartEvaluation, using geometry: GeometryService) async throws -> AssemblyInterference.Report {
+            try await check(at: fraction, in: part, verifiedStages: [:], using: geometry)
+        }
+
+        private func check(at fraction: Double, in part: PartEvaluation, verifiedStages: [CADID: Int],
+                           using geometry: GeometryService) async throws -> AssemblyInterference.Report {
             try Task.checkCancellation()
             guard evaluationID == part.evaluationID else {
                 return .init(issues: [.poseUnavailable("The model changed. Resolve the motor drive again.")])
@@ -205,17 +230,19 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             issues += unavailable.sorted().map(AssemblyInterference.Issue.unavailableBody)
             guard issues.isEmpty else { return .init(issues: issues) }
             let poses = pose(at: fraction)
-            var bodies = [EvaluatedBody]()
+            var bodies = [AssemblyInterference.ProbeBody]()
+            bodies.reserveCapacity(assembled.count)
             for body in assembled {
                 try Task.checkCancellation()
-                guard let pose = poses[body.id], pose.angle != 0 || pose.translation != .zero else {
-                    bodies.append(body); continue
+                guard let pose = poses[body.id], pose.angle.remainder(dividingBy: 2 * .pi) != 0 || pose.translation != .zero else {
+                    bodies.append(.init(body))
+                    continue
                 }
-                let solid = try await geometry.transform(body.scene.solid, by: pose.transform)
-                let scene = try await geometry.scene(for: solid)
-                bodies.append(.init(version: body.version, scene: scene, rgba: body.rgba))
+                bodies.append(try await geometry.interferencePose(body, motion: pose))
             }
-            return try await AssemblyInterference.check(bodies: bodies, moving: Set(poses.keys), using: geometry)
+            return try await AssemblyInterference.check(solids: bodies, moving: Set(poses.keys),
+                                                        gapRule: .init(minimum: 0, bodyID: nil),
+                                                        verifiedStages: verifiedStages, using: geometry)
         }
     }
 

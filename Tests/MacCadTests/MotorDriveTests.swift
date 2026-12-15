@@ -347,6 +347,61 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertTrue(fresh.isComplete)
     }
 
+    @MainActor func testInterferencePlacementMatchesAFullMoveWithoutChangingTheAuthoredSolid() async throws {
+        let (_, plate, _) = try await makeStockHistory(size: Point2(7, 12), origin: Point2(2, 8), thickness: 3)
+        let service = geometry
+        let source = plate.scene.properties
+        for angle in [0.0, 0.5, -4.7] {
+            let motion = MotorDrive.Motion(pivot: SIMD3(3, 4, -8), axis: SIMD3(1, 0, 0), angle: angle,
+                                           translation: SIMD3(-7, 8, 1.5), carrierPivot: nil)
+            let probe = try await service.interferencePose(plate, motion: motion)
+            let moved = try await service.transform(plate.scene.solid, by: motion.transform)
+            let reference = try await service.properties(of: moved)
+            XCTAssertLessThan(simd_distance(reference.minimum, probe.properties.minimum), 1e-6)
+            XCTAssertLessThan(simd_distance(reference.maximum, probe.properties.maximum), 1e-6)
+            let volume = try await service.overlapVolume(between: probe.solid, and: moved)
+            XCTAssertEqual(volume, source.volume, accuracy: 1e-6)
+        }
+        let original = try await service.properties(of: plate.scene.solid)
+        XCTAssertEqual(original.minimum, source.minimum)
+        XCTAssertEqual(original.maximum, source.maximum)
+    }
+
+    @MainActor func testSamplerStillChecksRigidFollowersAgainstTheFrameAndRetainsFailedPairs() async throws {
+        let (history, hub, _) = try await makeStockHistory(size: Point2(4, 4), origin: Point2(-2, -2), thickness: 2)
+        let arm = try Feature.rectSketch(Point2(10, -2), Point2(15, 2))
+        let stop = try Feature.rectSketch(Point2(-13, -1), Point2(-9, 1))
+        let follower = Feature.extrude(arm.id, distance: 2)
+        let fixed = Feature.extrude(stop.id, distance: 2)
+        try await append([arm, follower, stop, fixed], to: history)
+        let id = try bodyFor(follower.id, in: history).id
+        let obstacle = try bodyFor(fixed.id, in: history).id
+        let drive = MotorDrive(rpm: 1, turns: 1, stages: [
+            .init(body: hub.id, kind: .motor, axis: .z, followers: [id], pivot: .zero)
+        ])
+        let part = history.current
+        var sampler = try drive.resolve(in: part).sampler(in: part)
+        for fraction in [0.0, 0.25, 0.5, 1.0] {
+            let report = try await sampler.check(at: fraction, using: geometry)
+            XCTAssertTrue(report.isComplete)
+            XCTAssertEqual(report.collidingBodyIDs, fraction == 0.5 ? [id, obstacle] : [])
+            if fraction == 0.5 { XCTAssertEqual(try XCTUnwrap(report.overlaps.first).volume, 12, accuracy: 1e-6) }
+        }
+
+        let inside = try Feature.rectSketch(Point2(-1, -1), Point2(1, 1))
+        let boss = Feature.extrude(inside.id, distance: 1)
+        try await append([inside, boss], to: history)
+        let bossID = try bodyFor(boss.id, in: history).id
+        let conflict = MotorDrive(rpm: 1, turns: 1, stages: [
+            .init(body: hub.id, kind: .motor, axis: .z, followers: [bossID], pivot: .zero)
+        ])
+        var repeated = try conflict.resolve(in: history.current).sampler(in: history.current)
+        for fraction in [0.0, 0.32] {
+            let report = try await repeated.check(at: fraction, using: geometry)
+            XCTAssertEqual(report.collidingBodyIDs, [hub.id, bossID])
+        }
+    }
+
     @MainActor func testPulleyDirectionsRackTravelAndIntermediateCollision() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
         let outline = try Feature.rectSketch(Point2(20, 0), Point2(30, 10))

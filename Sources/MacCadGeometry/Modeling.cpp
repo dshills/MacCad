@@ -13138,6 +13138,36 @@ MCGStatus mcg_scale_body(const MCGShape *target, double factor, MCGPoint pivot, 
     return scaled;
 }
 
+MCGStatus mcg_interference_pose(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
+                                MCGProperties *measured, MCGShape **out) {
+    if (out) { *out = nullptr; }
+    if (!out || !measured || !target || !isFinite(rotation) || !isFinite(translation) || !isFinite(pivot)) {
+        return status(MCG_INVALID_INPUT, "Choose a body and finite interference pose.");
+    }
+    *measured = {};
+    return guarded([&] {
+        MCGProperties stock{};
+        if (const auto check = oneValidSolid(*target, stock); check.code != MCG_OK) { return check; }
+        const auto transform = worldAxesTransform(rotation, translation, pivot);
+        if (!isFinite(toPoint(transform.TranslationPart())) || transform.IsNegative() || transform.ScaleFactor() != 1) {
+            return status(MCG_INVALID_INPUT, "Use a finite rigid pose.");
+        }
+        // Interference never edits the input. A location can share the
+        // immutable topology and skip duplicating curves or mapping history.
+        auto placed = std::make_unique<MCGShape>();
+        const TopLoc_Location location(transform);
+        placed->solid = target->solid.Moved(location);
+        if (target->prismEnvelope) {
+            const auto &cap = *target->prismEnvelope;
+            placed->prismEnvelope = MCGShape::PrismEnvelope{cap.startCap.Moved(location), cap.depth};
+        }
+        placed->rigidVolume = stock.volume;
+        if (const auto check = oneValidSolid(*placed, *measured); check.code != MCG_OK) { return check; }
+        *out = placed.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
                                    MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
@@ -13779,6 +13809,21 @@ bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, dou
     return std::isfinite(distance);
 }
 
+// Boundary distance alone cannot detect containment or overlapping material
+// around a bore. Test the complete profiles, including every inner wire.
+bool disjointProfiles(const TopoDS_Shape &a, const TopoDS_Shape &b, const gp_Vec &offsetA, const gp_Vec &offsetB,
+                      TopoDS_Shape &left, TopoDS_Shape &right) {
+    const auto section = [](const TopoDS_Shape &face, const gp_Vec &offset) {
+        const auto local = face.Oriented(TopAbs_FORWARD).Moved(translationLocation(offset));
+        return BRepBuilderAPI_Copy(local, false, false).Shape();
+    };
+    left = section(a, offsetA);
+    right = section(b, offsetB);
+    BRepAlgoAPI_Common common;
+    return runBoolean(common, left, right) && !common.HasWarnings() && !common.Shape().IsNull()
+        && mapShapes(common.Shape(), TopAbs_FACE).IsEmpty();
+}
+
 // Parallel extrusions have independent planar and axial gaps. The original
 // profiles still give a lower bound after cuts, exact only if both witness
 // points survive on the final solids.
@@ -13822,16 +13867,9 @@ std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGSha
                 }
             }
         }
-        const auto section = [&](const TopoDS_Shape &face, double shift) {
-            const auto local = face.Oriented(TopAbs_FORWARD).Moved(translationLocation(normal * shift - center));
-            return BRepBuilderAPI_Copy(local, false, false).Shape();
-        };
-        const auto left = section(a.startCap, middle), right = section(b.startCap, middle - start);
-        // Boundary distance alone cannot detect containment or overlapping material
-        // around a bore. First rule out common area on the complete trimmed faces.
-        BRepAlgoAPI_Common common;
-        if (!runBoolean(common, left, right) || common.HasWarnings() || common.Shape().IsNull()
-            || !mapShapes(common.Shape(), TopAbs_FACE).IsEmpty()) { return std::nullopt; }
+        TopoDS_Shape left, right;
+        if (!disjointProfiles(a.startCap, b.startCap, normal * middle - center,
+                              normal * (middle - start) - center, left, right)) { return std::nullopt; }
         double distance = 0;
         gp_Pnt p, q;
         if (!closestExtremaPair(makeCompound(mapShapes(left, TopAbs_WIRE)), makeCompound(mapShapes(right, TopAbs_WIRE)),
@@ -13984,6 +14022,36 @@ std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &ax
     const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
     if (!(depth > Precision::Confusion())) { return std::nullopt; }
     return AxialPrism{trailing, depth};
+}
+
+// Two straight extrusions cannot share volume if their projections have
+// no common area. Removed stock can only shrink the original footprint.
+// A shared projection is inconclusive and still requires a solid boolean.
+bool disjointPrismFootprints(const MCGShape &first, const MCGShape &second, const gp_Vec &center) {
+    if (!first.prismEnvelope && !second.prismEnvelope) { return false; }
+    try {
+        const auto &a = first.prismEnvelope ? first : second;
+        const auto &b = first.prismEnvelope ? second : first;
+        const auto &cap = a.prismEnvelope->startCap;
+        const auto plane = BRepAdaptor_Surface(TopoDS::Face(cap)).Plane();
+        const auto axis = plane.Axis().Direction();
+        TopoDS_Shape other;
+        if (b.prismEnvelope) {
+            other = b.prismEnvelope->startCap;
+        } else {
+            const auto prism = axialPrism(b.solid, axis, 1e-14);
+            if (!prism) { return false; }
+            other = prism->trailing;
+        }
+        const auto opposite = BRepAdaptor_Surface(TopoDS::Face(other)).Plane();
+        if (!axis.IsParallel(opposite.Axis().Direction(), 1e-14)) { return false; }
+        const gp_Vec normal(axis);
+        const double shift = gp_Vec(opposite.Location(), plane.Location()).Dot(normal);
+        TopoDS_Shape left, right;
+        return disjointProfiles(cap, other, -center, normal * shift - center, left, right);
+    } catch (...) {
+        return false;
+    }
 }
 
 double directedOrbitAngle(double angle, double sweep) {
@@ -14641,7 +14709,9 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
 
         const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
         const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
-        const auto local = localCenterLocation(roundedCenter(lo, hi));
+        const auto center = roundedCenter(lo, hi);
+        if (disjointPrismFootprints(*first, *second, center)) { return status(); }
+        const auto local = localCenterLocation(center);
         const auto left = BRepBuilderAPI_Copy(first->solid.Moved(local), false, false).Shape();
         const auto right = BRepBuilderAPI_Copy(second->solid.Moved(local), false, false).Shape();
         BRepAlgoAPI_Common common;

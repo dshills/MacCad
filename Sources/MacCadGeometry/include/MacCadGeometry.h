@@ -550,6 +550,9 @@ MCGStatus mcg_transform_quaternion_instance(const MCGShape *target, MCGQuaternio
                                             MCGRigidInstance *instance, MCGShape **out);
 MCGStatus mcg_rotate_about_instance(const MCGShape *target, MCGPoint origin, MCGPoint normal, double angle,
                                     MCGRigidInstance *instance, MCGShape **out);
+// Temporary location for solid interference queries. No feature history or display mesh.
+MCGStatus mcg_interference_pose(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
+                                MCGProperties *measured, MCGShape **out);
 // Applies world X/Y/Z rotations about pivot, then translation. Returns the actual affine placement.
 MCGStatus mcg_transform_with_pivot(const MCGShape *target, MCGPoint rotation, MCGPoint translation, MCGPoint pivot,
                                    MCGQuaternion *resolvedRotation, MCGPoint *resolvedTranslation, MCGShape **out);

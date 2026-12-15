@@ -67,9 +67,10 @@ extension MacCadMCP {
                 throw MCPFailure("Choose a drive and 2–61 sample positions.")
             }
             var checks = [Object]()
+            var sampler = motion.sampler(in: part)
             for index in 0..<samples {
                 let f = Double(index) / Double(samples - 1)
-                let report = try await motion.check(at: f, in: part, using: doc.geometry)
+                let report = try await sampler.check(at: f, using: doc.geometry)
                 // Saving a new drive advances the revision without replacing the solids.
                 guard doc.part.evaluationID == part.evaluationID, doc.part.package.manifest.revision == manifest.revision else {
                     throw MCPFailure("The model changed during the check.")

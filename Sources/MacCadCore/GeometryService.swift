@@ -1943,6 +1943,19 @@ public final class GeometryService: Sendable {
         return (scaled, pivot)
     }
 
+    func interferencePose(_ body: EvaluatedBody, motion: MotorDrive.Motion) async throws -> AssemblyInterference.ProbeBody {
+        let transform = motion.transform
+        try transform.validatePivot()
+        return try await run {
+            var measured = MCGProperties()
+            let solid = try self.makeSolid {
+                mcg_interference_pose(body.scene.solid.pointer, MCGPoint(transform.rotation), MCGPoint(transform.translation),
+                                      MCGPoint(motion.pivot), &measured, $0)
+            }
+            return .init(id: body.id, solid: solid, properties: SolidProperties(measured))
+        }
+    }
+
     func transformByAxes(_ solid: Solid, by transform: RigidTransform) async throws -> (solid: Solid, placement: ResolvedAxisMove) {
         try transform.validatePivot()
         let pivot: SIMD3<Double> = switch transform.pivot {

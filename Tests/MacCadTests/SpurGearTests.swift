@@ -753,6 +753,16 @@ final class SpurGearTests: XCTestCase {
         let placed = try await service.transform(wheel, by: .init(translation: offset))
         let gap = try await service.clearance(between: drilled, and: placed)
 
+        let clearVolume = try await service.overlapVolume(between: drilled, and: placed)
+        XCTAssertEqual(clearVolume, 0)
+        // Both pins are wholly inside a wire. Only one lies in empty space.
+        let pin = try await extrude(.circleDraft(Point2(9, 0), radius: 1), start: -1, width: 6)
+        let stock = try await service.transform(pin, by: .init(translation: SIMD3(4, 0, 0)))
+        let boreVolume = try await service.overlapVolume(between: pin, and: placed)
+        let stockVolume = try await service.overlapVolume(between: placed, and: stock)
+        XCTAssertEqual(boreVolume, 0)
+        XCTAssertEqual(stockVolume, 2 * .pi, accuracy: 1e-6)
+
         // Reloading strips extrusion metadata, forcing the full solid-to-solid calculation.
         func reload(_ solid: Solid) async throws -> Solid {
             let bytes = try await service.encodeBRep(solid)
@@ -773,6 +783,8 @@ final class SpurGearTests: XCTestCase {
         let aligned = try await service.transform(wheel, by: .init(rotation: SIMD3(0, 0, -pinion.phase), translation: offset))
         let clash = try await service.clearance(between: drilled, and: aligned, includeOverlapMesh: false)
         XCTAssertEqual(clash.distance, 0)
+        let clashVolume = try await service.overlapVolume(between: drilled, and: aligned)
+        XCTAssertEqual(clashVolume, clash.overlapVolume, accuracy: 1e-6)
         XCTAssertGreaterThan(clash.overlapVolume, 0)
     }
 

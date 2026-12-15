@@ -88,6 +88,29 @@ public enum AssemblyInterference {
 
     private static func check(bodies: [EvaluatedBody], moving: Set<CADID>, gapRule: GapRule,
                               using geometry: GeometryService) async throws -> Report {
+        try await check(solids: bodies.map(ProbeBody.init), moving: moving, gapRule: gapRule, using: geometry)
+    }
+
+    /// Collision checks need the exact solid and its bounds. Motor poses
+    /// have no display or picking work to do.
+    struct ProbeBody: Sendable {
+        let id: CADID
+        let solid: Solid
+        let properties: SolidProperties
+
+        init(_ body: EvaluatedBody) {
+            self.init(id: body.id, solid: body.scene.solid, properties: body.scene.properties)
+        }
+
+        init(id: CADID, solid: Solid, properties: SolidProperties) {
+            self.id = id
+            self.solid = solid
+            self.properties = properties
+        }
+    }
+
+    static func check(solids bodies: [ProbeBody], moving: Set<CADID>, gapRule: GapRule,
+                      verifiedStages: [CADID: Int] = [:], using geometry: GeometryService) async throws -> Report {
         try Task.checkCancellation()
         guard !moving.isEmpty else { return Report() }
 
@@ -95,7 +118,7 @@ public enum AssemblyInterference {
         var unavailable = moving.subtracting(bodyIDs)
         if let id = gapRule.bodyID, !bodyIDs.contains(id) { unavailable.insert(id) }
         let eligible = bodies.filter { body in
-            guard hasUsableBounds(body.scene.properties) else {
+            guard hasUsableBounds(body.properties) else {
                 unavailable.insert(body.id)
                 return false
             }
@@ -111,8 +134,9 @@ public enum AssemblyInterference {
             for (otherIndex, otherBody) in eligible.enumerated() where otherBody.id != movingBody.id {
                 try Task.checkCancellation()
                 if otherIndex < index && moving.contains(otherBody.id) { continue }
+                if let stage = verifiedStages[movingBody.id], verifiedStages[otherBody.id] == stage { continue }
                 let minimumClearance = gapRule.threshold(movingBody.id, otherBody.id)
-                let a = movingBody.scene.properties, b = otherBody.scene.properties
+                let a = movingBody.properties, b = otherBody.properties
                 guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                 if eligible.count * (eligible.count - 1) / 2 > maximumPairProbes,
                    try await radial.separated(movingBody, otherBody, by: minimumClearance, using: geometry) { continue }
@@ -125,7 +149,7 @@ public enum AssemblyInterference {
                 do {
                     let volume: Double
                     if minimumClearance > 0 {
-                        let gap = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid,
+                        let gap = try await geometry.clearance(between: first.solid, and: second.solid,
                                                                includeOverlapMesh: false)
                         guard gap.distance.isFinite, gap.distance >= 0 else {
                             issues.append(.pairUnverified(first: first.id, second: second.id, reason: "Invalid clearance."))
@@ -136,7 +160,7 @@ public enum AssemblyInterference {
                             shortfalls.append(.init(firstBodyID: first.id, secondBodyID: second.id, distance: gap.distance))
                         }
                     } else {
-                        volume = try await geometry.overlapVolume(between: first.scene.solid, and: second.scene.solid)
+                        volume = try await geometry.overlapVolume(between: first.solid, and: second.solid)
                     }
                     try Task.checkCancellation()
                     guard volume.isFinite, volume >= 0 else {
@@ -167,7 +191,7 @@ public enum AssemblyInterference {
         }
         private var ranges: [Key: ClosedRange<Double>] = [:]
 
-        private mutating func radii(_ body: EvaluatedBody, origin: SIMD3<Double>, axis: Int,
+        private mutating func radii(_ body: ProbeBody, origin: SIMD3<Double>, axis: Int,
                                     using geometry: GeometryService) async throws -> ClosedRange<Double> {
             let key = Key(body: body.id, origin: origin, axis: axis)
             if let range = ranges[key] { return range }
@@ -176,17 +200,17 @@ public enum AssemblyInterference {
             var direction = SIMD3<Double>.zero
             direction[axis] = 1
             let line = AssemblyAxis(origin: origin, direction: direction)
-            let range = (try? await geometry.hingeRadii(body.scene.solid, about: line)) ?? unknown
+            let range = (try? await geometry.hingeRadii(body.solid, about: line)) ?? unknown
             try Task.checkCancellation()
             ranges[key] = range
             return range
         }
 
-        mutating func separated(_ a: EvaluatedBody, _ b: EvaluatedBody, by gap: Double,
+        mutating func separated(_ a: ProbeBody, _ b: ProbeBody, by gap: Double,
                                 using geometry: GeometryService) async throws -> Bool {
             // Try the projection in which one box most clearly fits inside
             // the other. Only the padded native bounds can certify separation.
-            let p = a.scene.properties, q = b.scene.properties
+            let p = a.properties, q = b.properties
             let ratio = (p.maximum - p.minimum) / (q.maximum - q.minimum)
             var best = 1.0, axis = 0, firstInside = true
             for i in 0..<3 {
@@ -196,7 +220,7 @@ public enum AssemblyInterference {
             }
             guard best > 1 else { return false }
             let (inner, outer) = firstInside ? (a, b) : (b, a)
-            let bounds = inner.scene.properties
+            let bounds = inner.properties
             var origin = (bounds.minimum + bounds.maximum) * 0.5
             origin[axis] = 0
             let hole = try await radii(outer, origin: origin, axis: axis, using: geometry)
