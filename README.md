@@ -44,13 +44,47 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Open any of these models](docs/getting-started.md#open-an-example) in the current release. Every gear, shaft and spoke is yours to change.
 
-| [Aurelia · Chronograph](Examples/README.md#218-aurelia-chronograph) | [Saros · Mechanical solar system](Examples/README.md#214-saros-orrery) |
-| :--- | :--- |
-| [![Aurelia’s cobalt dials and exposed brass wheel train](Examples/screenshots/218-aurelia.png)](Examples/videos/218-aurelia.mp4) | [![A gold Sun above the orbital rings and gears of Saros](Examples/screenshots/214-saros-orrery.png)](Examples/videos/saros-orbit.mp4) |
-| [Watch the six-second sweep](Examples/videos/218-aurelia.mp4). Halve the balance speed or engrave your initials on the brass plate. | [Turn the crank](docs/assembly-motion.md#turn-the-crank-on-saros) through a year in eight seconds. [Cut through the gear stack](Examples/screenshots/214-saros-blueprint.png). |
-| <a name="turn-a-step-file-into-an-editable-part"></a>**[Proxima · Spindle](Examples/README.md#231-proxima-spindle)** | <a name="see-how-it-fits-together"></a>**[Hyperion · Planetary drive](Examples/README.md#229-hyperion-planetary-drive)** |
-| [![Proxima’s turned steel spindle with a tapered nose and three cooling ribs](Examples/screenshots/231-proxima.png)](Examples/drawings/231-proxima-turning.pdf) | [![Five brass planets around a steel sun inside Hyperion’s internal ring gear](Examples/screenshots/229-hyperion.png)](Examples/videos/229-hyperion.mp4) |
-| [Recover the profile from STEP](docs/mcp.md#recover-an-editable-turning-from-step), resize all three ribs together and [print the turning schedule](Examples/drawings/231-proxima-turning.pdf). | [Drive the carrier](Examples/videos/229-hyperion.mp4). Each planet spins twice backward in one orbit. [Design your own reducer](docs/mcp.md#design-a-planetary-reducer). |
+<table>
+  <tr>
+    <th width="50%" align="left"><a href="Examples/README.md#218-aurelia-chronograph">Aurelia · Chronograph</a></th>
+    <th width="50%" align="left"><a href="Examples/README.md#214-saros-orrery">Saros · Mechanical solar system</a></th>
+  </tr>
+  <tr>
+    <td><a href="Examples/videos/218-aurelia.mp4">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/218-aurelia.png">
+        <img width="100%" src="docs/assets/218-aurelia.gif" alt="Aurelia’s red sweep hand circles the cobalt dials as the balance rocks below.">
+      </picture>
+    </a></td>
+    <td><a href="Examples/videos/saros-orbit.mp4">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/214-saros-orrery.png">
+        <img width="100%" src="docs/assets/saros-orbit.gif" alt="Saros carries Earth around the gold Sun while the Moon circles Earth.">
+      </picture>
+    </a></td>
+  </tr>
+  <tr>
+    <td><a href="Examples/videos/218-aurelia.mp4">Watch the six-second sweep</a>. Halve the balance speed or engrave your initials on the brass plate.</td>
+    <td><a href="docs/assembly-motion.md#turn-the-crank-on-saros">Turn the crank</a> through a year in eight seconds. <a href="Examples/screenshots/214-saros-blueprint.png">Cut through the gear stack</a>.</td>
+  </tr>
+  <tr>
+    <td><a name="turn-a-step-file-into-an-editable-part"></a><strong><a href="Examples/README.md#231-proxima-spindle">Proxima · Spindle</a></strong></td>
+    <td><a name="see-how-it-fits-together"></a><strong><a href="Examples/README.md#229-hyperion-planetary-drive">Hyperion · Planetary drive</a></strong></td>
+  </tr>
+  <tr>
+    <td><a href="Examples/drawings/231-proxima-turning.pdf"><img width="100%" src="Examples/screenshots/231-proxima.png" alt="Proxima’s turned steel spindle with a tapered nose and three cooling ribs."></a></td>
+    <td><a href="Examples/videos/229-hyperion.mp4">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/229-hyperion.png">
+        <img width="100%" src="docs/assets/229-hyperion.gif" alt="Five brass planet gears spin as they orbit Hyperion’s steel sun gear.">
+      </picture>
+    </a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/mcp.md#recover-an-editable-turning-from-step">Recover the profile from STEP</a>, resize all three ribs together and <a href="Examples/drawings/231-proxima-turning.pdf">print the turning schedule</a>.</td>
+    <td><a href="Examples/videos/229-hyperion.mp4">Drive the carrier</a>. Each planet spins twice backward in one orbit. <a href="docs/mcp.md#design-a-planetary-reducer">Design your own reducer</a>.</td>
+  </tr>
+</table>
 
 <a name="get-started"></a>
 
