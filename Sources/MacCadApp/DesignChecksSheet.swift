@@ -17,6 +17,7 @@ struct DesignChecksSheet: View {
     @State private var page = 1
     @State private var refresh = 0
     @State private var busy = true
+    @State private var optimizing = false
     @State private var error: String?
     @State private var image: NSImage?
     @State private var comparison: NSImage?
@@ -38,6 +39,9 @@ struct DesignChecksSheet: View {
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
+                if !RepairSuggestions.drivers(in: document.part.package.manifest).isEmpty {
+                    Button("Optimize…", systemImage: "point.3.connected.trianglepath.dotted") { optimizing = true }.disabled(busy)
+                }
                 Button("Run Again", systemImage: "arrow.clockwise") { refresh += 1 }
                     .disabled(busy).keyboardShortcut("r")
                 Button("Done", action: close).keyboardShortcut(.cancelAction)
@@ -75,6 +79,9 @@ struct DesignChecksSheet: View {
         .frame(minWidth: 760, minHeight: 520)
         .background(Color(nsColor: .windowBackgroundColor))
         .task(id: refresh) { await run() }
+        .sheet(isPresented: $optimizing) {
+            OptimizationSheet(document:document) { optimizing = false; close() }
+        }
         .task(id: selection) { await illustrate() }
     }
 
@@ -698,5 +705,115 @@ struct RepairSuggestions: View {
                 }
             }
         } catch { issue = error.localizedDescription }
+    }
+}
+
+/// A private native search leaves the connected MCP client's study intact.
+@MainActor private struct OptimizationSheet: View {
+    typealias Object = MacCadMCP.Object
+    @ObservedObject var document: SceneDocument
+    let close: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var lower = 1.0
+    @State private var upper = 10.0
+    @State private var objective = DesignChecks.Metric.volumeMM3
+    @State private var direction = "minimize"
+    @State private var target = 0.0
+    @State private var trials = 64
+    @State private var requireSaved = true
+    @State private var running = false
+    @State private var progress = 0
+    @State private var study: DesignStudy?
+    @State private var message = ""
+    @State private var winner: Int?
+
+    var body: some View {
+        let manifest = document.part.package.manifest
+        let drivers = RepairSuggestions.drivers(in: manifest)
+        VStack(alignment:.leading, spacing:14) {
+            Label("Optimize a dimension",systemImage:"scope").font(.title2.bold())
+            Text("Search visible geometry for the best measured result. Preview the winner before applying.").foregroundStyle(.secondary)
+            Form {
+                Picker("Driver",selection:$name) {
+                    ForEach(drivers,id:\.name) { d in
+                        Text(d.name + (d.kind == .length ? " · mm" : d.kind == .angle ? " · °" : "")).tag(d.name)
+                    }
+                }
+                HStack {
+                    TextField("Lower",value:$lower,format:.number)
+                    TextField("Upper",value:$upper,format:.number)
+                }
+                Picker("Objective",selection:$objective) {
+                    ForEach(DesignChecks.Metric.allCases.filter { $0 != .gapMM },id:\.self) { metric in
+                        Text(metric.label.name + " · " + metric.label.unit).tag(metric)
+                    }
+                }
+                Picker("Goal",selection:$direction) {
+                    Text("Minimize").tag("minimize")
+                    Text("Maximize").tag("maximize")
+                    Text("Target").tag("target")
+                }.pickerStyle(.segmented)
+                if direction == "target" { TextField("Target",value:$target,format:.number) }
+                Picker("Trials",selection:$trials) {
+                    ForEach([8,32,64,128,256,512],id:\.self) { Text(String($0)).tag($0) }
+                }
+                if manifest.designRequirements != nil { Toggle("Enforce saved checks",isOn:$requireSaved) }
+            }.disabled(running || winner != nil)
+            if running { ProgressView(value:Double(progress),total:Double(trials)) }
+            Text(message).textSelection(.enabled).monospacedDigit()
+            HStack {
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if running {
+                    Button("Stop") { study?.cancel() }
+                } else if let winner, let study {
+                    Button("Edit search") { self.winner = nil; message = "" }
+                    Button("Preview best") {
+                        do { try study.preview(winner, in:document); dismiss(); close() }
+                        catch { message = error.localizedDescription }
+                    }.keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Search") { start() }.keyboardShortcut(.defaultAction)
+                }
+            }
+        }.padding(22).frame(width:490)
+            .onAppear { name = drivers.first?.name ?? "" }
+            .onChange(of:name) { _, key in
+                if let value = try? manifest.parameterValues()[key]?.studyValue {
+                    let half = max(0.1, abs(value) / 5)
+                    lower = value - half; upper = value + half
+                }
+            }
+            .onDisappear { if running { study?.cancel() } }
+    }
+
+    private func start() {
+        let axis: Object = ["name":name,"values":[lower,upper]]
+        var args: Object = ["axes":[axis],"objective":objective.rawValue,"direction":direction,"searchTrials":trials]
+        if direction == "target" { args["target"] = target }
+        if requireSaved && document.part.package.manifest.designRequirements != nil { args["requirements"] = "saved" }
+        do {
+            let run = try DesignStudy(.init(values:args),part:document.part)
+            study = run; running = true; progress = 0; message = ""
+            run.start(in:document)
+            Task {
+                while run.task != nil {
+                    progress = run.receipt(in:document.part)["completed"] as? Int ?? 0
+                    message = "Measured \(progress) of \(trials)"
+                    try? await Task.sleep(for:.milliseconds(150))
+                }
+                running = false
+                let receipt = run.receipt(in:document.part)
+                guard receipt["state"] as? String == "completed", let best = receipt["best"] as? Object,
+                      let value = (best["values"] as? [Double])?.first, let metrics = best["metrics"] as? Object,
+                      let goal = metrics[objective.rawValue] as? Double else {
+                    message = receipt["error"] as? String ?? (receipt["state"] as? String == "canceled" ? "Canceled." : "No feasible candidate.")
+                    return
+                }
+                winner = best["index"] as? Int
+                message = "\(name) = \(StudySheet.number(value))    ·    \(objective.label.name)  \(StudySheet.number(goal)) \(objective.label.unit)"
+            }
+        } catch { message = error.localizedDescription }
     }
 }

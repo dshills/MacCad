@@ -61,6 +61,49 @@ extension ParameterValue {
     private var grid: [[Double]]
     private let tolerance: Double?
     private let trialLimit: Int
+    private let optimizing: Bool
+
+    // Bounded deterministic search. Cover corners, then interleave low-discrepancy
+    // global points with a shrinking search around the best verified candidate.
+    struct Search {
+        let limits: [Axis]
+        let count: Int
+        init(_ axes: [Axis], trials: Int) throws {
+            guard (8...512).contains(trials), (1...3).contains(axes.count),
+                  axes.allSatisfy({ $0.values.count == 2 && $0.values[1] > $0.values[0] &&
+                      ($0.values[1] - $0.values[0]).isFinite }) else {
+                throw MCPFailure("Choose 8–512 trials and two increasing finite bounds for each of 1–3 drivers.")
+            }
+            limits = axes
+            count = trials
+        }
+
+        private func fraction(_ index: Int, _ base: Int) -> Double {
+            var n = index, x = 0.0, scale = 1.0
+            while n > 0 {
+                scale /= Double(base)
+                x += Double(n % base) * scale
+                n /= base
+            }
+            return x
+        }
+
+        func point(_ index: Int, around best: [Double]? = nil) -> [Double] {
+            let corners = 1 << limits.count
+            return limits.indices.map { i in
+                let range = limits[i].values
+                if index < corners { return range[(index >> i) & 1] }
+                let lower = range[0], upper = range[1]
+                let u = fraction(index - corners + 1, [2,3,5][i])
+                if let best {
+                    let radius = (upper - lower) * pow(0.5, 2 + 10 * Double(index) / Double(count))
+                    let lo = max(lower, best[i] - radius), hi = min(upper, best[i] + radius)
+                    return lo + (hi - lo) * u
+                }
+                return min(upper, max(lower, lower + (upper - lower) * u))
+            }
+        }
+    }
     private let isCornerStudy: Bool
     private let materialLimits: MaterialLimits?
     private let allowedBodyIDs: [CADID]?
@@ -94,6 +137,11 @@ extension ParameterValue {
         revision = m.revision
         evaluation = part.evaluationID
         let goal = args.values["parameter"] != nil
+        let searchTrials: Int? = try args.optional("searchTrials")
+        optimizing = searchTrials != nil
+        guard !optimizing || (!goal && !repairing && !probing && args.values["axes"] != nil && args.values["targets"] == nil) else {
+            throw MCPFailure("Use searchTrials with a design study and bounded axes.")
+        }
         isCornerStudy = args.values["deviations"] != nil && args.values["axes"] == nil
         probes = probing ? try DesignProbes(args, in: m) : nil
         paired = args.values["targets"] == nil ? nil : try PairedGoal(args, in: m)
@@ -148,9 +196,18 @@ extension ParameterValue {
         } else {
             axes = try isCornerStudy ? Self.cornerAxes(args.required("deviations"), in: m) : args.required("axes")
             tolerance = nil
-            trialLimit = 32
+            trialLimit = searchTrials ?? 32
         }
-        grid = try paired == nil ? repair?.candidates.map(\.values) ?? probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3) : []
+        if let searchTrials {
+            let search = try Search(axes, trials:searchTrials)
+            _ = try Self.combinations(axes, in:m, maxAxes:3)
+            grid = (0..<searchTrials).map { search.point($0) }
+            guard Set(grid).count == grid.count else {
+                throw MCPFailure("These bounds are too narrow to distinguish all requested trials.")
+            }
+        } else {
+            grid = try paired == nil ? repair?.candidates.map(\.values) ?? probes?.grid ?? Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3) : []
+        }
         // Repair measures the usual geometry for comparison, but ranks by edit count.
         objective = try repairing ? .volumeMM3 : paired?.primary.metric ?? args.required("objective")
         tradeoff = try args.optional("tradeoff")
@@ -162,27 +219,22 @@ extension ParameterValue {
             }
         }
         checks = try DesignChecks(args, in: part, objective: objective, secondary: paired?.secondary.metric ?? tradeoff?.metric)
-        guard (materialLimits?.rules.count ?? 0) * grid.count <= 32 else {
-            throw MCPFailure("Use up to 32 material comparisons across the study.")
+        // The client explicitly opts into a larger workload with searchTrials.
+        // Keep the original limits on ordinary grids, solves and repairs.
+        let scale = optimizing ? 64 : 1
+        func checkWork(_ perRow: Int, _ cap: Int, _ label: String, rows: Int) throws {
+            let limit = scale * cap
+            guard perRow * rows <= limit else {
+                throw MCPFailure("This study allows up to \(limit) \(label). Reduce the study to \(limit / max(1,perRow)) trials or simplify the checks.")
+            }
         }
-        guard (requirements?.pinCount ?? 0) * grid.count <= 128 else {
-            throw MCPFailure("Use at most 128 fixture pins across study rows and corners.")
-        }
-        guard (requirements?.probeCount ?? 0) * grid.count <= 32 else {
-            throw MCPFailure("Use at most 32 line probes across study rows and corners.")
-        }
-        guard (requirements?.assemblyCount ?? 0) * grid.count <= 8 * (repair?.solutionLimit ?? 1) else {
-            throw MCPFailure("Use at most eight assembly or removal checks per requested solution across rows and corners.")
-        }
-        guard (requirements?.driveSamples ?? 0) * grid.count <= 64 else {
-            throw MCPFailure("Use at most 64 drive positions across study rows and tolerance corners.")
-        }
-        guard (requirements?.travelCount ?? 0) * grid.count <= 8 else {
-            throw MCPFailure("Use at most eight motion checks across the study. Reduce grid values or motion ranges.")
-        }
-        guard (checks.cornerCount + (requirements?.cornerCount ?? 0)) * grid.count <= 32 else {
-            throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
-        }
+        try checkWork(materialLimits?.rules.count ?? 0, 32, "material comparisons", rows:grid.count)
+        try checkWork(requirements?.pinCount ?? 0, 128, "fixture pins", rows:grid.count)
+        try checkWork(requirements?.probeCount ?? 0, 32, "line probes", rows:grid.count)
+        try checkWork(requirements?.assemblyCount ?? 0, 8 * (repair?.solutionLimit ?? 1), "assembly or removal checks", rows:grid.count)
+        try checkWork(requirements?.driveSamples ?? 0, 64, "drive positions", rows:grid.count)
+        try checkWork(requirements?.travelCount ?? 0, 8, "motion checks", rows:grid.count)
+        try checkWork(checks.cornerCount + (requirements?.cornerCount ?? 0), 32, "tolerance corners", rows:grid.count)
         direction = goal || paired != nil ? .target : try args.optional("direction") ?? .minimize
         target = try paired?.primary.target ?? args.optional("target")
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
@@ -326,10 +378,17 @@ extension ParameterValue {
                     return
                 }
                 if repair == nil { baseline = try await checks.measure(base, geometry: doc.geometry).object }
+                let optimizer = optimizing ? try Search(axes, trials: trialLimit) : nil
+                var reserved = Set(grid)
                 var search = Bracket()
                 while rows.count < grid.count {
                     try check(doc)
                     let index = rows.count
+                    if let optimizer, index >= max(8, trialLimit / 4), index.isMultiple(of: 2),
+                       let best = ranking.min(by: Score.ordered) {
+                        let point = optimizer.point(index, around:grid[best.index])
+                        if reserved.insert(point).inserted { grid[index] = point }
+                    }
                     let measurement = try await trial(index, from: base, in: doc)?.values[objective]
                     try check(doc)
                     if let repair {
@@ -463,7 +522,7 @@ extension ParameterValue {
                 row["normalizedErrors"] = [residual.x, residual.y]
                 meetsTarget = abs(residual.x) <= 1 && abs(residual.y) <= 1
             }
-            if meetsTarget {
+            if meetsTarget && !optimizing {
                 let sample = Sample(part, reading)
                 if (try? budget.retain(sample.bodies.map(\.mesh))) != nil {
                     samples[index] = sample
@@ -510,6 +569,12 @@ extension ParameterValue {
         var result: Object = ["studyID": id.uuidString, "revision": revision, "state": state,
                               "current": current(part), "axes": axes.map(\.name), "total": grid.count,
                               "completed": rows.count, "objective": objectiveName, "direction": direction.rawValue]
+        if optimizing {
+            result["mode"] = "optimize"
+            result["feasibleCount"] = ranking.count
+            result["bounds"] = axes.map(\.values)
+            if let winner = ranking.min(by: Score.ordered) { result["best"] = rows[winner.index] }
+        }
         if isCornerStudy {
             result.removeValue(forKey: "direction")
             result["mode"] = "tolerance"
@@ -573,6 +638,8 @@ extension ParameterValue {
                 if tradeoff != nil {
                     let leaders = frontier
                     result["frontierIndices"] = leaders.map(\.index)
+                    // Keep large search responses linear in row count.
+                    if optimizing { return result }
                     var annotated = rows
                     for row in ranking {
                         annotated[row.index]["dominatedBy"] = leaders.filter { $0.dominates(row) }.map(\.index)
@@ -1213,8 +1280,9 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
-                 ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
+            tool("design_study", "Rank 1–32 combinations of unlocked drivers in mm, degrees or numbers. Or supply searchTrials (8–512) and exactly [lower,upper] for each axis. A repeatable bounded search refines the best feasible candidate while continuing global exploration. Sampled optimum only. Explicit searchTrials raises the following workload limits by 64× (512 assembly checks, 4096 drive positions). Optional tradeoff selects a second goal for a Pareto frontier. allowedBodyIDs and materialLimits as in review_changes restrict nominal edits and preview (up to 32 material comparisons). Optional verify_design requirements (list or string saved) must pass on each ranked row and again in preview. At most 8 motion checks and 32 tolerance corners across rows. Signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires separation. Use saved densities for mass. Poll study_status. No changes.",
+                 ["revision": integer, "searchTrials": ["type":"integer","minimum":8,"maximum":512] as Object,
+                  "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "deviations": ["type": "array", "items": deviationSchema, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
@@ -1237,8 +1305,8 @@ extension MacCadMCP {
                   "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                   "indices": ["type": "array", "items": integer, "minItems": 1, "maxItems": 12] as Object],
                  requiring: ["revision", "studyID", "indices", "path"]),
-            tool("study_status", "Read progress, then rankings or diagnostic effects. Values follow axis order. Set includeRows false for just the summary. Check current before preview.",
-                 ["studyID": string, "includeRows": boolean], requiring: ["studyID"], readOnly: true),
+            tool("study_status", "Read progress, then rankings or diagnostic effects. Values follow axis order. Set includeRows false for just the summary. Check current before preview. Optional offset and limit page the rows, retaining original indices.",
+                 ["studyID": string, "includeRows": boolean, "offset":integer, "limit":integer], requiring: ["studyID"], readOnly: true),
             tool("cancel_study", "Cancel the current study without changing the document.", ["studyID": string], requiring: ["studyID"]),
             tool("preview_study", "Rebuild one feasible row by its zero-based index in a native plan preview. Inspect plan_status, then apply_plan or cancel_plan.",
                  ["revision": integer, "studyID": string, "index": integer], requiring: ["revision", "studyID", "index"])
@@ -1263,7 +1331,11 @@ extension MacCadMCP {
         }
         if name == "maccad_cancel_study" { study.cancel() }
         var summary = study.receipt(in: doc.part)
+        let offset: Int = try args.optional("offset") ?? 0
+        let limit: Int = try args.optional("limit") ?? 512
+        guard offset >= 0, (1...512).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit of 1–512.") }
         if try args.optional("includeRows") == false { summary.removeValue(forKey: "rows") }
+        else if let rows = summary["rows"] as? [Object] { summary["rows"] = Array(rows.dropFirst(min(offset,rows.count)).prefix(limit)) }
         return summary
     }
 }

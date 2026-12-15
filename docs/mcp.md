@@ -1069,6 +1069,26 @@ Call `maccad_design_study` on [224 Mirzam](../Examples/README.md#224-mirzam-slot
 - Use `widthMM`, `depthMM` and `heightMM` for world X, Y and Z spans. `volumeMM3` sums assembled bodies, including any overlap. `massGrams` requires a saved physical density on each measured body. Supply `bodyIDs` for a specific group or leave it out for all visible bodies. Use one inclusive minimum and/or maximum per constrained metric.
 - Supply `clearancePair` with two distinct body IDs to measure `gapMM` between those solids at their assembled pose, independently of the measurement group. Contact and overlap disqualify a row. Other pairs and travel paths need [separate checks](#check-clearances-between-groups).
 
+### Optimize hundreds of variations
+
+Open [First Plate](../Examples/01%20First%20Plate.maccad) on a disposable copy. Find the smallest volume that still gives a **6.25 mm** plate. In **Model → Design Checks… → Optimize…** choose `plate_thickness`, bounds **6.25** and **12**, **Volume**, **Minimize** and **256** trials. Use **Preview best** to inspect the result, then cancel or apply it. The panel uses visible geometry and can enforce the model’s saved checks.
+
+Through MCP you can let the search cross the limit and watch the infeasible results get rejected. Call `maccad_design_study` with the document handle, revision and these fields.
+
+```json
+{
+  "axes": [{"name":"plate_thickness","values":[4,12]}],
+  "objective": "volumeMM3",
+  "direction": "minimize",
+  "constraints": [{"metric":"heightMM","minimum":6.25}],
+  "searchTrials": 256
+}
+```
+
+Poll `maccad_study_status` with the returned `studyID`, document and `includeRows:false`. Wait for `state:"completed"` with `current:true`. Inspect `best.values`, `best.metrics` and `feasibleCount`. Use `offset` and `limit` to page through measured rows. Indices stay zero-based across pages. Send `best.index` as `index` to `maccad_preview_study`. The preview rebuilds and rechecks the winning parameters against the original revision. No candidate edits the model until you apply the plan. Cancel an active search with `maccad_cancel_study`.
+
+With `searchTrials`, each of one to three unlocked inputs takes exactly two increasing bounds. The search evaluates 8–512 points, including all corners. It interleaves a repeatable spread across the ranges with progressively finer samples around the best feasible row. Results describe the tested points only. If no row passes, there is no `best`. The larger search budget accepts up to 512 assembly or removal checks, 512 travel checks, 4,096 drive positions and 2,048 tolerance corners in total. These checks can dominate runtime. Start small. Omit `searchTrials` for the original explicit grid of up to 32 combinations.
+
 ## Rank designs through a full turn
 
 > Which of the four pin diameters keeps the most steel and clears the ground stop by at least 0.130 mm all the way around? Show the best passing choice and the next size up.

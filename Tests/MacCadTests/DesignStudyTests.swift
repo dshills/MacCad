@@ -677,3 +677,46 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertFalse(doc.canUndo)
     }
 }
+
+extension DesignStudyTests {
+    @MainActor func testBoundedSearchRespectsLimitsAndRefinesFeasibleRows() async throws {
+        let axes = [DesignStudy.Axis(name:"gauge", values:[4,12]),DesignStudy.Axis(name:"span", values:[-5,5])]
+        let search = try DesignStudy.Search(axes,trials:512)
+        let points = (0..<512).map { search.point($0) }
+        XCTAssertEqual(Set(points).count,512)
+        XCTAssertEqual(points[3],[12,5])
+        let local = search.point(500,around:[4,2])
+        XCTAssertTrue((4...4.004).contains(local[0]) && abs(local[1] - 2) < 0.004)
+        XCTAssertThrowsError(try DesignStudy.Search(axes,trials:513))
+        XCTAssertThrowsError(try DesignStudy.Search([.init(name:"x",values:[8,2])],trials:32))
+        let h = makeHistory()
+        try await setParameters([.init(name:"gauge",kind:.length,formula:try .init("8 mm",unit:.mm))], in:h)
+        let profile = try await add(Feature.rectSketch(.zero,Point2(10,6)),to:h)
+        var extrude = Feature.extrude(profile.id,distance:8)
+        extrude.expressions = [.init(field:.amount,formula:try .init("gauge",unit:.mm))]
+        try await append(extrude,to:h)
+        let doc = try await openDocument(copyOf:h.current.package)
+        defer { doc.cancelOperations() }
+        let request: MacCadMCP.Object = [
+            "axes":[["name":"gauge","values":[4,12]] as MacCadMCP.Object],
+            "searchTrials":32, "objective":"volumeMM3",
+            "constraints":[["metric":"heightMM","minimum":6.25] as MacCadMCP.Object]]
+        var monitored = request
+        monitored["requirements"] = [["name":"Fits","assembly":[:] as MacCadMCP.Object] as MacCadMCP.Object]
+        monitored["searchTrials"] = 512
+        XCTAssertNoThrow(try DesignStudy(.init(values:monitored),part:doc.part))
+        monitored["requirements"] = ["Fits","Seats"].map { ["name":$0,"assembly":[:] as MacCadMCP.Object] as MacCadMCP.Object }
+        XCTAssertThrowsError(try DesignStudy(.init(values:monitored),part:doc.part))
+        let study = try DesignStudy(.init(values:request),part:doc.part)
+        study.start(in:doc)
+        await study.task?.value
+        let result = study.receipt(in:doc.part)
+        let winner = try XCTUnwrap(result["best"] as? MacCadMCP.Object)
+        XCTAssertEqual(result["completed"] as? Int,32)
+        XCTAssertEqual(winner["status"] as? String,"feasible")
+        let value = try XCTUnwrap((winner["values"] as? [Double])?.first)
+        XCTAssertTrue((6.25...6.5).contains(value))
+        XCTAssertLessThan(try XCTUnwrap(result["feasibleCount"] as? Int),32)
+        XCTAssertFalse(doc.canUndo)
+    }
+}
