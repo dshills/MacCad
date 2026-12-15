@@ -76,6 +76,24 @@ struct MCGShape {
     std::vector<FaceLineage> faceLineage;        // One unchanged key per face with unique direct ancestry.
     std::optional<double> rigidVolume;          // Verified source volume preserved by a direct unit rigid transform.
     std::optional<PrismEnvelope> prismEnvelope; // The finished solid is contained in this original straight extrusion.
+    // Only intact native helical gears retain this conservative tooth envelope.
+    struct ToothProfile {
+        struct Segment { gp_XY a, b; };
+        std::vector<Segment> boundary;
+        double width, twist, inner, outer, circularRadius;
+        bool ring, returning;
+        static constexpr double chordError = 0.002;
+        // Includes the interpolated helix error and profile sewing tolerance.
+        static constexpr double padding = chordError + 0.0001;
+        double outerBound() const { return (ring ? circularRadius : outer) + padding; }
+        double innerBound() const { return std::max(0., (ring ? inner : circularRadius) - padding); }
+    };
+    struct Gear {
+        std::shared_ptr<const ToothProfile> profile;
+        gp_Trsf placement;
+        TopoDS_Shape source;
+    };
+    std::optional<Gear> gear;
     // Only intact coils have two complete circular end sections and untrimmed walls.
     struct CoilGrid {
         double angle, wireRadius, bendScale;

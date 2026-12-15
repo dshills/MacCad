@@ -34,13 +34,17 @@ for argument in "$@"; do
     esac
 done
 if ! $focused; then
+    # Hosting multiple app instances should not take over the desktop.
+    export TEST_RUNNER_MACCAD_BACKGROUND_TESTS="${MACCAD_BACKGROUND_TESTS:-1}"
     if [[ "$parallel_setting" != NO ]] && ! $has_worker_count; then
         # Each worker hosts a separate app and OCCT kernel. Leave headroom for
         # the interactive app and keep the smaller pool on memory-limited Macs.
         workers=2
         cores=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null || echo 0)
         memory=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
-        if (( memory >= 32 * 1024 * 1024 * 1024 && cores >= 6 )); then
+        if (( memory >= 48 * 1024 * 1024 * 1024 && cores >= 10 )); then
+            workers=10
+        elif (( memory >= 32 * 1024 * 1024 * 1024 && cores >= 6 )); then
             workers=$(( cores >= 10 ? 5 : cores / 2 ))
         fi
         set -- -parallel-testing-worker-count "$workers" "$@"

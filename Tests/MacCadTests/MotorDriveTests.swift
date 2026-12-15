@@ -172,6 +172,12 @@ final class MotorDriveTests: XCTestCase {
         defer { reopened.cancelOperations() }
         let restored = try XCTUnwrap(reopened.part.package.manifest.motorDrive)
         XCTAssertEqual(try restored.resolve(in: reopened.part).pose(at: 1.0 / 12)[moon], position)
+        let independent = motion.rigidGroups()
+        XCTAssertNotEqual(independent[moon], independent[arm])
+        drive.stages[2].spinTurns = 1
+        let locked = try drive.resolve(in: doc.part).rigidGroups()
+        XCTAssertEqual(try XCTUnwrap(locked[moon]), locked[arm])
+        XCTAssertNotEqual(locked[input], locked[arm])
         drive.stages[2].spinTurns = 0
         drive.rpm = -20
         let stationary = try XCTUnwrap(drive.resolve(in: doc.part).pose(at: 1.0 / 12)[moon])

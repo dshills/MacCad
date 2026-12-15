@@ -1,6 +1,8 @@
 """Exercise the MacCad app across the actual MCP stdio transport."""
 
+import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import json
@@ -64,7 +66,7 @@ def check_step_archive(client, model, scratch):
     assert path.read_bytes() == original
 
 
-def check(client, scratch):
+def check_transport(client, scratch):
     client.process.stdin.write(b"{broken json}\n")
     client.process.stdin.flush()
     assert client.receive()["error"]["code"] == -32700
@@ -205,6 +207,9 @@ def check(client, scratch):
     client.call("save_document", document=imported["id"], path=str(scratch / "MCP Import.maccad"))
     client.call("close_document", document=imported["id"])
 
+
+
+def check_thread_and_plan(client, scratch):
     threaded = check_thread(client, scratch)
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
@@ -217,6 +222,9 @@ def check(client, scratch):
     check_sketch_entrances(client, scratch)
     check_typed_face_hole(client, scratch)
     check_workflow(client, scratch)
+
+
+def check_measure_and_sweep(client, scratch):
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
     check_assembly_mass(client, scratch)
@@ -235,6 +243,9 @@ def check(client, scratch):
     check_parameter_edits(client, scratch)
     check_formula_functions(client, scratch)
     check_move_bodies(client, scratch)
+
+
+def check_sketch_tools(client, scratch):
     check_sketch_patterns(client, scratch)
     check_sketch_grid_angle(client, scratch)
     check_sketch_mirror(client, scratch)
@@ -265,6 +276,9 @@ def check(client, scratch):
     check_spline_clocking(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
+
+
+def check_sheet_and_finishes(client, scratch):
     check_group_clearances(client, scratch)
     check_punch_grids(client, scratch)
     check_sheet_keyholes(client, scratch)
@@ -279,6 +293,9 @@ def check(client, scratch):
     check_spherical_thicken(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
+
+
+def check_mechanical_parts(client, scratch):
     check_hardware(client, scratch)
     check_socket_clearance(client, scratch)
     check_fastener_seat(client, scratch)
@@ -292,11 +309,17 @@ def check(client, scratch):
     check_gear_rack_extensions(client, scratch)
     check_helical_rack(client, scratch)
     check_gear_pressure_angle(client, scratch)
+
+
+def check_coils(client, scratch):
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
     check_conical_coil(client, scratch)
     check_variable_pitch_coil(client, scratch)
     check_strip_coil(client, scratch)
+
+
+def check_features_and_drawings(client, scratch):
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -321,6 +344,9 @@ def check(client, scratch):
     check_connected_path_pattern(client, scratch)
     check_fixed_pitch_path_pattern(client, scratch)
     check_variable_pitch_path_pattern(client, scratch)
+
+
+def check_assemblies(client, scratch):
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -334,16 +360,34 @@ def check(client, scratch):
     check_gear_train(client, scratch)
     check_planetary(client, scratch)
     check_design_history(client, scratch)
+
+
+def check_drive_configurations(client, scratch):
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
+
+
+def check_recovery(client, scratch):
     check_turning_fit(client, scratch)
     check_recover_turning(client, scratch)
+
+
+def check_family_recovery(client, scratch):
     check_recover_family(client, scratch)
+
+
+def check_plate_recovery(client, scratch):
     check_recover_plate(client, scratch)
     check_match_plate(client, scratch)
+
+
+def check_links_and_lens(client, scratch):
     check_linked_dimensions(client, scratch)
     check_assembly_lens(client, scratch)
     check_engineering(client)
+
+
+def check_motion_and_repairs(client, scratch):
     check_drive_stock(client, scratch)
     check_bearing_carrier(client, scratch)
     check_coupling(client, scratch)
@@ -12318,31 +12362,65 @@ def check_design_command(executable):
     assert "PASS Configuration Heavy" in family.stdout and "widthMM 114 above 110" in family.stdout
 
 
-if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--benchmark"):
-        raise SystemExit("Usage: check-mcp.py /path/to/MacCad [--benchmark]")
-    benchmark_only = len(sys.argv) == 3
-    executable = Path(sys.argv[1]).resolve()
-    scratch = Path(os.environ["TMPDIR"])
+# Serial mode keeps the long-lived session, including the disconnect
+# with a motor preview open. Parallel mode checks for leaks at every boundary.
+groups = (check_transport, check_thread_and_plan, check_measure_and_sweep,
+          check_sketch_tools, check_sheet_and_finishes, check_mechanical_parts,
+          check_coils, check_features_and_drawings, check_assemblies, check_drive_configurations,
+          check_recovery, check_family_recovery, check_plate_recovery, check_links_and_lens,
+          check_motion_and_repairs)
+
+
+def check(client, scratch):
+    for group in groups:
+        group(client, scratch)
+
+
+def run_group(executable, root, group):
+    scratch = root / group.__name__
+    scratch.mkdir()
+    env = dict(os.environ, HOME=str(scratch), CFFIXED_USER_HOME=str(scratch), TMPDIR=str(scratch))
     log_path = scratch / "mcp-app.log"
-    with log_path.open("wb") as log:
-        client = Client(executable, log)
-        try:
-            if benchmark_only:
-                benchmark(client, scratch)
-            else:
-                check(client, scratch)
-                client.close()
-                client = Client(executable, log, "--mcp-tools", "studies")
-                check_study_catalog(client, scratch)
-            client.close()
-            if not benchmark_only:
-                check_design_command(executable)
-        except BaseException:
-            if client.process.poll() is None:
-                client.process.kill()
-            client.process.wait()
-            print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
-            raise
-    if not benchmark_only:
+    options = ["--mcp-tools", "studies"] if group is check_study_catalog else []
+    start = time.monotonic()
+    try:
+        with log_path.open("wb") as log, Client(executable, log, *options, env=env) as client:
+            if group not in (check, check_transport, check_study_catalog, benchmark):
+                initialize(client)
+            group(client, scratch)
+            if group in groups and group is not check_motion_and_repairs:
+                assert client.call("list_documents") == {"documents": []}, group.__name__
+    except BaseException:
+        print(group.__name__, log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
+        raise
+    print(f"{group.__name__} passed in {time.monotonic() - start:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--benchmark", action="store_true")
+    background = os.environ.get("MACCAD_BACKGROUND_TESTS") == "1"
+    workers = min(4, max(1, (os.cpu_count() or 1) // 3)) if background else 1
+    parser.add_argument("--workers", type=int, choices=range(1, 5), default=workers)
+    args = parser.parse_args()
+    executable = args.executable.resolve()
+    scratch = Path(os.environ["TMPDIR"])
+    if args.benchmark:
+        run_group(executable, scratch, benchmark)
+    else:
+        if args.workers == 1:
+            check_groups = (check, check_study_catalog)
+        else:
+            if not background:
+                parser.error("For multiple workers set MACCAD_BACKGROUND_TESTS=1 to keep test windows hidden.")
+            # Start the longer solid operations first. Every group runs once.
+            heavy = (check_assemblies, check_family_recovery, check_plate_recovery, check_recovery,
+                     check_coils, check_mechanical_parts, check_links_and_lens)
+            check_groups = (*heavy, *(group for group in groups if group not in heavy), check_study_catalog)
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = [pool.submit(run_group, executable, scratch, group) for group in check_groups]
+            for future in futures:
+                future.result()
+        check_design_command(executable)
         print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, punch grids, sheet windows, bend radii, multiple shell openings, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

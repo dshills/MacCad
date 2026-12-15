@@ -743,6 +743,32 @@ final class SpurGearTests: XCTestCase {
         XCTAssertEqual(changed.secondPoint.x, 11, accuracy: 1e-6)
     }
 
+    func testHelicalOverlapScreenMatchesPlainBRepForMeshingAndCollidingTeeth() async throws {
+        let service = geometry
+        let ring = try await service.spurGear(.init(teeth: 36, module: 1, faceWidth: 2, toothThinning: 0.075,
+                                                    rimThickness: 3, helixAngle: 0.12), id: CADID())
+        let pinion = try await service.spurGear(.init(teeth: 18, module: 1, faceWidth: 2, boreDiameter: 4,
+                                                      toothThinning: 0.075, helixAngle: 0.12), id: CADID())
+        func plain(_ solid: Solid) async throws -> Solid {
+            let bytes = try await service.encodeBRep(solid)
+            return try await service.decodeBRep(bytes, requiringSingleSolid: true)
+        }
+        let reference = try await plain(ring)
+        for phase in [Double.pi / 18, 0] {
+            let placed = try await service.transform(pinion, by: .init(rotation: SIMD3(0,0,phase),
+                                                                      translation: SIMD3(9,0,0)))
+            let expected = try await service.overlapVolume(between: reference, and: plain(placed))
+            let measured = try await service.overlapVolume(between: placed, and: ring)
+            XCTAssertEqual(expected > 0, phase == 0)
+            XCTAssertEqual(measured, expected, accuracy: 1e-6)
+        }
+        // Disjoint outlines alone cannot exclude containment in the web.
+        let plug = try await service.box(width: 0.5, depth: 0.5, height: 1)
+        let buried = try await service.transform(plug, by: .init(translation: SIMD3(4,0,0.5)))
+        let overlap = try await service.overlapVolume(between: pinion, and: buried)
+        XCTAssertEqual(overlap, 0.25, accuracy: 1e-7)
+    }
+
     func testInternalGearClearanceAfterCutAndMoveMatchesBRepAndDetectsWrongPhase() async throws {
         let service = geometry
         func extrude(_ profile: SketchDraft, start: Double = 0, width: Double) async throws -> Solid {

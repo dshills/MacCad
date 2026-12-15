@@ -5234,6 +5234,8 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 ## Verify a build
 
+Use the command below for an interactive run. For [offscreen checks](development.md#build-and-test) on a current source build, prefix it with `MACCAD_BACKGROUND_TESTS=1`. The harness schedules each group once and prints its elapsed time. Append `--workers 1` to keep all modeling steps in one host or choose two to four background workers. The benchmark always uses one host.
+
 The harness checks native sketch, isolated body, viewport and Studio PNGs, selection preservation, overwrite protection and saved view recall after reopening. To also check adaptive screw travel, position previews, Undo and persistence on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
 
 ```sh

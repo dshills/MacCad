@@ -539,11 +539,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static var backgroundTests: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.environment["MACCAD_BACKGROUND_TESTS"] == "1"
-        #else
-        false
+        // Signed MCP verification uses the same offscreen rendering path.
+        // A normal release launch must always retain its interactive workspace.
+        #if !DEBUG
+        guard CommandLine.arguments.contains("--mcp") else { return false }
         #endif
+        return ProcessInfo.processInfo.environment["MACCAD_BACKGROUND_TESTS"] == "1"
     }
 
     private static let stepExtensions = ["step", "stp"]

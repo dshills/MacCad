@@ -143,6 +143,9 @@
 		F8137E64B0644319A153D8FF /* ConstructionReferenceRepairTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8137E64B0644319A153D8FE /* ConstructionReferenceRepairTests.swift */; };
 		0EB158D43C09401D9EFCC326 /* BodyGroupMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58A77CB45197483EB8E5C396 /* BodyGroupMoveTests.swift */; };
 		58CB86E304AAB5FF01495C46 /* MeshPickIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7367C8E68C571AB3A6F96232 /* MeshPickIndex.swift */; };
+		AEB6C7785FD11638D74000F6 /* ProfileAndHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822BF0B5F0C643FB57C5EEE5 /* ProfileAndHoleTests.swift */; };
+		49F9E719EBF0EFACB9195D2F /* SolidEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A68627DE315CAAC4BC8E4D5 /* SolidEditingTests.swift */; };
+		3954021F3298C2E6E885667E /* LoftAndSweepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41C047797EF7904469777C3E /* LoftAndSweepTests.swift */; };
 		5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */; };
 		5E2E7395D96BA567EC3D7DA2 /* SketchNavigationInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6780A1591083A379BD463D18 /* SketchNavigationInput.swift */; };
 		6113561544C7B6F7CECA8D99 /* GeometryInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 87C296FC1A86612B5BE990D5 /* GeometryInternal.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -575,6 +578,9 @@
 		70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseOneTests.swift; sourceTree = "<group>"; };
 		7367C8E68C571AB3A6F96232 /* MeshPickIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshPickIndex.swift; sourceTree = "<group>"; };
 		759D7682E13042903F26C1CF /* PartEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartEvaluation.swift; sourceTree = "<group>"; };
+		822BF0B5F0C643FB57C5EEE5 /* ProfileAndHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileAndHoleTests.swift; sourceTree = "<group>"; };
+		1A68627DE315CAAC4BC8E4D5 /* SolidEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidEditingTests.swift; sourceTree = "<group>"; };
+		41C047797EF7904469777C3E /* LoftAndSweepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoftAndSweepTests.swift; sourceTree = "<group>"; };
 		7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseThreeTests.swift; sourceTree = "<group>"; };
 		84C1AF1B05C5E2B308542333 /* SectionControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionControls.swift; sourceTree = "<group>"; };
 		84D91FC2A3859B7475E88647 /* ShopDrawingDimensionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingDimensionEditor.swift; sourceTree = "<group>"; };
@@ -939,6 +945,9 @@
 				19E46A170000000000000031 /* SavedCameraViewsTests.swift */,
 				3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */,
 				3C45AB170000000000000041 /* ComponentLibraryStoreTests.swift */,
+				822BF0B5F0C643FB57C5EEE5 /* ProfileAndHoleTests.swift */,
+				1A68627DE315CAAC4BC8E4D5 /* SolidEditingTests.swift */,
+				41C047797EF7904469777C3E /* LoftAndSweepTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
 				24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */,
@@ -1862,6 +1871,9 @@
 				19E46A170000000000000032 /* SavedCameraViewsTests.swift in Sources */,
 				3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */,
 				3C45AB170000000000000042 /* ComponentLibraryStoreTests.swift in Sources */,
+				AEB6C7785FD11638D74000F6 /* ProfileAndHoleTests.swift in Sources */,
+				49F9E719EBF0EFACB9195D2F /* SolidEditingTests.swift in Sources */,
+				3954021F3298C2E6E885667E /* LoftAndSweepTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
 				24CA7702F9EA46A19A4D1031 /* SketchDXFTests.swift in Sources */,

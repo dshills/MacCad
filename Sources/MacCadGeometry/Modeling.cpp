@@ -4113,6 +4113,66 @@ std::vector<gp_XY> gearRotationPoles(double twist) {
     return poles;
 }
 
+// A separated pair of tooth outlines stays separated throughout the shared
+// axial span if every pair of side walls can be excluded. Keep only an outer
+// cover of the native section. No display mesh or nominal pitch is involved.
+using ToothProfile = MCGShape::ToothProfile;
+static_assert(ToothProfile::padding >= ToothProfile::chordError + 10*tolerance);
+
+std::shared_ptr<const ToothProfile> toothProfile(const MCGCurve *curves, const Loop &loop, double width,
+                                                  double twist, bool ring, bool returning, double circularRadius) {
+    if (BRepClass_FaceClassifier(loop.region, gp_Pnt2d(0,0), tolerance).State() != TopAbs_IN) { return {}; }
+    auto result = std::make_shared<ToothProfile>();
+    result->width = width;
+    result->twist = twist;
+    result->ring = ring;
+    result->circularRadius = circularRadius;
+    result->returning = returning;
+    result->inner = kEnvelopeLimit;
+    result->outer = 0;
+    for (const auto index : loop.curveIndices) {
+        const auto &c = curves[index];
+        const gp_XY p(c.start.x, c.start.y), q(c.end.x, c.end.y);
+        const gp_XY a(c.control1.x, c.control1.y), b(c.control2.x, c.control2.y);
+        // Linear interpolation on a span h misses a curve by at most
+        // h² max|C''|/8. A cubic's second derivative is linear.
+        double curvature = 0;
+        if (c.kind == MCG_ARC) { curvature = c.radius * c.sweep * c.sweep; }
+        if (c.kind == MCG_SPLINE) {
+            curvature = 6 * std::max((p - a * 2 + b).Modulus(), (a - b * 2 + q).Modulus());
+        }
+        const int n = std::max(1, int(std::ceil(std::sqrt(curvature / (8 * ToothProfile::chordError)))));
+        if (result->boundary.size() + n > 8192) { return {}; }
+        const auto sample = [&](double t) {
+            if (c.kind == MCG_ARC) {
+                const double angle = c.startAngle + c.sweep * t;
+                return gp_XY(std::cos(angle), std::sin(angle)) * c.radius;
+            }
+            if (c.kind == MCG_LINE) { return t == 0 ? p : q; }
+            const double u = 1 - t;
+            return p*(u*u*u) + a*(3*u*u*t) + b*(3*u*t*t) + q*(t*t*t);
+        };
+        auto start = sample(0);
+        for (int j = 1; j <= n; ++j) {
+            const auto end = sample(double(j) / n);
+            const auto edge = end - start;
+            if (!(edge.SquareModulus() > 0)) { return {}; }
+            const double t = std::clamp(-start.Dot(edge) / edge.SquareModulus(), 0., 1.);
+            result->inner = std::min(result->inner, (start + edge*t).Modulus());
+            result->outer = std::max(result->outer, std::max(start.Modulus(), end.Modulus()));
+            result->boundary.push_back({start, end});
+            start = end;
+        }
+    }
+    return result;
+}
+
+void placeGear(const MCGShape &source, const gp_Trsf &transform, MCGShape &result) {
+    if (source.gear && source.gear->source.IsEqual(source.solid)) {
+        result.gear = MCGShape::Gear{source.gear->profile, transform * source.gear->placement, result.solid};
+    }
+}
+
 TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double z0, double z1, double twist) {
     if (edge.kind == MCG_CIRCLE) {
         return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, z0, z1).Face();
@@ -4242,8 +4302,19 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
                     faces.push_back({wall, subshapeKey("profile", "lateral", names.back().lateral)});
                 }
             }
-            return finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
-                                      tolerance, 1e-6, false, std::nullopt, false, true, &names);
+            const auto check = finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
+                                                  tolerance, 1e-6, false, std::nullopt, false, true, &names);
+            if (check.code == MCG_OK) {
+                const bool ring = circular(loops[outer]);
+                guarded([&] {
+                    const double radius = loops.size() == 1 ? 0 : curves[loops[ring ? outer : 1-outer].curveIndices.front()].radius;
+                    if (auto profile = toothProfile(curves, loops[ring ? 1-outer : outer], width, twist, ring, herringbone, radius)) {
+                        (*out)->gear = MCGShape::Gear{profile, gp_Trsf(), (*out)->solid};
+                    }
+                    return status();
+                });
+            }
+            return check;
         } catch (const ProfileError &error) { return error.diagnostic(); }
     });
 }
@@ -13058,6 +13129,7 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     auto result = makeResultShape(soleSolid(operation.Shape()), target.bodyKey);
     result->rigidVolume = rigidVolume;
     result->remember(measured);
+    if (rigidVolume) { placeGear(target, transform, *result); }
     if (rigidVolume && target.prismEnvelope) {
         guarded([&] {
             const auto &original = *target.prismEnvelope;
@@ -13158,6 +13230,7 @@ MCGStatus mcg_interference_pose(const MCGShape *target, MCGPoint rotation, MCGPo
         auto placed = std::make_unique<MCGShape>();
         const TopLoc_Location location(transform);
         if (const auto check = locateVerifiedSolid(*target, location, *placed, *measured); check.code != MCG_OK) { return check; }
+        placeGear(*target, transform, *placed);
         if (target->prismEnvelope) {
             const auto &cap = *target->prismEnvelope;
             placed->prismEnvelope = MCGShape::PrismEnvelope{cap.startCap.Moved(location), cap.depth};
@@ -14526,6 +14599,19 @@ MCGStatus mcg_hinge_radii(const MCGShape *shape, MCGPoint origin, MCGPoint direc
             const gp_Vec v(base, point);
             return v - u * v.Dot(u);
         };
+        // The tooth section twists about the local Z axis. Project its
+        // padded annulus onto the requested parallel line by triangle inequality.
+        if (shape->gear && shape->gear->source.IsEqual(shape->solid)) {
+            const auto &t = shape->gear->placement;
+            const gp_Vec z(t.Value(1,3), t.Value(2,3), t.Value(3,3));
+            if (u.Crossed(z).SquareMagnitude() == 0) {
+                const auto &profile = *shape->gear->profile;
+                const double d = planar(gp_Pnt(0,0,0).Transformed(t)).Magnitude();
+                *minimum = std::max({0., profile.innerBound()-d, d-profile.outerBound()});
+                *maximum = d+profile.outerBound();
+                return status();
+            }
+        }
         // A planar face reaches its largest radius on its boundary.
         // A wall parallel to the axis projects to a line or circular arc.
         int faces = 0, edges = 0;
@@ -14774,6 +14860,105 @@ MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape 
 }
 
 namespace {
+// One slice is a rotation of the base section to within gearRotationPoles'
+// interpolation error (< 1e-12 of the radius). At the modeling envelope
+// this and the sewing tolerance fit inside the additional padding below.
+struct GearSection {
+    const ToothProfile &profile;
+    gp_XY origin;
+    double base, phase, speed;
+
+    explicit GearSection(const MCGShape::Gear &gear)
+        : profile(*gear.profile), origin(gear.placement.Value(1,4), gear.placement.Value(2,4)),
+          base(gear.placement.Value(3,4)), phase(std::atan2(gear.placement.Value(2,1), gear.placement.Value(1,1))),
+          speed((profile.returning ? 2 : 1) * profile.twist / profile.width) {}
+
+    struct Rotation {
+        gp_XY origin;
+        double c, s;
+        gp_XY apply(const gp_XY &p) const {
+            return origin + gp_XY(p.X()*c - p.Y()*s, p.X()*s + p.Y()*c);
+        }
+    };
+    Rotation at(double z) const {
+        const double h = z - base;
+        const double angle = phase + speed * (profile.returning ? std::min(h, profile.width - h) : h);
+        return {origin, std::cos(angle), std::sin(angle)};
+    }
+};
+
+bool disjointGearWalls(const MCGShape &first, const MCGShape &second) {
+    const auto supported = [](const MCGShape &s) {
+        if (!s.gear || !s.gear->source.IsEqual(s.solid)) { return false; }
+        const auto &t = s.gear->placement;
+        return t.Value(3,1) == 0 && t.Value(3,2) == 0 && t.Value(3,3) == 1
+            && !t.IsNegative() && t.ScaleFactor() == 1;
+    };
+    if (!supported(first) || !supported(second)) { return false; }
+    const bool swap = first.gear->profile->ring;
+    const GearSection a(*(swap ? second : first).gear), b(*(swap ? first : second).gear);
+    const double low = std::max(a.base, b.base), high = std::min(a.base+a.profile.width, b.base+b.profile.width);
+    if (a.profile.ring || !(low < high)) { return false; }
+    constexpr double pad = ToothProfile::padding;
+    // A's axis is in its filled tooth outline (ignore any bore). B's
+    // axis must lie outside A. For a ring, A's axis must lie in its void.
+    // This rules out containment even when the walls never intersect.
+    const double distance = (a.origin - b.origin).Modulus();
+    if (!(a.profile.inner > pad && b.profile.inner > pad && distance > a.profile.outer + pad &&
+          (b.profile.ring ? distance < b.profile.inner - pad : distance > b.profile.outer + pad))) { return false; }
+
+    using Segment = ToothProfile::Segment;
+    struct Box { double x0, x1, y0, y1; };
+    const auto bounds = [](const Segment &edge, const GearSection::Rotation &r, double margin) {
+        const auto p = r.apply(edge.a), q = r.apply(edge.b);
+        return Box{std::min(p.X(),q.X())-margin, std::max(p.X(),q.X())+margin,
+                   std::min(p.Y(),q.Y())-margin, std::max(p.Y(),q.Y())+margin};
+    };
+    // Every point stays within radius * |delta angle| of its mid-slice
+    // position, including across a herringbone reversal. Subdivide only
+    // ambiguous intervals. Exhaustion always falls through to OCCT.
+    const double va = std::abs(a.speed) * (a.profile.outer + pad);
+    const double vb = std::abs(b.speed) * (b.profile.outer + pad);
+    const double mid = (low + high) * .5, half = (high - low) * .5;
+    const auto ra = a.at(mid), rb = b.at(mid);
+    std::vector<Box> boxes;
+    boxes.reserve(b.profile.boundary.size());
+    for (const auto &e : b.profile.boundary) { boxes.push_back(bounds(e, rb, pad + vb*half)); }
+    int budget = 150000;
+    for (const auto &e : a.profile.boundary) {
+        const auto box = bounds(e, ra, pad + va*half);
+        const double dx = std::max({0., box.x0-b.origin.X(), b.origin.X()-box.x1});
+        const double dy = std::max({0., box.y0-b.origin.Y(), b.origin.Y()-box.y1});
+        if (dx*dx+dy*dy > (b.profile.outer+pad)*(b.profile.outer+pad)) { continue; }
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            const auto &other = boxes[i];
+            if (box.x1 < other.x0 || other.x1 < box.x0 || box.y1 < other.y0 || other.y1 < box.y0) { continue; }
+            const auto &f = b.profile.boundary[i];
+            const auto clear = [&](auto &&self, double z, double reach, int depth) -> bool {
+                if (--budget < 0) { return false; }
+                const auto l = a.at(z), r = b.at(z);
+                const auto p = l.apply(e.a), q = l.apply(e.b), u = r.apply(f.a), v = r.apply(f.b);
+                const double margin = 2*pad + (va + vb)*reach;
+                const auto separated = [&](const gp_XY &axis) {
+                    const double pl = p.Dot(axis), ql = q.Dot(axis), ur = u.Dot(axis), vr = v.Dot(axis);
+                    const double gap = std::max(std::min(pl,ql)-std::max(ur,vr), std::min(ur,vr)-std::max(pl,ql));
+                    return gap > margin * axis.Modulus();
+                };
+                const auto x = q-p, y = v-u;
+                if (separated(gp_XY(-x.Y(),x.X())) || separated(gp_XY(-y.Y(),y.X())) ||
+                    separated(x) || separated(y) || separated(p-u) || separated(q-v) || separated(p-v) || separated(q-u)) {
+                    return true;
+                }
+                if (!depth || (va+vb)*reach < 1e-6) { return false; }
+                reach *= .5;
+                return self(self, z-reach, reach, depth-1) && self(self, z+reach, reach, depth-1);
+            };
+            if (!clear(clear, mid, half, 16)) { return false; }
+        }
+    }
+    return true;
+}
+
 struct Intersection {
     TopoDS_Shape left, right;
 };
@@ -14787,6 +14972,18 @@ MCGStatus prepareIntersection(const MCGShape *first, const MCGShape *second, Int
         if (a.maximum.x <= b.minimum.x || b.maximum.x <= a.minimum.x
             || a.maximum.y <= b.minimum.y || b.maximum.y <= a.minimum.y
             || a.maximum.z <= b.minimum.z || b.maximum.z <= a.minimum.z) { return status(); }
+        if (first->gear || second->gear) {
+            // Try both axes. The tight separator can be either the shaft
+            // inside the gear bore or the housing around an orbiting gear.
+            for (const auto &box : {a, b}) {
+                const MCGPoint axis{0,0,1}, center{(box.minimum.x+box.maximum.x)*.5, (box.minimum.y+box.maximum.y)*.5, 0};
+                double r0, r1, s0, s1;
+                if (mcg_hinge_radii(first, center, axis, &r0, &r1).code == MCG_OK && r1 >= r0 &&
+                    mcg_hinge_radii(second, center, axis, &s0, &s1).code == MCG_OK && s1 >= s0 &&
+                    (r1 < s0 || s1 < r0)) { return status(); }
+            }
+            if (disjointGearWalls(*first, *second)) { return status(); }
+        }
         if (externalCylinderGap(first->solid, second->solid)) { return status(); }
 
         const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};

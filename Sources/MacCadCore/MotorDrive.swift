@@ -330,8 +330,34 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             return (travel(lhs, a) + travel(rhs, b)) * (1 + 1e-12)
         }
 
-        /// Reuse only the internal checks of one rigid stage, and only
-        /// after an entire pose passed on this immutable assembly.
+        /// An orbit with spin equal to its carrier turns as a single rigid
+        /// body about the carrier axis. Coaxial shafts with identical speed
+        /// share that motion too, even across separate clutch stages.
+        func rigidGroups() -> [CADID: Int] {
+            struct Rotation: Hashable {
+                let axis: Axis
+                let offset: SIMD3<Double>
+                let ratio: Double
+            }
+            var rotations = [Rotation: Int]()
+            var groups = [CADID: Int]()
+            for (i, step) in steps.enumerated() {
+                var group = i
+                let center = step.carrier.map { steps[$0] } ?? step
+                if !step.stage.kind.linear, step.stage.track == nil, center.stage.track == nil,
+                   step.ratio == center.ratio, center.carrier == nil, !center.stage.kind.linear,
+                   step.stage.axis == center.stage.axis {
+                    let rotation = Rotation(axis: step.stage.axis, offset: simd_cross(center.pivot, step.stage.axis.vector),
+                                            ratio: step.ratio)
+                    group = rotations[rotation] ?? i
+                    rotations[rotation] = group
+                }
+                for id in step.stage.members { groups[id] = group }
+            }
+            return groups
+        }
+
+        /// Reuse checks only after an entire pose passed on this immutable assembly.
         public struct Sampler: Sendable {
             fileprivate let motion: Resolved
             fileprivate let part: PartEvaluation
@@ -340,9 +366,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             public mutating func check(at fraction: Double, using geometry: GeometryService) async throws -> AssemblyInterference.Report {
                 let report = try await motion.check(at: fraction, in: part, verifiedStages: verifiedStages, using: geometry)
                 if verifiedStages.isEmpty && report.isComplete && !report.hasViolation {
-                    for (i, step) in motion.steps.enumerated() where step.stage.members.count > 1 {
-                        for id in step.stage.members { verifiedStages[id] = i }
-                    }
+                    verifiedStages = motion.rigidGroups()
                 }
                 return report
             }

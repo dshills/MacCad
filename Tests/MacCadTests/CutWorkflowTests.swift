@@ -7899,7 +7899,9 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(copySheet.origin.x, 18, accuracy: 1e-7)
         XCTAssertTrue(try ShopDrawingPDF.render(copySheet).issues.isEmpty)
     }
+}
 
+final class BooleanThreadDrawingTests: XCTestCase {
     @MainActor func testShopDrawingClassifiesIntactFilledAndDiscardedThreadsOnBooleanTools() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let profile = try await add(Feature.sketch(.circle(center: .zero, radius: 5, positioned: true)), to: history)
@@ -8113,7 +8115,9 @@ final class CutWorkflowTests: XCTestCase {
         try await checkRepeatedTool(after: .intersect)
         try await checkRepeatedTool(after: .union)
     }
+}
 
+final class PatternThreadDrawingTests: XCTestCase {
     @MainActor func testShopDrawingTracksThreadHandednessThroughPatternsAndSplits() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))
@@ -8313,7 +8317,9 @@ final class CutWorkflowTests: XCTestCase {
         let moved = try await drawing(for: positive, in: history.current)
         XCTAssertEqual(moved.threads.compactMap { $0.entry?.center.x }, [35, 15])
     }
+}
 
+extension CutWorkflowTests {
     @MainActor func testShopDrawingInternalThreadKeepsItsMetricDesignationInAnInchDrawing() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var nutSketch = try SketchDraft.circle(center: .zero, radius: 9, positioned: true)

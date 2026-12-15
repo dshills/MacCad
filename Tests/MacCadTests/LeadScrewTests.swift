@@ -221,22 +221,6 @@ final class LeadScrewTests: XCTestCase {
         XCTAssertEqual(matched.scene.properties.maximum.z, 5, accuracy: 1e-5)
     }
 
-    @MainActor func testWideFinePitchAcmePairTrimsBothStartsAndKeepsTheMatch() async throws {
-        let history = makeHistory()
-        let screw = try LeadScrewParameters(family: .acme, nominalDiameter: 50, pitch: 0.5,
-                                           starts: 2, hand: .right, length: 7)
-        let pair = try await addPair(screw, MatchingNutParameters(length: 4, radialClearance: 0.05), to: history)
-        let shaft = pair.screw.scene.properties, nut = pair.nut.scene.properties
-        XCTAssertEqual(shaft.solidCount, 1)
-        XCTAssertEqual(nut.solidCount, 1)
-        XCTAssertEqual(shaft.maximum.x - shaft.minimum.x, 50, accuracy: 1e-5)
-        XCTAssertEqual(shaft.maximum.z, 7, accuracy: 1e-5)
-        XCTAssertEqual(nut.maximum.z, 4, accuracy: 1e-5)
-        XCTAssertEqual(nut.minimum.x - shaft.maximum.x, 0.5, accuracy: 1e-5)
-        XCTAssertLessThan(shaft.volume, .pi * 25 * 25 * 7)
-        XCTAssertLessThan(nut.volume, .pi * (25.5 * 25.5 - 24.8 * 24.8) * 4)
-    }
-
     @MainActor func testLeadHardwareCommandDerivesNutDefaultsAndPreservesPreviewThroughInvalidInput() async throws {
         let service = geometry
         let document = try makeDocument(geometry: service)
@@ -304,20 +288,40 @@ final class LeadScrewTests: XCTestCase {
                        edited.scene.properties.volume, accuracy: 1e-6)
     }
 
-    @MainActor private func addPair(_ screw: LeadScrewParameters, _ nut: MatchingNutParameters,
-                                    screwExpressions: [FeatureExpression] = [], nutExpressions: [FeatureExpression] = [],
-                                    to history: PartHistory) async throws -> (screw: EvaluatedBody, nut: EvaluatedBody) {
-        let source = try await add(.leadScrew(screw), inputs: [], expressions: screwExpressions, to: history)
-        let shaft = try bodyFor(source.id, in: history)
-        let matching = try await add(.matchingNut(nut), inputs: [.target(shaft.version)], expressions: nutExpressions, to: history)
-        return (shaft, try bodyFor(matching.id, in: history))
-    }
-
     private func lengthParameter(_ name: String, _ value: String) throws -> DocumentParameter {
         DocumentParameter(name: name, kind: .length, formula: try .init(value, unit: .mm))
     }
 
     private func expression(_ field: ModelInputError.Field, _ value: String) throws -> FeatureExpression {
         FeatureExpression(field: field, formula: try .init(value, unit: .mm))
+    }
+}
+
+final class FinePitchLeadTests: XCTestCase {
+    @MainActor func testWideFinePitchAcmePairTrimsBothStartsAndKeepsTheMatch() async throws {
+        let history = makeHistory()
+        let screw = try LeadScrewParameters(family: .acme, nominalDiameter: 50, pitch: 0.5,
+                                           starts: 2, hand: .right, length: 7)
+        let pair = try await addPair(screw, MatchingNutParameters(length: 4, radialClearance: 0.05), to: history)
+        let shaft = pair.screw.scene.properties, nut = pair.nut.scene.properties
+        XCTAssertEqual(shaft.solidCount, 1)
+        XCTAssertEqual(nut.solidCount, 1)
+        XCTAssertEqual(shaft.maximum.x - shaft.minimum.x, 50, accuracy: 1e-5)
+        XCTAssertEqual(shaft.maximum.z, 7, accuracy: 1e-5)
+        XCTAssertEqual(nut.maximum.z, 4, accuracy: 1e-5)
+        XCTAssertEqual(nut.minimum.x - shaft.maximum.x, 0.5, accuracy: 1e-5)
+        XCTAssertLessThan(shaft.volume, .pi * 25 * 25 * 7)
+        XCTAssertLessThan(nut.volume, .pi * (25.5 * 25.5 - 24.8 * 24.8) * 4)
+    }
+}
+
+private extension XCTestCase {
+    @MainActor func addPair(_ screw: LeadScrewParameters, _ nut: MatchingNutParameters,
+                                    screwExpressions: [FeatureExpression] = [], nutExpressions: [FeatureExpression] = [],
+                                    to history: PartHistory) async throws -> (screw: EvaluatedBody, nut: EvaluatedBody) {
+        let source = try await add(.leadScrew(screw), inputs: [], expressions: screwExpressions, to: history)
+        let shaft = try bodyFor(source.id, in: history)
+        let matching = try await add(.matchingNut(nut), inputs: [.target(shaft.version)], expressions: nutExpressions, to: history)
+        return (shaft, try bodyFor(matching.id, in: history))
     }
 }

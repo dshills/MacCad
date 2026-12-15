@@ -414,7 +414,15 @@ Choose **2–61 sample positions** and press **Check for Collisions**. The check
 
 ### Repeat the Antikythera motion checks
 
-[Check the saved results](../Examples/studies/241-antikythera-motion.json) against the SHA-256 of the [gearbox](../Examples/README.md#241-antikythera-precision-gearbox) manifest. From the repository root run `python3 Scripts/verify-antikythera.py /Applications/MacCad.app/Contents/MacOS/MacCad` with a build that supports locked carriers. It uses an independent copy. Allow time for four complete sweeps through MCP.
+[Check the saved results](../Examples/studies/241-antikythera-motion.json) against the SHA-256 of the [gearbox](../Examples/README.md#241-antikythera-precision-gearbox) manifest. From the repository root run `python3 Scripts/verify-antikythera.py /Applications/MacCad.app/Contents/MacOS/MacCad` with a build that supports locked carriers. It uses an independent copy. For [background verification](development.md#build-and-test) on a current source build, run all four sweeps and compare the result with the saved report.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Scripts/verify-antikythera.py \
+  .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
+
+A rigid group can reuse an internal overlap check after a complete, collision-free pose. Each position still checks the group against other moving bodies and the frame. MacCad uses conservative radial bounds and tooth profiles to exclude separated gear pairs. When separation is uncertain the solid kernel measures the overlap.
 
 | Input carrier | Output carrier | Input turns | Output at 90 rpm | Clear samples |
 | --- | --- | ---: | ---: | ---: |

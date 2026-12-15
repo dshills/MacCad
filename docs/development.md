@@ -20,7 +20,13 @@ After a native walkthrough, quit the MacCad instance opened for that test with *
 
 The test script reuses one DerivedData directory and prunes disposable build artifacts older than seven days or above a 2 GiB cache budget. The cleanup preserves current builds, Dock pins, running apps, saved models, and installed OCCT files. Run `python3 Scripts/prune-build-cache.py --dry-run` to preview cleanup, or omit `--dry-run` to run it on its own.
 
-Full runs of `Scripts/test-maccad.sh` use two Xcode workers by default. On Macs with at least 32 GB of memory and six performance cores, the runner uses half the performance cores, rounded down and capped at five workers. Each worker runs its own copy of MacCad. The full run includes the same tests at every worker count.
+A full run schedules each hosted test once. Xcode gives each worker its own MacCad process and assigns entire test classes to workers. Several windows can therefore show similar fixtures. The script runs the full suite offscreen by default. Use `MACCAD_BACKGROUND_TESTS=0` to see the hosted windows. The default worker count depends on the Mac.
+
+| Hardware | Workers |
+| --- | ---: |
+| At least 48 GB RAM and 10 performance cores | 10 |
+| Otherwise, at least 32 GB RAM and 6 performance cores | Half the performance cores, rounded down, up to 5 |
+| Smaller or unrecognized hardware | 2 |
 
 Pass `-parallel-testing-worker-count 2` to limit resource use while modeling, or `-parallel-testing-enabled NO` to reproduce a failure serially. Runs filtered with `-only-testing` use the Xcode scheme settings unless you supply parallelism flags.
 
@@ -30,7 +36,7 @@ For focused tests that do not present their own windows, opt into the Debug host
 MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh -only-testing:MacCadTests/SurfaceShellTests
 ```
 
-Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. Keep the Dock icon pointed at `.build/DerivedData/Build/Products/Debug/MacCad.app`. Xcode tracks the geometry bridge in the **Embed OCCT and geometry bridge** phase so that incremental changes to the embedded library trigger signing.
+Focused background runs reuse `.build/DerivedData-Background`. This keeps the normal Debug app available from the Dock while Xcode rebuilds and signs the test host. Xcode tracks the geometry bridge in the **Embed OCCT and geometry bridge** phase so that incremental changes to the embedded library trigger signing.
 
 To check a model against saved measurements, [run the design verification command](mcp.md#run-saved-checks-from-terminal). It uses the local MCP server and exits with a status suitable for a build script.
 
@@ -42,7 +48,11 @@ MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
   .build/DerivedData-Background/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The same flag keeps Debug `MacCad --mcp` document windows hidden and enables offscreen Studio and viewport PNG exports. Focus and drawing-window requests are unavailable in this mode. In hosted tests the File menu creates invisible workspaces so native tab groups, settings and dependency inspectors can run in the background. Use `MACCAD_BACKGROUND_TESTS=1 Scripts/test-maccad.sh` for a full background run. Opt-in interactive checks that explicitly activate windows still need the normal host. Release builds ignore this flag.
+The background MCP harness runs independent groups in up to four isolated processes. Each gets its own scratch directory, preferences and document handles. Use `--workers 1` to reproduce a problem in a single long-lived session. The separate studies catalog and command-line checks still run. Leave the flag unset to exercise the interactive workspace in one process.
+
+In builds from this checkout, `MACCAD_BACKGROUND_TESTS=1` keeps MCP documents offscreen in Debug and Release. Studio and viewport images still render. Commands that require window focus or a drawing window are unavailable. The flag has no effect on a normal Release launch. **The published 0.13.0 binary ignores the flag.** Use a new build for background release checks. The interactive observation drivers still require the normal host.
+
+The [Antikythera sweeps](assembly-motion.md#repeat-the-antikythera-motion-checks) and the [MCP harness](mcp.md#verify-a-build) are distinct from the hosted suite. Run each once per candidate. To compare two runs, keep the same configuration and hardware, warm the build cache, then time the command with `/usr/bin/time -p`. Compare test names and outcomes in the Xcode result bundles, including opt-in skips. A fresh build also measures compilation.
 
 Tests launched from Xcode, `Scripts/test-maccad.sh`, and `Scripts/check-file-transactions.sh` put their temporary fixtures in a fresh directory under `.build/test-scratch`. The file transaction driver also puts its logs and Xcode results there. On failure, it prints the last 40 lines of each driver log before cleanup. The runner removes scratch at the end of the test run or when the test host exits. A later run removes abandoned scratch directories after 24 hours if their locks have been released. Wrap standalone probes too, and reuse `.build/scratch-module-cache` for Swift compiler modules.
 

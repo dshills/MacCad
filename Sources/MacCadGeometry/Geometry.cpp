@@ -970,6 +970,25 @@ MCGStatus locateVerifiedSolid(const MCGShape &source, const TopLoc_Location &loc
         return status(MCG_INVALID_INPUT, "A verified solid and rigid placement are required.");
     }
     placed.solid = source.solid.Moved(location);
+    // A probe never publishes dimensions. For an upright helical gear use
+    // the conservative tooth cylinder instead of solving extrema on hundreds
+    // of Bezier walls at every angle. Keep the exact axial extent, and use
+    // the normal bounds near the modeling limit to avoid false rejections.
+    if (source.gear && source.gear->source.IsEqual(source.solid) &&
+        transform.Value(3,1) == 0 && transform.Value(3,2) == 0 && transform.Value(3,3) == 1) {
+        const auto t = transform * source.gear->placement;
+        if (t.Value(3,1) == 0 && t.Value(3,2) == 0 && t.Value(3,3) == 1) {
+            const double x = t.Value(1,4), y = t.Value(2,4), r = source.gear->profile->outerBound();
+            result = source.verified->value;
+            result.minimum = {x-r, y-r, result.minimum.z + transform.Value(3,4)};
+            result.maximum = {x+r, y+r, result.maximum.z + transform.Value(3,4)};
+            if (inEnvelope(result.minimum, kEnvelopeLimit) && inEnvelope(result.maximum, kEnvelopeLimit)) {
+                placed.rigidVolume = result.volume;
+                placed.remember(result);
+                return status();
+            }
+        }
+    }
     const auto solid = placed.solid.ShapeType() == TopAbs_SOLID ? placed.solid : mapShapes(placed.solid, TopAbs_SOLID)(1);
     const auto bounds = solidGeometryBounds(solid);
     if (bounds.IsVoid() || bounds.IsOpen()) { return status(MCG_INVALID_SHAPE, "The shape has unbounded properties."); }
