@@ -307,7 +307,9 @@ struct MotorEditor: View {
                         HStack {
                             Text(name(step.stage.body)).lineLimit(1)
                             Spacer()
-                            if let track = step.stage.track {
+                            if let g = step.indexer {
+                                Text("\(g.phase(at: document.motorFraction)) · \(g.clearanceMM, specifier: "%.3f") mm play")
+                            } else if let track = step.stage.track {
                                 Text("\(track.keys.count) keys × \(track.cycles)")
                             } else {
                                 let speed = step.ratio * draft.rpm
@@ -432,6 +434,7 @@ struct MotorEditor: View {
                 guard kind != current.kind else { return }
                 var stage = current
                 stage.kind = kind
+                stage.contact = nil
                 stage.driver = kind.keyed ? nil : (stage.driver ?? drivers.first)
                 stage.track = kind.keyed ? .init(keys: [
                     .init(fraction: 0, value: 0), .init(fraction: 0.5, value: kind.linear ? 10 : 45),
@@ -469,8 +472,27 @@ struct MotorEditor: View {
         } else if current.kind == .planet {
             Text("The carrier sets the orbit. Tooth counts set the spin. Reverse the sun to reverse the drive.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
+        } else if current.contact == nil {
             Toggle("Reverse direction", isOn: Binding(get: { current.reverse == true }, set: { link.reverse.wrappedValue = $0 }))
+        }
+        if current.kind == .rotateTrack, let crank = draft.stages.first {
+            Toggle("Roller and slot contact", isOn: Binding(get: { current.contact != nil }, set: { enabled in
+                var stage = current
+                stage.contact = enabled ? .init(roller: crank.body, wheel: current.body, slots: 6) : nil
+                stage.reverse = nil
+                stage.track = enabled ? nil : .init(keys: [.init(fraction: 0, value: 0), .init(fraction: 1, value: 0)])
+                link.wrappedValue = stage
+            }))
+            if let contact = Binding(link.contact) {
+                Picker("Crank roller", selection: contact.roller) {
+                    ForEach(crank.members, id: \.self) { id in Text(name(id)).tag(id) }
+                }
+                Picker("Slotted wheel", selection: contact.wheel) {
+                    ForEach(current.members, id: \.self) { id in Text(name(id)).tag(id) }
+                }
+                Stepper("Slots · \(contact.wrappedValue.slots)", value: contact.slots, in: 3...32)
+                Text("Use one revolution. Start the roller farthest from the wheel. Slot width and throw follow the model.").font(.caption)
+            }
         }
         if let track = Binding(link.track) {
             MotionTrackEditor(track: track, linear: current.kind.linear)

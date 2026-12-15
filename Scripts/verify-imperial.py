@@ -44,7 +44,10 @@ def verify(client, examples, temp):
     assembly = client.call("check_assembly", **target)
     check(assembly["complete"] and assembly["passed"] and assembly["bodyCount"] == 399, assembly)
     half = client.call("motor", action="show", fraction=0.5, **target)["stages"]
-    check(abs(half[2]["value"] + 30) < 1e-6 and abs(half[3]["value"] + 7.6) < 1e-6, half)
+    check(half[2]["phase"] == "driving" and math.isclose(half[2]["clearanceMM"], 0.4), half)
+    check("track" not in call("motor", action="status")["drive"]["stages"][2], "Expected geometric contact")
+    expected = 30 - math.degrees(2 * math.asin(0.4 / 81))
+    check(abs(half[2]["value"] + expected) < 1e-6 and abs(half[3]["value"] + 7.6) < 1e-6, half)
     end = client.call("motor", action="show", fraction=1, **target)["stages"]
     check(abs(end[2]["value"] + 60) < 1e-6 and abs(end[3]["value"]) < 1e-6, end)
     client.call("motor", action="close", **target)

@@ -95,14 +95,15 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         /// Absolute spin turns about a moving pivot per carrier revolution.
         public var spinTurns: Double?
         public var track: Track?
+        public var contact: IndexContact?
         public var reverse: Bool?
         public init(body: CADID, kind: Kind, axis: Axis, driver: CADID? = nil, fixedRing: CADID? = nil, followers: [CADID]? = nil,
                     pivot: SIMD3<Double>? = nil, diameterMM: Double? = nil, feedMM: Double? = nil,
-                    spinTurns: Double? = nil, reverse: Bool? = nil, track: Track? = nil) {
+                    spinTurns: Double? = nil, reverse: Bool? = nil, track: Track? = nil, contact: IndexContact? = nil) {
             self.body = body; self.kind = kind; self.axis = axis; self.driver = driver; self.fixedRing = fixedRing; self.followers = followers
             self.pivot = pivot; self.diameterMM = diameterMM; self.feedMM = feedMM; self.reverse = reverse
             self.spinTurns = spinTurns
-            self.track = track
+            self.track = track; self.contact = contact
         }
         public var members: [CADID] {
             var result = [body] + (followers ?? [])
@@ -128,7 +129,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                   (stage.kind == .motor || stage.kind.keyed) ? stage.driver == nil : stage.driver.map(sources.contains) == true else {
                 throw SketchError.invalid("Begin with one motor. Add independent tracks or drive later stages from an earlier rotating wheel.")
             }
-            guard stage.kind.keyed == (stage.track != nil) else {
+            if let contact = stage.contact {
+                guard stage.kind == .rotateTrack, stage.track == nil, stage.reverse != true,
+                      turns == 1, (3...32).contains(contact.slots),
+                      stages[0].members.contains(contact.roller), stage.members.contains(contact.wheel) else {
+                    throw SketchError.invalid("Use one crank revolution, a roller on the motor and a 3–32 slot wheel on the index stage. Remove angle keys and reverse only the motor.")
+                }
+            } else if stage.kind.keyed != (stage.track != nil) {
                 throw SketchError.invalid("Supply keys only for rotation or slide tracks.")
             }
             try stage.track?.validate(linear: stage.kind.linear)
@@ -179,6 +186,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             public let ratio: Double
             public let pitch: Double?
             fileprivate let carrier: Int?
+            public internal(set) var indexer: IndexGeometry? = nil
         }
         public let drive: MotorDrive
         public let steps: [Step]
@@ -209,7 +217,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             for step in steps {
                 let axis = step.stage.axis.vector
                 let amount: Double
-                if let track = step.stage.track {
+                if let indexer = step.indexer {
+                    amount = indexer.angle(at: progress) / (2 * .pi)
+                } else if let track = step.stage.track {
                     amount = step.ratio * track.value(at: progress) / (step.stage.kind.linear ? 1 : 360)
                 } else {
                     amount = step.ratio * input
@@ -315,7 +325,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             func travel(_ step: Step?, _ body: EvaluatedBody) -> Double {
                 guard let step else { return 0 }
                 let stage = step.stage
-                let input = stage.track.map { $0.travel(in: range) / (stage.kind.linear ? 1 : 360) } ?? turns
+                let input: Double
+                if let indexer = step.indexer {
+                    // Travel is monotonic through take-up, drive and seating.
+                    input = abs(indexer.angle(at: range.upperBound) - indexer.angle(at: range.lowerBound)) / (2 * .pi)
+                } else {
+                    input = stage.track.map { $0.travel(in: range) / (stage.kind.linear ? 1 : 360) } ?? turns
+                }
                 let amount = abs(step.ratio) * input
                 if stage.kind.linear { return amount }
                 let box = body.scene.properties, axis = stage.axis.vector
@@ -561,7 +577,18 @@ public struct MotorDrive: Codable, Equatable, Sendable {
             guard ratio.isFinite, abs(ratio * turns) <= 100000, ratio != 0 || stage.kind == .orbit else {
                 throw SketchError.invalid("Reduce the motor travel or transmission ratio.")
             }
-            steps.append(.init(stage: stage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier))
+            var resolvedStage = stage
+            var indexer: IndexGeometry?
+            if let contact = stage.contact, let crank = steps.first {
+                let index = try contact.resolve(bodies: bodies, crank: crank, pivot: center, axis: stage.axis,
+                                                direction: crank.ratio * rpm)
+                // Occupancy and generic track inspectors need only the end
+                // points of this monotone motion. Pose uses the constraint.
+                resolvedStage.track = Track(keys: [.init(fraction: 0, value: 0),
+                                                   .init(fraction: 1, value: index.angle(at: 1) * 180 / .pi)])
+                indexer = index
+            }
+            steps.append(.init(stage: resolvedStage, pivot: center, ratio: ratio, pitch: pitch, carrier: carrier, indexer: indexer))
         }
         return Resolved(drive: self, steps: steps, evaluationID: part.evaluationID)
     }

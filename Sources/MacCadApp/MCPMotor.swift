@@ -12,11 +12,13 @@ extension MacCadMCP {
         let stage = modelingObject(["body": string, "driver": string, "fixedRing": string, "followers": strings, "reverse": boolean,
             "kind": choice(MotorDrive.Kind.allCases.map(\.rawValue)), "axis": choice(["x", "y", "z"]),
             "pivot": ["type": "array", "items": number, "minItems": 3, "maxItems": 3] as Object,
-            "diameterMM": number, "feedMM": number, "spinTurns": number, "track": track], requiring: ["body", "kind", "axis"])
+            "diameterMM": number, "feedMM": number, "spinTurns": number, "track": track,
+            "contact": modelingObject(["roller": string, "wheel": string, "slots": integer],
+                                       requiring: ["roller","wheel","slots"])], requiring: ["body", "kind", "axis"])
         let drive = modelingObject(["rpm": number, "turns": number,
             "stages": ["type":"array", "items": stage, "minItems":1, "maxItems":100] as Object], requiring: ["rpm","turns","stages"])
         return [
-            tool("motor", "Start with a motor, then gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. For worm, drive a native external wheel from a native lead screw on an offset perpendicular axis. Starts, wheel teeth and hand set motion only. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. Use lockedCarrier instead of carrier for 1:1 clutch lockup. The same fixedRing field identifies the released ring, which turns with the carrier. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Sweep checks continuous motion including hidden parts. Optionally limit to one moving bodyID against the rest. Supply minimumMM (0–1000, default 0, contact fails) and probeBudget (1–16384, default 4096). sweep.status is clear, blocked with a witnessed violation and first-event interval, or unresolved. Rigid groups permit internal contact only. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
+            tool("motor", "Start with a motor, then gear, worm, belt, crossedBelt, rack, feed, orbit, carrier, planet, rotateTrack or slideTrack. Drive from an earlier fixed-axis wheel or native gear follower. For worm, drive a native external wheel from a native lead screw on an offset perpendicular axis. Starts, wheel teeth and hand set motion only. Use diameterMM for non-gears, feedMM per turn, spinTurns per carrier turn for orbit. For a carrier, driver is a native sun gear and fixedRing is a stationary internal gear. Use lockedCarrier instead of carrier for 1:1 clutch lockup. The same fixedRing field identifies the released ring, which turns with the carrier. For a planet, driver is the carrier body. Omit pivot, reverse and spinTurns on both. Other pivots are world mm. Independent tracks omit driver and require track with 1–1000 cycles, linear or smooth curve and keys from fraction 0 to 1. For a straight-slot Geneva use rotateTrack with contact instead of track, one motor turn, roller on motor, wheel on follower, 3–32 slots. Start at outer dead center. Values are degrees or mm from the saved pose, starting at zero. Repeat only a closed cycle. Check samples overlaps. Sweep checks continuous motion including hidden parts. Optionally limit to one moving bodyID against the rest. Supply minimumMM (0–1000, default 0, contact fails) and probeBudget (1–16384, default 4096). sweep.status is clear, blocked with a witnessed violation and first-event interval, or unresolved. Rigid groups permit internal contact only. Show a saved fraction, turn by signed angleDegrees, play, pause, or close. Save and remove require revision. In a preview_plan use only action save with drive, including body aliases from previous steps.",
                  ["action": choice(["status","resolve","save","remove","show","turn","play","pause","close","check","sweep"]),
                   "revision": integer, "drive": drive, "fraction": number, "angleDegrees": number, "samples": integer,
                   "bodyID": string, "minimumMM": number, "probeBudget": integer], requiring: ["action"]),
@@ -124,6 +126,13 @@ extension MacCadMCP {
                 result["durationSeconds"] = motion.duration
                 let pose = motion.pose(at: doc.motorFraction)
                 result["stages"] = motion.steps.map { step -> Object in
+                    if let g = step.indexer {
+                        return ["body": step.stage.body.description, "pivot": vector(step.pivot),
+                                "phase": g.phase(at: doc.motorFraction), "unit": "degrees",
+                                "value": g.angle(at: doc.motorFraction) * 180 / Double.pi,
+                                "centerDistanceMM": g.centersMM, "throwMM": g.throwMM, "slots": g.slots,
+                                "rollerRadiusMM": g.rollerRadiusMM, "slotWidthMM": g.slotWidthMM, "clearanceMM": g.clearanceMM]
+                    }
                     if let track = step.stage.track, let position = pose[step.stage.body] {
                         return ["body": step.stage.body.description, "pivot": vector(step.pivot),
                                 "cycles": track.cycles, "unit": step.stage.kind.linear ? "mm" : "degrees",

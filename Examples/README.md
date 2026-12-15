@@ -3315,7 +3315,7 @@ Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion �
 
 [![Imperial in cobalt, brass and steel with six indexed tools](screenshots/245-imperial-turret.png)](videos/245-imperial.mp4)
 
-Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the slotted wheel, then pause halfway. The dial should be 30° clockwise and the locking pin 7.6 mm below its starting position. At the end the next station is seated. The movie combines three native exports at presentation speed. The saved drive takes ten seconds.
+Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the slotted wheel, then pause halfway. The dial should be 29.43° clockwise with 0.4 mm of roller side clearance and the locking pin 7.6 mm below its starting position. At the end the next station is seated. The movie combines three native exports at presentation speed. The saved drive takes ten seconds.
 
 | Index · Technical illustration | Mechanism · Twelve exploded groups |
 | --- | --- |
