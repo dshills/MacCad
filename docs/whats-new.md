@@ -12,6 +12,8 @@
 
 [Require an MCP plan to meet design limits](mcp.md#require-a-design-check-before-applying-edits). Check dimensions, mass, balance, inertia or clearance after the proposed edits. A missed limit stops the plan before it changes the document.
 
+[Check manufacturing limits on the Achernar spindle](mcp.md#test-manufacturing-limits-on-the-assembled-model). Vary up to five inputs and find which limit combinations leave too little or too much clearance.
+
 ## Compact MCP inspection · local preview
 
 [Find a spindle inside Monarch](mcp.md#find-parts-in-a-large-assembly) or a balance in Aurelia. Ask for the largest matches first and inspect their bounds, finish and mass without loading the full feature history into your client.

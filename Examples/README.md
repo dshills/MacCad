@@ -58,6 +58,7 @@
 | Set the angle of a hex socket | [Turn the Lesath driver](#179-lesath-index-socket) | [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) |
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
+| Check manufacturing tolerances | [Inspect the Achernar spindle](#225-achernar-spindle) | [Test the assembled model](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
 | Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
@@ -2863,3 +2864,13 @@ On a fresh copy, choose **Crank throw → Spin**, turn on **Stop at contact** an
 In **File → Design History…**, save **Long throw** before changing **Crank throw → U** from **14 mm** to **−14 mm**. Apply the move and reopen Design History. Eight bodies move **28 mm** with no change in total volume. [Restore the original as a copy](../docs/getting-started.md#compare-and-restore-designs) to keep both editable designs.
 
 [![Design History showing the two positions of Mirzam’s red grip and the 28 mm movement of the shoe and its followers](screenshots/224-mirzam-history.png)](screenshots/224-mirzam-history.png)
+
+### 225 Achernar Spindle
+
+[Editable spindle](225%20Achernar%20Spindle.maccad) · [Test manufacturing limits with MCP](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model)
+
+[![Achernar spindle with a finned cobalt jacket, vented mounting flange, brass housing and six-segment collet](screenshots/225-achernar.png)](screenshots/225-achernar.png)
+
+Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index and countersunk pin holes, or **Toolroom** for the cooling fins. The assembly has 165 bodies and 109 features.
+
+**Check the fit.** Use the MCP exercise to vary both `journal` and `bore` by **±0.020 mm**. The nominal radial gap is **0.030 mm**. Two limit combinations miss the exercise’s 0.015–0.045 mm range. Tighten both deviations to **±0.010 mm**. All four combinations should pass, with the original dimensions unchanged.

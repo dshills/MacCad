@@ -147,6 +147,40 @@ Poll `maccad_plan_status`. At **51 mm**, the center misses by **+0.375 mm**. The
 - For a standalone report, send `maccad_check_design` the same arguments plus `document` and `revision`. Read `passed` and `metrics.problems`. Use `requirePass: true` to return an error on a missed limit.
 - Supply one to six distinct [measurement intervals](#choose-measurements). Bounds are inclusive. Explicit IDs include hidden bodies. Omitting them measures the visible assembly. Supply `clearancePair` for `gapMM`. Contact or overlap always fails that pair. Checks belong to this request and do not persist in the model.
 
+## Test manufacturing limits on the assembled model
+
+Open a copy of [225 Achernar Spindle](../Examples/README.md#225-achernar-spindle). Ask the client to “check that journal and bore tolerances of ±0.02 mm keep the radial gap between 0.015 and 0.045 mm, then try ±0.01 mm.” These limits are for the exercise.
+
+Use `maccad_design_brief` to find **Spindle journal** and **Bronze liner**. Send their body IDs and the current revision to `maccad_tolerance_study`.
+
+```json
+{
+  "document": "<document>", "revision": 17,
+  "deviations": [
+    {"name": "journal", "lower": -0.02, "upper": 0.02},
+    {"name": "bore", "lower": -0.02, "upper": 0.02}
+  ],
+  "objective": "gapMM",
+  "bodyIDs": ["<journal>", "<liner>"],
+  "clearancePair": ["<journal>", "<liner>"],
+  "constraints": [{"metric": "gapMM", "minimum": 0.015, "maximum": 0.045}]
+}
+```
+
+Poll `maccad_study_status` with the document and returned `studyID`. Inspect `baseline`, `rows` and `corners`. The nominal Ø40.000 mm journal in the Ø40.060 mm bore leaves a **0.030 mm radial gap**.
+
+| Deviation on both diameters | Minimum gap | Maximum gap | Result |
+| --- | ---: | ---: | --- |
+| ±0.020 mm | 0.010 mm | 0.050 mm | Rows 1 and 2 exceed the allowed range |
+| ±0.010 mm | 0.020 mm | 0.040 mm | Nominal and all four corners pass |
+
+The last input changes fastest. Row 2 combines the largest journal and smallest bore. Row 1 does the opposite. Compare the gaps with `maccad_shaft_fit` using the same nominal diameters and signed deviations. For concentric cylinders with positive clearance, the radial gap is half the diametral clearance.
+
+- Supply 1–5 unlocked independent inputs. Lower and upper deviations are signed offsets from the current values in mm, degrees or unitless numbers. Zero on one side is allowed.
+- MacCad rebuilds the endpoint combinations and checks the nominal model. `corners.effects` gives the smallest and largest change in the objective when just one driver moves from its low limit to its high limit. A negative change means the measurement decreased.
+- `complete` means every corner could be measured. Rejected measurements count toward the range. A failed rebuild omits the range and identifies `failedIndices`. Check `allSamplesPassed` for the nominal and all sampled limits together.
+- Nonlinear models can have extremes between corners. [Sample interior values](#run-a-design-study) where needed. Tolerance cases are diagnostic. Use [a design study](#run-a-design-study) for nominal edits.
+
 ## Try a coil edit
 
 [Duplicate 164 Diphda Spring Strut](getting-started.md#open-an-example) and give your client the absolute path to the copy. Try this request.

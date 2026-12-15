@@ -538,7 +538,7 @@ struct MacCadMCP {
             let review = try await designHistory(name, args, in: window)
             pngs = review.pngs
             return review.value
-        case "maccad_design_study", "maccad_goal_seek", "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
+        case "maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study", "maccad_study_status", "maccad_cancel_study", "maccad_preview_study":
             return try studyCall(name, args, in: doc)
         case "maccad_render_study":
             try requireRevision(args, in: doc)

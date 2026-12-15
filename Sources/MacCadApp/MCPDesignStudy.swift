@@ -20,6 +20,7 @@ import simd
     private var grid: [[Double]]
     private let tolerance: Double?
     private let trialLimit: Int
+    private let isCornerStudy: Bool
     private var termination: String?
     private let checks: DesignChecks
     private let objective: DesignChecks.Metric
@@ -36,6 +37,7 @@ import simd
         revision = m.revision
         evaluation = part.evaluationID
         let goal = args.values["parameter"] != nil
+        isCornerStudy = args.values["deviations"] != nil
         if goal {
             let low: Double = try args.required("lower")
             let high: Double = try args.required("upper")
@@ -47,12 +49,13 @@ import simd
             axes = [Axis(name: try args.required("parameter"), values: [low, high])]
             tolerance = accuracy
         } else {
-            axes = try args.required("axes")
+            axes = try isCornerStudy ? Self.cornerAxes(args, in: m) : args.required("axes")
             tolerance = nil
             trialLimit = 32
         }
-        guard (1...3).contains(axes.count), Set(axes.map(\.name)).count == axes.count else {
-            throw MCPFailure("Choose one to three distinct named parameters.")
+        let maxAxes = isCornerStudy ? 5 : 3
+        guard (1...maxAxes).contains(axes.count), Set(axes.map(\.name)).count == axes.count else {
+            throw MCPFailure("Choose 1–\(maxAxes) distinct named parameters.")
         }
         var values: [[Double]] = [[]]
         for axis in axes {
@@ -76,6 +79,60 @@ import simd
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
             throw MCPFailure("Supply a finite target only with direction target.")
         }
+    }
+
+    /// Each bit chooses the low or high input on one axis. The last axis
+    /// varies fastest, so XOR of one bit pairs corners differing only there.
+    private struct Deviation: Decodable {
+        let name: String
+        let lower: Double
+        let upper: Double
+    }
+
+    private static func cornerAxes(_ args: MacCadMCP.Arguments, in m: PartManifest) throws -> [Axis] {
+        let limits: [Deviation] = try args.required("deviations")
+        let current = try m.parameterValues()
+        return try limits.map { band in
+            guard band.lower <= 0, band.upper >= 0, band.lower < band.upper,
+                  let input = current[band.name],
+                  let definition = m.parameters?.first(where: { $0.name == band.name }) else {
+                throw MCPFailure("Use a named driver with signed deviations spanning zero and distinct endpoints.")
+            }
+            let nominal = definition.kind == .angle ? input.value * 180 / .pi : input.value
+            return Axis(name: band.name, values: [nominal + band.lower, nominal + band.upper])
+        }
+    }
+
+    private func cornerReport() -> Object {
+        let measured = rows.map { ($0["metrics"] as? Object)?[objective.rawValue] as? Double }
+        let failed = measured.indices.filter { measured[$0] == nil }
+        let rejected = rows.indices.filter { rows[$0]["status"] as? String == "rejected" }
+        let nominalPassed = (baseline?["problems"] as? [String])?.isEmpty == true
+        var result: Object = ["nominalPassed": nominalPassed, "failedIndices": failed, "rejectedIndices": rejected,
+                              "allSamplesPassed": nominalPassed && failed.isEmpty && rejected.isEmpty,
+                              "complete": failed.isEmpty]
+        // Missing geometry must never yield an apparently safe range.
+        guard failed.isEmpty else { return result }
+        let values = measured.compactMap { $0 }
+        guard let low = values.min(), let high = values.max(), let first = values.firstIndex(of: low),
+              let last = values.firstIndex(of: high) else { return result }
+        result["minimum"] = low
+        result["maximum"] = high
+        result["minimumIndex"] = first
+        result["maximumIndex"] = last
+        var effects = [Object]()
+        for i in axes.indices {
+            let mask = 1 << (axes.count - 1 - i)
+            var deltas = [Double]()
+            for j in values.indices where j & mask == 0 {
+                deltas.append(values[j | mask] - values[j])
+            }
+            guard deltas.allSatisfy(\.isFinite), let small = deltas.min(), let large = deltas.max() else { continue }
+            effects.append(["name": axes[i].name, "lowInput": axes[i].values[0], "highInput": axes[i].values[1],
+                            "minimumChange": small, "maximumChange": large])
+        }
+        result["effects"] = effects
+        return result
     }
 
     private func current(_ part: PartEvaluation) -> Bool {
@@ -188,7 +245,7 @@ import simd
             if !reading.problems.isEmpty { row["status"] = "rejected" }
             else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
             else {
-                ranking.append((index, score))
+                if !isCornerStudy { ranking.append((index, score)) }
                 row["status"] = "feasible"
             }
             rows.append(row)
@@ -221,6 +278,10 @@ import simd
         var result: Object = ["studyID": id.uuidString, "revision": revision, "state": state,
                               "current": current(part), "axes": axes.map(\.name), "total": grid.count,
                               "completed": rows.count, "objective": objective.rawValue, "direction": direction.rawValue]
+        if isCornerStudy {
+            result.removeValue(forKey: "direction")
+            result["mode"] = "tolerance"
+        }
         result["error"] = failure
         result["target"] = target
         if let tolerance {
@@ -232,7 +293,9 @@ import simd
         result["baseline"] = baseline
         if task == nil {
             result["rows"] = rows
-            if state == "completed" {
+            if state == "completed", isCornerStudy {
+                result["corners"] = cornerReport()
+            } else if state == "completed" {
                 result["rankedIndices"] = ranking.sorted { ($0.score, $0.index) < ($1.score, $1.index) }.map(\.index)
             }
         }
@@ -302,6 +365,7 @@ import simd
     }
 
     func preview(_ index: Int, in doc: SceneDocument) throws {
+        guard !isCornerStudy else { throw MCPFailure("Tolerance cases are diagnostic. Use a design study to propose a nominal change.") }
         guard current(doc.part), state == "completed", ranking.contains(where: { $0.index == index }) else {
             throw MCPFailure("Choose a feasible index from a completed study of this revision.")
         }
@@ -469,6 +533,7 @@ extension MacCadMCP {
         let metric = choice(DesignChecks.Metric.allCases.map(\.rawValue))
         let axis = modelingObject(["name": string, "values": ["type": "array", "items": number,
             "minItems": 1, "maxItems": 32] as Object], requiring: ["name", "values"])
+        let deviation = modelingObject(["name": string, "lower": number, "upper": number], requiring: ["name", "lower", "upper"])
         let interval = modelingObject(["metric": metric, "minimum": number, "maximum": number], requiring: ["metric"])
         return [
             tool("check_design", "Check 1–6 inclusive metric intervals against assembled bodyIDs (default visible). Use saved densities for mass, center and inertia. A clearancePair must be separated. Reports failures by default when called directly. As a plan step it blocks application on violation unless requirePass is false. Put it after the edits to verify.",
@@ -476,6 +541,12 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "minItems": 1, "maxItems": 6] as Object],
                  requiring: ["revision", "constraints"], readOnly: true),
+            tool("tolerance_study", "Rebuild nominal and all 2–32 limit combinations of 1–5 unlocked inputs. Supply signed deviations lower ≤ 0 ≤ upper relative to each current value in mm, degrees or numbers. Poll study_status for corners, measured objective range and effects. Endpoint samples do not bound nonlinear interiors. Diagnostic only.",
+                 ["revision": integer, "objective": metric, "bodyIDs": strings,
+                  "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
+                  "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
+                  "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
+                 requiring: ["revision", "deviations", "objective"]),
             tool("design_study", "Start a cancellable parameter grid of 1–32 combinations. Use independent unlocked dimensions in mm, degrees or numbers. Measures visible assembled bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires a positive gap. Saved densities required for mass. Poll study_status. No model changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
@@ -502,7 +573,7 @@ extension MacCadMCP {
     }
 
     func studyCall(_ name: String, _ args: Arguments, in doc: SceneDocument) throws -> Object {
-        if name == "maccad_design_study" || name == "maccad_goal_seek" {
+        if ["maccad_design_study", "maccad_goal_seek", "maccad_tolerance_study"].contains(name) {
             try requireRevision(args, in: doc)
             guard doc.designStudy?.task == nil else { throw MCPFailure("Finish or cancel the running study first.") }
             let study = try DesignStudy(args, part: doc.part)

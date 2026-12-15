@@ -362,6 +362,7 @@ def check(client, scratch):
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
     check_independent_motion(client, scratch)
+    check_tolerance_study(client, scratch)
     check_goal_seek(client, scratch)
     check_design_history(client, scratch)
     check_screw_drives(client, scratch)
@@ -6389,6 +6390,40 @@ def wait_for_study(call, job):
             return report
         time.sleep(.05)
     raise TimeoutError("Design study did not finish")
+
+
+def check_tolerance_study(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "225 Achernar Spindle.maccad"
+    path = shutil.copytree(source, scratch / "Journal fit.maccad")
+    original = client.call("open_document", path=str(path), compact=True)
+
+    def call(tool, **args):
+        return client.call(tool, document=original["id"], **args)
+
+    manifest = call("get_model")["manifest"]
+    ids = [next(b["id"] for b in manifest["bodies"] if b["name"] == name)
+           for name in ("Spindle journal", "Bronze liner")]
+    for shaft, bore, passes in [(.02, .02, False), (.01, .01, True)]:
+        bands = [dict(name=name, lower=-v, upper=v) for name, v in zip(("journal", "bore"), (shaft, bore))]
+        job = call("tolerance_study", revision=original["revision"], objective="gapMM", deviations=bands,
+                   bodyIDs=ids, clearancePair=ids, constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)])
+        report = wait_for_study(call, job)
+        assert report["state"] == "completed" and report["current"] and "rankedIndices" not in report
+        assert math.isclose(report["baseline"]["gapMM"], .03)
+        summary = report["corners"]
+        assert summary["complete"] and summary["nominalPassed"] and summary["allSamplesPassed"] == passes
+        assert summary["rejectedIndices"] == ([] if passes else [1, 2])
+        assert summary["minimumIndex"] == 2 and summary["maximumIndex"] == 1
+        # The fit calculator reports diametral clearance. The kernel measures the radial gap.
+        fit = client.call("shaft_fit", shaft=dict(diameterMM=40, lowerMM=-shaft, upperMM=shaft),
+                          bore=dict(diameterMM=40.06, lowerMM=-bore, upperMM=bore))
+        for side in ("minimum", "maximum"):
+            assert math.isclose(summary[side] * 2, fit[side + "ClearanceMM"], abs_tol=1e-8)
+            for effect, expected in zip(summary["effects"], (-shaft, bore), strict=True):
+                assert math.isclose(effect[side + "Change"], expected, abs_tol=1e-8)
+        call("preview_study", revision=original["revision"], studyID=report["studyID"], index=0, error=True)
+    assert call("get_model")["manifest"] == manifest
+    call("close_document")
 
 
 def check_goal_seek(client, scratch):

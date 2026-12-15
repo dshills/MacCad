@@ -81,6 +81,35 @@ final class DesignStudyTests: XCTestCase {
             XCTAssertEqual(result["rankedIndices"] as? [Int], [])
             XCTAssertThrowsError(try run.preview(0, in: doc))
         }
+        func corners(_ low: Double, _ high: Double) throws -> DesignStudy {
+            var options = request
+            options.removeValue(forKey: "axes")
+            options.removeValue(forKey: "direction")
+            options["deviations"] = [["name": "thickness", "lower": low, "upper": high] as MacCadMCP.Object]
+            return try DesignStudy(.init(values: options), part: doc.part)
+        }
+        XCTAssertThrowsError(try corners(1, 2))
+        XCTAssertThrowsError(try corners(-1, -0.1))
+        XCTAssertThrowsError(try corners(0, 0))
+        let limits = try corners(0, 5)
+        limits.start(in: doc)
+        await limits.task?.value
+        let report = try XCTUnwrap(limits.receipt(in: doc.part)["corners"] as? MacCadMCP.Object)
+        XCTAssertEqual(report["minimum"] as? Double ?? 0, 240, accuracy: 1e-6)
+        XCTAssertEqual(report["maximum"] as? Double ?? 0, 540, accuracy: 1e-6)
+        XCTAssertEqual(report["rejectedIndices"] as? [Int], [1])
+        XCTAssertEqual(report["allSamplesPassed"] as? Bool, false)
+        XCTAssertThrowsError(try limits.preview(0, in: doc))
+        let invalid = try corners(-4, 2)
+        invalid.start(in: doc)
+        await invalid.task?.value
+        let incomplete = try XCTUnwrap(invalid.receipt(in: doc.part)["corners"] as? MacCadMCP.Object)
+        XCTAssertEqual(incomplete["failedIndices"] as? [Int], [0])
+        XCTAssertEqual(incomplete["complete"] as? Bool, false)
+        XCTAssertEqual(incomplete["allSamplesPassed"] as? Bool, false)
+        XCTAssertNil(incomplete["minimum"])
+        XCTAssertNil(incomplete["effects"])
+
         let study = try DesignStudy(.init(values: request), part: doc.part)
         study.start(in: doc)
         await study.task?.value
