@@ -6440,6 +6440,16 @@ def check_tolerance_study(client, scratch):
     assert measure(19, 13)["passage"]["status"] == "blocked"  # axis follows a collet boundary
     offset = measure(19, .3)["passage"]
     assert not offset["passed"] and math.isclose(offset["limitingDiameterMM"], 18.8)
+    centered = measure(19, .3, searchRadiusMM=1)
+    search = centered["alignment"]
+    assert search["converged"] and search["initialPassage"] == offset
+    assert math.isclose(search["distanceMM"], .3, abs_tol=.001)
+    assert math.isclose(search["diameterUpperBoundMM"], 19.4, abs_tol=.001)
+    assert "searchRadiusMM" not in centered["requirement"]["stack"]
+    assert call("verify_design", revision=original["revision"], requirements=[centered["requirement"]])["passed"]
+    limited = measure(19, .3, searchRadiusMM=.05)
+    assert not limited["passage"]["passed"] and math.isclose(limited["alignment"]["diameterUpperBoundMM"], 18.9)
+    call("probe_stack", revision=original["revision"], **gauge["stack"], searchRadiusMM=.3, error=True)
     measure(19, toleranceMM=.01, error=True)
     too_big = measure(20)
     failed = call("verify_design", revision=original["revision"], requirements=[too_big["requirement"]], includeFailureImage=True)

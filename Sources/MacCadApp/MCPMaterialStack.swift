@@ -28,6 +28,7 @@ struct MaterialStack {
     }
 
     var passage: Passage?
+    var alignment: Alignment?
 
     struct Layer {
         let body: CADID
@@ -92,6 +93,7 @@ struct MaterialStack {
         var result: MacCadMCP.Object = ["fromMM": vector(start), "toMM": vector(end), "lengthMM": length]
         if let passage {
             result["passage"] = passage.object
+            result["alignment"] = alignment?.object
             return result
         }
         result["materialMM"] = material
@@ -123,8 +125,9 @@ extension MacCadMCP {
     static var probeStackTool: Tool {
         let options: Object = ["revision": integer, "frameID": string, "x": range(0...1), "y": range(0...1),
                                "allBodies": boolean, "includeImage": boolean, "planId": string,
+                               "searchRadiusMM": range(0.001...100_000),
                                "studyID": string, "index": integer, "cornerIndex": integer, "variation": variationSchema]
-        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Instead of counting layers, use diameterMM to test a round-ended gauge along the segment, returning its limiting diameter and radial margin. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
+        return tool("probe_stack", "Measure walls, buried parts and internal gaps along one line, using solid intersections. Supply a visual_pick frameID and normalized x,y for its original camera and scope, OR fromMM and toMM world XYZ points for a finite segment through visible bodies or explicit bodyIDs. Use allBodies true to include hidden solids. Instead of counting layers, use diameterMM to test a round-ended gauge along the segment, returning its limiting diameter and radial margin. With diameterMM, add searchRadiusMM to maximize clearance by moving the segment parallel to itself within a perpendicular disk (up to 24 probes). Check alignment.converged. The returned requirement locks the best measured axis. Supply toleranceMM to get a reusable requirement locking each entry and exit, or keeping an empty line clear. Replay the returned stack including expected to compare with the original crossings. World probes also support planId, studyID/index, cornerIndex and variation. Distances run from the first point. A line gap is not a minimum clearance. Include a PNG by default.",
                     stackFields.merging(options) { _, value in value },
                     requiring: ["revision"], readOnly: true)
     }
@@ -267,6 +270,11 @@ extension MacCadMCP {
     func probeStack(_ args: Arguments, in doc: SceneDocument) async throws -> (Object, [Data]) {
         let token: UUID? = try args.optional("frameID")
         let comparing = args.values["expected"] != nil
+        let radius: Double? = try args.optional("searchRadiusMM")
+        let diameter: Double? = try args.optional("diameterMM")
+        if let radius, comparing || diameter == nil || !(0.001...100_000).contains(radius) {
+            throw MCPFailure("Use searchRadiusMM (0.001–100000 mm) with diameterMM on a new probe only.")
+        }
         if comparing && (args.values["allBodies"] != nil || token != nil || args.values["toleranceMM"] == nil) {
             throw MCPFailure("Compare the original world segment using expected and toleranceMM. Omit allBodies and frameID.")
         }
@@ -308,7 +316,15 @@ extension MacCadMCP {
             }
             view = framed
         }
-        let stack = try await Self.measureStack(a, b, bodies: bodies, source: source, geometry: doc.geometry, diameter: args.optional("diameterMM"))
+        func measure(_ from: SIMD3<Double>, _ to: SIMD3<Double>) async throws -> MaterialStack {
+            try source.validate()
+            return try await Self.measureStack(from, to, bodies: bodies, source: source, geometry: doc.geometry, diameter: diameter)
+        }
+        var stack = try await measure(a, b)
+        if let radius {
+            stack = try await stack.aligned(within: radius, measure: measure)
+            try source.validate()
+        }
         var info = source.details.merging(stack.report()) { _, value in value }
         info["bodyCount"] = bodies.count
         info["frameID"] = token?.uuidString
@@ -396,7 +412,8 @@ private extension MaterialStack {
         block(1160, 318, 720, 710, card)
         block(40, 40, 1840, 254, card)
         label("MACCAD    /    SOLID INSPECTION", 40, 1106, 940, 22, aqua)
-        label(passage == nil ? "Material along the probe" : "Passage diameter", 40, 1039, 1040, 48, .white)
+        let title = alignment == nil ? "Passage diameter" : "Passage alignment"
+        label(passage == nil ? "Material along the probe" : title, 40, 1039, 1040, 48, .white)
         let totalGap = gaps.reduce(0.0) { $0 + ($1.upperBound - $1.lowerBound) }
         let fields: [(String, Double)] = if let p = passage {
             [("Requested", p.diameter), ("Limiting diameter", 2 * p.radius), ("Radial margin", p.margin)]
@@ -496,17 +513,33 @@ private extension MaterialStack {
             label("Ø" + mm(p.diameter), 1200, 626, 640, 46, .white, .center)
             label("Solid   /   Requested", 1192, 390, 650, 24, accent, .center)
             label("Dashed   /   Available", 1192, 347, 650, 24, .white, .center)
-            let station = max(0, min(length, simd_dot(p.axis - start, direction)))
-            label("Limiting point   /   " + mm(station) + " mm from start", 80, 211, 1280, 28, .white)
-            label("Round ends", 1400, 215, 440, 24, muted, .right)
-            block(80, 145, 1760, 12, ink(0x425771))
-            let location = 80 + 1760 * station / length
-            block(80, 145, location - 80, 12, accent)
-            c.setFillColor(accent.cgColor)
-            c.fillEllipse(in: CGRect(x: location-15, y: 136, width: 30, height: 30))
-            for (i, point) in [start, end].enumerated() {
-                let coordinates = [point.x, point.y, point.z].map(mm).joined(separator: ", ")
-                label((i == 0 ? "Start   " : "End   ") + coordinates, 80 + 880 * Double(i), 68, 880, 24, muted, i == 0 ? .left : .right)
+            if let a = alignment {
+                let coordinates = [a.offset.x, a.offset.y, a.offset.z].map(mm).joined(separator: ",  ")
+                label("Parallel shift    " + mm(simd_length(a.offset)) + " mm", 80, 210, 900, 30, .white)
+                label("XYZ    " + coordinates + " mm", 80, 144, 880, 27, aqua)
+                let note = a.converged ? "Within 0.001 mm on diameter" : "Search limit reached"
+                label("\(a.probes) probes    /    " + note, 80, 75, 900, 23, a.converged ? muted : amber)
+                let scale = 898 / max(2 * p.radius, p.diameter)
+                for (index, limit) in [a.initial.radius, p.radius].enumerated() {
+                    let y = 215.0 - 81 * Double(index)
+                    label(index == 0 ? "Original" : "Selected", 926, y-10, 220, 23, muted)
+                    label("Ø" + mm(2 * limit), 1530, y-12, 294, 24, .white, .right)
+                    block(926, y-31, 898, 9, ink(0x425771))
+                    block(926, y-31, 2 * limit * scale, 9, index == 0 ? muted : accent)
+                }
+            } else {
+                let station = max(0, min(length, simd_dot(p.axis - start, direction)))
+                label("Limiting point   /   " + mm(station) + " mm from start", 80, 211, 1280, 28, .white)
+                label("Round ends", 1400, 215, 440, 24, muted, .right)
+                block(80, 145, 1760, 12, ink(0x425771))
+                let location = 80 + 1760 * station / length
+                block(80, 145, location - 80, 12, accent)
+                c.setFillColor(accent.cgColor)
+                c.fillEllipse(in: CGRect(x: location-15, y: 136, width: 30, height: 30))
+                for (i, point) in [start, end].enumerated() {
+                    let coordinates = [point.x, point.y, point.z].map(mm).joined(separator: ", ")
+                    label((i == 0 ? "Start   " : "End   ") + coordinates, 80 + 880 * Double(i), 68, 880, 24, muted, i == 0 ? .left : .right)
+                }
             }
         } else {
             var shades = [CADID: NSColor]()

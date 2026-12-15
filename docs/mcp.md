@@ -164,6 +164,24 @@ The **19.4 mm** lapped bore leaves **0.2 mm** per side. At **20 mm** the gauge i
 - Read `limitingDiameterMM`, `radialMarginMM` and the pair `axisPointMM` and `bodyPointMM` for one limiting location. Both `clear` and `touching` pass within 0.0000001 mm radial precision. `tooNarrow` and `blocked` fail. For **0.1 mm** running clearance per side on a 19 mm part, check **19.2 mm**. This checks geometry along the specified segment only.
 - Reuse the [returned requirement](../Examples/requirements/225-achernar-passage.json) in `maccad_verify_design`, `maccad_design_study` or `maccad_apply_plan`. Keep `expected` empty and `toleranceMM` at zero. To test a size range, put `deviations` alongside `stack`.
 
+### Find a better axis
+
+> The 19 mm gauge misses the center. Find a parallel path within 1 mm and save the selected line as a requirement.
+
+Send the following fields to `maccad_probe_stack` on [Achernar](../Examples/README.md#225-achernar-spindle). The original line admits only **18.4 mm**.
+
+```json
+{"fromMM":[-55,0.3,-0.4],"toMM":[82,0.3,-0.4],"allBodies":true,"diameterMM":19,"searchRadiusMM":1}
+```
+
+MacCad moves both ends by **[0, −0.3, 0.4] mm**, recovering **19.4 mm**. Reduce `searchRadiusMM` to **0.2**. The best path now admits **18.8 mm** and the gauge fails. The model stays unchanged.
+
+[![The selected path gains one millimeter of available diameter from a half-millimeter shift](../Examples/screenshots/225-achernar-alignment.png)](../Examples/screenshots/225-achernar-alignment.png)
+
+- Search keeps the direction and length fixed. Each measured point on a solid limits the available radius everywhere in the perpendicular search disk. MacCad uses these points to choose up to 24 probes. It checks each proposed line against the solids.
+- Compare `alignment.initialPassage` with `passage`. Read `alignment.offsetMM` for the XYZ correction. If `alignment.converged` is true, the best measured diameter is within **0.001 mm** of `alignment.diameterUpperBoundMM`. Otherwise the measured path still has a fit result, but another path may be better.
+- The returned `requirement` checks the selected coordinates on later revisions. The verifier keeps that position fixed. To search again, use the original coordinates from `alignment.originalFromMM` and `alignment.originalToMM` with `diameterMM` and `searchRadiusMM` on a new probe.
+
 ## Find the dimension that controls a gap
 
 > Find which dimension sets the first roller’s clearance on Spica. Bring the gap to 0.075 mm without changing the shaft fit. Show me both measurements and wait before applying.

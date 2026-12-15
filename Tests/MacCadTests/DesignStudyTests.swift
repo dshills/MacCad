@@ -117,6 +117,30 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertFalse(MaterialStack.intersects(.one, SIMD3(repeating: 4), from: end, to: .zero))
     }
 
+    func testPassageSearchChecksInteriorVerticesRimIntersectionsAndEndCaps() {
+        let end = SIMD3<Double>(10, 0, 0)
+        var interior = PassageSearch(start: .zero, end: end, radius: 0.6)
+        let center = SIMD3<Double>(0, 0.1, -0.2)
+        for i in 0..<3 {
+            let angle = Double(i) * 2 * .pi / 3
+            interior.observe(center + SIMD3(5, 2 * cos(angle), 2 * sin(angle)))
+        }
+        let vertex = interior.next()
+        XCTAssertEqual(vertex.upperRadius, 2, accuracy: 1e-9)
+        XCTAssertEqual(vertex.offset.y, center.y, accuracy: 1e-9)
+        XCTAssertEqual(vertex.offset.z, center.z, accuracy: 1e-9)
+
+        var rim = PassageSearch(start: .zero, end: end, radius: 1)
+        rim.observe(SIMD3(-3, 1, 0))
+        let cap = rim.next()
+        XCTAssertEqual(cap.upperRadius, sqrt(13), accuracy: 1e-9)
+        XCTAssertEqual(cap.offset, SIMD3(0, -1, 0))
+        rim.observe(SIMD3(13, -1, 0))
+        let bisector = rim.next()
+        XCTAssertEqual(bisector.upperRadius, sqrt(11), accuracy: 1e-9)
+        XCTAssertEqual(abs(bisector.offset.z), 1, accuracy: 1e-9)
+    }
+
     func testPassageChecksMidspanAndBothEndsOfTheFiniteSegment() async throws {
         let service = geometry
         let block = try await service.box(width: 10, depth: 6, height: 3)

@@ -4,7 +4,7 @@
 
 ## MCP design studies · local preview
 
-[Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. [Save the line as a check](mcp.md#preserve-a-passage-through-an-edit) to keep a hidden passage clear and catch shifted walls before applying an edit. [Try a round gauge](mcp.md#check-a-passage-diameter) to measure how much room remains on each side and locate the tightest point.
+[Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. [Save the line as a check](mcp.md#preserve-a-passage-through-an-edit) to keep a hidden passage clear and catch shifted walls before applying an edit. [Try a round gauge](mcp.md#check-a-passage-diameter) to measure how much room remains on each side and locate the tightest point. If it misses, [find a better axis](mcp.md#find-a-better-axis) and keep the adjusted position for later checks.
 
 [![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)
 

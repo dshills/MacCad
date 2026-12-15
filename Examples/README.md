@@ -2953,6 +2953,10 @@ Open the downloaded [interactive fit study](studies/225-achernar.html) in a brow
 
 [![Red dot on the spindle locates a restriction for a 20 mm gauge](screenshots/225-achernar-passage.png)](screenshots/225-achernar-passage.png)
 
+**Recover a misaligned gauge.** [Start 0.5 mm off center](../docs/mcp.md#find-a-better-axis) and allow up to **1 mm** of parallel movement. The available diameter grows from **18.4** to **19.4 mm**. Repeat with **0.2 mm** of movement. The gauge still misses by **0.1 mm** per side.
+
+[![MacCad shifts the gauge onto the spindle axis](screenshots/225-achernar-alignment.png)](screenshots/225-achernar-alignment.png)
+
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)
