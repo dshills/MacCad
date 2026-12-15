@@ -14,6 +14,7 @@ struct ExplodedAssemblyDrawing: Sendable {
         case engineering = "Engineering"
         case presentation = "Presentation"
         case partsList = "Parts List"
+        case figure = "Patent Figure"
     }
 
     struct Presentation: Sendable {
@@ -250,12 +251,12 @@ struct ExplodedAssemblyDrawing: Sendable {
         }
     }
 
-    func render(presentation: Presentation? = nil, partsList: PartsList? = nil) throws -> ShopDrawingPDF {
+    func render(presentation: Presentation? = nil, partsList: PartsList? = nil, figure: Bool = false) throws -> ShopDrawingPDF {
         try Task.checkCancellation()
         let pointsPerMillimeter = 72.0 / 25.4
         var page = CGRect(x: 0, y: 0, width: 420 * pointsPerMillimeter, height: 297 * pointsPerMillimeter)
         let bytes = NSMutableData()
-        let subtitle = presentation == nil ? "Exploded Assembly" : "Assembly Presentation"
+        let subtitle = figure ? "Patent Figure" : presentation == nil ? "Exploded Assembly" : "Assembly Presentation"
         guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &page,
                                       [kCGPDFContextTitle: "\(title) - \(subtitle)"] as CFDictionary) else {
@@ -275,7 +276,9 @@ struct ExplodedAssemblyDrawing: Sendable {
             } else {
                 context.beginPDFPage(nil)
                 defer { context.endPDFPage() }
-                if let presentation {
+                if figure {
+                    try designer.figure(self)
+                } else if let presentation {
                     try ExplodedAssemblyPresentation.draw(self, exploded: presentation.exploded, assembled: presentation.assembled,
                                                           in: context, page: page, featureCount: presentation.featureCount)
                 } else {
@@ -293,6 +296,54 @@ struct ExplodedAssemblyDrawing: Sendable {
         private let secondary = CGColor(red: 0.30, green: 0.38, blue: 0.46, alpha: 1)
         private let rule = CGColor(red: 0.77, green: 0.81, blue: 0.85, alpha: 1)
         private let accent = CGColor(red: 0.07, green: 0.30, blue: 0.50, alpha: 1)
+
+        /// A monochrome plate with stable reference numbers and no dimensions.
+        /// Only attach a leader where the projection found a visible edge.
+        func figure(_ drawing: ExplodedAssemblyDrawing) throws {
+            let black = CGColor(gray:0,alpha:1)
+            context.setFillColor(CGColor(gray:1,alpha:1))
+            context.fill(page)
+            let box = bounds(of:drawing.outlines,guides:[])
+            let field = page.insetBy(dx:140,dy:86).offsetBy(dx:0,dy:19)
+            let scale = min(field.width/max(box.width,1e-9),field.height/max(box.height,1e-9))
+            func point(_ p: SIMD2<Double>) -> CGPoint {
+                CGPoint(x:field.midX+(p.x-box.midX)*scale,y:field.midY+(p.y-box.midY)*scale)
+            }
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.setStrokeColor(black)
+            context.setLineWidth(0.72)
+            for (i,span) in drawing.outlines.enumerated() {
+                if i.isMultiple(of:512) {
+                    try Task.checkCancellation()
+                    context.strokePath()
+                }
+                context.addLines(between:span.map(point))
+            }
+            context.strokePath()
+            let leaders = drawing.groups.compactMap { group in group.leader.map { (group.number,point($0)) } }
+            let halfWidth = box.width*scale/2
+            for side in [-1.0,1.0] {
+                let lane = leaders.filter { ($0.1.x < field.midX) == (side < 0) }.sorted {
+                    $0.1.y == $1.1.y ? $0.0 < $1.0 : $0.1.y < $1.1.y
+                }
+                let x = field.midX + side*(halfWidth+58)
+                var last = field.minY-27
+                for (index,item) in lane.enumerated() {
+                    let (number, anchor) = item
+                    let limit = field.maxY - 27*Double(lane.count-index-1)
+                    let y = min(limit,max(last+27,anchor.y))
+                    last = y
+                    let points = [anchor, CGPoint(x:x-side*23,y:y), CGPoint(x:x,y:y)]
+                    line(points,color:CGColor(gray:1,alpha:1),width:3.1)
+                    line(points,color:black,width:0.86)
+                    context.setFillColor(black)
+                    context.fillEllipse(in:CGRect(x:anchor.x-1.8,y:anchor.y-1.8,width:3.6,height:3.6))
+                    text(String(100+number),x:x+(side < 0 ? -36 : 7),y:y-6,size:16,color:black)
+                }
+            }
+            text("FIG. 1",x:page.midX-28,y:43,size:20,color:black)
+        }
 
         func draw(_ drawing: ExplodedAssemblyDrawing, labeledGroups: [Group], balloons: [Balloon] = [],
                   number: Int = 1, count pages: Int = 1) throws {
@@ -521,7 +572,7 @@ struct ExplodedAssemblyDrawingPanel: View {
                     }
                 }
                 .fixedSize()
-                .help("Choose Engineering, shaded Presentation or item balloons linked to the Parts List.")
+                .help("Choose Engineering, Presentation, Parts List or a monochrome Patent Figure.")
                 .disabled(request == nil)
                 if let export {
                     ProgressView().controlSize(.small)
@@ -601,7 +652,7 @@ struct ExplodedAssemblyDrawingPanel: View {
             }
             let presentation = key.style == .presentation ? try await drawing.makePresentation(in: part) : nil
             let parts = key.style == .partsList ? PartsList.build(from: part) : nil
-            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: presentation, partsList: parts) }
+            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: presentation, partsList: parts, figure: key.style == .figure) }
             try Task.checkCancellation()
             guard key == request else { return }
             guard let page = PDFDocument(data: pdf.data), page.pageCount > 0 else {

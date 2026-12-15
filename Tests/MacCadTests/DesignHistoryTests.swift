@@ -8,6 +8,24 @@ import XCTest
 @testable import MacCad
 
 final class DesignHistoryTests: XCTestCase {
+    @MainActor func testExternalWorkshopFiltersRestrictEveryRankAndRetainPlanetaryPatterns() throws {
+        var request: MacCadMCP.Object = ["layout":"reverted","reduction":9,"moduleMM":1.5,"faceWidthMM":7,
+                                         "boreDiameterMM":8,"objective":"mass","maxGearPatterns":2]
+        let choices = try GearTrainSearch(.init(values:request)).solve().best
+        let first = try XCTUnwrap(choices.first)
+        XCTAssertEqual(first.reduction,9)
+        XCTAssertTrue(choices.allSatisfy { $0.patterns == 2 })
+        let masses = choices.filter { $0.reduction == 9 }.map(\.blankMass)
+        XCTAssertEqual(masses,masses.sorted())
+        request["maxBlankMassGrams"] = first.blankMass - 1
+        XCTAssertEqual(try GearTrainSearch(.init(values:request)).solve().matching,0)
+        request["maxGearPatterns"] = 6
+        XCTAssertThrowsError(try GearTrainSearch(.init(values:request)))
+        request.removeValue(forKey:"layout")
+        request["twoStage"] = true
+        XCTAssertNoThrow(try PlanetarySearch(.init(values:request)))
+    }
+
     func testShaftStressVerifiesBothSidesOfShoulderAndPeakOnHollowCylinder() throws {
         let shaft = [Point2(0,5), Point2(100,5), Point2(100,10), Point2(0,10)]
         let map = try ShaftStress(points:shaft,frame:.init(.xy),loadN:1000,torqueNm:10,loadFraction:0.4)

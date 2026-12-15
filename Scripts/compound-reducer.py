@@ -59,10 +59,6 @@ class Assembly:
 
     def build(self, design):
         if "steps" in design:
-            for edit in design["steps"]:
-                if edit["command"] == "maccad_set_body":
-                    props = edit["arguments"]
-                    props["densityKgM3"] = 7850 if props["appearance"] == "turnedSteel" else 8500
             self.plan("Mesh and drive external gears", design["steps"])
             return self.call("motor", action="status")["drive"]
         for stage in ("input", "output"):
@@ -203,20 +199,6 @@ def write_comparison(folder, request, rows):
     (folder / "index.html").write_text(html, encoding="utf-8")
 
 
-def external(client, request, rank):
-    design = client.call("design_gear_train", rank=rank, **request)
-    for row in design["candidates"]:
-        gears = [(stage[key], density) for stage in row["stages"]
-                 for key, density in (("pinionTeeth", 7850), ("wheelTeeth", 8500))]
-        row["outsideDiameterMM"] = row["sizeMM"][1]
-        row["gearPatterns"] = len(set(gears))
-        blanks = [(math.pi / 4 * (((n + 2) * request["moduleMM"]) ** 2 - request["boreDiameterMM"] ** 2)
-                   * request["faceWidthMM"], density) for n, density in gears]
-        row["blankVolumeMM3"] = sum(v for v, _ in blanks)
-        row["blankMassGrams"] = sum(v * d * 1e-6 for v, d in blanks)
-    return design
-
-
 def generate(client, args):
     request = dict(reduction=args.reduction, moduleMM=args.module, faceWidthMM=args.face_width,
                    boreDiameterMM=args.shaft, maxOutsideDiameterMM=args.diameter, motorRPM=90)
@@ -231,12 +213,16 @@ def generate(client, args):
         def search(rank):
             return client.call("design_planetary", rank=rank, **request)
     else:
-        request.update(layout=args.layout)
+        request.update(layout=args.layout,objective=args.objective)
+        if args.patterns is not None:
+            request["maxGearPatterns"] = args.patterns
+        if args.blank_grams is not None:
+            request["maxBlankMassGrams"] = args.blank_grams
         if args.width is not None:
             request["maxWidthMM"] = args.width
 
         def search(rank):
-            return external(client, request, rank)
+            return client.call("design_gear_train",rank=rank,**request)
 
     design = search(args.rank)
     print(json.dumps(design["candidates"], indent=2))
@@ -270,8 +256,8 @@ if __name__ == "__main__":
     parser.add_argument("--face-width", type=float, default=8, help="Gear face width in mm")
     parser.add_argument("--helix", type=float, help="Planetary sun helix in degrees, default 12")
     parser.add_argument("--mill-travel", type=float, help="Maximum carrier pin envelope in mm")
-    parser.add_argument("--patterns", type=int, choices=range(3, 7), help="Maximum planetary gear patterns")
-    parser.add_argument("--blank-grams", type=float, help="Maximum estimated planetary blank mass in grams")
+    parser.add_argument("--patterns", type=int, choices=range(2, 7), help="Maximum distinct gear patterns (planetary 3–6, external 2–4)")
+    parser.add_argument("--blank-grams", type=float, help="Maximum estimated blank mass in grams")
     parser.add_argument("--width", type=float, help="Overall X span limit for external trains in mm")
     parser.add_argument("--reduction", type=float, default=12)
     parser.add_argument("--module", type=float, default=1.6, help="Gear module in mm")
@@ -284,9 +270,10 @@ if __name__ == "__main__":
             parser.error("Use --diameter to limit a planetary drive.")
         if args.helix is None:
             args.helix = 12
-    elif args.objective != "compact" or any(v is not None for v in
-            (args.mill_travel, args.patterns, args.blank_grams, args.helix)):
-        parser.error("External gear trains use --diameter and --width with native spur gear ranking.")
+        if args.patterns is not None and args.patterns < 3:
+            parser.error("Use 3–6 patterns for planetary drives.")
+    elif args.mill_travel is not None or args.helix is not None or (args.patterns or 0) > 4:
+        parser.error("External gears use --diameter, --width, --blank-grams and 2–4 patterns.")
     if args.output and args.output.with_suffix(".pdf").exists():
         parser.error("The companion assembly PDF already exists.")
     if args.output and (args.output.exists() or args.output.suffix != ".maccad"):

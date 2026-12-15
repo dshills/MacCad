@@ -464,6 +464,10 @@ The search ranks estimated annular blanks. It assigns 7,850 kg/m³ to steel suns
 
 For external spur gears, try `--layout reverted --reduction 9 --module 2 --shaft 12 --width 190 --output ~/Desktop/External.maccad`. The generator uses `maccad_design_gear_train` to build two coaxial 18/54 stages, six clear pairs, an output of 10 rpm and a **184 mm** overall span. At 180 mm available width there is no exact match. Use `--layout inline` to separate the input and output axes or `--layout pair --reduction 2` to reverse the output with one stage.
 
+For [Talos](../Examples/README.md#243-talos-reverted-drive) run `python3 Scripts/compound-reducer.py /Applications/MacCad.app/Contents/MacOS/MacCad --layout reverted --objective mass --patterns 2 --blank-grams 730 --reduction 9 --module 1.5 --shaft 8 --face-width 7 --output ~/Desktop/Talos.maccad`. The four blanks total **725.65 g**. Reducing the budget to 725 g removes the match.
+
+The `pair`, `inline` and `reverted` layouts accept `objective` values `compact`, `mass`, `stock` and `workshop` through `maccad_design_gear_train`. Ratio error comes first. Use `maxGearPatterns` from 2 to 4 and `maxBlankMassGrams` to reject designs before ranking. Pattern counts distinguish the steel pinions from the brass wheels. The returned steps set densities on the bodies.
+
 ## Find interference across an assembly
 
 > Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.

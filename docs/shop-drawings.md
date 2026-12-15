@@ -246,6 +246,12 @@ The parts list includes hidden bodies. If a copy lacks a density, its row report
 3. Choose **Engineering** for the white vector sheet or **Presentation** for a dark sheet with shaded bodies, colored group highlights, and an **Assembled** inset. Both use one A3 landscape page and the current saved explosion. The inset shows the visible bodies at their assembled positions.
 4. Use **Fit Page** or the zoom controls to inspect the sheet. Choose **Export PDF…** to save the current style. Use **Cancel Export** to stop a pending export.
 
+Choose **Patent Figure** for a monochrome isometric plate with numbered leaders and a single figure label. The number is 100 plus the saved group position. A group needs a visible edge for a leader. Reordering the groups changes their numbers. Check the figure and any references together before use. The drawing style makes no claim about filing requirements.
+
+[![Antikythera exploded as a monochrome figure with ten references](../Examples/screenshots/241-figure.png)](../Examples/drawings/241-antikythera-figure.pdf)
+
+For the same PDF over MCP, pass `style:"figure"` to `maccad_export_exploded_pdf` with the open document, revision and a new absolute PDF path.
+
 Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
 One sheet supports up to 1,000 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit. Very detailed meshes or linework can still exceed a sheet's geometry budget. Hide unnecessary detail or isolate the components you want to illustrate.

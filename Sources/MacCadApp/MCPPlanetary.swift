@@ -15,7 +15,7 @@ struct PlanetarySearch: Sendable {
     var gap: Double { request.module / 3 }
 
     @MainActor init(_ args: MacCadMCP.Arguments) throws {
-        request = try GearTrainSearch(args)
+        request = try GearTrainSearch(args, planetary:true)
         count = try args.optional("planetCount") ?? 3
         rim = try args.optional("rimThicknessMM") ?? 3 * request.module
         pressure = (try args.optional("pressureAngleDegrees") ?? 20.0) * .pi / 180
