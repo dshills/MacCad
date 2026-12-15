@@ -59,6 +59,7 @@
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
 | Check manufacturing tolerances | [Inspect the Achernar spindle](#225-achernar-spindle) | [Test the assembled model](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model) |
+| Fit a frame around a moving crank | [Test Saros Gallery](#227-saros-gallery) | [Measure a motion envelope](../docs/mcp.md#measure-the-space-a-mechanism-needs) |
 | Meet two design goals together | [Resize Porrima’s inertia rim](#226-porrima-inertia-wheel) | [Solve for mass and inertia](../docs/mcp.md#solve-for-mass-and-inertia-together) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
@@ -2951,3 +2952,15 @@ Try the [MCP exercise](../docs/mcp.md#solve-for-mass-and-inertia-together) on a 
 Before applying, [inspect the changed material](../docs/mcp.md#see-what-material-changed). The outer band in blue reaches beyond the original rim. The red rings show where both faces get thinner.
 
 [![MacCad isolates the two face cuts and the new outer band](screenshots/226-porrima-difference.png)](screenshots/226-porrima-difference.png)
+
+### 227 Saros Gallery
+
+[Editable assembly](227%20Saros%20Gallery.maccad) · [Full-turn motion map](screenshots/227-saros-motion.png) · [Check the rails through MCP](../docs/mcp.md#measure-the-space-a-mechanism-needs) · [Requirements](requirements/227-saros.json)
+
+[![The Saros crank inside a graduated cobalt frame with brass grille bars and red inlays](screenshots/227-saros-gallery.png)](screenshots/227-saros-gallery.png)
+
+Recall **Gallery • Drive** to look through the grille or **Gallery • Crown** to look down on the gears. The frame surrounds the five moving bodies of [Saros Crank](#215-saros-crank). Its 98 mm square opening leaves at least 3 mm between the moving parts and each rail over a full turn.
+
+On a copy, change `clear_opening` from **98 to 96 mm** in **Model → Parameters…**. Both rails extend inward by 1 mm on each side. At **148°** the handle’s knurled edge passes just **2.757 mm** from the upper rail. Undo the change to restore the original gap.
+
+[![MacCad’s section through the handle and upper rail at 148 degrees with the narrow gap magnified](screenshots/227-saros-limit.png)](screenshots/227-saros-limit.png)

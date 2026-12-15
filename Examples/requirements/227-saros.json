@@ -1,0 +1,26 @@
+{
+  "requirements": [
+    {
+      "name": "Crank clears upper rail",
+      "travel": {
+        "motionID": "e82e08d6-e11f-4f9d-82c1-f66d5293e592",
+        "unit": "rad",
+        "start": -3.141592653589793,
+        "target": 3.141592653589793,
+        "minimumClearanceMM": 3,
+        "clearanceBodyID": "c48fcb72-2b2d-4f52-b03c-b28b2487deae"
+      }
+    },
+    {
+      "name": "Crank clears lower rail",
+      "travel": {
+        "motionID": "e82e08d6-e11f-4f9d-82c1-f66d5293e592",
+        "unit": "rad",
+        "start": -3.141592653589793,
+        "target": 3.141592653589793,
+        "minimumClearanceMM": 3,
+        "clearanceBodyID": "be2df37a-068c-4e8c-ae44-f87431f9f14a"
+      }
+    }
+  ]
+}

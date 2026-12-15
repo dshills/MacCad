@@ -165,6 +165,12 @@ Compare the Y spans in `endpoints.sizeMM` (**54.93 mm**) and `sweptBounds.sizeMM
 - Straight slides need only the two end positions. Rotation uses solid bounds at 64 intervals by default and includes a curvature allowance between samples. Read `members[].curvatureAllowanceMM` for the extra distance on each side. Use 1–128 `intervals` to trade precision for speed. For multiple turns, the first and last revolutions bound intermediate rotations and linear advance. At most 4,096 rotated bounds can be evaluated per call.
 - The envelope describes a single requested stroke with the other coordinates fixed. It includes positions past a collision. Use [a separate travel check](#check-assembly-travel) and check proposed walls against stationary parts.
 
+For a complete turn, use `start: -3.141592653589793` and `target: 3.141592653589793`. The five moving bodies need **97.68 × 97.68 × 26.80 mm** with the 3 mm margin. [227 Saros Gallery](../Examples/README.md#227-saros-gallery) rounds this up to a **98 mm** square opening between Z = 47 and 74 mm.
+
+[![Saros Gallery and the full crank path inside the proposed frame](../Examples/screenshots/227-saros-motion.png)](../Examples/screenshots/227-saros-motion.png)
+
+Open a copy of **227**. Pass the [two rail checks](../Examples/requirements/227-saros.json) to `maccad_verify_design` with the document and revision. Both pass. Preview changing `clear_opening` to **96 mm** with `maccad_edit_parameter`. Repeat the checks with the ready `planId`, `includeFailureImage: true` and `includeSamples: false`. At 148°, the handle comes within **2.757 mm** of the upper rail. The lower rail check is unresolved. Passing the same `requirements` to `maccad_apply_plan` blocks the edit. Cancel the plan to keep the original.
+
 Try [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) with **Crank throw**, `unit: "mm"`, `start: -14`, `target: 14` and the same clearance. Its eight moving bodies need an interior **58 × 30 × 60.5 mm**.
 
 ### Require a clear motion path
