@@ -1,26 +1,19 @@
 <h1 align="center">MacCad · Make Beautiful Things</h1>
 
-<table>
-  <tr>
-    <td width="67%" rowspan="2">
-      <a href="Examples/videos/245-imperial.mp4">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/245-imperial-turret.png">
-          <img width="100%" src="docs/assets/maccad-imperial.gif" alt="Imperial indexes the lathe turret by 60°, cuts away the toolholders to reveal the drive, then lifts the assembly apart.">
-        </picture>
-      </a>
-    </td>
-    <td width="33%"><a href="Examples/screenshots/245-imperial-exploded.png"><img width="100%" src="Examples/screenshots/245-imperial-exploded.png" alt="Imperial exploded view with six cartridges lifted above the carrier and brass Geneva wheel."></a></td>
-  </tr>
-  <tr>
-    <td><a href="Examples/screenshots/245-imperial-cutaway.png"><img width="100%" src="Examples/screenshots/245-imperial-cutaway.png" alt="Imperial cutaway showing the sectioned toolholders, translucent carrier and reduction gears."></a></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="Examples/videos/247-regent.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/247-regent.png">
+      <img width="100%" src="docs/assets/maccad-regent.gif" alt="Regent Automatic feeds a brass bar and indexes its six-station turret. The emerald housings turn transparent to reveal the spindle and Geneva drive.">
+    </picture>
+  </a>
+</p>
 
 <p align="center">
-  <strong><a href="Examples/README.md#245-imperial-turret">Imperial</a></strong> · <a href="Examples/videos/245-imperial.mp4">1080p film</a> ·
-  <a href="Examples/screenshots/245-imperial-exploded.png">Exploded view</a> ·
-  <a href="Examples/screenshots/245-imperial-cutaway.png">Cutaway</a>
+  <strong><a href="Examples/README.md#247-regent-automatic">Regent Automatic</a></strong> ·
+  <a href="Examples/videos/247-regent.mp4">1080p</a> ·
+  <a href="docs/assets/maccad-regent-cutaway.png">Cutaway</a> ·
+  <a href="Examples/screenshots/247-simulation.png">Simulation</a>
 </p>
 
 <p align="center">
@@ -32,13 +25,22 @@
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## One cartridge, six stations
+## One turn of the camshaft
 
-The locking pin drops, the crank turns the turret **60°** and the pin seats in the next hole. [Imperial](Examples/README.md#245-imperial-turret) packs **399 bodies** into a working lathe turret. [Edit one cartridge](docs/assembly-motion.md#link-all-six-imperial-cartridges) and preview the change at all six stations before you apply it.
+The collet opens. A brass bar advances **22 mm**. Two cams drive the tool slides, the [Imperial turret](Examples/README.md#245-imperial-turret) turns **60°** and a brass part drops as the counter ticks up. [Regent Automatic](Examples/README.md#247-regent-automatic) brings **659 bodies** together in one editable screw machine.
 
-[Try Imperial in MacCad 0.15.0](docs/whats-new.md#maccad-0150). Open **245 Imperial Turret** and choose **Motion → Play Drive**. Recall **Mechanism** to see the Geneva wheel under the carrier.
+<table>
+  <tr>
+    <td width="55%"><a href="docs/assets/maccad-regent-cutaway.png"><img width="100%" src="docs/assets/maccad-regent-cutaway.png" alt="Transparent headstock and turret covers reveal the stepped spindle, brass Geneva wheel and drive gears."></a></td>
+    <td width="45%"><a href="Examples/screenshots/247-simulation.png"><img width="100%" src="Examples/screenshots/247-simulation.png" alt="MacCad highlights roller contact halfway through the cycle, with ghost positions and live travel, velocity, torque and force graphs."></a></td>
+  </tr>
+  <tr>
+    <td><strong>Cutaway</strong> · See the gears beneath the turret.</td>
+    <td><strong>Simulation</strong> · Trace the roller in its slot.</td>
+  </tr>
+</table>
 
-**In the development build** · [Watch Regent](Examples/videos/247-regent.mp4) feed a brass bar, index Imperial and drop the finished part. [Inspect its motion](docs/assembly-motion.md#run-regent) or [ask your AI to design a six-station indexer](docs/mcp.md#design-an-indexer-from-requirements) and compare the alternatives.
+**Will the motor start?** In the development build, [run Regent](docs/assembly-motion.md#run-regent) or [ask your AI to test it through MCP](docs/mcp.md#run-regent-through-mcp). Lower the available torque from **1.5 to 0.4 N·m** and the **0.42 N·m** load stalls the drive. Then [compare three alternative indexers](docs/mcp.md#design-an-indexer-from-requirements).
 
 <a name="ai-automation-with-mcp"></a>
 
