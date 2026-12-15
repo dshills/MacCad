@@ -10,7 +10,7 @@
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">244&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">246&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0140">What’s&nbsp;new</a>
 </p>
 
@@ -26,11 +26,19 @@
 
 **[Try it in MacCad 0.14.0](docs/whats-new.md#maccad-0140)** · Open [Tourbillon](Examples/README.md#244-tourbillon) and choose **Motion → Play Drive**. Recall [Midnight](Examples/screenshots/244-tourbillon.png) for a ray-traced still or [measure the 0.07 mm gap](docs/assembly-motion.md#check-the-hand-gap) beneath the minute hand.
 
+## One cartridge, six stations
+
+[![Imperial turns through one station, reveals the Geneva drive in section and lifts its six cartridges](docs/assets/maccad-imperial.gif)](Examples/videos/245-imperial.mp4)
+
+**[Watch Imperial in 1080p](Examples/videos/245-imperial.mp4)** · The lock drops, the crank indexes the turret 60° and the pin seats again. Open the [399-body lathe turret](Examples/README.md#245-imperial-turret) in a build from this checkout. [Change one cartridge](docs/assembly-motion.md#link-all-six-imperial-cartridges) and see the change at all six stations before you accept it.
+
+Through [MCP](docs/mcp.md#refresh-the-imperial-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
+
 <a name="ai-automation-with-mcp"></a>
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [223 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [227 tools in this checkout](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
 **[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer)** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Take it apart](Examples/videos/238-atlas-exploded.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
 

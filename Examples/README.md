@@ -4,6 +4,8 @@
 
 [Download the 244 models for 0.14.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**In this source build** · [Imperial Turret](#245-imperial-turret) indexes six stations. [Open its cartridge](#246-imperial-cartridge) to change all six toolholders at once. These two models require a newer build than the 0.14.0 download.
+
 **New in 0.14.0** · [Tourbillon](#244-tourbillon) turns a ten-stage watch movement through a complete cage revolution. [Watch the movie](videos/244-tourbillon.mp4) or open the editable model and check the hand clearance.
 
 **New in 0.13.0** · [Antikythera precision gearbox](#241-antikythera-precision-gearbox) has two helical stages and four selectable drive ratios. [Lyra](#242-lyra-lightweight-reducer) trades 3.2 mm of diameter for lower mass. [Talos](#243-talos-reverted-drive) uses two gear patterns for a four-gear reduction.
@@ -2749,6 +2751,12 @@ Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The a
 
 ## Keyed drives
 
+**Try two finishes and an illustration.** In a copy, set **Stepped shaft** to Ground Steel, **Outer race** to Frosted Glass and **Rear cage** to Amber Grease. Recall **Unpacked**, fill the HD frame and switch from Interactive to Illustration. Look for machining marks in the first view and hatched shadows in the second. [Present a bearing](../docs/inspection-and-exchange.md#illustrate-and-present-a-bearing).
+
+| Interactive | Illustration |
+| --- | --- |
+| [![Steel shaft, frosted race and amber lubricant](screenshots/210-spica-interactive.png)](screenshots/210-spica-interactive.png) | [![Bearing in ink and colored hatching](screenshots/210-spica-illustration.png)](screenshots/210-spica-illustration.png) |
+
 ### 211 Alphard Keyed Gear
 
 [Editable gear](211%20Alphard%20Keyed%20Gear.maccad) · [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) · [Build the blank with MCP](../docs/mcp.md#cut-a-bore-keyway)
@@ -3005,6 +3013,10 @@ Open the downloaded [interactive fit study](studies/225-achernar.html) in a brow
 
 [![Achernar’s journal and bronze liner with the overlap isolated in red](screenshots/225-achernar-interference.png)](screenshots/225-achernar-interference.png)
 
+**Compare five journal sizes.** In [Loaded transmission](../docs/mechanical-design.md#rank-designs-across-operating-conditions), bind **Shaft Ø** to `journal` and **Sleeve Ø** to `bore`. The **40.02 mm** journal misses the 0.01 mm hot clearance requirement. Preview **39.98 mm** to see a remaining margin of about **0.02853 mm**.
+
+[![Loaded spindle with bending, stress and support reactions](screenshots/225-achernar-transmission.png)](screenshots/225-achernar-transmission.png)
+
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)
@@ -3117,6 +3129,10 @@ On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to
 
 [Open the interactive section](studies/231-proxima.html) in a browser. **Outer land 7** highlights all three ribs. Enter **67**, then choose **Copy request** to [preview the edit with MCP](../docs/mcp.md#explore-a-turning-in-a-browser).
 
+**Test a longer grip.** Choose **Model → Recover Turning… → Plan Lathe Setup… → Simulate…**. Set the grip to **70 mm**. Inspect the flagged insert entering the opposite jaws. [Simulate stock removal](../docs/solid-modeling.md#simulate-stock-removal).
+
+[![Proxima spindle and chuck during the turning cycle](../docs/screenshots/proxima-stock.png)](../docs/screenshots/proxima-stock.png)
+
 ### 232 Shaula Mandrel Family
 
 [Editable family](232%20Shaula%20Mandrel%20Family.maccad) · [Standard STEP](exchange/232-shaula-standard.step) · [Extended STEP](exchange/232-shaula-extended.step) · [Heavy STEP](exchange/232-shaula-heavy.step) · [Recover the family with MCP](../docs/mcp.md#recover-a-family-from-step-samples)
@@ -3162,6 +3178,10 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 **Try a supplier revision.** [Match two STEP revisions](../docs/mcp.md#match-a-revised-step-plate) against separate copies of Chertan. [Revision B](exchange/233-chertan-b.step) changes three diameters and fits both fixtures. [Revision C](exchange/233-chertan-c.step) has the same volume as the original but moves all twelve dial holes. Ask for a material comparison to see the change.
 
 [![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.png)](screenshots/233-chertan-revision.png)
+
+**Step through the bores.** Choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. Step 7, **Through bore**, advances through 12 stations. [Inspect the remaining stock](../docs/solid-modeling.md#simulate-stock-removal).
+
+[![The Chertan plate during a milling operation](../docs/screenshots/chertan-stock.png)](../docs/screenshots/chertan-stock.png)
 
 ### 234 Kraz Adapter
 
@@ -3288,3 +3308,25 @@ Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion �
 | [![The cage and four driven wheels from above](screenshots/244-dial.png)](screenshots/244-dial.png) | [![Side view of the balance, bridge and twin hands](screenshots/244-flight.png)](screenshots/244-flight.png) |
 
 **Try a tighter clearance requirement.** In **Motion → Edit Motor Drive → Stages**, choose **Continuous** and watch **Minutes · lancet**. Check **0.03 mm**, then **0.15 mm**. The first clears. The second flags **Hours · roundel** at the start, with **0.07 mm** between them. The hands have a gap even though the larger requirement fails.
+
+### 245 Imperial Turret
+
+[Open the editable turret](245%20Imperial%20Turret.maccad) · [Watch the film](videos/245-imperial.mp4) · [Run the MCP checks](../docs/mcp.md#refresh-the-imperial-through-mcp)
+
+[![Imperial in cobalt, brass and steel with six indexed tools](screenshots/245-imperial-turret.png)](videos/245-imperial.mp4)
+
+Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the slotted wheel, then pause halfway. The dial should be 30° clockwise and the locking pin 7.6 mm below its starting position. At the end the next station is seated. The movie combines three native exports at presentation speed. The saved drive takes ten seconds.
+
+| Index · Technical illustration | Mechanism · Twelve exploded groups |
+| --- | --- |
+| [![The six indexed seats from above](screenshots/245-imperial-index.png)](screenshots/245-imperial-index.png) | [![Exploded brass star, crank and six toolholders](screenshots/245-imperial-exploded.png)](screenshots/245-imperial-exploded.png) |
+
+**Change the tooling.** Open [the cartridge](#246-imperial-cartridge) alongside the turret. [Preview all six replacements](../docs/assembly-motion.md#link-all-six-imperial-cartridges) or turn off **Refresh every occurrence of this source** to update one seat at a time.
+
+### 246 Imperial Cartridge
+
+[Open the editable toolholder](246%20Imperial%20Cartridge.maccad) · [Return to the turret](#245-imperial-turret)
+
+[![The Imperial toolholder with its inlaid travel scale, saddle and triangular insert](screenshots/246-imperial-cartridge.png)](screenshots/246-imperial-cartridge.png)
+
+In **Model → Parameters…**, change `cap_height` from **5.6 mm** to **7.6 mm**. The central socket screw rises by 2 mm. [Refresh the turret](../docs/assembly-motion.md#link-all-six-imperial-cartridges) to see the same change six times. For a second exercise, change `stop_gap` from **0.4 mm** to **0.8 mm**. Both adjustable stops under the tool bar retract 0.4 mm.

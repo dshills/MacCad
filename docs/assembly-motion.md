@@ -494,3 +494,26 @@ MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
 Recall **Playback**, then choose **Motion → Export Animation… → Motor drive**. At the saved motor speed MacCad exports 10 seconds at 24 fps. This shot uses [Cinema lighting](inspection-and-exchange.md#shoot-capella-in-cinema), one mirror bounce, fast shadows and screen-space ambient occlusion. **Midnight** keeps the same angle with the more demanding two-bounce lighting for still images.
 
 Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the **Playback** view ID. Use `maccad_export_animation` with `mode:"motor"`, `seconds:10`, `fps:24`, the document, revision and an absolute MP4 path.
+
+## Link all six Imperial cartridges
+
+Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use a build from this checkout for these examples.
+
+[![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.png)](../Examples/screenshots/245-imperial-exploded.png)
+
+1. In the cartridge, choose **Model → Parameters…**. Change `cap_height` from **5.6 mm** to **7.6 mm**, preview and apply. Save the cartridge.
+2. In the turret choose **Model → Linked Assemblies…**. Select **Cartridge 1** and leave **Refresh every occurrence of this source** on. Choose **Preview Refresh**. Check the translucent comparison, clearance and machining summary. Each of the six socket heads should grow 2 mm while the tool tips stay put.
+3. Apply, then choose **Edit → Undo** once to return all six heads to their original height. The source still has your edit. To preview the change across multiple designs, choose **Model → Linked Assemblies…** in the source and **Preview in Open Assemblies**. Review each parent in its own window before accepting it.
+4. With the preview closed, choose **Motion → Play Drive**. The plunger retracts, the crank roller enters a slot and the carrier indexes 60° clockwise. Halfway through the cycle the plunger is down 7.6 mm and the dial has turned 30°. At the end the pin is back in a locating hole.
+
+The drive uses a 48-tooth wheel and a 24-tooth pinion. The wheel carries a 40.5 mm throw on an 81 mm center distance. A keyed rotation track approximates the Geneva geometry during engagement, with dwell outside the middle third of the turn. A second track retracts the lock before engagement. The spring is a fixed reference shape. These tracks prescribe motion. They do not solve contact dynamics or predict wear. The [MCP exercise](mcp.md#refresh-the-imperial-through-mcp) checks 61 poses and keeps the original models intact.
+
+### Build a linked assembly
+
+- Open a source design, then choose **Model → Linked Assemblies… → Insert Link** in the receiving design. Choose the source, name the occurrence, set XYZ position in millimeters and rotation in degrees, then preview. Set a minimum clearance if a gap matters. The check uses the assembled pose. Check moving clearances separately.
+- Use **Preview Replacement** with a different open source. A single body maps directly. For a multi-body replacement keep the same set of unique body names. MacCad retains the local identities and placement and rebuilds dependent references. If the source lost a required solid or a reference fails, resolve the change before applying.
+- Choose **Detach…** to keep the accepted solids as local geometry. Editing the original will no longer change this occurrence. The editable feature history lives in the source.
+- For nested designs, refresh from the innermost source outward. Only open, direct parents receive previews. Closed documents retain their last accepted geometry. Links use document identity, so moving a package does not redirect it. MacCad rejects circular references.
+- Choose **Package Project…** with one current copy of each dependency open. The ZIP contains `Assembly.maccad` and a `Sources` folder with one editable package per dependency, including linked dimensions. Unzip before opening. When a revision is stale, refresh the link or undo the source change before packaging.
+
+Review any affected drawing sheets and regenerate manufacturing outputs after an edit. MacCad flags bodies to recheck. Previously exported files remain unchanged.

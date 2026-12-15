@@ -5359,3 +5359,47 @@ Call `maccad_new_document` with an optional `template` matching the **File → N
 
 - Send `{"template":"Straight Knurl"}` to `maccad_new_document`. Set `flutes` to `54` and `grip_length` to `24 mm` with [a modeling plan](#preview-and-apply-a-modeling-plan). In `Diamond Knurl`, adjust `knurl_height` and `flank_draft` instead of `flutes`. Both templates finish with one active body. Read `document.bodies` in `maccad_get_model` for active solids. The manifest also records the diamond tools consumed by the five joins.
 - Start `Precision Shaft` and set `seat_length` to `30 mm`. Call `maccad_list_configurations` with the document ID. Pass the ID of **Taper 7:24** as `configurationID` to `maccad_preview_configuration` with the document ID and current revision. Apply the ready plan. Only the taper changes. Measure the clearance between **Precision shaft** and **Snap ring** to check the **0.1 mm** gap.
+
+## Refresh the Imperial through MCP
+
+Use a build from this checkout. Open disposable copies of [the turret and its cartridge](assembly-motion.md#link-all-six-imperial-cartridges) with `maccad_open_document`. Keep both open. The document handles below are session specific.
+
+1. Call `maccad_list_assembly_links` on the turret. Keep the six `items`, their feature IDs, body IDs and placements. Each item reports `current`, `changed`, `closed` or `ambiguous`. On the cartridge, `parents` lists open designs that use it.
+2. Read the cartridge manifest using `maccad_get_model`. Change the formula text of `cap_height` to `7.6 mm`, preserving the other definitions. Pass the complete parameter array to `maccad_set_parameters` with the cartridge handle and revision. Save it. Read the links again.
+3. Call `maccad_edit_assembly_link` with the turret handle, its current revision and the new `source` object returned for the cartridge. Omit `featureID` to include all six occurrences.
+
+```json
+{
+  "document": "<turret handle>",
+  "revision": 63,
+  "action": "refresh",
+  "source": {"document": "<cartridge handle>", "revision": 15},
+  "minimumMM": 0
+}
+```
+
+4. Poll `maccad_plan_status` on the turret until the matching `planId` is ready. Inspect `results[0]` for `featureIDs`, `affectedFeatures`, `affectedBodies`, `shopSheets`, `reviewAssemblyDrawing` and `reviewManufacturing`. Require both `clearanceComplete` and `clearancePassed` for a clear result. Review `overlaps` and `shortfalls` when present. Use `maccad_review_changes` with `includeImages: true` for matching views.
+5. Use `maccad_apply_plan` or `maccad_cancel_plan` with the turret handle and plan ID. A changed or closed source invalidates acceptance. Recheck the drive with `maccad_motor` using `action: "check"` and `samples: 61`. Inspect every sampled pose. Intervals between samples remain unchecked.
+6. Call `maccad_export_assembly_project` with the turret handle, new revision and an absolute ZIP path. Both editable packages travel together. One `maccad_history` undo on the turret restores all six previous heads.
+
+Use `action: "refreshParents"` on the source to start separate plans in every changed open parent. Supply only the source document handle, revision and optional clearance. Review each entry in `plans` using its own `document` and `planId`. Work outward through nested designs. No files are opened or saved by a refresh.
+
+| Other `maccad_edit_assembly_link` actions | Arguments in addition to the receiving document and revision |
+| --- | --- |
+| `insert` | `source`, unique `name`, optional XYZ arrays `translationMM` and `rotationDegrees`. The six Imperial seats use [0, 0, 48] and Z rotations in steps of 60°. |
+| `replace` | `featureID` and compatible `source`. Match multi-body parts by unique names. |
+| `detach` | `featureID` only. Keep the snapshot and remove its source relationship. |
+
+Run the [verification script](../Scripts/verify-imperial.py) with the Debug build from the repository root.
+
+```sh
+MACCAD_BACKGROUND_TESTS=1 python3 Scripts/with-maccad-scratch.py \
+  python3 Scripts/verify-imperial.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
+
+### Other Machine Builder workflows
+
+- [Inspect a loaded transmission](mechanical-design.md#inspect-a-loaded-transmission) with `maccad_engineering`, `calculation: "transmission"` and `diagramFraction`. [Rank journal sizes](mechanical-design.md#rank-designs-across-operating-conditions) by passing `operatingCases` to `maccad_check_design` and `maccad_design_study`.
+- [Scrub turning and milling](solid-modeling.md#simulate-through-mcp) with `maccad_simulate_stock`. Check stock, time, cost and contact warnings at the requested fraction.
+- [Present a bearing](inspection-and-exchange.md#illustrate-and-present-a-bearing) with `maccad_set_body` finishes `groundSteel`, `amberGrease` and `frostedGlass`. Use the `interactive` and `illustration` presets with `maccad_studio`. In a visible document use `present`, `nextSlide`, `previousSlide` and `endPresentation`.
+- [Animate an assembly](inspection-and-exchange.md#animate-the-camera-and-exploded-groups). Use `maccad_export_animation` with mode `stagedExplosion` for ordered separation and return or `storyboard` with optional `viewIDs` for travel through saved Studio views.
