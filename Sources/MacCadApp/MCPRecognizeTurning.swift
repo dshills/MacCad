@@ -301,8 +301,8 @@ struct TurningProfile {
 
 extension MacCadMCP {
     static var exportTurningTool: Tool {
-        tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning. Pass machine or readings as in recognize_turning for a printable setup sheet.",
-             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "linkEqualLands": boolean, "focusParameter": string,
+        tool("export_turning", "Save an interactive axial section of a verified turning in one offline HTML file. Select recovered dimensions, try a value, see all linked features and copy an edit request. Browser changes are illustrative. Recheck the recovered part in a MacCad preview. Optionally start at a focusParameter from recognize_turning. Pass machine or readings as in recognize_turning for a printable setup sheet. Set setupOnly:true to export a dedicated animated stock removal and inspection sheet instead.",
+             ["revision": integer, "body": string, "machine":machineInput, "readings":readingInput, "setupOnly":boolean, "linkEqualLands": boolean, "focusParameter": string,
               "title": string, "path": string, "overwrite": boolean], requiring: ["revision", "body", "path"])
     }
 
@@ -324,6 +324,18 @@ extension MacCadMCP {
         let focus: String? = try args.optional("focusParameter")
         if let focus, profile.stations[focus] == nil && profile.diameters[focus] == nil {
             throw MCPFailure("Choose a station or diameter from recognize_turning with the same linkEqualLands setting.")
+        }
+        if try args.optional("setupOnly") == true {
+            let report = try TurningSetup.plan(profile,volume:turning.volume,
+                tooling:args.optional("machine") ?? TurningSetup.sample(profile),readings:args.optional("readings") ?? [])
+            let data = try ShopSheet.encode(report,title:title,reference:"\(id.description) · Rev \(part.package.manifest.revision)")
+            try await withModelExportTicket(in:window) { ticket in
+                try source.validate()
+                try await STEPDestination.write(to:url,replacingExisting:overwrite,beforeReplacement:{ try ticket.validate() }) { staged in
+                    try data.write(to:staged)
+                }
+            }
+            return ["path":url.path,"body":id.description,"revision":part.package.manifest.revision,"shop":try json(report)]
         }
         let frame = ViewportPNG.comparisonBodies([body], records)
         var summary: Object = ["title": title, "revision": part.package.manifest.revision, "volumeMM3": turning.volume,
@@ -568,8 +580,15 @@ struct TurningSetup {
             operations.append(op)
             if let issue { warnings.append("Edge \(i+1) · " + issue) }
         }
-        let inspection = try readings.map { sample -> Inspection in
-            guard let value = profile.diameters[sample.dimension] ?? profile.stations[sample.dimension],
+        let inspection = try inspect(readings, dimensions: profile.diameters.merging(profile.stations) { value, _ in value })
+        return Report(machine:t,stockVolumeMM3:stock,removalMM3:max(0,stock-volume),warnings:warnings,
+                      operations:operations,inspection:inspection,
+                      scope:"Round stock and axial reach only. Review facing, chuck grip, holder collisions, tool clearance and setups separately. No machine code.")
+    }
+    static func inspect(_ readings: [Reading], dimensions: [String:Double]) throws -> [Inspection] {
+        guard readings.count <= 256 else { throw MCPFailure("Use up to 256 readings.") }
+        return try readings.map { sample -> Inspection in
+            guard let value = dimensions[sample.dimension],
                   sample.actualMM >= 0, sample.lowerMM <= sample.upperMM,
                   [sample.actualMM,sample.lowerMM,sample.upperMM].allSatisfy(\.isFinite) else {
                 throw MCPFailure("Use a recovered dimension, a nonnegative reading and ordered signed limits.")
@@ -578,8 +597,5 @@ struct TurningSetup {
                               passed:sample.actualMM >= value+sample.lowerMM-1e-9 &&
                                      sample.actualMM <= value+sample.upperMM+1e-9)
         }
-        return Report(machine:t,stockVolumeMM3:stock,removalMM3:max(0,stock-volume),warnings:warnings,
-                      operations:operations,inspection:inspection,
-                      scope:"Round stock and axial reach only. Review facing, chuck grip, holder collisions, tool clearance and setups separately. No machine code.")
     }
 }

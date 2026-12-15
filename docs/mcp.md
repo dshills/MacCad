@@ -327,7 +327,16 @@ Start from a size that rebuilds. Each driver must be captured in the selected co
 
 Use the [Proxima setup sheet](../Examples/studies/231-proxima-setup.html) for a worked inspection. Open the downloaded HTML locally.
 
+### Plan and inspect a milled plate
+
+1. On [Chertan](../Examples/README.md#233-chertan-fixture-plate), send `document`, `revision`, the plate `body` and `readings:[]` to `maccad_recognize_plate`. The optional `shop` report includes the sample `machine`, `operations`, setup order, warnings, removed volume and inspectable `dimensions`. These measurements use the recovered top-view axes even on the underside.
+2. Return the complete `machine` object with `fluteMM:1` to see the 13 depth warnings. Restore `fluteMM:18`. Enter actual shop values for travel, stock, cutter diameter, flute length, reach, holder diameter, countersink diameter and included angle, and the two jaw dimensions. [Review the assumptions](solid-modeling.md#plan-a-mill-setup).
+3. Add `readings:[{"dimension":"thickness","actualMM":16.01,"lowerMM":-0.02,"upperMM":0.02}]`. The result includes the signed deviation and verdict. Try 16.03 mm for a failure.
+4. Send those inputs and an absolute `.html` path to `maccad_export_mill`. Choose a fresh file or explicitly set `overwrite:true`. The [printable sheet](../Examples/studies/233-chertan-mill.html) includes playback, coordinates and inspection results. Both tools work in the `plate` toolset.
+
 ### Record a turning inspection
+
+For the [standalone animated setup sheet](../Examples/studies/231-proxima-lathe.html), use `maccad_export_turning` with `setupOnly:true` and the same machine, readings and output arguments. Omit that flag to export the dimension explorer.
 
 Send `readings: []` to `maccad_recognize_turning` with the current document, revision and body. Review `shop.machine`, adjust its seven dimensions in millimeters, then pass it back as `machine`. Inspect the ordered section edges in `shop.operations`, the global `warnings` and the assumptions in `scope`. The shop report always uses the original geometry. Browser edits affect the interactive section only.
 

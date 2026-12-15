@@ -78,6 +78,7 @@
 		A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939607B607C842819DD886A4 /* DesignHistory.swift */; };
 		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		B64C47230FBAF6BF996A54E0 /* DesignDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */; };
+		759D4E81F084776237319412 /* MillSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 062A980FEB0BD67C754CCA7A /* MillSetup.swift */; };
 		C07856D0506F9E3B91300B27 /* DesignBranch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */; };
 		D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */; };
 		8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */; };
@@ -240,6 +241,7 @@
 		969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 259118934C62401E8DFE8F39 /* StudyExplorer.html */; };
 		4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = 73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */; };
 		76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = A518E719DBEB4E49A9BC161B /* TurningExplorer.html */; };
+		8916DE5C25A8C9543334CE32 /* ShopExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = E2506D50293C836FA158071B /* ShopExplorer.html */; };
 		0CB1082A9CC34F9F8D96ADB1 /* BoltCircleExplorer.html in Resources */ = {isa = PBXBuildFile; fileRef = E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
@@ -488,6 +490,7 @@
 		939607B607C842819DD886A4 /* DesignHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistory.swift; sourceTree = "<group>"; };
 		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignDiagnostics.swift; sourceTree = "<group>"; };
+		062A980FEB0BD67C754CCA7A /* MillSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MillSetup.swift; sourceTree = "<group>"; };
 		7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignBranch.swift; sourceTree = "<group>"; };
 		40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionsSheet.swift; sourceTree = "<group>"; };
 		684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalDesignSheet.swift; sourceTree = "<group>"; };
@@ -548,6 +551,7 @@
 		259118934C62401E8DFE8F39 /* StudyExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = StudyExplorer.html; sourceTree = "<group>"; };
 		73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TravelExplorer.html; sourceTree = "<group>"; };
 		A518E719DBEB4E49A9BC161B /* TurningExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = TurningExplorer.html; sourceTree = "<group>"; };
+		E2506D50293C836FA158071B /* ShopExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = ShopExplorer.html; sourceTree = "<group>"; };
 		E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = BoltCircleExplorer.html; sourceTree = "<group>"; };
 		26C482F17841222BDC3BC358 /* PartModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartModel.swift; sourceTree = "<group>"; };
 		292CDD2234504673DAD8EA49 /* ViewportSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportSection.swift; sourceTree = "<group>"; };
@@ -1054,6 +1058,7 @@
 				259118934C62401E8DFE8F39 /* StudyExplorer.html */,
 				73CB9BD8D78C4B00BDD4D32A /* TravelExplorer.html */,
 				A518E719DBEB4E49A9BC161B /* TurningExplorer.html */,
+				E2506D50293C836FA158071B /* ShopExplorer.html */,
 				E80DC1A2F55A416A8FF3727F /* BoltCircleExplorer.html */,
 				14D1EB0EE6871FF2222D6595 /* BlueprintDimensions.swift */,
 				15EBFE741B6BC72B225F4610 /* Camera.swift */,
@@ -1066,6 +1071,7 @@
 				939607B607C842819DD886A4 /* DesignHistory.swift */,
 				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */,
+				062A980FEB0BD67C754CCA7A /* MillSetup.swift */,
 				7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */,
 				40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */,
 				684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */,
@@ -1442,6 +1448,7 @@
 				969158C5CF2C4FE8B220F66C /* StudyExplorer.html in Resources */,
 				4A07DE16FFB04ECBB7CD5D2D /* TravelExplorer.html in Resources */,
 				76E28DF4C47246348DDE8D8C /* TurningExplorer.html in Resources */,
+				8916DE5C25A8C9543334CE32 /* ShopExplorer.html in Resources */,
 				0CB1082A9CC34F9F8D96ADB1 /* BoltCircleExplorer.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1536,6 +1543,7 @@
 				A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */,
 				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				B64C47230FBAF6BF996A54E0 /* DesignDiagnostics.swift in Sources */,
+				759D4E81F084776237319412 /* MillSetup.swift in Sources */,
 				C07856D0506F9E3B91300B27 /* DesignBranch.swift in Sources */,
 				D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */,
 				8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */,

@@ -206,7 +206,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         briefTool, visualPickTool, probeStackTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
+        topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, inspectClearanceTool, materialDifferenceTool, recognizePlateTool, exportMillTool, recoverPlateTool, matchPlateTool, designAdapterTool, fitBoltCircleTool, exportBoltCircleTool, captureFixtureTool, inspectFixtureTool, recognizeTurningTool, recoverTurningTool, exportTurningTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         spurGearTool, gearRackTool, helicalCoilTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
@@ -601,6 +601,7 @@ struct MacCadMCP {
             return try await inspectPlate(args, in: doc, recover: name == "maccad_recover_plate")
         case "maccad_recover_turning": return try await recoverTurning(args, in: doc)
         case "maccad_export_bolt_circle": return try await exportBoltCircle(args, in: window)
+        case "maccad_export_mill": return try await exportMill(args, in: window)
         case "maccad_export_turning": return try await exportTurning(args, in: window)
         case "maccad_recognize_turning": return try await recognizeTurning(args, in: doc)
         case "maccad_probe_stack":

@@ -646,13 +646,24 @@ When **Review Modeling Plan** lists the proposed changes, choose **Compare Size�
 
 [![Saved and proposed Extended mandrels with the two changed dimensions](screenshots/shaula-review.png)](screenshots/shaula-review.png)
 
+### Plan a mill setup
+
+Open [Chertan](../Examples/README.md#233-chertan-fixture-plate) and choose **Model → Recover Plate… → Plan Mill Setup…**. MacCad recognizes rectangular stock with perpendicular circular through or blind cuts, counterbores and countersinks on either broad face. It rebuilds the geometry and checks both solid differences before offering the panel.
+
+1. Enter the travel, rectangular blank, flat end mill, holder, countersink and jaw sizes. Distances are millimeters. The countersink uses its included angle and shares the flute and reach limits. Jaws sit along the two Y edges. Use zero jaw width for an open setup. Name the profile and choose **Profiles → Save profile** to reuse it locally.
+2. Click **Play cuts** or drag the slider. The diagram tracks the stock and finished circular footprints by operation. Dashed circles open from below. Coordinates stay in the top view during the flip. Use the table to inspect depths. A plain through bore can share either setup. A blind pocket or recess fixes the entry face.
+3. Reduce the flute length to **1 mm**. All 13 cuts following preparation exceed it. Restore **18 mm**. The 182 × 122 × 17 mm blank loses **89.86 cm³**. The total includes squaring and facing and agrees with the difference between blank and solid.
+4. Inspect **thickness** with ±0.02 mm limits. Record **16.01** and **16.03**. Only the first reading passes. Choose **Save Sheet…** before closing. Open the [offline sheet](../Examples/studies/233-chertan-mill.html) in a browser to scrub the operations or print the final setup and all readings.
+
+Playback illustrates nominal operations. The checks cover stock, travel, feature diameter, depth, angle, slender cuts and simple jaw envelopes. They omit tool paths, lead-ins, deflection calculations, fixture geometry beyond the jaws and machine code. [Use the same screen through MCP](mcp.md#plan-and-inspect-a-milled-plate).
+
 ### Plan a lathe setup
 
 Open [Proxima](../Examples/README.md#231-proxima-spindle) and choose **Model → Recover Turning… → Plan Lathe Setup…**. Check the sample machine and change the stock, insert width, boring bar and reach to match your shop. The orange envelope shows round stock. Select an operation to highlight the corresponding edge on both sides of the axis. Left and right refer to the ends of the section diagram.
 
 A land must fit within the specified reach from one end. On a bore the bar must also fit through the intervening diameters. A short rectangular groove triggers a warning if the insert is wider. The panel flags excessive swing and stock length separately. It estimates the total removed volume from the difference between the blank and the verified solid. Review tool holders, workholding, allowances and collisions separately.
 
-Choose the diameter, enter a reading and symmetric tolerance, then choose **Record**. Readings last for the current panel. For a printable inspection record, [export the setup through MCP](mcp.md#record-a-turning-inspection).
+Choose the diameter, enter a reading and symmetric tolerance, then choose **Record**. Choose **Play cuts** to watch the faced billet take shape operation by operation. Use **Profiles** to save or load the machine, tooling and stock. Choose **Save Sheet…** before closing to keep readings and [play the section offline](../Examples/studies/231-proxima-lathe.html). For an automated inspection record, [export the setup through MCP](mcp.md#record-a-turning-inspection).
 
 ## Choose an axis for Revolve
 

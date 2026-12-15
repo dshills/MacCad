@@ -621,6 +621,27 @@ final class DesignHistoryTests: XCTestCase {
         let body = try XCTUnwrap(doc.part.assembledBodies.first)
         let plate = try PlateRecipe(body.scene.mesh, linkMargins: true, inferCircles: true)
         XCTAssertEqual(plate.holeGroups.count, 7)
+        let volume = body.scene.properties.volume
+        var machine = MillSetup.sample(plate)
+        let plan = try MillSetup.plan(plate, volume:volume, machine:machine, readings:[
+            .init(dimension:"thickness",actualMM:plate.size.z+0.02,lowerMM:0,upperMM:0.02),
+            .init(dimension:"thickness",actualMM:plate.size.z-0.01,lowerMM:0,upperMM:0.02)])
+        XCTAssertEqual(plan.inspection.map(\.passed), [true,false])
+        XCTAssertEqual(plan.setups, ["Prep","Top","Bottom"])
+        XCTAssertEqual(plan.operations.reduce(0) { $0 + $1.removedMM3 }, plan.stockVolumeMM3-volume, accuracy:0.001)
+        machine.fluteMM = 1
+        machine.travelXMM = 1
+        machine.cutterMM = 25
+        machine.holderMM = 30
+        let hard = try MillSetup.plan(plate,volume:volume,machine:machine)
+        XCTAssertTrue(hard.warnings.contains { $0.contains("XY") })
+        XCTAssertTrue(hard.operations.flatMap(\.warnings).contains("Cut exceeds flute length."))
+        XCTAssertTrue(hard.operations.flatMap(\.warnings).contains("Cutter wider than feature."))
+        machine.stockYMM = plate.size.y - 1
+        XCTAssertThrowsError(try MillSetup.plan(plate,volume:volume,machine:machine))
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_MILL_SHOT"] {
+            try await captureSheet(MillPanel(plate:plate,volume:volume), size:NSSize(width:940,height:680), path:shot)
+        }
         let plot = PlatePlot(plate: plate, size: CGSize(width: 640, height: 420))
         for (i, group) in plate.holeGroups.enumerated() {
             for cut in group.cuts { XCTAssertEqual(plot.pick(plot.point(cut.center)), i) }
@@ -650,6 +671,10 @@ final class DesignHistoryTests: XCTestCase {
         let id = try XCTUnwrap(manifest.bodies.first?.id)
         let inspected = try await tools.inspectTurning(.init(values: ["revision": manifest.revision, "body": id.description]), in: doc)
         let linked = inspected.profile(linked: true)
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_LATHE_SHOT"] {
+            try await captureSheet(TurningSetupSheet(profile:linked,volume:inspected.turning.volume),
+                                   size:NSSize(width:800,height:635),path:shot)
+        }
         let rows = linked.dimensions(stationsOnly: false)
         let ribs = try XCTUnwrap(rows.first { $0.id == "land_diameter_7" })
         XCTAssertEqual(ribs.title, "Outer land 7")

@@ -5,8 +5,8 @@ import simd
 
 extension MacCadMCP {
     static var recognizePlateTool: Tool {
-        tool("recognize_plate", "Identify rectangular stock, grouped normal holes, counterbores and countersinks on either face of a solid, including STEP. Reports normalized XY coordinates, source frame, driver formulas and optionally preview_plan steps for an empty document. Rebuilds and checks both solid differences before returning. linkMargins (default true) ties mirrored stations to the opposite edge and centers middle rows. inferCircles (default true) fits centered bolt circles of 5 or more evenly spaced holes per drill group. Read only.",
-             ["revision": integer, "body": string, "includeSteps": boolean, "linkMargins": boolean, "inferCircles": boolean],
+        tool("recognize_plate", "Identify rectangular stock, grouped normal holes, counterbores and countersinks on either face of a solid, including STEP. Reports normalized XY coordinates, source frame, driver formulas and optionally preview_plan steps for an empty document. Rebuilds and checks both solid differences before returning. linkMargins (default true) ties mirrored stations to the opposite edge and centers middle rows. inferCircles (default true) fits centered bolt circles of 5 or more evenly spaced holes per drill group. Pass readings:[] for a sample mill setup, then machine and readings to check XY and Z travel, tool access and inspection against signed offsets in mm. Read only.",
+             ["revision": integer, "body": string, "machine":millMachine, "readings":readingInput, "includeSteps": boolean, "linkMargins": boolean, "inferCircles": boolean],
              requiring: ["revision", "body"], readOnly: true)
     }
 
@@ -73,6 +73,9 @@ extension MacCadMCP {
                 result["destination"] = "newEmptyDocument"
                 result["steps"] = plate.steps
             }
+        }
+        if !recover && (args.values["machine"] != nil || args.values["readings"] != nil) {
+            result["shop"] = try json(millReport(args,verified))
         }
         result["verified"] = true
         result["volumeMM3"] = verified.volume

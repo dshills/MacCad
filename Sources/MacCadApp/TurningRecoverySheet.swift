@@ -16,6 +16,7 @@ struct SolidRecoverySheet: View {
     @ObservedObject var document: SceneDocument
     let client: MacCadMCP
     let finish: (Analysis?, Bool) -> Void
+    @State private var showMill = false
     @State private var chosen: CADID?
     @State private var linked = true
     @State private var inferCircles = true
@@ -61,6 +62,7 @@ struct SolidRecoverySheet: View {
                     TurningSection(profile: turned.profile(linked: linked), volume: turned.turning.volume).id(turned.body.id)
                 case .plate(let recovered):
                     PlateLayoutView(plate: recovered.plate).id(recovered.id)
+                        .sheet(isPresented:$showMill) { MillPanel(plate:recovered.plate,volume:recovered.volume) }
                 }
             } else if let issue {
                 ContentUnavailableView(kind == .plate ? "Plate unavailable" : "Section unavailable", systemImage: "exclamationmark.triangle",
@@ -82,7 +84,12 @@ struct SolidRecoverySheet: View {
                         .help("Equal outer diameters share one parameter. Equal bores form a separate group. Corners stay independent.")
                 }
                 Spacer()
-                Text("The preview opens in a new document.").font(.callout).foregroundStyle(.secondary)
+                if kind == .plate {
+                    Button("Plan Mill Setup…",systemImage:"wrench.and.screwdriver") { showMill = true }
+                        .disabled(verified == nil)
+                } else {
+                    Text("The preview opens in a new document.").font(.callout).foregroundStyle(.secondary)
+                }
                 Button("Cancel") { finish(nil, linked) }.keyboardShortcut(.cancelAction)
                 Button("Preview Copy") {
                     if let verified { finish(verified, linked) }
@@ -296,12 +303,12 @@ private struct TurningSection: View {
     }
 }
 
-private struct TurningSetupSheet: View {
+struct TurningSetupSheet: View {
+    @State private var progress: Double
     let profile: TurningProfile
     let volume: Double
     @Environment(\.dismiss) private var dismiss
     @State private var tooling: TurningSetup.Tooling
-    @State private var selected = 0
     @State private var dimension: String
     @State private var actual: Double
     @State private var tolerance = 0.02
@@ -310,7 +317,9 @@ private struct TurningSetupSheet: View {
     init(profile: TurningProfile, volume: Double) {
         self.profile = profile
         self.volume = volume
-        _tooling = State(initialValue: TurningSetup.sample(profile))
+        let sample = TurningSetup.sample(profile)
+        _tooling = State(initialValue:sample)
+        _progress = State(initialValue:Double((try? TurningSetup.plan(profile,volume:volume,tooling:sample))?.operations.count ?? 0))
         let key = profile.diameters.keys.sorted().first ?? ""
         _dimension = State(initialValue:key)
         _actual = State(initialValue:profile.diameters[key] ?? 0)
@@ -334,6 +343,7 @@ private struct TurningSetupSheet: View {
             Divider()
             HStack(alignment:.top,spacing:18) {
                 VStack(alignment:.leading,spacing:8) {
+                    ShopProfiles(machine:$tooling,sample:TurningSetup.sample(profile))
                     Text("Machine and stock").font(.headline)
                     field("Swing",$tooling.swingMM)
                     field("Centers",$tooling.betweenCentersMM)
@@ -362,28 +372,59 @@ private struct TurningSetupSheet: View {
                 Divider()
                 if let report = try? TurningSetup.plan(profile,volume:volume,tooling:tooling,readings:readings) {
                     VStack(alignment:.leading,spacing:8) {
-                        Text("Material removed   \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
+                        HStack {
+                            ShopSave(report:report,title:"Lathe setup")
+                            Text("Material removed   \((report.removalMM3/1000).formatted(.number.precision(.fractionLength(1)))) cm³").font(.headline)
+                        }
+                        StockPlayback(progress:$progress,count:report.operations.count)
                         Canvas { context,size in
                             let scale = min((size.width-18)/tooling.stockLengthMM,(size.height-16)/tooling.stockDiameterMM)
                             let cy = size.height/2
                             let x = (size.width-tooling.stockLengthMM*scale)/2
                             let radius = tooling.stockDiameterMM*scale/2
                             let blank = CGRect(x:x,y:cy-radius,width:tooling.stockLengthMM*scale,height:2*radius)
-                            context.fill(Path(blank),with:.color(.orange.opacity(0.22)))
+                            context.stroke(Path(blank),with:.color(.orange.opacity(0.6)),style:StrokeStyle(lineWidth:1,dash:[4,3]))
+                            let length = profile.points.map(\.x).max() ?? 0
+                            context.drawLayer { layer in
+                                let faced = CGRect(x:x,y:cy-radius,width:length*scale,height:2*radius)
+                                layer.fill(Path(faced),with:.color(.accentColor.opacity(0.7)))
+                                layer.blendMode = .destinationOut
+                                for (index,op) in report.operations.enumerated() {
+                                    let t = min(1,max(0,progress-Double(index)))
+                                    guard t > 0 else { break }
+                                    let outer = !op.operation.hasPrefix("Bore")
+                                    let from = op.side == "Right" ? 1.0 : 0
+                                    let to = from == 1 ? 1-t : t
+                                    func point(_ u: Double, _ side: Double) -> CGPoint {
+                                        let station = op.startMM + (op.endMM-op.startMM)*u
+                                        let d = op.firstDiameterMM + (op.lastDiameterMM-op.firstDiameterMM)*u
+                                        return CGPoint(x:x+station*scale,y:cy+side*d*scale/2)
+                                    }
+                                    for side in [-1.0,1.0] {
+                                        let a = point(from,side), b = point(to,side), edge = outer ? cy+side*radius : cy
+                                        var waste = Path()
+                                        waste.addLines([a,b,CGPoint(x:b.x,y:edge),CGPoint(x:a.x,y:edge)])
+                                        waste.closeSubpath()
+                                        layer.fill(waste,with:.color(.black))
+                                    }
+                                }
+                            }
                             for side in [-1.0,1.0] {
                                 let vertices = profile.points.map { CGPoint(x:x+$0.x*scale,y:cy+side*$0.y*scale) }
                                 var part = Path()
                                 part.addLines(vertices)
                                 part.closeSubpath()
-                                context.fill(part,with:.color(.accentColor.opacity(0.6)))
+                                // Overlay the finished section for comparison at every operation.
                                 context.stroke(part,with:.color(.primary),lineWidth:1)
+                                let selected = report.operations.indices.contains(Int(ceil(progress))-1)
+                                    ? report.operations[Int(ceil(progress))-1].id : 0
                                 if selected > 0 && selected <= vertices.count {
                                     var edge = Path()
                                     edge.addLines([vertices[selected-1],vertices[selected%vertices.count]])
                                     context.stroke(edge,with:.color(.orange),lineWidth:4)
                                 }
                             }
-                        }.frame(height:108)
+                        }.frame(height:148)
                         if !report.warnings.isEmpty {
                             Text(report.warnings.joined(separator:" · ")).foregroundStyle(.orange).lineLimit(2)
                                 .help(report.warnings.joined(separator:"\n"))
@@ -395,7 +436,7 @@ private struct TurningSetupSheet: View {
                             }
                             ForEach(report.operations) { op in
                                 Button {
-                                    selected = op.id
+                                    progress = Double((report.operations.firstIndex { $0.id == op.id } ?? 0)+1)
                                 } label: {
                                     HStack {
                                         Text(op.side).frame(width:58,alignment:.leading)
@@ -404,15 +445,15 @@ private struct TurningSetupSheet: View {
                                         Text("\(op.startMM.formatted()) – \(op.endMM.formatted())")
                                         if op.issue != nil { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange) }
                                     }.contentShape(Rectangle())
-                                }.buttonStyle(.plain).foregroundStyle(selected == op.id ? Color.accentColor : .primary)
+                                }.buttonStyle(.plain).foregroundStyle(Int(ceil(progress)) == (report.operations.firstIndex { $0.id == op.id } ?? -1)+1 ? Color.accentColor : .primary)
                             }
                         }
-                        Text(report.scope + " Readings last until this panel closes.").font(.caption).foregroundStyle(.secondary)
+                        Text(report.scope + " Save the sheet to keep readings.").font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
                     Text("Check the stock diameter and length. Supply a blank large enough to enclose the profile and positive tool sizes.")
                 }
             }
-        }.padding(18).frame(width:765,height:565)
+        }.padding(18).frame(width:800,height:635).background(Color(nsColor:.windowBackgroundColor))
     }
 }

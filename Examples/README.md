@@ -3085,6 +3085,10 @@ Try **14.4 mm** on a copy. Only the widest allowed key jams. [Find a repair in D
 
 ### 231 Proxima Spindle
 
+[Play the 39 turning operations](studies/231-proxima-lathe.html) · [Plan a lathe setup](../docs/solid-modeling.md#plan-a-lathe-setup). Set **Insert width** to **2 mm** to clear the warning on the 2 mm groove. Keep the separate bar reach warning in view.
+
+[![Proxima spindle, round stock and lathe setup](screenshots/231-lathe.png)](studies/231-proxima-lathe.html)
+
 [See shaft stress](screenshots/231-shaft-stress.png) · [Read the stress map](../docs/mechanical-design.md#read-a-shaft-stress-map). On the [STEP spindle](exchange/231-proxima.step) choose **Model → Assembly Lens → Shaft stress**. Set load position to **40%** and torque to **0**. Doubling the transverse load from 1,000 to 2,000 N doubles the indicated peak from 6.35 to 12.71 MPa at the 65 mm shoulder.
 
 [Editable model](231%20Proxima%20Spindle.maccad) · [Original STEP](exchange/231-proxima.step) · [Interactive section](studies/231-proxima.html) · [Shop drawing and turning schedule](drawings/231-proxima-turning.pdf) · [Rebuild from STEP with MCP](../docs/mcp.md#recover-an-editable-turning-from-step)
@@ -3118,6 +3122,10 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 [![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)
 
 ### 233 Chertan Fixture Plate
+
+[Play the 14 milling operations](studies/233-chertan-mill.html) · [Plan a mill setup](../docs/solid-modeling.md#plan-a-mill-setup). Choose **Model → Recover Plate… → Plan Mill Setup…**. Change **Flute length** from **18** to **1 mm**. All thirteen hole and recess operations flag insufficient cutting depth. Reset with **Profiles → Sample**.
+
+[![Chertan setup with dashed bottom entries and a flip warning](screenshots/233-mill.png)](studies/233-chertan-mill.html)
 
 [Editable plate](233%20Chertan%20Fixture%20Plate.maccad) · [Original STEP](exchange/233-chertan.step) · [Recover Plate](../docs/solid-modeling.md#recover-a-drilled-plate-from-step) · [Recover the hole layouts through MCP](../docs/mcp.md#recover-a-drilled-plate-from-step)
 
