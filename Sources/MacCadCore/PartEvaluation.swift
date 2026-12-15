@@ -1266,6 +1266,20 @@ public struct PartEvaluator: Sendable {
         // The same accepted payload may supply many placed occurrences. Keep
         // the immutable authored mesh once per rebuild, never a posed copy.
         var importedScenes: [String: SolidScene] = [:]
+        if let previous, !package.geometry.isEmpty {
+            // A link can refresh just one of hundreds of parts. Reuse even
+            // when the enclosing feature changed, but never trust a path alone.
+            for feature in previous.package.manifest.features {
+                guard case .importSTEP(_, let parts) = feature.parameters else { continue }
+                try Task.checkCancellation()
+                for part in parts where importedScenes[part.payloadPath] == nil {
+                    guard let bytes = package.geometry[part.payloadPath],
+                          bytes == previous.package.geometry[part.payloadPath] else { continue }
+                    let version = BodyVersion(part.bodyId, feature.id)
+                    importedScenes[part.payloadPath] = previous.versions[version]?.scene
+                }
+            }
+        }
         var reused: Set<CADID> = [], result = PartEvaluation(package: package)
         for index in package.manifest.features.indices {
             try Task.checkCancellation()

@@ -23,6 +23,7 @@ final class LinkedAssemblyTests: XCTestCase {
         let links = old.package.manifest.linkedAssemblies
         XCTAssertEqual(links.count, 2)
         XCTAssertEqual(old.package.manifest.payloads.count, 1)
+        XCTAssertTrue(old.bodies[0].scene.solid === old.bodies[1].scene.solid)
         XCTAssertEqual(old.assembledBodies[1].scene.properties.minimum.x - old.assembledBodies[0].scene.properties.minimum.x, 100, accuracy: 1e-6)
         try await edit(stock, editing: extrusion.id) { package in
             let sketch = package.manifest.features[0]
@@ -30,6 +31,8 @@ final class LinkedAssemblyTests: XCTestCase {
         }
         try await apply(.refresh(feature: nil), stock, to: history)
         XCTAssertEqual(history.current.active, old.active)
+        XCTAssertFalse(history.current.bodies[0].scene.solid === old.bodies[0].scene.solid)
+        XCTAssertTrue(history.current.bodies[0].scene.solid === history.current.bodies[1].scene.solid)
         XCTAssertEqual(history.current.assembledBodies.map(\.scene.properties.volume).reduce(0,+), 2*60*40*12, accuracy: 0.001)
         XCTAssertEqual(history.current.package.manifest.payloads.count, 1)
         let file = try temporaryFolder().appendingPathComponent("Index.maccad")
