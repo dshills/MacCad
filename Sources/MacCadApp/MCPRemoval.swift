@@ -6,6 +6,8 @@ extension MacCadMCP {
     static var removalProperties: Object {
         ["bodyIDs": ["type": "array", "items": string, "minItems": 1, "maxItems": 16, "uniqueItems": true] as Object,
          "removableBodyIDs": ["type": "array", "items": string, "maxItems": 8, "uniqueItems": true] as Object,
+         "discoverUpTo": ["type": "integer", "minimum": 1, "maximum": 8] as Object,
+         "fixedBodyIDs": ["type": "array", "items": string, "uniqueItems": true] as Object,
          "directions": ["type": "array", "items": choice(RemovalPlanner.Direction.allCases.map(\.rawValue)),
                         "minItems": 1, "maxItems": 6, "uniqueItems": true] as Object,
          "offsetMM": range(0.001...1000)]
@@ -16,7 +18,7 @@ extension MacCadMCP {
         fields.merge(["revision": integer, "planId": string, "studyID": string, "index": integer,
                       "cornerIndex": integer, "variation": variationSchema, "includeImage": boolean,
                       "cameraAngles": cameraAngles, "page": ["type": "integer", "minimum": 1, "maximum": 3] as Object]) { a, _ in a }
-        return tool("plan_removal", "Find the fewest verified straight pulls to extract bodyIDs together. Optional directions restrict the final pull only. Each removableBodyID may be set aside individually along any world axis first. Each pull clears the original bounds by offsetMM (default 2). Checks continuous solid sweeps including hidden obstacles. Contact is allowed. No joint, thread or tool simulation. Only clear gives a verified sequence. Supports pending plans, studies and variation. Use includeImage for a native illustrated sequence, three pulls per page, starting at page 1. Optional cameraAngles.",
+        return tool("plan_removal", "Find the fewest verified straight pulls to extract bodyIDs together. Optional directions restrict the final pull only. Each removableBodyID may be set aside individually along any world axis first. Alternatively set discoverUpTo (1–8) to find prerequisites automatically, optionally reserving fixedBodyIDs. Check searchLimited before comparing routes. Each pull clears the original bounds by offsetMM (default 2). Checks continuous solid sweeps including hidden obstacles. Contact is allowed. No joint, thread or tool simulation. Only clear gives a verified sequence. Supports pending plans, studies and variation. Use includeImage for a native illustrated sequence, three pulls per page, starting at page 1. Optional cameraAngles.",
                     fields, requiring: ["revision", "bodyIDs"], readOnly: true)
     }
 
@@ -24,6 +26,7 @@ extension MacCadMCP {
         try source.validate()
         let plan = try await RemovalPlanner.plan(in: source.part, target: args.required("bodyIDs"),
                                                  removable: args.optional("removableBodyIDs") ?? [],
+                                                 discoverUpTo: args.optional("discoverUpTo"), fixed: args.optional("fixedBodyIDs") ?? [],
                                                  directions: args.optional("directions") ?? RemovalPlanner.Direction.allCases,
                                                  offset: args.optional("offsetMM") ?? 2, using: geometry)
         try source.validate()
@@ -40,7 +43,8 @@ extension MacCadMCP {
         }
         var report: Object = ["passed": plan.status == .clear, "status": plan.status.rawValue, "steps": plan.steps.map(step),
                               "travelMM": plan.steps.reduce(0) { $0 + $1.distance },
-                              "solidProbes": plan.probes, "probeLimitReached": plan.exhausted]
+                              "solidProbes": plan.probes, "probeLimitReached": plan.exhausted,
+                              "searchLimited": plan.searchLimited, "candidatesTested": plan.candidatesTested]
         guard detailed else { return report }
         var referenced = Set<CADID>()
         let choices: [Object] = plan.paths.map { group in

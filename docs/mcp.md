@@ -168,6 +168,23 @@ Repeat with `variation: [{"name":"key_width","value":15}]`. Both widths pass [th
 - **Result** — Only `clear` supplies verified steps. MacCad minimizes the number of pulls and then the total travel among verified routes. `blocked` rules out those straight pulls with the allowed parts. `unresolved` means a possible route still needs verification. Unsupported sweeps, kernel errors and the 1,024 pair probe limit can leave paths unverified.
 - **Limits** — MacCad checks a moving solid against stationary obstacles over the entire translation. It allows contact. A sampled collision can prove a blockage. Samples alone never establish a clear path. Check the starting assembly separately for existing interference, including between members of a rigid group. Joints, threaded engagement, tools, lifting forces, rotations and bent paths are outside this check.
 
+### Discover which parts must move
+
+> Pull the brass slide to the right. You may set aside at most two parts. Work out which ones, in order.
+
+Omit `removableBodyIDs`. Keep the slide in `bodyIDs` and use `"directions":["+x"], "discoverUpTo":2`. MacCad tests the obstacles it encounters along the route. It finds the red key and the pin without a list of candidate parts. A budget of **1** fails. Try these variations on a copy.
+
+| Key width | Other parts allowed | Fixed bodies | Result for a +X exit |
+| --- | --- | --- | --- |
+| 14 mm | 2 | None | Key, then pin |
+| 15 mm | 2 | None | Blocked |
+| 15 mm | 3 | None | Foot and bed leave downward, then the pin drops out |
+| 15 mm | 4 | Foot and Lapped bed | Back stop and key leave toward +Y, then the pin lifts |
+
+Set `fixedBodyIDs` to the IDs of parts that must stay. Specify the exit direction when it matters. With every direction open, even the original slide can leave through the bottom after removing the foot and bed. These are geometric possibilities. Protect mounting hardware and any parts that must stay supported.
+
+Discovery accepts **1–8** prerequisites. It explores at most **32** individual candidates and **256** combinations per search. Read `candidatesTested`, `searchLimited` and `probeLimitReached`. A returned sequence passes its own checks even when a limit prevents ruling out a better sequence. With no verified route, a search cutoff gives `unresolved`. To investigate further, supply explicit candidates or narrow the directions. On success, `initialPaths` includes the selected prerequisites. On failure it shows up to eight tested candidates.
+
 ### Keep a part removable after an edit
 
 Add `includeImage: true` to the removal request. For the sheet below, use `cameraAngles: {"azimuth":-58,"elevation":43}`. MacCad shows the start and up to three verified pulls per page. Each part disappears after its step. Request `page` 2 or 3 for longer sequences. A blocked or unverified route has no sequence image.

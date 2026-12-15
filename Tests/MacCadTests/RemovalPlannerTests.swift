@@ -27,6 +27,15 @@ final class RemovalPlannerTests: XCTestCase {
         XCTAssertEqual(result.steps.map(\.bodies), [[pin.id], [origin.id, handle.id]])
         XCTAssertEqual(result.steps.last?.translation, [28, 0, 0])
         XCTAssertEqual(result.steps.first?.distance, 6)
+        let found = try await RemovalPlanner.plan(bodies: bodies, target: [origin.id, handle.id], removable: [],
+                                                  discoverUpTo: 1, directions: [.right], offset: 2, using: kernel)
+        XCTAssertEqual(found.steps.map(\.bodies), result.steps.map(\.bodies))
+        XCTAssertEqual(found.candidatesTested, 1)
+        XCTAssertFalse(found.searchLimited)
+        let fixed = try await RemovalPlanner.plan(bodies: bodies, target: [origin.id], removable: [],
+                                                  discoverUpTo: 2, fixed: [pin.id], directions: [.right], offset: 2, using: kernel)
+        XCTAssertEqual(fixed.status, .blocked)
+        XCTAssertEqual(fixed.candidatesTested, 0)
     }
 
     func testPathSearchRejectsCyclesAndDoesNotPreferAnUnverifiedShortcut() {

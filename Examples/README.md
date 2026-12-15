@@ -3034,4 +3034,4 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 Recall **Cross key** on a copy in the development build. The brass slide can leave to the right only after the steel keeper lifts through the bridge. The red key prevents it from lifting. Ask MCP to remove **Captive slide**, allowing **Keeper pin** and **Cross key** to come out first.
 
-Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key.
+Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still fits under the guides. Run the same request again. The silver lips at the exit are only **14.5 mm** apart and now trap the key. [Try automatic discovery](../docs/mcp.md#discover-which-parts-must-move) with the base fixed to find another way out.

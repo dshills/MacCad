@@ -42,11 +42,14 @@ public enum RemovalPlanner {
         public let paths: [[Pull]]
         public let probes: Int
         public let exhausted: Bool
+        public let searchLimited: Bool
+        public let candidatesTested: Int
     }
 
     public static let probeLimit = 1024
 
     public static func plan(in part: PartEvaluation, target: [CADID], removable: [CADID] = [],
+                            discoverUpTo: Int? = nil, fixed: [CADID] = [],
                             directions: [Direction] = Direction.allCases, offset: Double = 2,
                             using geometry: GeometryService) async throws -> Plan {
         let bodies = part.assembledBodies
@@ -54,10 +57,12 @@ public enum RemovalPlanner {
             throw GeometryFailure(.invalidInput, "Finish rebuilding the assembly before checking removal.")
         }
         return try await plan(bodies: bodies, target: target, removable: removable,
+                              discoverUpTo: discoverUpTo, fixed: fixed,
                               directions: directions, offset: offset, using: geometry)
     }
 
     static func plan(bodies: [EvaluatedBody], target: [CADID], removable: [CADID],
+                     discoverUpTo: Int? = nil, fixed: [CADID] = [],
                      directions: [Direction], offset: Double, using geometry: GeometryService) async throws -> Plan {
         let ids = Set(target + removable)
         guard (1...16).contains(target.count), removable.count <= 8, ids.count == target.count + removable.count,
@@ -65,10 +70,14 @@ public enum RemovalPlanner {
               (0.001...1_000).contains(offset) else {
             throw GeometryFailure(.invalidInput, "Choose 1–16 active target bodies, up to 8 other removable parts, distinct pull directions and an exit offset of 0.001–1000 mm.")
         }
+        guard discoverUpTo.map({ (1...8).contains($0) && removable.isEmpty }) ?? fixed.isEmpty,
+              Set(fixed).count == fixed.count, ids.isDisjoint(with: fixed), Set(fixed).isSubset(of: Set(bodies.map(\.id))) else {
+            throw GeometryFailure(.invalidInput, "Use discoverUpTo from 1 to 8 instead of a removable list. Reserve distinct, active non-target bodies with fixedBodyIDs only during discovery.")
+        }
         let sorted = bodies.sorted { $0.id < $1.id }
         let bounds = try Bounds(sorted)
-        var paths = [[Pull]](), budget = Budget()
-        for group in [target] + removable.map({ [$0] }) {
+        var budget = Budget()
+        func evaluate(_ group: [CADID]) async throws -> [Pull] {
             let moving = sorted.filter { group.contains($0.id) }
             let fixed = sorted.filter { !group.contains($0.id) }
             let span = try Bounds(moving)
@@ -107,15 +116,81 @@ public enum RemovalPlanner {
                 }
                 options.append(path)
             }
-            paths.append(options)
+            return options
         }
+
+        let direct = try await evaluate(target)
+        if let limit = discoverUpTo {
+            var cache = [CADID: [Pull]]()
+            let reserved = Set(fixed + target)
+            var limited = false
+            func discover(optimistic: Bool) async throws -> [Pull]? {
+                var queue = [[CADID]()] // Each entry is a sorted set of possible prerequisites.
+                var seen = Set(queue)
+                var best: [Pull]?
+                while !queue.isEmpty {
+                    try Task.checkCancellation()
+                    let candidates = queue.removeFirst()
+                    if let best, candidates.count >= best.count { break }
+                    var paths = [direct]
+                    for id in candidates {
+                        if let known = cache[id] {
+                            paths.append(known)
+                        } else {
+                            guard cache.count < 32, !budget.exhausted else { limited = true; return best }
+                            let options = try await evaluate([id])
+                            cache[id] = options
+                            paths.append(options)
+                        }
+                    }
+                    if let route = search(paths, candidates, allowUnknown: optimistic) {
+                        if optimistic { return route }
+                        if best.map({ shorter(route, than: $0) }) ?? true { best = route }
+                        continue
+                    }
+                    guard candidates.count < limit, candidates.count + 2 <= (best?.count ?? Int.max) else { continue }
+                    // Grow only along an actual obstruction. Every minimal
+                    // solution is reachable this way. An independent part
+                    // that no pull encounters never needs to be removed.
+                    for path in paths.joined() {
+                        let blockers = optimistic ? path.blocked : path.blocked.union(path.unknown)
+                        guard blockers.count <= limit, reserved.isDisjoint(with: blockers) else { continue }
+                        let next = blockers.union(candidates).sorted()
+                        guard next.count <= limit, next.count > candidates.count, !seen.contains(next) else { continue }
+                        guard seen.count < 256 else { limited = true; continue }
+                        seen.insert(next)
+                        queue.append(next)
+                    }
+                    queue.sort { $0.count == $1.count ? $0.lexicographicallyPrecedes($1) : $0.count < $1.count }
+                }
+                return best
+            }
+            let route = try await discover(optimistic: false)
+            var status = Plan.Status.clear
+            if route == nil {
+                let possible = try await discover(optimistic: true)
+                status = possible != nil || limited ? .unresolved : .blocked
+            }
+            let chosen = route?.dropLast().flatMap(\.bodies) ?? Array(cache.keys.sorted().prefix(8))
+            return Plan(status: status, steps: route ?? [], paths: [direct] + chosen.compactMap { cache[$0] },
+                        probes: budget.probes, exhausted: budget.exhausted, searchLimited: limited, candidatesTested: cache.count)
+        }
+
+        var paths = [direct]
+        for id in removable { paths.append(try await evaluate([id])) }
 
         let verified = search(paths, removable, allowUnknown: false)
         var status = Plan.Status.clear
         if verified == nil {
             status = search(paths, removable, allowUnknown: true) == nil ? .blocked : .unresolved
         }
-        return Plan(status: status, steps: verified ?? [], paths: paths, probes: budget.probes, exhausted: budget.exhausted)
+        return Plan(status: status, steps: verified ?? [], paths: paths, probes: budget.probes, exhausted: budget.exhausted,
+                    searchLimited: false, candidatesTested: removable.count)
+    }
+
+    private static func shorter(_ a: [Pull], than b: [Pull]) -> Bool {
+        if a.count != b.count { return a.count < b.count }
+        return a.reduce(0) { $0 + $1.distance } < b.reduce(0) { $0 + $1.distance }
     }
 
     private struct Budget {
