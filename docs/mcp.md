@@ -398,6 +398,14 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 [![Satellite 1 against the ring at 12 degrees of sun rotation](screenshots/hyperion-ring.png)](screenshots/hyperion-ring.png)
 
+### Generate a two-stage helical reducer
+
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad executable. It lists ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+
+Set `twoStage:true` in `maccad_design_planetary`. Choose `objective` of `compact` for outside diameter, `stock` for calculated annular blank volume before tooth cutting, or `workshop` for distinct gear patterns. All candidates meet the requested ratio tolerance. The search uses the same module and planet count for both stages. `pinDiameterMM` sets planet and carrier pin holes separately from the shaft. Set `pressureAngleDegrees` and `helixAngleDegrees` on either a single or compound drive. Ring and planet helices oppose the sun.
+
+Run `inputSteps` then `outputSteps` as separate previews in one fresh document. Inspect each clearance result before applying. With `motorRPM`, substitute the corresponding plan result’s `bodyID` for each stage-qualified alias in `motorTemplate`. The second sun rotates with the first carrier. The script demonstrates all three plans. Check physical supports, load limits and full travel separately.
+
 ## Find interference across an assembly
 
 > Check the entire spindle, including hidden parts. Try a 39 mm bore without changing the saved design. Show which two parts collide and the volume they share.

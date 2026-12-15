@@ -395,9 +395,9 @@ public struct MotorDrive: Codable, Equatable, Sendable {
         }
         func wheel(_ id: CADID?, axis: SIMD3<Double>, internalGear: Bool) throws -> (gear: SpurGearParameters, center: SIMD3<Double>) {
             guard let id, let gear = gears[id], let version = part.active[id], bodies[id] != nil,
-                  gear.isInternal == internalGear, gear.profileShift == 0, gear.helixAngle == 0 else {
-                throw SketchError.invalid(internalGear ? "Select a stationary straight internal gear." :
-                                            "Select an external spur gear with zero profile shift for the sun or planet.")
+                  gear.isInternal == internalGear, gear.profileShift == 0, !gear.herringbone else {
+                throw SketchError.invalid(internalGear ? "Select a stationary spur or single-helical internal gear." :
+                                            "Select an external spur or single-helical gear with zero profile shift for the sun or planet.")
             }
             let placement = part.resolvedPlacement(for: version)
             guard simd_length(simd_cross(placement.rotation.act(SIMD3(0, 0, 1)), axis)) < 1e-8 else {
@@ -477,12 +477,13 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                     }
                     func compatible(_ gear: SpurGearParameters) -> Bool {
                         abs(gear.module - sun.gear.module) < 1e-8 &&
-                        abs(gear.pressureAngleRadians - sun.gear.pressureAngleRadians) < 1e-8
+                        abs(gear.pressureAngleRadians - sun.gear.pressureAngleRadians) < 1e-8 &&
+                        abs(gear.helixAngle + sun.gear.helixAngle) < 1e-8
                     }
                     let difference = ring.gear.teeth - sun.gear.teeth
                     guard difference > 0, difference.isMultiple(of: 2), compatible(ring.gear),
                           radius(ring.center) < 1e-6, radius(source.pivot) < 1e-6 else {
-                        throw SketchError.invalid("Center the sun and fixed ring on the same shaft. Match their module and pressure angle and use a positive even tooth-count difference.")
+                        throw SketchError.invalid("Center the sun and fixed ring on the same shaft. Match module and pressure angle, use opposite sun and ring helices and choose a positive even tooth-count difference.")
                     }
                     if stage.kind == .carrier {
                         center = sun.center
@@ -492,7 +493,7 @@ public struct MotorDrive: Codable, Equatable, Sendable {
                         let orbit = (sun.gear.pitchDiameter + planet.gear.pitchDiameter) / 2
                         guard planet.gear.teeth == difference / 2, compatible(planet.gear),
                               abs(radius(planet.center) - orbit) < 1e-6 else {
-                            throw SketchError.invalid("Use a matching planet with \(difference / 2) teeth at the sum of the sun and planet pitch radii.")
+                            throw SketchError.invalid("Use a matching planet with \(difference / 2) teeth at the sum of the pitch radii. Match the ring helix.")
                         }
                         for other in [sun, ring] {
                             let separation = abs(simd_dot(planet.center - other.center, axis))

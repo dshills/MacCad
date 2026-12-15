@@ -397,6 +397,32 @@ final class MotorDriveTests: XCTestCase {
         XCTAssertTrue(fresh.isComplete)
     }
 
+    @MainActor func testCompoundGearGeneration() async throws {
+        var request: MacCadMCP.Object = ["reduction":12.0,"twoStage":true,"boreDiameterMM":20.0,
+            "pinDiameterMM":6.0,"moduleMM":1.6,"faceWidthMM":8.0,"pressureAngleDegrees":25.0,
+            "helixAngleDegrees":12.0,"motorRPM":90.0,"maxOutsideDiameterMM":120.0]
+        for objective in ["compact","workshop","stock"] {
+            request["objective"] = objective
+            let report = try await MacCadMCP.designPlanetary(.init(values:request))
+            XCTAssertEqual(report["status"] as? String,"matched")
+            let rows = try XCTUnwrap(report["candidates"] as? [MacCadMCP.Object])
+            XCTAssertGreaterThan(rows.count,1)
+            for row in rows {
+                XCTAssertEqual(try XCTUnwrap(row["reduction"] as? Double),12,accuracy:1e-8)
+                XCTAssertLessThanOrEqual(try XCTUnwrap(row["outsideDiameterMM"] as? Double),120)
+            }
+            for key in ["inputSteps","outputSteps"] {
+                let steps = try XCTUnwrap(report[key] as? [MacCadMCP.Object])
+                XCTAssertEqual(steps.last?["command"] as? String,"maccad_check_clearances")
+                XCTAssertLessThanOrEqual(steps.count-1,MacCadModelingPlan.maximumModeledEdits)
+            }
+        }
+        request["maxOutsideDiameterMM"] = 30.0
+        let failed = try await MacCadMCP.designPlanetary(.init(values:request))
+        XCTAssertEqual(failed["status"] as? String,"noLayout")
+        XCTAssertNil(failed["inputSteps"])
+    }
+
     @MainActor func testPlanetaryCountsPhaseSpacingAndDriveValidation() throws {
         func search(_ count: Int, diameter: Double = 200) throws -> [PlanetarySearch.Layout] {
             try PlanetarySearch(.init(values: [
