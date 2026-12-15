@@ -110,6 +110,32 @@ final class DesignStudyTests: XCTestCase {
         XCTAssertNil(incomplete["minimum"])
         XCTAssertNil(incomplete["effects"])
 
+        // The 7 mm row meets the nominal gap but misses it at 8.25.
+        // The 1 mm row must fail closed when its low corner cannot build.
+        var guarded = request
+        guarded["deviations"] = [["name": "thickness", "lower": -1, "upper": 1.25] as MacCadMCP.Object]
+        guarded["axes"] = [["name": "thickness", "values": Array(1...17)] as MacCadMCP.Object]
+        XCTAssertThrowsError(try DesignStudy(.init(values: guarded), part: doc.part))
+        guarded["axes"] = [["name": "thickness", "values": [1, 5, 7]] as MacCadMCP.Object]
+        let screened = try DesignStudy(.init(values: guarded), part: doc.part)
+        screened.start(in: doc)
+        await screened.task?.value
+        let screenedResult = screened.receipt(in: doc.part)
+        XCTAssertEqual(screenedResult["rankedIndices"] as? [Int], [1])
+        let trials = try XCTUnwrap(screenedResult["rows"] as? [MacCadMCP.Object])
+        let invalidCorners = try XCTUnwrap(trials[0]["corners"] as? [MacCadMCP.Object])
+        XCTAssertNotNil(invalidCorners.first?["error"])
+        let rejectedCorners = try XCTUnwrap(trials[2]["corners"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rejectedCorners.last?["values"] as? [Double], [8.25])
+        XCTAssertEqual(rejectedCorners.last?["passed"] as? Bool, false)
+        XCTAssertThrowsError(try screened.preview(2, in: doc))
+        try screened.preview(1, in: doc)
+        try await waitUntil(iterations: 600) { doc.modelingPlan?.phase != .preparing }
+        let screenedPlan = try XCTUnwrap(doc.modelingPlan)
+        XCTAssertEqual(screenedPlan.phase, .ready, screenedPlan.issue ?? "")
+        XCTAssertEqual((screenedPlan.results.first?["corners"] as? [MacCadMCP.Object])?.count, 2)
+        try doc.cancelModelingPlan(id: screenedPlan.id)
+
         let study = try DesignStudy(.init(values: request), part: doc.part)
         study.start(in: doc)
         await study.task?.value

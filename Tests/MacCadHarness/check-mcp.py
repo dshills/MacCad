@@ -6493,6 +6493,23 @@ def check_tolerance_study(client, scratch):
     tight = call("check_design", **endpoints, constraints=[dict(metric="gapMM", maximum=.044999)])
     assert not tight["passed"] and not tight["corners"][1]["passed"]
 
+    # Both bore sizes pass nominally. The larger one loses on the loose corner.
+    grid = call("design_study", revision=original["revision"], objective="volumeMM3", bodyIDs=ids[1:],
+                axes=[dict(name="bore", values=[40.07, 40.08])], clearancePair=ids,
+                constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)],
+                deviations=[dict(name=n, lower=-.01, upper=.01) for n in ("journal", "bore")])
+    ranked = wait_for_study(call, grid)
+    assert ranked["cornerAxes"] == ["journal", "bore"] and ranked["rankedIndices"] == [0]
+    assert all(not row["metrics"]["problems"] for row in ranked["rows"])
+    loose = ranked["rows"][1]["corners"][1]
+    assert not loose["passed"] and math.isclose(loose["metrics"]["gapMM"], .05)
+    selection = dict(revision=original["revision"], studyID=grid["studyID"])
+    sheet = call("render_study", **selection, indices=[0, 1], includeBaseline=False)
+    assert [panel["cornersPassed"] for panel in sheet["panels"]] == [4, 3]
+    assert sheet["panels"][1]["status"] == "rejected"
+    call("preview_study", **selection, index=1, error=True)
+    assert call("get_model")["manifest"] == manifest
+
     def guarded_bore(diameter, tolerance, expected):
         limits = dict(bodyIDs=ids, clearancePair=ids, constraints=[dict(metric="gapMM", minimum=.015, maximum=.045)],
                       deviations=[dict(name=n, lower=-tolerance, upper=tolerance) for n in ("journal", "bore")])

@@ -2886,3 +2886,5 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 **Review a proposed fix.** [Preview a 40.08 mm bore](../docs/mcp.md#review-a-proposal-and-limit-its-scope). Only **Bronze liner** should change. Inspect the proposed clearance at **0.040 mm** and cancel the plan to keep the original design.
 
 **Guard the edit.** [Add a tolerance check to the plan](../docs/mcp.md#check-tolerance-corners-inside-a-plan). A **40.08 mm** bore with ±0.020 mm on both diameters fails at the loose corner. A **40.07 mm** bore with ±0.010 mm on both diameters passes all four corners.
+
+**Save bronze.** [Rank five bore sizes](../docs/mcp.md#choose-a-bore-that-passes-at-the-limits) by liner volume. At ±0.010 mm, **40.07 mm** should win. The **40.08 mm** bore saves more material but opens the gap to **0.050 mm** at one corner.

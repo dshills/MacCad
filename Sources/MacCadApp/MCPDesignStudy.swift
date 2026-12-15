@@ -37,7 +37,7 @@ import simd
         revision = m.revision
         evaluation = part.evaluationID
         let goal = args.values["parameter"] != nil
-        isCornerStudy = args.values["deviations"] != nil
+        isCornerStudy = args.values["deviations"] != nil && args.values["axes"] == nil
         if goal {
             let low: Double = try args.required("lower")
             let high: Double = try args.required("upper")
@@ -49,13 +49,16 @@ import simd
             axes = [Axis(name: try args.required("parameter"), values: [low, high])]
             tolerance = accuracy
         } else {
-            axes = try isCornerStudy ? Self.cornerAxes(args, in: m) : args.required("axes")
+            axes = try isCornerStudy ? Self.cornerAxes(args.required("deviations"), in: m) : args.required("axes")
             tolerance = nil
             trialLimit = 32
         }
         grid = try Self.combinations(axes, in: m, maxAxes: isCornerStudy ? 5 : 3)
         objective = try args.required("objective")
         checks = try DesignChecks(args, in: part, objective: objective)
+        guard checks.cornerCount * grid.count <= 32 else {
+            throw MCPFailure("Use at most 32 tolerance corners across all rows. Reduce grid values or deviations.")
+        }
         direction = goal ? .target : try args.optional("direction") ?? .minimize
         target = try args.optional("target")
         guard (direction == .target) == (target != nil), target?.isFinite != false else {
@@ -86,14 +89,13 @@ import simd
 
     /// Each bit chooses the low or high input on one axis. The last axis
     /// varies fastest, so XOR of one bit pairs corners differing only there.
-    private struct Deviation: Decodable {
+    fileprivate struct Deviation: Decodable {
         let name: String
         let lower: Double
         let upper: Double
     }
 
-    fileprivate static func cornerAxes(_ args: MacCadMCP.Arguments, in m: PartManifest) throws -> [Axis] {
-        let limits: [Deviation] = try args.required("deviations")
+    fileprivate static func cornerAxes(_ limits: [Deviation], in m: PartManifest) throws -> [Axis] {
         let current = try m.parameterValues()
         return try limits.map { band in
             guard band.lower <= 0, band.upper >= 0, band.lower < band.upper,
@@ -237,7 +239,12 @@ import simd
             let m = try parameters(doc.part.package.manifest, at: index)
             let part = m == doc.part.package.manifest ? doc.part : try await doc.prepareParameterCandidate(m).result
             try check(doc)
-            let reading = try await checks.measure(part, geometry: doc.geometry)
+            let outcome = try await checks.assess(in: part, geometry: doc.geometry, requirePass: false) { manifest in
+                try self.check(doc)
+                return try await doc.prepareParameterCandidate(manifest).result
+            }
+            try check(doc)
+            let reading = outcome.nominal
             guard let value = reading.values[objective] else { throw MCPFailure("Objective unavailable.") }
             let score = target.map { abs(value - $0) } ?? (direction == .maximize ? -value : value)
             guard score.isFinite else { throw MCPFailure("Target difference is out of range.") }
@@ -249,7 +256,8 @@ import simd
             }
             row["metrics"] = reading.object
             if target != nil { row["absoluteError"] = score }
-            if !reading.problems.isEmpty { row["status"] = "rejected" }
+            if checks.cornerCount > 0 { row["corners"] = outcome.corners }
+            if !outcome.passed { row["status"] = "rejected" }
             else if let tolerance, score > tolerance { row["status"] = "outsideTolerance" }
             else {
                 if !isCornerStudy { ranking.append((index, score)) }
@@ -298,6 +306,10 @@ import simd
             if task != nil { result.removeValue(forKey: "total") }
         }
         result["baseline"] = baseline
+        if checks.cornerCount > 0 {
+            result["cornerAxes"] = checks.cornerNames
+            result["cornersPerRow"] = checks.cornerCount
+        }
         if task == nil {
             result["rows"] = rows
             if state == "completed", isCornerStudy {
@@ -340,7 +352,7 @@ import simd
             }
             let values = try m.parameterValues()
             var inputs = [Double]()
-            let dimensions = try axes.map { axis -> String in
+            var dimensions = try axes.map { axis -> String in
                 guard let definition = m.parameters?.first(where: { $0.name == axis.name }),
                       let v = values[axis.name]?.value else { throw MCPFailure("Missing study input.") }
                 let display = definition.kind == .angle ? v * 180 / .pi : v
@@ -351,14 +363,23 @@ import simd
             var label = "BASELINE"
             var info: Object = ["values": inputs, "metrics": reading.object, "status": "baseline"]
             let missed = tolerance.map { abs(measured - (target ?? measured)) > $0 } ?? false
-            let flagged = !reading.problems.isEmpty || missed
+            var flagged = !reading.problems.isEmpty || missed
             if let index {
-                let status = !reading.problems.isEmpty ? "rejected" : missed ? "outsideTolerance" : "feasible"
+                let status = rows[index]["status"] as? String ?? "failed"
+                flagged = flagged || status != "feasible"
                 info["index"] = index
                 info["status"] = status
                 label = "ROW \(index)"
-                if flagged { label += missed && reading.problems.isEmpty ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
+                if let corners = rows[index]["corners"] as? [Object] {
+                    let passes = corners.filter { $0["passed"] as? Bool == true }.count
+                    info["cornersPassed"] = passes
+                    info["cornersTested"] = corners.count
+                    dimensions.append("\(passes)/\(corners.count) corners pass")
+                }
+                if flagged { label += status == "outsideTolerance" ? "   /   OUTSIDE TOLERANCE" : "   /   REJECTED" }
                 else if index == best { label += "   /   FIRST RANKED" }
+            } else if checks.cornerCount > 0 {
+                label += "   /   NOMINAL ONLY"
             }
             metadata.append(info)
             panels.append(.init(bodies: bodies,
@@ -400,15 +421,20 @@ import simd
             package.manifest = m
             let candidate = try await history.prepareParameterEdit(package)
             try history.acceptModelingPlanStep(candidate)
-            let actual = try await self.checks.measure(history.current, geometry: geometry)
-            guard actual.problems.isEmpty else { throw MCPFailure(actual.problems.joined(separator: " ")) }
+            let result = try await self.checks.assess(in: history.current, geometry: geometry, requirePass: true) { manifest in
+                var test = history.current.package
+                test.manifest = manifest
+                return try await history.prepareParameterEdit(test).result
+            }
             if let tolerance = self.tolerance, let target = self.target {
-                guard let value = actual.values[self.objective], abs(value - target) <= tolerance else {
+                guard let value = result.nominal.values[self.objective], abs(value - target) <= tolerance else {
                     throw MCPFailure("The rebuilt candidate no longer meets the target. Run the study again.")
                 }
             }
             progress(1)
-            return [["index": index, "metrics": actual.object]]
+            var report = result.object
+            report["index"] = index
+            return [report]
         }
     }
 }
@@ -436,23 +462,23 @@ import simd
     private let pair: [CADID]?
     private let constraints: [Constraint]
     private let requested: Set<Metric>
-    private let drivers: [DesignStudy.Axis]
-    private let corners: [[Double]]
-    var cornerCount: Int { corners.count }
+    private let deviations: [DesignStudy.Deviation]
+    var cornerNames: [String] { deviations.map(\.name) }
+    var cornerCount: Int { deviations.isEmpty ? 0 : 1 << deviations.count }
 
     init(_ args: MacCadMCP.Arguments, in part: PartEvaluation, objective: Metric? = nil) throws {
-        if objective == nil, args.values["deviations"] != nil {
-            drivers = try DesignStudy.cornerAxes(args, in: part.package.manifest)
-            corners = try DesignStudy.combinations(drivers, in: part.package.manifest, maxAxes: 5)
+        if (objective == nil || args.values["axes"] != nil), args.values["deviations"] != nil {
+            deviations = try args.required("deviations")
+            let drivers = try DesignStudy.cornerAxes(deviations, in: part.package.manifest)
+            _ = try DesignStudy.combinations(drivers, in: part.package.manifest, maxAxes: 5)
         } else {
-            drivers = []
-            corners = []
+            deviations = []
         }
         bodyIDs = try args.optional("bodyIDs")
         pair = try args.optional("clearancePair")
         constraints = try args.optional("constraints") ?? []
         requested = Set(constraints.map(\.metric) + [objective].compactMap { $0 })
-        guard !requested.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
+        guard !requested.isEmpty, deviations.isEmpty || !constraints.isEmpty else { throw MCPFailure("Supply at least one design limit.") }
         guard constraints.count <= 6, Set(constraints.map(\.metric)).count == constraints.count else {
             throw MCPFailure("Use at most one interval per metric.")
         }
@@ -550,20 +576,41 @@ import simd
         return r
     }
 
-    /// Verify the proposed nominal and every requested corner against the
-    /// same private history. A trial is never accepted as a plan step.
+    struct Assessment {
+        let nominal: Reading
+        let axes: [String]
+        var corners: [Object] = []
+        var passed: Bool { nominal.problems.isEmpty && corners.allSatisfy { $0["passed"] as? Bool == true } }
+        var object: Object {
+            var result: Object = ["passed": passed, "metrics": nominal.object]
+            if !axes.isEmpty {
+                result["axes"] = axes
+                result["corners"] = corners
+            }
+            return result
+        }
+    }
+
     func report(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool,
                 rebuild: (PartManifest) async throws -> PartEvaluation) async throws -> Object {
+        var result = try await assess(in: part, geometry: geometry, requirePass: requirePass, rebuild: rebuild).object
+        result["revision"] = part.package.manifest.revision
+        return result
+    }
+
+    /// Recenter the endpoints on each proposed nominal, even when an input is
+    /// both a design axis and a toleranced dimension. Never accept a corner.
+    func assess(in part: PartEvaluation, geometry: GeometryService, requirePass: Bool,
+                rebuild: (PartManifest) async throws -> PartEvaluation) async throws -> Assessment {
         let nominal = try await measure(part, geometry: geometry)
         if requirePass, !nominal.problems.isEmpty {
             throw MCPFailure(nominal.problems.joined(separator: " "))
         }
-        var result: Object = ["revision": part.package.manifest.revision, "passed": nominal.problems.isEmpty,
-                              "metrics": nominal.object]
-        guard !corners.isEmpty else { return result }
+        var result = Assessment(nominal: nominal, axes: cornerNames)
+        guard !deviations.isEmpty else { return result }
         let base = part.package.manifest
-        var rows = [Object]()
-        var passed = nominal.problems.isEmpty
+        let drivers = try DesignStudy.cornerAxes(deviations, in: base)
+        let corners = try DesignStudy.combinations(drivers, in: base, maxAxes: 5)
         for (index, values) in corners.enumerated() {
             try Task.checkCancellation()
             var row: Object = ["index": index, "values": values]
@@ -581,18 +628,12 @@ import simd
             }
             try Task.checkCancellation()
             row["passed"] = issues.isEmpty
-            if !issues.isEmpty {
-                passed = false
-                if requirePass {
-                    let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }
-                    throw MCPFailure("Tolerance corner \(index) (\(inputs.joined(separator: ", "))) failed. \(issues.joined(separator: " "))")
-                }
+            if !issues.isEmpty, requirePass {
+                let inputs = zip(drivers, values).map { "\($0.name) = \(StudySheet.number($1))" }
+                throw MCPFailure("Tolerance corner \(index) (\(inputs.joined(separator: ", "))) failed. \(issues.joined(separator: " "))")
             }
-            rows.append(row)
+            result.corners.append(row)
         }
-        result["axes"] = drivers.map(\.name)
-        result["corners"] = rows
-        result["passed"] = passed
         return result
     }
 }
@@ -617,8 +658,9 @@ extension MacCadMCP {
                   "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object],
                  requiring: ["revision", "deviations", "objective"]),
-            tool("design_study", "Start a cancellable parameter grid of 1–32 combinations. Use independent unlocked dimensions in mm, degrees or numbers. Measures visible assembled bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires a positive gap. Saved densities required for mass. Poll study_status. No model changes.",
+            tool("design_study", "Rank 1–32 nominal combinations of independent unlocked inputs in mm, degrees or numbers. Optional signed deviations require constraints at every endpoint combination around each row, up to 32 corners total. Uses visible assembled bodies unless bodyIDs supplied. Width/depth/height are X/Y/Z spans. A clearancePair requires a positive gap. Saved densities required for mass. Poll study_status. No model changes.",
                  ["revision": integer, "axes": ["type": "array", "items": axis, "minItems": 1, "maxItems": 3] as Object,
+                  "deviations": ["type": "array", "items": deviation, "minItems": 1, "maxItems": 5] as Object,
                   "bodyIDs": strings, "clearancePair": ["type": "array", "items": string, "minItems": 2, "maxItems": 2] as Object,
                   "constraints": ["type": "array", "items": interval, "maxItems": 6] as Object,
                   "objective": metric, "direction": choice(["minimize", "maximize", "target"]), "target": number],

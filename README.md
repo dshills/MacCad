@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 224 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.10.0](docs/whats-new.md#maccad-0100) · [Explore 225 editable models](Examples/README.md)
 
 <a href="Examples/videos/218-aurelia.mp4">
   <picture>
@@ -57,6 +57,8 @@ Connect your AI client to MacCad’s built-in local [MCP server](docs/mcp.md#con
 > Widen the mounting bolt circle from 88 to 90 mm. Check the spindle clearance before and after, then export the updated shop drawing.
 
 The spindle kept **1.00 mm** of clearance. [Inspect the resulting PDF](docs/assets/spindle-cartridge-shop-drawing-90-mm.pdf), [try the edit by hand](docs/shop-drawings.md#update-a-bolt-circle-on-a-saved-sheet), or [preview an AI modeling plan](docs/mcp.md#preview-and-apply-a-modeling-plan) before applying it.
+
+**In the development build**, ask your AI client to [find the lightest bronze liner that still fits](docs/mcp.md#choose-a-bore-that-passes-at-the-limits). MacCad rebuilds each candidate at the tolerance limits and shows why each one passed or failed.
 
 ## Get started
 

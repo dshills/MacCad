@@ -207,6 +207,32 @@ The last input changes fastest. Row 2 combines the largest journal and smallest 
 - `complete` means every corner could be measured. Rejected measurements count toward the range. A failed rebuild omits the range and identifies `failedIndices`. Check `allSamplesPassed` for the nominal and all sampled limits together.
 - Nonlinear models can have extremes between corners. [Sample interior values](#run-a-design-study) where needed. Tolerance cases are diagnostic. Use [a design study](#run-a-design-study) for nominal edits.
 
+## Choose a bore that passes at the limits
+
+> Use the least bronze that still keeps the radial clearance between 0.015 and 0.045 mm. Both diameters can vary by ±0.010 mm. Show me the best candidate and why you ruled out the next size up.
+
+On [Achernar](../Examples/README.md#225-achernar-spindle), use the IDs from the previous exercise. Give `maccad_design_study` only the liner in `bodyIDs` so the volume belongs to that part. Use both bodies in `clearancePair`.
+
+```json
+{
+  "document": "<document>", "revision": 17,
+  "axes": [{"name": "bore", "values": [40.04, 40.05, 40.06, 40.07, 40.08]}],
+  "objective": "volumeMM3", "direction": "minimize",
+  "bodyIDs": ["<liner>"], "clearancePair": ["<journal>", "<liner>"],
+  "constraints": [{"metric": "gapMM", "minimum": 0.015, "maximum": 0.045}],
+  "deviations": [
+    {"name": "journal", "lower": -0.01, "upper": 0.01},
+    {"name": "bore", "lower": -0.01, "upper": 0.01}
+  ]
+}
+```
+
+All five nominal gaps pass. With deviations, `maccad_study_status` should rank rows **3, 2, 1**. Row 3 uses a **40.07 mm** bore and clears by **0.025–0.045 mm** at the four corners. Row 4 saves more bronze but reaches **0.050 mm** with a 39.99 mm journal and a 40.09 mm bore. Check `rows[4].corners[1]` for those dimensions in `cornerAxes` order.
+
+Use `maccad_render_study` with `indices: [0, 3, 4]` to compare. The baseline shows nominal measurements only. Preview row 3 with `maccad_preview_study` to rebuild and repeat the four checks. Review the changes and cancel the plan to keep the original spindle.
+
+Deviations need at least one constraint. Each row is ranked by its nominal objective only if the nominal and every sampled corner pass. A failed corner rebuild also disqualifies a row. Allow at most 32 corners in total, counting each row once per endpoint combination. Check interior values separately for nonlinear behavior.
+
 ## See a measured gap in section
 
 On [Achernar](../Examples/README.md#225-achernar-spindle), recall **Headstock**. Find the body IDs for **Spindle journal** and **Bronze liner** with `maccad_design_brief`. Call `maccad_inspect_clearance` with those IDs in that order and a deliberately tight minimum.
