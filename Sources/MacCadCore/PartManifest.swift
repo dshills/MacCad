@@ -1650,6 +1650,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let requiredPayloads = Set(payloads.filter { $0.purpose == .importedBRep }.map(\.path))
         var referencedPayloads: Set<String> = [], bodyIds: Set<CADID> = []
         for (index, feature) in features.enumerated() {
+            try feature.assemblySource?.validate(feature, in: documentId)
             try validateComponentScope(of: feature, componentIDs: componentIDs, knownFeatures: componentFeatures,
                                        knownBodies: componentBodies, ownership: componentOwners)
             guard (1...128).contains(feature.name.unicodeScalars.count),

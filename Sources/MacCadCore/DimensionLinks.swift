@@ -40,7 +40,7 @@ public struct DimensionLink: Codable, Equatable, Sendable {
         sourceValue = Self.display(v)
         self.factor = factor
         self.offset = offset
-        upstream = Set(source.dimensionLinks.flatMap { [$0.sourceDocumentID] + $0.upstream }).sorted()
+        upstream = source.upstreamDocuments
     }
 
     public init(from decoder: Decoder) throws {

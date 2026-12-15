@@ -2970,6 +2970,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var expressions: [FeatureExpression]
     public var outputs: [FeatureOutput]
     public var componentID: CADID?
+    public internal(set) var assemblySource: LinkedAssemblySource?
     public private(set) var requiresExplicitTangentEdges = true
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
@@ -3514,7 +3515,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case (false, false): parameters = type == "fillet" ? .fillet(amount) : .chamfer(amount)
             }
         case "importSTEP":
-            try body.requireKeys(["sourceName", "solids"])
+            try body.requireKeys(["sourceName", "solids", "assemblySource"])
+            assemblySource = try body.getPresent("assemblySource")
             parameters = .importSTEP(try body.get("sourceName"), try body.get("solids"))
         default: throw SketchError.invalid("Unsupported feature type in version 1 package.")
         }
@@ -3603,7 +3605,11 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
                 if requiresExplicitTangentEdges { try $0.encode(true, forKey: "explicitTangentEdges") }
             }
         case .importSTEP(let name, let parts):
-            try encodeNested("importSTEP") { try $0.encode(name, forKey: "sourceName"); try $0.encode(parts, forKey: "solids") }
+            try encodeNested("importSTEP") {
+                try $0.encode(name, forKey: "sourceName")
+                try $0.encode(parts, forKey: "solids")
+                if let assemblySource { try $0.encode(assemblySource, forKey: "assemblySource") }
+            }
         }
     }
 }
@@ -3679,7 +3685,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
     case brushedTitanium, satinBronze, polishedGold, anodizedBlack, anodizedRed, ceramicIvory, racingEnamel, texturedNylon
     case turnedAluminum, turnedSteel, turnedBrass
     case cobaltMetallic, garnetMetallic, pearlWhite
-    case glass, acrylic, knurledSteel, knurledBrass
+    case glass, acrylic, knurledSteel, knurledBrass, groundSteel, amberGrease, frostedGlass
     case custom(BodyFinish)
 
     // Keep the existing strings for the fixed palette. Custom finishes
@@ -3689,7 +3695,7 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         .brushedTitanium, .satinBronze, .polishedGold, .anodizedBlack, .anodizedRed, .ceramicIvory, .racingEnamel, .texturedNylon,
         .turnedAluminum, .turnedSteel, .turnedBrass,
         .cobaltMetallic, .garnetMetallic, .pearlWhite,
-        .glass, .acrylic, .knurledSteel, .knurledBrass
+        .glass, .acrylic, .knurledSteel, .knurledBrass, .groundSteel, .amberGrease, .frostedGlass
     ]
 
     public var rawValue: String {
@@ -3723,6 +3729,9 @@ public enum BodyAppearancePreset: Hashable, Codable, Sendable {
         case .acrylic: "acrylic"
         case .knurledSteel: "knurledSteel"
         case .knurledBrass: "knurledBrass"
+        case .groundSteel: "groundSteel"
+        case .amberGrease: "amberGrease"
+        case .frostedGlass: "frostedGlass"
         case .custom: "custom"
         }
     }

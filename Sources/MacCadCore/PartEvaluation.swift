@@ -1263,6 +1263,9 @@ public struct PartEvaluator: Sendable {
         defer { Self.performance.endInterval("Part recompute", span) }
         // Suppressed imports still retain required payloads for future replay.
         let decodedImports = validatingRequiredImports ? try await decodeRequiredImports(in: package) : [:]
+        // The same accepted payload may supply many placed occurrences. Keep
+        // the immutable authored mesh once per rebuild, never a posed copy.
+        var importedScenes: [String: SolidScene] = [:]
         var reused: Set<CADID> = [], result = PartEvaluation(package: package)
         for index in package.manifest.features.indices {
             try Task.checkCancellation()
@@ -1286,7 +1289,7 @@ public struct PartEvaluator: Sendable {
                    result.reuse(feature, from: previous) {
                     reused.insert(feature.id); continue
                 }
-                try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports)
+                try await evaluate(feature, index: index, result: &result, decodedImports: decodedImports, importedScenes: &importedScenes)
                 result.states[feature.id] = .valid
                 result.recordAuthoredPlacements(for: feature.id)
             } catch is CancellationError { throw CancellationError() }
@@ -1329,7 +1332,7 @@ public struct PartEvaluator: Sendable {
     }
 
     private func evaluate(_ feature: Feature, index: Int, result: inout PartEvaluation,
-                          decodedImports: [String: Solid]) async throws {
+                          decodedImports: [String: Solid], importedScenes: inout [String: SolidScene]) async throws {
         switch feature.parameters {
         case .sketch(let sketch):
             let supportFrame = try await sketchSupportFrame(of: feature, in: result)
@@ -1865,6 +1868,11 @@ public struct PartEvaluator: Sendable {
         case .importSTEP(_, let parts):
             var produced: [EvaluatedBody] = []
             for part in parts {
+                try Task.checkCancellation()
+                if let cached = importedScenes[part.payloadPath] {
+                    produced.append(EvaluatedBody(version: BodyVersion(part.bodyId, feature.id), scene: cached, rgba: part.rgba))
+                    continue
+                }
                 let solid: Solid
                 if let decoded = decodedImports[part.payloadPath] {
                     solid = decoded
@@ -1875,6 +1883,7 @@ public struct PartEvaluator: Sendable {
                     solid = try await geometry.decodeBRep(data, requiringSingleSolid: true)
                 }
                 let scene = try await geometry.scene(for: solid)
+                importedScenes[part.payloadPath] = scene
                 produced.append(EvaluatedBody(version: BodyVersion(part.bodyId, feature.id), scene: scene, rgba: part.rgba))
             }
             result.publish(produced, replacing: nil, by: feature.id)
