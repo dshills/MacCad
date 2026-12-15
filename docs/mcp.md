@@ -419,11 +419,24 @@ On a copy of Hyperion, run [these requirements](../Examples/requirements/229-hyp
 
 ### Generate a two-stage helical reducer
 
-Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to the MacCad executable. It lists ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+Run [compound-reducer.py](../Scripts/compound-reducer.py) with the path to a development build of MacCad. It lists up to ten alternatives. Add `--rank 1 --output /tmp/Reducer.maccad` with an unused path to build one. The sample requests **12:1**, a 20 mm shaft and 6 mm pins. At 1.6 mm module, 25° pressure angle and 12° sun helix, the first compact candidate uses 18/15/48 and 22/14/50 teeth (sun/planet/ring). Its largest ring is **93.6 mm** across. At 90 rpm the final carrier turns at **7.5 rpm**.
+
+To compare alternatives side by side, give the script a new folder name. From the root of a Debug checkout, run
+
+```sh
+python3 Scripts/compound-reducer.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad \
+  --reduction 12 --shaft 20 --diameter 120 --module 1.6 --planets 3 --compare ~/Desktop/Reducers
+```
+
+Open **Reducers/index.html**. The script builds up to three distinct gear sets, skipping reversed stage orders. Each card shows a native render, the estimated blank volume, the volume of the finished solids and an assembly check at the starting position. Open each named package in MacCad to play its drive. Compare the same request with `--objective stock` in a fresh folder. The search inputs and measurements are also saved in **comparison.json**.
+
+[![Three editable reducers with 93.6, 96.8 and 100 mm rings](screenshots/compound-reducers.png)](screenshots/compound-reducers.png)
+
+In this run **rank 1** fits the smallest housing. If you can spare **3.2 mm** of extra diameter, **rank 3** uses **6.2%** less estimated blank stock and has **6.7%** less finished solid volume. All three drives deliver 7.5 rpm and pass all 66 body-pair checks at the starting position.
 
 Set `twoStage:true` in `maccad_design_planetary`. Choose `objective` of `compact` for outside diameter, `stock` for calculated annular blank volume before tooth cutting, or `workshop` for distinct gear patterns. All candidates meet the requested ratio tolerance. The search uses the same module and planet count for both stages. `pinDiameterMM` sets planet and carrier pin holes separately from the shaft. Set `pressureAngleDegrees` and `helixAngleDegrees` on either a single or compound drive. Ring and planet helices oppose the sun.
 
-Run `inputSteps` then `outputSteps` as separate previews in one fresh document. Inspect each clearance result before applying. With `motorRPM`, substitute the corresponding plan result’s `bodyID` for each stage-qualified alias in `motorTemplate`. The second sun rotates with the first carrier. The script demonstrates all three plans. Check physical supports, load limits and full travel separately.
+Run `inputSteps` then `outputSteps` as separate previews in one fresh document. Inspect each clearance result before applying. With `motorRPM`, substitute the corresponding plan result’s `bodyID` for each stage-qualified alias in `motorTemplate`. The second sun rotates with the first carrier. The script saves the drive and checks its ratio. Check physical supports, load limits and full travel separately.
 
 ## Find interference across an assembly
 
