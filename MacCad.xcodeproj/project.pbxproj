@@ -78,6 +78,7 @@
 		A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939607B607C842819DD886A4 /* DesignHistory.swift */; };
 		641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */; };
 		B64C47230FBAF6BF996A54E0 /* DesignDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */; };
+		C07856D0506F9E3B91300B27 /* DesignBranch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */; };
 		D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */; };
 		8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */; };
 		581CF2B77CE3447C8CCBFF79 /* AssemblyLensSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */; };
@@ -487,6 +488,7 @@
 		939607B607C842819DD886A4 /* DesignHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignHistory.swift; sourceTree = "<group>"; };
 		46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignChecksSheet.swift; sourceTree = "<group>"; };
 		F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignDiagnostics.swift; sourceTree = "<group>"; };
+		7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignBranch.swift; sourceTree = "<group>"; };
 		40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDimensionsSheet.swift; sourceTree = "<group>"; };
 		684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MechanicalDesignSheet.swift; sourceTree = "<group>"; };
 		981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyLensSheet.swift; sourceTree = "<group>"; };
@@ -1064,6 +1066,7 @@
 				939607B607C842819DD886A4 /* DesignHistory.swift */,
 				46D87F8D6D7F43FBB817F924 /* DesignChecksSheet.swift */,
 				F9DF210D24BB7C126796B962 /* DesignDiagnostics.swift */,
+				7E3AB2C14D019D8CDA26462C /* DesignBranch.swift */,
 				40A05397781043AA87DCEE4B /* LinkedDimensionsSheet.swift */,
 				684D0EF913C04126BB226503 /* MechanicalDesignSheet.swift */,
 				981A03CAE61F422D976A0EF8 /* AssemblyLensSheet.swift */,
@@ -1533,6 +1536,7 @@
 				A0DE9E508EEA4BC596EB5A65 /* DesignHistory.swift in Sources */,
 				641A144668694F38909D3FC0 /* DesignChecksSheet.swift in Sources */,
 				B64C47230FBAF6BF996A54E0 /* DesignDiagnostics.swift in Sources */,
+				C07856D0506F9E3B91300B27 /* DesignBranch.swift in Sources */,
 				D66CF827969D456C907BBB8D /* LinkedDimensionsSheet.swift in Sources */,
 				8C71863A4A174006BF28336C /* MechanicalDesignSheet.swift in Sources */,
 				581CF2B77CE3447C8CCBFF79 /* AssemblyLensSheet.swift in Sources */,

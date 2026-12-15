@@ -8,6 +8,28 @@ import XCTest
 @testable import MacCad
 
 final class DesignHistoryTests: XCTestCase {
+    @MainActor func testBranchGeometryMergesIndependentChangesAndRejectsDivergence() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 3)
+        let base = history.current.package
+        var live = base
+        live.manifest.bodies[0].name = "Keep this label"
+        try await makeStock(in: history, size: Point2(10, 20), origin: Point2(80, 0), thickness: 4)
+        let branch = history.current.package
+        let combined = try DesignBranch.merge(base: base, live: live, branch: branch)
+        let reopened = try await history.prepareOpen(combined)
+        XCTAssertEqual(reopened.active.count, 2)
+        XCTAssertEqual(combined.manifest.bodies.first?.name, "Keep this label")
+        XCTAssertTrue(reopened.rebuildIssues.isEmpty)
+        XCTAssertEqual(combined.manifest.revision, live.manifest.revision)
+        let repeated = try DesignBranch.merge(base: base, live: combined, branch: branch)
+        XCTAssertEqual(repeated.manifest, combined.manifest)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: stock.id))
+        XCTAssertThrowsError(try DesignBranch.merge(base: base, live: live, branch: history.current.package))
+        var other = live
+        other.manifest = PartManifest(occt: geometry.version)
+        XCTAssertThrowsError(try DesignBranch.merge(base: base, live: live, branch: other))
+    }
+
     @MainActor func testSnapshotsSurviveReopeningAndRestoreIndependentEditableCopies() async throws {
         let root = try temporaryFolder()
         let store = DesignHistoryStore(root: root)
@@ -57,7 +79,14 @@ final class DesignHistoryTests: XCTestCase {
         for name in ["   ", "a\nb", String(repeating: "a", count: 81)] {
             do { _ = try await store.capture(before, name: name); XCTFail("Accepted invalid name") } catch {}
         }
-        let saved = try await store.capture(before, name: "Test")
+        let parent = try await store.capture(before, name: "Original")
+        let plan = Data("[]".utf8)
+        let saved = try await store.capture(before, name: "Test", parent: parent.id, replay: plan)
+        let recorded = try await store.replay(saved.id, in: doc)
+        XCTAssertEqual(recorded, plan)
+        let recordedFile = root.appendingPathComponent("\(doc)/\(saved.id)/Steps.json")
+        try Data("[{}]".utf8).write(to: recordedFile)
+        do { _ = try await store.replay(saved.id, in: doc); XCTFail("Accepted altered plan") } catch {}
         do { _ = try await store.load(saved.id, in: CADID()); XCTFail("Cross-document access") } catch {}
         let file = root.appendingPathComponent("\(doc)/\(saved.id)/Design.maccad/manifest.json")
         var data = try Data(contentsOf: file)
@@ -251,6 +280,17 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest,baseline)
         doc.cancelEditing()
         XCTAssertEqual(doc.part.package.manifest,baseline)
+        if let shot = ProcessInfo.processInfo.environment["MACCAD_BRANCH_SHOT"] {
+            let store = DesignHistoryStore(root: try temporaryFolder())
+            let original = try XCTUnwrap(doc.previousEvaluation)
+            let parent = try await store.capture(original.package, name: "Original key")
+            _ = try await store.capture(doc.part.package, name: "Wider key", parent: parent.id,
+                                        rationale: "Check withdrawal at the maximum key width.")
+            doc.undo()
+            defer { doc.redo() }
+            let view = DesignHistorySheet(document: doc, store: store) { _ in }
+            try await captureSheet(view, size: NSSize(width: 1040, height: 730), path: shot)
+        }
     }
 
     @MainActor func testSavedFixtureRejectsBothPinObstructionsAndLostSurroundingStock() async throws {

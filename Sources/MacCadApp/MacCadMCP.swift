@@ -188,11 +188,14 @@ struct MacCadMCP {
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
-        tool("list_snapshots", "List named local design snapshots, newest first. Copies with the same document ID share this history.", readOnly: true),
-        tool("capture_snapshot", "Save the current editable package, including unsaved edits, as a named local snapshot. Optional planId captures a ready preview as a branch without applying it. Optional parentID and rationale record lineage and intent.",
-             ["name": string, "revision": integer, "planId": string, "parentID": string, "rationale": string], requiring: ["name", "revision"]),
-        tool("compare_snapshot", "Compare a local snapshot to the current assembly by stable body ID. Reports totals including hidden bodies, changes, design sections and rebuild diagnostics. Optional matching PNGs show visible bodies. Select parameterChanges[].step entries for preview_plan to recover individual formulas.",
-             ["snapshotID": string, "revision": integer, "includeImages": boolean], requiring: ["snapshotID", "revision"], readOnly: true),
+        tool("list_snapshots", "List named local design snapshots, newest first. Copies with the same document ID share this history. Set regression and revision to rerun current saved requirements on the current model and each snapshot. Optional snapshotIDs selects branches.",
+             ["regression": boolean, "revision": integer, "snapshotIDs": strings], readOnly: true),
+        tool("merge_snapshot", "Preview a three-way native geometry merge from a child snapshot and its recorded parent, retaining current design requirements and locks. Conflicting records or failed checks block the merge. Check plan_status, review_changes and apply_plan.",
+             ["revision": integer, "snapshotID": string], requiring: ["snapshotID", "revision"]),
+        tool("capture_snapshot", "Save the current editable package, including unsaved edits, as a named local snapshot. Optional planId captures a ready preview as a branch without applying it. Optional parentID and rationale record lineage and intent. Set saveReplay with a ready MCP plan and a parent matching the live model to retain the plan steps locally.",
+             ["name": string, "revision": integer, "planId": string, "parentID": string, "rationale": string, "saveReplay": boolean], requiring: ["name", "revision"]),
+        tool("compare_snapshot", "Compare a local snapshot to the current assembly by stable body ID. Reports totals including hidden bodies, changes, design sections and rebuild diagnostics. Optional matching PNGs show visible bodies. Select parameterChanges[].step entries for preview_plan to recover individual formulas. Set includeReplay to read recorded steps and the parent ID for reproduction in an independent copy.",
+             ["snapshotID": string, "revision": integer, "includeImages": boolean, "includeReplay": boolean], requiring: ["snapshotID", "revision"], readOnly: true),
         tool("restore_snapshot_copy", "Open the snapshot as an independent unsaved document with a new ID. Returns its document handle. Save it to a new path.",
              ["snapshotID": string, "revision": integer], requiring: ["snapshotID", "revision"]),
         tool("delete_snapshot", "Permanently delete one local snapshot by ID. Requires confirm=true. Does not edit the design.",
@@ -548,6 +551,7 @@ struct MacCadMCP {
             let url = try (values["path"] == nil ? doc.url : args.path(extensions: ["maccad"]))
             guard let url else { throw MCPFailure("An untitled document needs an absolute .maccad path.") }
             try await application.mcpSave(doc, to: url, overwrite: args.optional("overwrite") ?? false)
+        case "maccad_merge_snapshot": return try previewSingleStep(.mergeSnapshot, args, in: doc)
         case "maccad_list_snapshots", "maccad_capture_snapshot", "maccad_compare_snapshot",
              "maccad_restore_snapshot_copy", "maccad_delete_snapshot":
             let review = try await designHistory(name, args, in: window)
@@ -1814,7 +1818,7 @@ struct MacCadMCP {
     func beginPlan(_ plan: MacCadModelingPlan, in document: SceneDocument, revision: UInt64, check: RecipeCheck? = nil) throws {
         let geometry = document.geometry
         let componentID = document.activeComponentID ?? document.part.package.manifest.components.first?.id
-        try document.beginModelingPlan(plan, revision: revision) { history, progress in
+        try document.beginModelingPlan(plan, revision: revision, originalSteps: check == nil ? plan.originalSteps : nil) { history, progress in
             let results = try await execute(plan, in: history, geometry: geometry, componentID: componentID, progress: progress)
             try await check?(history, geometry)
             return results
@@ -1886,6 +1890,9 @@ struct MacCadMCP {
                     return .replacing(feature.id, in: package)
                 }
                 switch step.command {
+                case .mergeSnapshot:
+                    guard plan.steps.count == 1 else { throw MCPFailure("Preview a branch merge as a separate plan.") }
+                    result = try await mergeBranch(args, history: history, geometry: geometry)
                 case .listComponents: result = componentList(in: part)
                 case .createComponent, .renameComponent, .placeComponent, .alignComponent:
                     result = try await componentStep(step.command, args: args, history: history)

@@ -95,6 +95,7 @@ struct MacCadModelingPlan {
         case setParameters = "maccad_set_parameters"
         case setBody = "maccad_set_body"
         case setSketchVisibility = "maccad_set_sketch_visibility"
+        case mergeSnapshot = "maccad_merge_snapshot"
         case setUnits = "maccad_set_units"
 
         var title: String {
@@ -189,6 +190,7 @@ struct MacCadModelingPlan {
             case .setParameters: "Set Parameters"
             case .setBody: "Edit Body"
             case .setSketchVisibility: "Set Sketch Visibility"
+            case .mergeSnapshot: "Merge Design Branch"
             case .setUnits: "Set Units"
             }
         }
@@ -210,6 +212,7 @@ struct MacCadModelingPlan {
 
     let label: String
     let steps: [Step]
+    let originalSteps: Data
 
     init(label: String, objects: [Any]) throws {
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -221,6 +224,7 @@ struct MacCadModelingPlan {
             throw MCPFailure("A modeling plan needs 1 to 100 steps and at most 256 KiB of JSON.")
         }
         var aliases: Set<String> = []
+        originalSteps = try JSONSerialization.data(withJSONObject: objects)
         steps = try objects.enumerated().map { index, value in
             guard let object = value as? Object, Set(object.keys).isSubset(of: ["command", "arguments", "as", "beforeFeatureID", "continueBodyHistory"]),
                   let name = object["command"] as? String, let command = Command(rawValue: name),

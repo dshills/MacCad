@@ -1528,6 +1528,15 @@ Open [Monarch](../Examples/README.md#204-monarch-toolroom-lathe) and pass its `d
 
 ### Compare and restore design snapshots
 
+#### Replay and merge a branch
+
+Run [the Janus exercise](../Scripts/branch-janus.py) with `python3 Scripts/branch-janus.py /Applications/MacCad.app/Contents/MacOS/MacCad`. It gives a disposable copy a new identity, tries two branches and deletes its temporary snapshots.
+
+1. Capture a parent, then preview a parameter edit. Capture the ready plan with `parentID`, `planId`, `rationale` and `saveReplay: true`. The parent must match the starting model. Replay is opt-in because step arguments can include local paths and design data.
+2. List with `regression: true`, the current `revision` and optionally a distinct set of `snapshotIDs`. The live requirements run on the current model and each selected snapshot. Check each row’s `regression.passed` and error details. The 14.3 mm key passes. The 14.4 mm key binds at the upper limit.
+3. Compare with `includeReplay: true`, restore `replay.parentID` as a copy and preview `replay.steps` there. Verify the preview again. The local recording preserves the modeling commands, not external files or chat history. Keep referenced inputs available. Review steps before replaying them.
+4. Call `maccad_merge_snapshot` with the document, current revision and branch `snapshotID`. Wait for a ready plan and review it before applying. The three-way merge keeps a local pin finish alongside the passing key edit. A conflicting record, failed rebuild or failing receiving check blocks the plan. Keep the parent available for merging.
+
 For an alternative that leaves the live geometry untouched, capture a baseline and preview the change. Pass the ready `planId` to `maccad_capture_snapshot` with a new `name`, the live `revision`, the baseline snapshot ID as `parentID` and a one-line `rationale`. Cancel the plan. The branch remains available in Design History. Compare it with the current design, choose entries in `parameterChanges` and send their `step` objects to `maccad_preview_plan` at the reviewed revision. Only compatible, unlocked parameters with matching identities are offered. A formula uses current dependency values. Verify the preview and pass `requirements: "saved"` on apply when the design carries checks. Deleting the parent leaves the child intact.
 
 Use these tools directly on a working copy of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank). See [Design History](getting-started.md#compare-and-restore-designs) for storage and comparison limits. Pass the open window’s `document` handle to every call. Include the current `revision` on every snapshot tool except the list.

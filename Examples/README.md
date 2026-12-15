@@ -3065,6 +3065,8 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 ### 230 Janus Captive Slide
 
+[Compare branches](screenshots/230-janus-branches.png) · [Replay and merge with MCP](../docs/mcp.md#replay-and-merge-a-branch). Try 14.3 and 14.4 mm against the same withdrawal check. Only the narrower key clears at both limits.
+
 [Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [12-second movie](videos/230-janus.mp4) · [Removal sheet](screenshots/230-janus-sequence.png) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
 
 [![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)

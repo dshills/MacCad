@@ -104,6 +104,12 @@ The **Blueprint** palette changes workspace colors. To inspect a model in the ac
 
 ## Compare and restore designs
 
+**Try two keys in one slide.** Save the original [Janus](../Examples/README.md#230-janus-captive-slide) as a snapshot, change `key_width` to 14.4 mm, select the original, enable **Branch from selection** and save the wider key with a reason. Undo the edit. Select the wider key to see the changed solid and the withdrawal warning.
+
+![Janus geometry and withdrawal check](../Examples/screenshots/230-janus-branches.png)
+
+Choose **Preview Branch Merge** to combine independent edits since the parent. The receiving model keeps its requirements and locks. The wider key fails the saved withdrawal check. Repeat at 14.3 mm to get a passing preview. Overlapping edits to one feature require a decision. Restore a copy to resolve them or bring over just a compatible parameter. [Replay the same exercise through MCP](mcp.md#replay-and-merge-a-branch).
+
 To record an alternative, select the baseline in **Design History**, enter a name and design decision, then enable **Branch from selection**. **Save Branch** captures your current design and records the selected snapshot as its parent. To reuse just a few dimensions, choose the source snapshot, open **Recover dimensions**, select up to 16 changed formulas and choose **Preview Merge**. Review the result before applying. Locked, linked and incompatible parameters stay out of this menu. Use **Restore as Copy** to work on the entire alternative independently.
 
 Use **File → Design History…** to keep a version you can return to after saving, closing or changing the model. Try a shorter throw on [Mirzam Slotted Crank](../Examples/README.md#224-mirzam-slotted-crank) and keep both designs.

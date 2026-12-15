@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import MacCadCore
@@ -15,6 +16,8 @@ public actor DesignHistoryStore {
         public let parent: CADID?
         public let rationale: String?
         fileprivate let digest: String
+        fileprivate let replayDigest: Data?
+        public var hasReplay: Bool { replayDigest != nil }
     }
 
     private let root: URL
@@ -63,7 +66,7 @@ public actor DesignHistoryStore {
         }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 
-    public func capture(_ package: PartPackage, name: String, parent: CADID? = nil, rationale: String? = nil) throws -> Entry {
+    public func capture(_ package: PartPackage, name: String, parent: CADID? = nil, rationale: String? = nil, replay: Data? = nil) throws -> Entry {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title.count <= 80, title.utf8.count <= 512,
               title.rangeOfCharacter(from: .controlCharacters) == nil else {
@@ -81,8 +84,15 @@ public actor DesignHistoryStore {
         let stage = try makeStagingDirectory(beside: destination)
         defer { try? files.removeItem(at: stage) }
         let written = try NativePackage.write(package, to: stage.appendingPathComponent("Design.maccad"), expecting: .absent)
+        if let replay {
+            guard parent != nil, (1...262144).contains(replay.count) else {
+                throw SketchError.invalid("Save a modeling plan of at most 256 KiB with its parent snapshot.")
+            }
+            try replay.write(to: stage.appendingPathComponent("Steps.json"), options: .withoutOverwriting)
+        }
         let entry = Entry(id: id, documentID: documentID, revision: package.manifest.revision,
-                          name: title, date: Date(), parent: parent, rationale: note?.isEmpty == true ? nil : note, digest: written.manifestDigest)
+                          name: title, date: Date(), parent: parent, rationale: note?.isEmpty == true ? nil : note, digest: written.manifestDigest,
+                          replayDigest: replay.map { Data(SHA256.hash(data: $0)) })
         try JSONEncoder().encode(entry).write(to: stage.appendingPathComponent("entry.json"))
         try Task.checkCancellation()
         try files.moveItem(at: stage, to: destination)
@@ -104,6 +114,18 @@ public actor DesignHistoryStore {
             throw SketchError.invalid("The saved snapshot changed on disk. Choose another snapshot.")
         }
         return loaded.package
+    }
+
+    public func replay(_ id: CADID, in documentID: CADID) throws -> Data {
+        let (url, entry) = try locate(id, in: documentID)
+        guard let digest = entry.replayDigest else { throw SketchError.invalid("This snapshot has no recorded plan.") }
+        let fd = Darwin.open(url.appendingPathComponent("Steps.json").path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw posixError() }
+        let data = try readBoundedRegularFile(descriptor: fd, limit: 262144).data
+        guard Data(SHA256.hash(data: data)) == digest else {
+            throw SketchError.invalid("The saved modeling plan changed on disk.")
+        }
+        return data
     }
 
     public func remove(_ id: CADID, in documentID: CADID) throws {

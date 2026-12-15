@@ -187,13 +187,39 @@ extension MacCadMCP {
         func entry(_ value: DesignHistoryStore.Entry) -> Object {
             var row: Object = ["snapshotID": value.id.description, "name": value.name, "revision": value.revision,
              "created": value.date.ISO8601Format()]
+            row["hasReplay"] = value.hasReplay
             row["parentID"] = value.parent?.description
             row["rationale"] = value.rationale
             return row
         }
         if command == "maccad_list_snapshots" {
             let entries = try await store.list(id)
-            return .init(value: ["documentID": id.description, "revision": revision, "snapshots": entries.map(entry)], pngs: [])
+            let requested: [CADID]? = try args.optional("snapshotIDs")
+            let selected = entries.filter { requested?.contains($0.id) ?? true }
+            if let requested, requested.isEmpty || selected.count != requested.count {
+                throw MCPFailure("Choose distinct snapshot IDs in the current design.")
+            }
+            var rows = selected.map(entry)
+            var response: Object = ["documentID": id.description, "revision": revision]
+            if try args.optional("regression") == true {
+                try check()
+                let checks = try Self.requirements(.init(values: ["requirements": "saved"]), in: part.package.manifest)
+                response["requirements"] = checks.names
+                response["current"] = try await Self.regression(checks, on: part, geometry: doc.geometry)
+                for (index, saved) in selected.enumerated() {
+                    try Task.checkCancellation()
+                    try check()
+                    do {
+                        let model = try await store.load(saved.id, in: id)
+                        let previous = try await PartHistory(evaluator: PartEvaluator(geometry: doc.geometry)).prepareOpen(model)
+                        rows[index]["regression"] = try await Self.regression(checks, on: previous, geometry: doc.geometry)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { rows[index]["regression"] = ["passed": false, "error": error.localizedDescription] as Object }
+                }
+                try check()
+            }
+            response["snapshots"] = rows
+            return .init(value: response, pngs: [])
         }
         func check() throws {
             try requireRevision(args, in: doc)
@@ -204,18 +230,33 @@ extension MacCadMCP {
         }
         if command == "maccad_capture_snapshot" {
             let package: PartPackage
+            var replay: Data?
+            let recording = try args.optional("saveReplay") ?? false
             if let plan: UUID = try args.optional("planId") {
                 let requested: UInt64 = try args.required("revision")
                 guard requested == revision else { throw MCPFailure("Read the current revision before branching.") }
                 let candidate = try inspectedPlan(plan, in:doc)
                 try candidate.validate()
                 package = candidate.part.package
+                if recording {
+                    guard let parent: CADID = try args.optional("parentID"), let steps = doc.modelingPlan?.originalSteps,
+                          doc.modelingPlan?.commands.contains(.mergeSnapshot) == false else {
+                        throw MCPFailure("Record a regular MCP plan with the starting snapshot as parent.")
+                    }
+                    let start = try await store.load(parent, in: id)
+                    try candidate.validate()
+                    guard start.manifest == part.package.manifest && start.geometry == part.package.geometry else {
+                        throw MCPFailure("The parent is not this plan’s starting revision. Capture a new baseline.")
+                    }
+                    replay = steps
+                }
             } else {
+                guard !recording else { throw MCPFailure("Provide a ready planId to record the session.") }
                 try check()
                 package = part.package
             }
             let saved = try await store.capture(package, name: args.required("name"),
-                                                parent: args.optional("parentID"), rationale: args.optional("rationale"))
+                                                parent: args.optional("parentID"), rationale: args.optional("rationale"), replay: replay)
             return .init(value: entry(saved), pngs: [])
         }
         try check()
@@ -243,9 +284,17 @@ extension MacCadMCP {
         let changes: [Object] = BranchDimension.changes(from:package.manifest, into:part.package.manifest).map {
             ["name":$0.name, "current":$0.current.text, "snapshot":$0.saved.text, "step":$0.step]
         }
-        return .init(value: ["snapshotID": snapshot.description, "revision": revision, "parameterChanges":changes,
-                             "comparison": try json(review.report), "imageFrames": pngs.isEmpty ? [] : ["snapshot", "current"]],
-                     pngs: pngs)
+        var response: Object = ["snapshotID": snapshot.description, "revision": revision, "parameterChanges": changes,
+                                "comparison": try json(review.report), "imageFrames": pngs.isEmpty ? [] : ["snapshot", "current"]]
+        if try args.optional("includeReplay") == true {
+            let data = try await store.replay(snapshot, in: id)
+            let entries = try await store.list(id)
+            try check()
+            guard let parent = entries.first(where: { $0.id == snapshot })?.parent, entries.contains(where: { $0.id == parent })
+            else { throw MCPFailure("Restore the missing parent snapshot before replaying this plan.") }
+            response["replay"] = ["parentID": parent.description, "steps": try JSONSerialization.jsonObject(with: data)] as Object
+        }
+        return .init(value: response, pngs: pngs)
     }
 }
 
@@ -306,6 +355,8 @@ struct DesignHistorySheet: View {
     @State private var split = 0.5
     @State private var wipe = false
     @State private var loading = false
+    @State private var verdict: String?
+    @State private var passed = false
 
     private struct ReviewKey: Equatable {
         let snapshot: CADID?
@@ -407,8 +458,19 @@ struct DesignHistorySheet: View {
                 Text("A visual comparison needs visible solids in both designs.").foregroundStyle(.secondary)
             }
             if let parent = item.parent {
-                Label("From " + (entries.first { $0.id == parent }?.name ?? "removed snapshot"), systemImage:"arrow.triangle.branch")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Label("From " + (entries.first { $0.id == parent }?.name ?? "removed snapshot"), systemImage: "arrow.triangle.branch")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Preview Branch Merge") { merge(item.id) }
+                        .disabled(busy || loading || !entries.contains { $0.id == parent })
+                        .help("Rebuild the combined feature history and check it against current requirements.")
+                }
+            }
+            if let verdict {
+                Label(verdict, systemImage: passed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(passed ? Color.green : Color.orange)
+                    .lineLimit(2).help(verdict)
             }
             if let note = item.rationale { Text(note).font(.callout).lineLimit(2).help(note) }
             if !dimensions.isEmpty {
@@ -484,11 +546,16 @@ struct DesignHistorySheet: View {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    private func merge() {
+    private func merge(_ branchID: CADID? = nil) {
         guard evaluated == document.part.evaluationID, let app = NSApp.delegate as? Application else { return }
         do {
-            let steps = dimensions.filter { picked.contains($0.id) }.map(\.step)
-            let plan = try MacCadModelingPlan(label:"Merge dimensions",objects:steps)
+            let steps: [MacCadMCP.Object]
+            if let branchID {
+                steps = [["command": "maccad_merge_snapshot", "arguments": ["snapshotID": branchID.description]]]
+            } else {
+                steps = dimensions.filter { picked.contains($0.id) }.map(\.step)
+            }
+            let plan = try MacCadModelingPlan(label: branchID == nil ? "Merge dimensions" : "Merge design branch", objects: steps)
             try MacCadMCP(application:app).beginPlan(plan,in:document,revision:document.part.package.manifest.revision)
             close(nil)
         } catch { self.error = error.localizedDescription }
@@ -496,6 +563,7 @@ struct DesignHistorySheet: View {
 
     private func compare() async {
         dimensions = []
+        verdict = nil
         picked = []
         evaluated = nil
         report = nil
@@ -509,7 +577,8 @@ struct DesignHistorySheet: View {
             let part = document.part
             let package = try await store.load(selection, in: documentID)
             try Task.checkCancellation()
-            let review = try await DesignComparison.compare(package, with: part, using: document.geometry, includeImages: true)
+            let snapshot = try await PartHistory(evaluator: PartEvaluator(geometry: document.geometry)).prepareOpen(package)
+            let review = try await DesignComparison.build(snapshot, part, true)
             try Task.checkCancellation()
             report = review.report
             dimensions = BranchDimension.changes(from:package.manifest,into:part.package.manifest)
@@ -517,6 +586,14 @@ struct DesignHistorySheet: View {
             let pair = try await review.images()
             try Task.checkCancellation()
             images = pair
+            if part.package.manifest.designRequirements != nil {
+                let checks = try MacCadMCP.requirements(.init(values: ["requirements": "saved"]), in: part.package.manifest)
+                let outcome = try await MacCadMCP.regression(checks, on: snapshot, geometry: document.geometry)
+                try Task.checkCancellation()
+                passed = outcome["passed"] as? Bool == true
+                let failed = (outcome["failed"] as? [String] ?? []) + snapshot.rebuildIssues
+                verdict = passed ? "Snapshot passes all current requirements" : "Review snapshot · " + failed.joined(separator: ", ")
+            }
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
