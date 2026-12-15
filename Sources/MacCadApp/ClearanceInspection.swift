@@ -238,12 +238,21 @@ extension ClearanceInspection {
     @MainActor func sheet(photo: CGImage, names: [String], minimum: Double, maximum: Double?,
                           subject: String, pull: Stop? = nil) throws -> Data {
         let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
-        let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
-        let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
-        let canvas = CGRect(x: detail.minX, y: 32, width: detail.width, height: 922)
         guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ViewportPNG.Failure.encode }
+        try draw(in: context, photo: photo, names: names, minimum: minimum, maximum: maximum, subject: subject, pull: pull)
+        guard let image = context.makeImage(),
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw ViewportPNG.Failure.encode }
+        return data
+    }
+
+    @MainActor func draw(in context: CGContext, photo: CGImage, names: [String], minimum: Double, maximum: Double?,
+                         subject: String, pull: Stop?) throws {
+        let size = CGRect(x: 0, y: 0, width: 1680, height: 1100)
+        let overview = CGRect(x: 32, y: 32, width: 832, height: 434)
+        let detail = CGRect(x: 884, y: 214, width: 764, height: 702)
+        let canvas = CGRect(x: detail.minX, y: 32, width: detail.width, height: 922)
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
@@ -376,8 +385,5 @@ extension ClearanceInspection {
             label("XYZ   " + coords + " mm", CGRect(x: 910, y: y, width: 710, height: 33), 19, muted)
         }
         label(distance, CGRect(x: focus.x + 22, y: focus.y - 30, width: 350, height: 51), 31, .white)
-        guard let image = context.makeImage(),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw ViewportPNG.Failure.encode }
-        return data
     }
 }

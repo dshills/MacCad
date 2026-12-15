@@ -253,6 +253,16 @@ On a copy of Hyperion, add a second check to cover the carrier.
 
 **Budget** limits each adaptive check to 2–61 measurements. The document allows 64 requested drive measurements across all saved checks, including tolerance corners. A failed check can be saved as a target for a repair. To save a check after refining an interval, rerun the full drive. Save motor edits first. Checks scoped to a tooth, a partial drive or tolerance corners stay available through MCP.
 
+### Export a drive clearance PDF
+
+On [Achernar](../Examples/README.md#225-achernar-spindle) choose **Motion → Edit Motor Drive → Clearance**. Wait for the full-drive check, enter **Achernar / Running journal** in the name field, then choose **Export PDF…**. The name sets the title on this export. Close without updating the saved check to leave the model unchanged.
+
+[Open the verified Achernar sheet](../Examples/drawings/225-achernar-clearance.pdf) · [Compare a Pyxis shortfall at 98.4375°](../Examples/drawings/91-pyxis-clearance.pdf)
+
+To reproduce the Pyxis result, use the **0.13 mm** minimum in [Find a tight spot during a turn](#find-a-tight-spot-during-a-turn). Choose **Check Full Drive** before exporting. The sheet marks the limiting measured pose and magnifies the gap when MacCad can resolve a section. Contact and overlap get a body view and a numerical result.
+
+The dots show measurements, and the strip below the graph shows which intervals were verified. **Unresolved** means at least one interval still needs checking. **Verified** covers only the selected pair and range at that model revision. Regenerate the PDF after editing. Save any drive changes before exporting. [MCP can also export a preview or study row](mcp.md#export-a-drive-clearance-pdf).
+
 ### Check how much space the drive needs
 
 In the development build, open a copy of [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case). Choose **Motion → Edit Motor Drive → Space**. MacCad recalls the case and gap from the first simple full-drive check. The blue trail shows intermediate positions, gold shows the end pose, and the dashed outline includes the gap.

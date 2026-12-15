@@ -25,7 +25,7 @@ extension MacCadMCP {
             let common: Set<String> = ["assembly_lens", "engineering", "mechanical_catalog", "list_documents", "open_document", "close_document", "design_brief",
                                        "get_model", "get_requirements", "list_parameters", "list_dimension_links", "list_components", "list_configurations"]
             let editable = common.union(["save_document", "history", "set_view", "saved_view", "export_image"])
-            let plans = editable.union(["design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel"])
+            let plans = editable.union(["design_motion_enclosure", "insert_mechanical_part", "design_coupling", "edit_dimension_links", "preview_plan", "plan_status", "review_changes", "verify_design", "apply_plan", "cancel_plan", "export_travel", "export_drive_pdf"])
             switch self {
             case .studies:
                 return plans.union(["set_requirements", "probe_drivers", "repair_design", "design_study", "tolerance_study", "tolerance_budget", "goal_seek", "solve_pair", "study_status",
@@ -41,7 +41,7 @@ extension MacCadMCP {
                 return editable.union(["studio", "studio_batch", "studio_batch_job", "set_body", "visual_pick", "probe_stack", "exploded_view",
                                        "motor", "export_animation", "plan_removal", "list_motions", "list_joints", "joint_playback"])
             case .drawings:
-                return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf",
+                return editable.union(["shop_drawing", "assembly_drawing", "exploded_view", "export_exploded_pdf", "export_drive_pdf",
                                        "parts_list", "export_parts_list_csv", "measure", "measure_geometry", "get_topology",
                                        "get_sheet_metal", "export_flat_dxf", "export_flat_svg", "export_bend_csv", "export_punch_csv"])
             case .plate:

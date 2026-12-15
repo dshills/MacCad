@@ -580,6 +580,14 @@ Call `maccad_check_drive` with the saved running-journal rule. For a turned part
 
 Try a Y offset of **0.010 mm** instead. Nine evenly spaced positions across 32 turns repeat the starting pose. With `adaptive: true` and at least three measurements, MacCad visits the first opposite position on a full turn. It finds a **0.010 mm** gap at input 180°, just 1/64 of the way through. Pass the returned `inspection` to `maccad_inspect_clearance` with `detailWidthMM: 0.18` to enlarge the gap. The opposite position is a measurement. The continuous bound determines whether the rest of the path is clear.
 
+### Export a drive clearance PDF
+
+Use `maccad_export_drive_pdf` with the pair and limits from `maccad_check_drive`, the document, revision and an absolute local `.pdf` path. A saved check exposes those fields in its `drive` object via `maccad_get_requirements`. Add a descriptive `title`. Pass `overwrite: true` only when replacing an existing file.
+
+The exporter defaults to adaptive checking. With `adaptive: false`, a run with passing measurements is labeled **Samples only**. Read `driveStatus`, `limitingSample`, `sampleCount`, `unresolvedCount` and `sectionIncluded` in the receipt. A file can document a violation. Export success alone says nothing about fit.
+
+For the [Achernar report](../Examples/drawings/225-achernar-clearance.pdf), use its saved running-journal check. To compare a proposed bore, include `variation: [{"name":"bore","value":40.10}]` and choose a second filename. A ready `planId` or a measured `studyID` with `index` and optional `cornerIndex` can supply the geometry instead. See [the printed sheet](assembly-motion.md#export-a-drive-clearance-pdf) for the legend.
+
 ### Choose a tooth thickness that survives variation
 
 Alrescha’s `pinion_trim` controls the total pitch-circle thickness removed from each tooth on the output pinion. Try a different specification with the [trim requirement](../Examples/requirements/228-alrescha-trim.json). It checks five positions across one pitch at nominal trim and at both ends of a **±0.005 mm** tolerance. The allowed gap is **0.065–0.075 mm**.

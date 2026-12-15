@@ -485,6 +485,7 @@ struct MotorGapPanel: View {
     @State private var original: MotorPairReading.Rule?
     @State private var name = "Drive gap"
     @State private var budget = "61"
+    @State private var exporting = false
     @State private var range = 0.0...1.0
     private var moving: [CADID] { motion.steps.flatMap(\.stage.members) }
     private var available: [CADID] { document.part.assembledBodies.map(\.id) }
@@ -546,7 +547,7 @@ struct MotorGapPanel: View {
                 HStack {
                     if scan != nil {
                         ProgressView().controlSize(.small)
-                        Button("Stop Checking") { scan?.cancel(); scan = nil }
+                        Button(exporting ? "Cancel Export" : "Stop Checking") { scan?.cancel(); scan = nil; exporting = false }
                     } else {
                         Button("Check Full Drive", systemImage: "waveform.path.ecg") { run(0...1) }
                             .buttonStyle(.borderedProminent)
@@ -558,11 +559,16 @@ struct MotorGapPanel: View {
                                    minimum: reading.settings.minimum, maximum: reading.settings.maximum, show: show, refine: run)
                     if range == 0...1, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
                         TextField("Check name", text: $name).textFieldStyle(.roundedBorder)
-                        Button(original == nil ? "Save Check" : "Update Check", systemImage: "checkmark.seal") {
-                            do { try document.saveMotorCheck(reading, name: name) }
-                            catch { self.error = error.localizedDescription }
-                        }.disabled(original == reading.settings && original?.name == name)
-                        .help("Save these limits in Model → Design Checks and close the motor editor")
+                        HStack {
+                            Button(original == nil ? "Save Check" : "Update Check", systemImage: "checkmark.seal") {
+                                do { try document.saveMotorCheck(reading, name: name) }
+                                catch { self.error = error.localizedDescription }
+                            }.disabled(original == reading.settings && original?.name == name)
+                            .help("Save these limits in Model → Design Checks and close the motor editor")
+                            Spacer()
+                            Button("Export PDF…", systemImage: "doc") { export(reading) }
+                                .disabled(document.isExporting)
+                        }
                     }
                 } else {
                     Text("Check one pair between positions. Choose a budget of 2–61 measurements. Contact fails even at a zero minimum.").font(.caption).foregroundStyle(.secondary)
@@ -594,6 +600,22 @@ struct MotorGapPanel: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
             TextField(hint, text: text).textFieldStyle(.roundedBorder).accessibilityLabel(label)
                 .onSubmit { if scan == nil { run(0...1) } }
+        }
+    }
+
+    private func export(_ reading: MotorPairReading) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.title = "Export Drive Clearance"
+        panel.nameFieldStringValue = "Drive Clearance.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        document.pauseMotor()
+        error = nil
+        exporting = true
+        scan = Task { @MainActor in
+            defer { if !Task.isCancelled { scan = nil; exporting = false } }
+            do { try await reading.exportPDF(in: document, title: name.trimmingCharacters(in: .whitespacesAndNewlines), to: url) }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 

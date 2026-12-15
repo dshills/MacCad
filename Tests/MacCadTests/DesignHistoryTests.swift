@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import MacCadPersistence
 import MacCadSketch
 import SwiftUI
@@ -430,6 +431,15 @@ final class DesignHistoryTests: XCTestCase {
                 .background(Color(nsColor: .windowBackgroundColor))
             try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)
         }
+        let target = try temporaryFolder().appendingPathComponent("Pyxis clearance.pdf")
+        try await measurement.exportPDF(in: doc, title: "Pin allowance", to: target)
+        let bytes = try Data(contentsOf: target)
+        let pdf = try XCTUnwrap(PDFDocument(data: bytes))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let content = try XCTUnwrap(pdf.string)
+        XCTAssertTrue(content.contains("Pin allowance") && content.contains("VIOLATION"))
+        XCTAssertTrue(content.contains("98.4375") && content.contains("Orbit pin"))
+        XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision)
         let partial = try await MotorPairReading.measure(in: doc, motion: motion, settings: revised,
                                                         original: original, range: 0...0.05)
         XCTAssertThrowsError(try doc.saveMotorCheck(partial, name: "Only 5%"))
@@ -445,6 +455,11 @@ final class DesignHistoryTests: XCTestCase {
         XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
         doc.beginMotor()
         XCTAssertThrowsError(try doc.saveMotorCheck(measurement, name: "Stale"))
+        do {
+            try await measurement.exportPDF(in: doc, title: "Stale", to: target)
+            XCTFail("Stale measurement replaced the exported report")
+        } catch is MCPFailure {}
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
     }
 
     @MainActor func testPlateMapSelectsBothLayoutsAndTheRecoveredBoltCircle() async throws {

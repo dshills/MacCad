@@ -7129,6 +7129,14 @@ def check_tolerance_study(client, scratch):
     gap = call("check_drive", revision=original["revision"], **rule["drive"])
     assert gap["driveStatus"] == "clear" and gap["sampleCount"] == 2
     assert gap["axialSymmetry"] == dict(axis="x", bodyID=ids[0])
+    sheet = scratch / "Running journal.pdf"
+    request = dict(revision=original["revision"], path=str(sheet), **rule["drive"])
+    exported = call("export_drive_pdf", **request)
+    assert exported["sectionIncluded"] and exported["driveStatus"] == "clear"
+    previous = sheet.read_bytes()
+    assert previous.startswith(b"%PDF-")
+    call("export_drive_pdf", **request, error=True)
+    assert sheet.read_bytes() == previous
     journal, = call("drive_envelope", revision=original["revision"], bodyIDs=ids[:1],
                     intervals=1, includeMembers=True)["members"]
     assert journal["curvatureAllowanceMM"] == [0, 0, 0]

@@ -1263,6 +1263,8 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 In the development build, choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
 
+[Open the Pyxis clearance PDF](drawings/91-pyxis-clearance.pdf) · [Recreate the 0.13 mm test](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
+
 ### 92 Alhena Control Pod
 
 [Editable model and blank](92%20Alhena%20Control%20Pod.maccad) · [Measured allowances](../docs/solid-modeling.md#enter-measured-bend-allowances) · [MCP](../docs/mcp.md#use-measured-bend-allowances)
@@ -2948,6 +2950,8 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 **Run the spindle.** On a copy in the development build, choose **Play Drive**. Watch the collet turn twice in six seconds. Choose **Edit Drive → Clearance**. The running gap stays at **0.030 mm**. Close the editor and change `journal` to **40.04 mm**. **Model → Design Checks…** now reports a **0.010 mm** gap, below the saved minimum. [Try both limits](../docs/assembly-motion.md#check-a-spindle-journal-through-two-turns).
 
 [![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.png)](screenshots/225-achernar-running.png)
+
+[Running clearance PDF](drawings/225-achernar-clearance.pdf) · [Export the report](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
 
 **Test an offset axis.** In **Stages**, set the motor’s custom Y center to **0.005 mm**. Switch to **Clearance** to see the running gap drop to 0.020 mm at half a turn. Compare with **0.010 mm** and [inspect the two enlarged sections](../docs/assembly-motion.md#test-an-offset-spindle-axis). Close without saving.
 

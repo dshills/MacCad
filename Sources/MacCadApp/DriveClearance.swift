@@ -79,8 +79,8 @@ extension MacCadMCP {
         }
     }
 
-    static func driveReport(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
-                            includeSamples: Bool) async throws -> Object {
+    static func measureDrive(_ args: Arguments, source: InspectionSource, geometry: GeometryService)
+        async throws -> DriveClearanceReport {
         let ids: [CADID] = try args.required("bodyIDs")
         let pair = try DrivePair(ids, in: source.part)
         let count: Int = try args.optional("samples") ?? 9
@@ -105,6 +105,18 @@ extension MacCadMCP {
         let scan = try await DriveClearanceScan.run(motor: pair.motor, first: pair.first, second: pair.second,
             start: start, end: end, minimum: minimum, maximum: maximum, count: count, adaptive: adaptive,
             geometry: geometry, validate: source.validate)
+        return DriveClearanceReport(pair: pair, scan: scan, minimum: minimum, maximum: maximum)
+    }
+
+    static func driveReport(_ args: Arguments, source: InspectionSource, geometry: GeometryService,
+                            includeSamples: Bool) async throws -> Object {
+        let report = try await measureDrive(args, source: source, geometry: geometry)
+        let pair = report.pair, scan = report.scan, minimum = report.minimum, maximum = report.maximum
+        let ids = [pair.first.id, pair.second.id]
+        let adaptive = !scan.intervals.isEmpty, count = scan.samples.count
+        guard let start = scan.samples.first?.fraction, let end = scan.samples.last?.fraction else {
+            throw MCPFailure("The drive returned no samples.")
+        }
         let worst = scan.worst, failures = scan.failures, unresolved = scan.unresolved
         var inspection: Object = ["bodyIDs": ids.map(\.description), "motorFraction": worst.fraction,
                                   "minimumClearanceMM": minimum]
