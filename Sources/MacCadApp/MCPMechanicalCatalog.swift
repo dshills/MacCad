@@ -216,8 +216,14 @@ extension MacCadMCP {
         let manifest = doc.part.package.manifest
         let plan = try recipe.plan(in: manifest, label: label)
         guard try args.optional("preview") ?? false else { return report }
+        try beginInsertion(plan, in: doc)
+        return report.merging(planStatus(in: doc, compact: true)) { _, new in new }
+    }
+
+    func beginInsertion(_ plan: MacCadModelingPlan, in doc: SceneDocument,
+                        validate: (@MainActor (PartHistory, GeometryService, [EvaluatedBody]) async throws -> Void)? = nil) throws {
         let old = Set(doc.part.active.keys)
-        try beginPlan(plan, in: doc, revision: manifest.revision) { history, geometry in
+        try beginPlan(plan, in: doc, revision: doc.part.package.manifest.revision) { history, geometry in
             let all = history.current.assembledBodies
             let created = all.filter { !old.contains($0.id) }
             guard !created.isEmpty, created.allSatisfy({ $0.scene.properties.solidCount == 1 }) else {
@@ -227,7 +233,7 @@ extension MacCadMCP {
             guard check.isComplete, !check.hasViolation else {
                 throw MCPFailure("The inserted part overlaps a body or could not be checked. Check placement and hidden parts.")
             }
+            try await validate?(history, geometry, created)
         }
-        return report.merging(planStatus(in: doc, compact: true)) { _, new in new }
     }
 }

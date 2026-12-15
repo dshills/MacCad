@@ -1906,6 +1906,10 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy
 2. In **Model → Parameters…**, change `stroke` from **0 to 20 mm**. The front rack slides 20 mm right. The rear rack slides 20 mm left. The 24-tooth pinion turns about **47.75°** counterclockwise.
 3. Try **−20 mm**. The racks trade places along their guides. The pinion clears both racks by about **0.113 mm** in all three positions.
 
+On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the-case-in-maccad). Choose **Motion → Edit Motor Drive → Space** in the development build. Measure with a **1 mm** gap, set **Wall** to **4 mm**, then select **Preview Case → Apply Plan**. The case measures **173.363 × 96 × 35 mm**. Leave **Keep fit check** selected to monitor the rack travel after edits.
+
+[![Mintaka fitted to a new open-top case](screenshots/144-mintaka-guard.png)](screenshots/144-mintaka-guard.png)
+
 ### 145 Dubhe Cutaway Motor
 
 [Editable motor](145%20Dubhe%20Cutaway%20Motor.maccad) · [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) · [MCP](../docs/mcp.md#set-two-independent-revolve-angles)

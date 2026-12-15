@@ -7,6 +7,7 @@ import MacCadSketch
 @MainActor struct MotorSpaceReading {
     typealias Object = MacCadMCP.Object
     let map: MotionMap
+    let room: MotionCaseInterior?
     let editor: UUID
     let evaluation: UUID
     let revision: UInt64
@@ -46,17 +47,27 @@ import MacCadSketch
         if let caseID { values["inside"] = ["enclosureBodyID": caseID.description] }
         let (_, map) = try await MacCadMCP.measureDriveEnvelope(.init(values: values), source: source,
                                                                geometry: document.geometry, motion: motion)
-        return Self(map: map, editor: editor, evaluation: part.evaluationID, revision: revision)
+        let room = caseID == nil ? MotionCaseInterior(part: part, bounds: map.bounds, margin: gap) : nil
+        return Self(map: map, room: room, editor: editor, evaluation: part.evaluationID, revision: revision)
+    }
+
+    func validate(_ document: SceneDocument) throws {
+        let manifest = document.part.package.manifest
+        guard document.motorEditorID == editor, document.part.evaluationID == evaluation,
+              manifest.revision == revision, case .drive(let motor) = map.path, motor.drive == manifest.motorDrive else {
+            throw MCPFailure("Save the drive and measure again.")
+        }
     }
 
     func saved(in document: SceneDocument, name: String) throws -> SavedDesignChecks {
-        let manifest = document.part.package.manifest
-        guard document.motorEditorID == editor, document.part.evaluationID == evaluation,
-              manifest.revision == revision, case .drive(let motor) = map.path, motor.drive == manifest.motorDrive,
-              let id = map.fit?.space.enclosure else {
-            throw MCPFailure("Save the drive and measure the case again before saving a check.")
-        }
-        let envelope: Object = ["inside": ["enclosureBodyID": id.description], "clearanceMM": map.clearance]
+        try validate(document)
+        guard let id = map.fit?.space.enclosure else { throw MCPFailure("First measure the drive inside a case.") }
+        return try Self.checks(in: document.part.package.manifest, name: name, id: id, gap: map.clearance)
+    }
+
+    static func checks(in manifest: PartManifest, name: String, id: CADID, gap: Double, intervals: Int? = nil) throws -> SavedDesignChecks {
+        var envelope: Object = ["inside": ["enclosureBodyID": id.description], "clearanceMM": gap]
+        envelope["intervals"] = intervals
         let entry: Object = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "driveEnvelope": envelope]
         var list = try MacCadMCP.storedChecks(manifest)
         if let rule = try Self.rules(manifest).first(where: { $0.enclosure == id }) {
@@ -74,6 +85,8 @@ struct MotorSpacePanel: View {
     let motion: MotorDrive.Resolved
     @Binding var scan: Task<Void, Never>?
     @State private var caseID: CADID?
+    @State private var wall = "4"
+    @State private var track = true
     @State private var gap = "1"
     @State private var name = "Motor travel"
     @State private var original: MotorSpaceReading.Rule?
@@ -127,7 +140,7 @@ struct MotorSpacePanel: View {
             let rules = try? MotorSpaceReading.rules(document.part.package.manifest)
             let saved = rules?.first { ids.contains($0.enclosure) }
             choose(saved?.enclosure ?? ids.first { $0 == document.selectedBody })
-            if saved != nil { measure() }
+            if saved != nil || (caseID == nil && motion.drive.stages.flatMap(\.members).count <= 8) { measure() }
         }
     }
 
@@ -184,7 +197,39 @@ struct MotorSpacePanel: View {
             Text("Includes the gap on every side. Check internal collisions separately.")
                 .foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
         }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-        if map.fit != nil, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
+        if let room = reading.room, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
+            let thickness = Double(wall.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: "."))
+            VStack(alignment: .leading, spacing: 7) {
+                Label("Open-top case", systemImage: "shippingbox").fontWeight(.semibold)
+                Text("Adds room for stationary parts, including hidden bodies.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("Wall (mm)")
+                    TextField("Wall (mm)", text: $wall).textFieldStyle(.roundedBorder).frame(maxWidth: 60)
+                    Spacer(minLength: 0)
+                    Toggle("Keep fit check", isOn: $track).fixedSize()
+                        .help("Save a full-drive check linked to the new case")
+                }
+                if let thickness, (0.1...500).contains(thickness) {
+                    let outside = room.exterior(wall: thickness)
+                    let values = [outside.x, outside.y, outside.z].map(StudySheet.number).joined(separator: " × ")
+                    Text("Outside  \(values) mm").font(.callout.monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Button("Preview Case", systemImage: "cube.transparent") {
+                    do {
+                        guard let thickness, thickness.isFinite else {
+                            throw MCPFailure("Enter the wall thickness in millimeters.")
+                        }
+                        try MacCadMCP(application: application).previewMotorCase(reading, in: document, wall: thickness, track: track)
+                    } catch {
+                        if document.motorEditorID == nil { document.report(error) }
+                        else { self.error = error.localizedDescription }
+                    }
+                }.buttonStyle(.borderedProminent)
+            }.padding(9).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        } else if map.fit != nil, scan == nil, motion.drive == document.part.package.manifest.motorDrive {
             TextField("Check name", text: $name).textFieldStyle(.roundedBorder)
             HStack {
                 Button(original == nil ? "Save Check" : "Update Check", systemImage: "checkmark.seal") {

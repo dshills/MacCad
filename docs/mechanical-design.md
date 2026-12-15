@@ -63,10 +63,23 @@ Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) 
 
 To inspect the finished case, use [Motion → Edit Motor Drive → Space](assembly-motion.md#check-how-much-space-the-drive-needs). You can change the gap and save the new check there.
 
-To build the basic shell, start with the [uncased mechanism](../Examples/README.md#144-mintaka-opposed-racks) in the development build. Include the open document and revision in these MCP calls.
+#### Build the case in MacCad
+
+1. Open a copy of [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks). In **Motion → Edit Motor Drive → Space** select **Space needed only**, set **Gap** to **1 mm** and choose **Measure**.
+2. Leave **Wall** at **4 mm**. The racks and pinion need 165.363 × 71 × 25 mm. The case also accommodates the stationary supports, including any hidden bodies. Its outside dimensions are **173.363 × 96 × 35 mm**. Changing the wall thickness grows both sides and the floor. The top stays open.
+3. Leave **Keep fit check** on and click **Preview Case**. Inspect the new body. **Cancel** discards the plan. **Apply Plan** adds the cobalt shell, five editable dimensions and a check linked to the new body. Undo once to remove all three.
+4. Choose **Model → Design Checks…**. Both ends and the top meet the 1 mm requirement exactly. Set `guard_width` in **Model → Parameters…** to **167 mm** to give each rack another 0.819 mm at its travel limit. The case keeps the dimensions you choose. Rerun its check when the mechanism changes.
+
+[![Mintaka in the cobalt case built from the motor panel](../Examples/screenshots/144-mintaka-guard.png)](../Examples/screenshots/144-mintaka-guard.png)
+
+[See the Space tab before preview](screenshots/mintaka-case-preview.png)
+
+#### Build the case through MCP
+
+Start with another uncased copy. Include the open document and revision in these MCP calls. This version uses a 2 mm gap.
 
 1. Call `maccad_drive_envelope` with `clearanceMM: 2` and `includeMembers: true`. The moving parts alone need a **167.363 × 73 × 27 mm** space including clearance. Use `bodyIDs` to inspect selected moving bodies, or omit it to include every motor stage and its followers.
-2. Call `maccad_design_motion_enclosure` with `motor: true`, `clearanceMM: 2` and `wallMM: 4`. Omit joint fields. Stationary rails and the base increase the interior to **167.363 × 90 × 33 mm**. Repeat with `preview: true` and review the ready plan before applying. The example adds feet, trim, heat sinks and a scale to this open-top shell.
+2. Call `maccad_design_motion_enclosure` with `motor: true`, `clearanceMM: 2` and `wallMM: 4`. Omit joint fields. Stationary rails and the base increase the interior to **167.363 × 90 × 33 mm**. Repeat with `preview: true` and review the ready plan before applying. To keep the sizing clearance as a full-drive check in the same edit, supply a unique `checkName` such as `Rack case`. MacCad verifies the finished cavity before offering the plan. Omit `checkName` for geometry only. The finished example adds feet, trim, heat sinks and a scale to this open-top shell.
 3. Open a copy of the finished example and run `maccad_verify_design` with `requirements: "saved"`. The saved `driveEnvelope` rule reserves a 1 mm gap around the moving parts. Preview a `stroke` of 2 mm and check the plan again. Both X margins read −1 mm. Supplying the saved requirements on `maccad_apply_plan` rejects the proposal and keeps the original geometry.
 
 Choose **Model → Design Checks…** to see the motor path in the native app. The solid line shows the allocated space. The dashed line includes the requested clearance. Red marks a face where a measured position falls short. Amber marks a face where the bound needs a closer check. A negative margin includes any reserved gap, so the parts may still be physically separate.

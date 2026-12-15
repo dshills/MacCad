@@ -169,7 +169,7 @@ For a new connection, use `action: "link"` on an independent target with a sourc
 
 ## Fit a coupling to two shafts
 
-[Resize the Atlas servo](mechanical-design.md#resize-the-atlas-servo) to try a worm motor, three fit checks, a 23-body withdrawal and a drawing update on a copy. Use `maccad_design_motion_enclosure` to [build around a moving branch](mechanical-design.md#build-an-enclosure-around-a-motion).
+[Resize the Atlas servo](mechanical-design.md#resize-the-atlas-servo) to try a worm motor, three fit checks, a 23-body withdrawal and a drawing update on a copy. Use `maccad_design_motion_enclosure` to [build around a moving branch](mechanical-design.md#build-an-enclosure-around-a-motion). For a [complete motor drive](mechanical-design.md#build-the-case-through-mcp), use `motor: true` with optional `checkName` to keep a cavity check linked to the generated body.
 
 Call `maccad_assembly_lens` to [reveal components, gaps, drive paths, dependencies and assembly order](mechanical-design.md#see-inside-an-assembly). Use `maccad_engineering` for [mechanical estimates and their assumptions](mechanical-design.md#estimate-a-mechanism). For bearing seats, see [Fit a bearing through MCP](mechanical-design.md#fit-a-bearing-through-mcp) for `maccad_mechanical_catalog` and `maccad_insert_mechanical_part`.
 

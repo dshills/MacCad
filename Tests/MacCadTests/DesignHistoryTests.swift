@@ -256,6 +256,51 @@ final class DesignHistoryTests: XCTestCase {
         try await captureSheet(view, size: NSSize(width: 860, height: 570), path: shot)
     }
 
+    @MainActor func testMotorCaseAndLinkedRuleSharePreviewAndUndo() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let name = "144 Mintaka Opposed Racks.maccad"
+        let url = try temporaryFolder().appendingPathComponent(name)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("Examples/" + name), to: url)
+        let doc = try await openDocument(at: url)
+        defer { doc.closeMotor(); doc.cancelOperations() }
+        let original = doc.part, manifest = original.package.manifest
+        let client = MacCadMCP(application: Application())
+        let motion = try XCTUnwrap(manifest.motorDrive).resolve(in: original)
+        doc.beginMotor()
+        let reading = try await MotorSpaceReading.measure(in: doc, motion: motion, caseID: nil, gap: 1)
+        XCTAssertThrowsError(try client.previewMotorCase(reading, in: doc, wall: 0, track: true))
+        XCTAssertNotNil(doc.motorEditorID)
+        if let path = ProcessInfo.processInfo.environment["MACCAD_CASE_SHOT"] {
+            let panel = MotorEditor(document: doc, tab: .space)
+                .frame(width: 304, height: 760)
+                .background(Color(nsColor: .windowBackgroundColor))
+            try await captureSheet(panel, size: NSSize(width: 304, height: 760), path: path)
+        }
+        try client.previewMotorCase(reading, in: doc, wall: 4, track: true)
+        XCTAssertNil(doc.motorEditorID)
+        try await waitUntil(iterations: 4000) { doc.modelingPlan?.phase != .preparing }
+        let plan = try XCTUnwrap(doc.modelingPlan)
+        XCTAssertEqual(plan.phase, .ready, doc.error ?? "Enclosure plan not ready")
+        XCTAssertEqual(doc.part.active.count, original.active.count)
+        XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
+        let preview = try XCTUnwrap(doc.confirmation?.result)
+        let rule = try XCTUnwrap(MotorSpaceReading.rules(preview.package.manifest).first)
+        XCTAssertNil(original.active[rule.enclosure])
+        let body = try XCTUnwrap(preview.active[rule.enclosure].flatMap(preview.assembledBody))
+        let box = body.scene.properties, size = box.maximum - box.minimum
+        XCTAssertEqual(size.x, 173.362818, accuracy: 1e-5)
+        XCTAssertEqual(size.y, 96, accuracy: 1e-5)
+        XCTAssertEqual(size.z, 35, accuracy: 1e-5)
+        try doc.applyModelingPlan(id: plan.id)
+        XCTAssertEqual(doc.part.active.count, original.active.count + 1)
+        XCTAssertEqual(try MotorSpaceReading.rules(doc.part.package.manifest).first?.enclosure, rule.enclosure)
+        XCTAssertEqual(doc.part.package.manifest.revision, manifest.revision + 1)
+        doc.undo()
+        XCTAssertEqual(doc.part.active.count, original.active.count)
+        XCTAssertEqual(doc.part.package.manifest.parameters, manifest.parameters)
+        XCTAssertEqual(doc.part.package.manifest.designRequirements, manifest.designRequirements)
+    }
+
     @MainActor func testMintakaMotorSpaceTracksDraftAndUpdatesOnlyItsOwnCheck() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let name = "240 Mintaka Travel Case.maccad"

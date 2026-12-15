@@ -514,24 +514,37 @@ struct MotionMap: Sendable {
     }
 }
 
+/// Interior covers the swept volume and every saved solid, including hidden supports.
+struct MotionCaseInterior {
+    let low, high: SIMD3<Double>
+    var size: SIMD3<Double> { high - low }
+    var center: SIMD3<Double> { (high + low) / 2 }
+    func exterior(wall: Double) -> SIMD3<Double> { size + SIMD3(2 * wall, 2 * wall, wall) }
+
+    init(part: PartEvaluation, bounds: InteractiveMotion.Box, margin: Double) {
+        var lo = bounds.minimum, hi = bounds.maximum
+        for body in part.assembledBodies {
+            lo = simd_min(lo, body.scene.properties.minimum - SIMD3(repeating: margin))
+            hi = simd_max(hi, body.scene.properties.maximum + SIMD3(repeating: margin))
+        }
+        low = lo
+        high = hi
+    }
+}
+
 extension MacCadMCP {
     static var motionGuardTool: Tool {
         var fields = travelProperties
         fields.removeValue(forKey:"minimumClearanceMM")
         fields.removeValue(forKey:"clearanceBodyID")
         fields.merge(["revision":integer,"wallMM":number,"clearanceMM":number,"intervals":integer,
-                      "prefix":string,"preview":boolean,"motor":boolean]) { _, new in new }
-        return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke (motionID and target) or the full saved motor (motor true, omit joint fields). Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks the enclosure at the current pose. Verify travel separately. Rerun sizing after edits to the mechanism.",
+                      "prefix":string,"preview":boolean,"motor":boolean,"checkName":string]) { _, new in new }
+        return tool("design_motion_enclosure", "Design an editable rectangular open-top enclosure around a saved joint stroke (motionID and target) or the full saved motor (motor true, omit joint fields). Includes all stationary solids, hidden bodies and the starting model. Positive clearanceMM and wallMM. All walls and the floor share the wall parameter. Report only by default. Preview checks interference with the new case at the current pose. For motor true, optional checkName verifies the full drive inside the new cavity and adds the named requirement in the same edit. Internal collisions need a separate check. Rerun sizing after edits to the mechanism.",
                     fields,requiring:["revision","wallMM","clearanceMM"])
     }
 
     func designMotionEnclosure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args,in:doc)
-        let wall: Double = try args.required("wallMM")
-        let margin: Double = try args.required("clearanceMM")
-        guard (0.1...500).contains(wall), (0.001...1000).contains(margin) else {
-            throw MCPFailure("Choose 0.1–500 mm walls and 0.001–1000 mm clearance.")
-        }
         let source = try await variedInspection(args,in:doc)
         let measured: Object, bounds: InteractiveMotion.Box
         if try args.optional("motor") == true {
@@ -546,16 +559,51 @@ extension MacCadMCP {
             measured = report
             bounds = map.bounds
         }
-        guard source.part.assembledBodies.count == source.part.active.count else {
+        try source.validate()
+        return try prepareEnclosure(args, in: doc, bounds: bounds, measured: measured)
+    }
+
+    /// Use the exact measured draft after checking that it matches the saved drive.
+    /// Finish all synchronous validation before handing the editor to plan review.
+    func previewMotorCase(_ reading: MotorSpaceReading, in doc: SceneDocument, wall: Double, track: Bool) throws {
+        try reading.validate(doc)
+        guard reading.map.fit == nil, doc.workflowRecording == nil, !doc.saving, !doc.isWorking, !doc.isExporting else {
+            throw MCPFailure("Finish the current operation and measure with Space needed only.")
+        }
+        let manifest = doc.part.package.manifest
+        let keys = Set((manifest.parameters ?? []).map(\.name))
+        let names = track ? try Self.storedChecks(manifest).compactMap { ($0["name"] as? String)?.lowercased() } : []
+        var prefix = "guard", serial = 1
+        while ["wall","height","width","depth","base"].contains(where: { keys.contains(prefix + "_" + $0) })
+                || names.contains("motor travel · " + prefix) {
+            serial += 1
+            prefix = "guard\(serial)"
+        }
+        var values: Object = ["motor": true, "prefix": prefix, "wallMM": wall, "clearanceMM": reading.map.clearance, "preview": true]
+        if track { values["checkName"] = "Motor travel · " + prefix }
+        _ = try prepareEnclosure(.init(values: values), in: doc, bounds: reading.map.bounds, measured: [:], fromEditor: true)
+    }
+
+    private func prepareEnclosure(_ args: Arguments, in doc: SceneDocument, bounds: InteractiveMotion.Box,
+                                  measured: Object, fromEditor: Bool = false) throws -> Object {
+        let wall: Double = try args.required("wallMM"), margin: Double = try args.required("clearanceMM")
+        guard (0.1...500).contains(wall), (0.001...1000).contains(margin) else {
+            throw MCPFailure("Choose 0.1–500 mm walls and 0.001–1000 mm clearance.")
+        }
+        let part = doc.part
+        guard part.assembledBodies.count == part.active.count else {
             throw MCPFailure("Repair unavailable bodies before sizing an enclosure.")
         }
-        var lo = bounds.minimum, hi = bounds.maximum
-        for body in source.part.assembledBodies {
-            lo = simd_min(lo,body.scene.properties.minimum - SIMD3(repeating:margin))
-            hi = simd_max(hi,body.scene.properties.maximum + SIMD3(repeating:margin))
+        let name = try (args.optional("checkName") as String?)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let intervals: Int? = try args.optional("intervals")
+        if let name {
+            guard try args.optional("motor") == true else { throw MCPFailure("A case check needs a saved motor drive.") }
+            // Preflight the name and document check budgets before allocating geometry.
+            _ = try MotorSpaceReading.checks(in: part.package.manifest, name: name, id: CADID(), gap: margin, intervals: intervals)
         }
-        let extent = hi-lo, center = (hi+lo)/2
-        let outer = extent + SIMD3(2*wall,2*wall,wall)
+        let room = MotionCaseInterior(part: part, bounds: bounds, margin: margin)
+        let lo = room.low, extent = room.size, center = room.center
+        let outer = room.exterior(wall: wall)
         guard max(outer.x,outer.y,outer.z) <= 100000 else { throw MCPFailure("Enclosure exceeds the modeling range.") }
         var recipe = MechanicalRecipe(prefix:try args.optional("prefix") ?? "guard")
         let skin = try recipe.length("wall",wall)
@@ -579,7 +627,22 @@ extension MacCadMCP {
         report["interiorCenterMM"] = vector(center)
         report["parameters"] = recipe.definitions.map(\.name)
         report["scope"] = "Open top. Includes the requested path and all bodies at the saved pose. Check interference along travel separately."
-        try source.validate()
-        return try checkedInsertion(args,in:doc,recipe:recipe,label:"Design Motion Enclosure",report:report)
+        report["checkName"] = name
+        let plan = try recipe.plan(in: part.package.manifest, label: name == nil ? "Design Motion Enclosure" : "Enclosure + Fit Check")
+        guard try args.optional("preview") ?? false else { return report }
+        if fromEditor { doc.closeMotor() }
+        try beginInsertion(plan, in: doc) { history, geometry, created in
+            guard let name else { return }
+            guard created.count == 1, let id = created.first?.id else { throw MCPFailure("Expected one new enclosure.") }
+            let built = history.current
+            var values: Object = ["inside": ["enclosureBodyID": id.description], "clearanceMM": margin]
+            values["intervals"] = intervals
+            let source = InspectionSource(part: built, details: [:]) { try Task.checkCancellation() }
+            let (_, map) = try await Self.measureDriveEnvelope(.init(values: values), source: source, geometry: geometry)
+            guard map.fit?.status == "contained" else { throw MCPFailure("The new case could not be verified over the full drive.") }
+            let checks = try MotorSpaceReading.checks(in: built.package.manifest, name: name, id: id, gap: margin, intervals: intervals)
+            _ = try history.saveDesignChecks(checks)
+        }
+        return report.merging(planStatus(in: doc, compact: true)) { _, new in new }
     }
 }
