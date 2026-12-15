@@ -1,58 +1,71 @@
-# MacCad
-
-**Make Beautiful Things**
-
-MacCad is open-source parametric CAD for the Mac. Sketch a part, set a machine in motion and turn the same model into a dimensioned shop drawing or a studio render. Geometry, saved views and drawings live together in one editable file.
-
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.11.0](docs/whats-new.md#maccad-0110) · [Explore 240 editable models](Examples/README.md)
-
-<a href="Examples/videos/218-aurelia.mp4">
+<h1 align="center">
+<a href="Examples/videos/238-atlas-exploded.mp4">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/218-aurelia.png">
-    <img src="Examples/videos/218-aurelia.gif" width="880" alt="Aurelia Chronograph in MacCad. A red sweep hand crosses two cobalt dials while the brass wheel train and balance move beneath it.">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/maccad-atlas.png">
+    <img width="1120" src="docs/assets/maccad-atlas.webp" alt="MacCad · Make Beautiful Things. The Atlas rotary indexer separates into its servo, worm drive, spindle, bearings and table, then reassembles.">
   </picture>
 </a>
+</h1>
 
-**Six seconds. One revolution. 389 editable solids.** Open the [Aurelia Chronograph](Examples/README.md#218-aurelia-chronograph), recall **Nocturne** and choose **Play Drive**. [Halve the balance speed](docs/assembly-motion.md#synchronize-independent-tracks) without changing the sweep hand, engrave your initials or [watch the mechanism in HD](Examples/videos/218-aurelia.mp4).
+<p align="center">
+  <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
+  <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">240&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="docs/whats-new.md">What’s&nbsp;new</a>
+</p>
 
-## Turn a STEP file into an editable part
+**MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-[![Proxima spindle with turned bearing seats, cooling ribs and a tapered nose in MacCad Photo Studio](Examples/screenshots/231-proxima.png)](Examples/README.md#231-proxima-spindle)
+<a name="ai-automation-with-mcp"></a>
 
-Open the [Proxima STEP file](Examples/exchange/231-proxima.step) and choose [**Model → Recover Turning…**](docs/solid-modeling.md#recover-a-turned-part-from-step). MacCad rebuilds the profile and checks the solid against the original. Change one diameter from 66 to 67 mm and all three cooling ribs grow together. [Explore the section](Examples/studies/231-proxima.html) or [read the four-sheet turning drawing](Examples/drawings/231-proxima-turning.pdf).
+## Give your AI a CAD workbench
 
-## See how it fits together
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. Your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
-| [Watch Hyperion run](Examples/videos/229-hyperion.mp4) | [Watch Janus come apart](Examples/videos/230-janus.mp4) |
-| --- | --- |
-| [![Five brass planet gears around the Hyperion sun gear](Examples/screenshots/229-hyperion.png)](Examples/README.md#229-hyperion-planetary-drive) | [![Janus captive brass slide with a red cross key and steel keeper](Examples/screenshots/230-janus.png)](Examples/README.md#230-janus-captive-slide) |
-| [Drive the carrier](docs/assembly-motion.md#drive-a-planet-carrier). Watch each planet spin twice backward as it makes one orbit. | [Run Design Checks](docs/assembly-motion.md#review-design-checks). A key can fit perfectly when assembled and still trap the slide at the exit. |
+**[Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer) · Development preview** &nbsp; [Watch it run](Examples/videos/238-atlas-drive.mp4) · [Exploded drawing](Examples/drawings/238-atlas-exploded.pdf)
 
-[Drag a face](docs/solid-modeling.md#edit-a-face-on-the-model), [section an engine](docs/inspection-and-exchange.md#inspect-the-same-part-three-ways) or [unfold a sheet metal hinge](docs/whats-new.md#roll-a-hinge-and-check-its-blank). Take the result to the shop with [associative drawings](docs/shop-drawings.md), flat DXF, STEP or STL.
+> Fit a larger servo to Atlas. Give it a 60 mm flange, a 48 mm mounting pitch and a 16 mm shaft. Keep the spindle centerline. Can I still get the motor out? Show me before you apply the change.
 
-## AI automation with MCP
+**The motor slides straight out.** MacCad verified a **106.8 mm** removal path on a copy of Atlas. Both radial gaps in the coupling held at **0.03 mm**, and none of the 111,156 body pairs overlapped in the assembled position. The same MCP session applied the change and exported **28 updated drawing sheets**.
 
-Connect your AI client to MacCad’s [built-in local MCP server](docs/mcp.md#connect-a-client). Try this on a copy of [Janus](Examples/README.md#230-janus-captive-slide) with a 14.4 mm key.
+[Original PDF](Examples/drawings/238-atlas-assembly.pdf) · [Revised PDF](Examples/drawings/238-atlas-servo-change.pdf) · [Follow the redesign](docs/mechanical-design.md#resize-the-atlas-servo) · [Run the MCP script](Scripts/atlas-servo.py)
 
-> Run the saved withdrawal check at both tolerance limits. Show me where the key jams. Find the smallest change in 0.1 mm steps that lets the slide come out. Preview it and wait for me to approve.
+## From a sketch to a toolroom lathe
 
-The widest key measures **14.55 mm** at a **14.5 mm** opening. [Compare the 14.3 mm repair](Examples/studies/230-janus.html) or [follow the MCP walkthrough](docs/mcp.md#find-the-smallest-permitted-repair).
+Revolve a constrained sketch into a shaft. Cut a thread, fit the bearings and mesh the gears. With [Monarch Open Drive](Examples/README.md#209-monarch-open-drive), you can [watch three spindle turns advance the carriage 24 mm](Examples/videos/monarch-power-feed.mp4).
 
-MacCad can also [design a reducer from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio), [compare supplier revisions](docs/mcp.md#match-a-revised-step-plate) and [design an adapter that fits both bolt circles](docs/mcp.md#design-an-adapter-between-two-bolt-circles).
+[![Monarch Open Drive in MacCad’s modeling workspace with the three-jaw chuck selected in the assembly tree](docs/screenshots/workspace-monarch.png)](Examples/README.md#209-monarch-open-drive)
 
-**In development** · [Drive the 472-body Atlas Rotary Indexer](Examples/README.md#238-atlas-rotary-indexer) and [resize its servo through MCP](docs/mechanical-design.md#resize-the-atlas-servo). Check the fit and withdrawal path before regenerating the shop drawings.
+Change the stock from **32 to 40 mm** on the [Toolroom Lathe](Examples/README.md#204-monarch-toolroom-lathe). Each jaw opens 4 mm and the live center retracts 32 mm. Follow a balloon on the [exploded drawing](Examples/drawings/monarch-parts-list.pdf) to its entry in the parts list.
 
-## Get started
+The same model drives [associative shop drawings](docs/shop-drawings.md), [section views](docs/inspection-and-exchange.md#blueprint-and-section) and [Photo Studio](docs/inspection-and-exchange.md#photo-studio) renders with ray-traced reflections. Export STEP for a supplier, STL for a printer or a flat DXF for a [folded sheet-metal part](docs/solid-modeling.md#fold-and-unfold-sheet-metal).
 
-1. On an **Apple Silicon Mac running macOS 15 or later**, unzip the [Apple-notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) and move it to Applications. [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
-2. Choose **Help → Start MacCad Tutorial** or [open an example](docs/getting-started.md#open-an-example). [Download the 234 models for 0.11.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip) and open the **Examples** folder.
+## Which one would you build?
+
+[Open any of these models](docs/getting-started.md#open-an-example) in the current release. Every gear, shaft and spoke is yours to change.
+
+| [Aurelia · Chronograph](Examples/README.md#218-aurelia-chronograph) | [Saros · Mechanical solar system](Examples/README.md#214-saros-orrery) |
+| :--- | :--- |
+| [![Aurelia’s cobalt dials and exposed brass wheel train](Examples/screenshots/218-aurelia.png)](Examples/videos/218-aurelia.mp4) | [![A gold Sun above the orbital rings and gears of Saros](Examples/screenshots/214-saros-orrery.png)](Examples/videos/saros-orbit.mp4) |
+| [Watch the six-second sweep](Examples/videos/218-aurelia.mp4). Halve the balance speed or engrave your initials on the brass plate. | [Turn the crank](docs/assembly-motion.md#turn-the-crank-on-saros) through a year in eight seconds. [Cut through the gear stack](Examples/screenshots/214-saros-blueprint.png). |
+| <a name="turn-a-step-file-into-an-editable-part"></a>**[Proxima · Spindle](Examples/README.md#231-proxima-spindle)** | <a name="see-how-it-fits-together"></a>**[Hyperion · Planetary drive](Examples/README.md#229-hyperion-planetary-drive)** |
+| [![Proxima’s turned steel spindle with a tapered nose and three cooling ribs](Examples/screenshots/231-proxima.png)](Examples/drawings/231-proxima-turning.pdf) | [![Five brass planets around a steel sun inside Hyperion’s internal ring gear](Examples/screenshots/229-hyperion.png)](Examples/videos/229-hyperion.mp4) |
+| [Recover the profile from STEP](docs/mcp.md#recover-an-editable-turning-from-step), resize all three ribs together and [print the turning schedule](Examples/drawings/231-proxima-turning.pdf). | [Drive the carrier](Examples/videos/229-hyperion.mp4). Each planet spins twice backward in one orbit. [Design your own reducer](docs/mcp.md#design-a-planetary-reducer). |
+
+<a name="get-started"></a>
+
+## Make your first part
+
+[Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
+
+**[Get 234 examples for v0.11.0](https://github.com/dshills/MacCad/archive/refs/tags/v0.11.0.zip)** · [Build from source](docs/development.md#build-and-test) for Atlas, all 240 examples and **221 MCP tools**.
 
 ## Guides
 
-| Task | Guides |
+| Task | Start here |
 | --- | --- |
-| <a name="build-an-editable-bracket"></a>Start | [First part](docs/getting-started.md) · [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Example gallery](Examples/README.md) |
-| Design | [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Mechanical design](docs/mechanical-design.md) · [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) |
-| <a name="model-inspect-and-exchange"></a>Test | [Assemblies and motion](docs/assembly-motion.md) · [Move a joint](docs/assembly-motion.md#move-a-joint-by-hand) · [Inspection and exchange](docs/inspection-and-exchange.md) |
-| Present | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Assembly drawings](docs/shop-drawings.md#draw-an-assembly) |
-| <a name="build-and-test"></a><a name="release-qualification"></a>Develop | [MCP automation](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |
+| <a name="build-an-editable-bracket"></a>**Model** | [First part](docs/getting-started.md) · [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) · [Guided lofts](docs/solid-modeling.md#loft-between-sketches) · [Threads](docs/solid-modeling.md#model-a-thread) |
+| <a name="model-inspect-and-exchange"></a>**Engineer** | [Mechanical design](docs/mechanical-design.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Joints and motion](docs/assembly-motion.md) · [Tolerances](docs/mcp.md#size-the-tolerances) · [Inspection and exchange](docs/inspection-and-exchange.md) |
+| **Automate** | [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Compare revisions](docs/mcp.md#match-a-revised-step-plate) · [Check a design before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
+| **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Blueprint and section](docs/inspection-and-exchange.md#blueprint-and-section) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Movies](docs/assembly-motion.md#export-a-movie) |
+| <a name="build-and-test"></a><a name="release-qualification"></a>**Develop** | [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |
