@@ -268,6 +268,12 @@ struct MotorEditor: View {
         }
         .padding(14).controlSize(.small)
         .onAppear { resolved = Result { try draft.resolve(in: document.part) } }
+        // Resizing can move the inspector between columns and recreate its
+        // panel. Only leaving Simulate, losing the drive or closing the editor
+        // should clear the trail.
+        .onChange(of: tab == .simulation && motion != nil) { _, active in
+            if !active { document.clearSimulationOverlay() }
+        }
         .onChange(of: draft) { _, _ in
             // A manual edit transfers the preview to the user, including on MCP disconnect.
             document.automatedMotor = false

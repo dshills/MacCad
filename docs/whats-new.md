@@ -34,7 +34,7 @@ Keep copies for older MacCad versions. The motion models cover constrained mecha
 
 **Machine Builder** · [Download MacCad 0.15.0](https://github.com/dshills/MacCad/releases/download/v0.15.0/MacCad.zip) · [Get all 246 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.15.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
 
-[![Six Imperial cartridges lifted above the slotted wheel and reduction gears](../Examples/screenshots/245-imperial-exploded.png)](../Examples/videos/245-imperial.mp4)
+[![Six Imperial cartridges lifted above the slotted wheel and reduction gears](../Examples/screenshots/245-imperial-exploded.webp)](../Examples/videos/245-imperial.mp4)
 
 [Watch Imperial index, open in section and come apart](../Examples/videos/245-imperial.mp4). Open **245 Imperial Turret** and choose **Motion → Play Drive**. Pause at five seconds. The pin has retracted 7.6 mm and the dial has turned halfway to the next station. Recall **Mechanism** to see the 12 exploded groups.
 
@@ -59,7 +59,7 @@ Keep a copy for older versions. The load study uses a two-stage analytical model
 
 **The Tourbillon** · [Download MacCad 0.14.0](https://github.com/dshills/MacCad/releases/download/v0.14.0/MacCad.zip) · [Get all 244 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.14.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
 
-[![The Tourbillon’s gold cage and blue balance spring under the bridge](../Examples/screenshots/244-flight.png)](../Examples/videos/244-tourbillon.mp4)
+[![The Tourbillon’s gold cage and blue balance spring under the bridge](../Examples/screenshots/244-flight.webp)](../Examples/videos/244-tourbillon.mp4)
 
 [Watch the ten-second film](../Examples/videos/244-tourbillon.mp4), then open a copy of [244 Tourbillon](../Examples/README.md#244-tourbillon). Recall **Playback** and choose **Motion → Play Drive**. Pause at five seconds. The cage has turned halfway around the dial and the escape pinion has already spun once. [Follow the movement](assembly-motion.md#run-the-tourbillon) or [film it in Cinema](assembly-motion.md#film-the-movement).
 
@@ -82,7 +82,7 @@ Keep a copy before saving a project you need to reopen in an earlier version. Th
 
 **The Design Engineer** · [Download MacCad 0.13.0](https://github.com/dshills/MacCad/releases/download/v0.13.0/MacCad.zip) · [Get all 243 editable examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.13.0.zip) · [Connect an MCP client](mcp.md#connect-a-client)
 
-[![Antikythera with an oxidized barrel and anodized bezel](../Examples/screenshots/241-patina.png)](../Examples/videos/241-antikythera-cutaway.mp4)
+[![Antikythera with an oxidized barrel and anodized bezel](../Examples/screenshots/241-patina.webp)](../Examples/videos/241-antikythera-cutaway.mp4)
 
 **[Watch the Antikythera cutaway](../Examples/videos/241-antikythera-cutaway.mp4)**. MacCad generated the two-stage reducer design through MCP. The [75-body gearbox](../Examples/README.md#241-antikythera-precision-gearbox) has four clutch settings. At 90 rpm the output turns once in eight seconds in low gear. Lock both stages for direct drive. [Review all four sampled runs](assembly-motion.md#repeat-the-antikythera-motion-checks).
 
@@ -100,7 +100,7 @@ Use version 0.13.0 for the new clutch settings and design studies. Keep a copy o
 
 ### Intelligent assemblies
 
-[![Atlas Rotary Indexer with its servo, worm drive and slotted table](../Examples/screenshots/238-atlas.png)](../Examples/videos/238-atlas-exploded.mp4)
+[![Atlas Rotary Indexer with its servo, worm drive and slotted table](../Examples/screenshots/238-atlas.webp)](../Examples/videos/238-atlas-exploded.mp4)
 
 [Run the 472-body Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer), [resize the servo through MCP](mechanical-design.md#resize-the-atlas-servo) and compare the fixed sections in both PDFs. [Pyxis](../Examples/README.md#239-pyxis-motion-enclosure) shows how to turn a motion envelope into an editable enclosure.
 
@@ -148,7 +148,7 @@ Open the HTML studies from the unzipped **Examples/studies** folder in a browser
 
 [Recover three STEP files as one editable family](mcp.md#recover-a-family-from-step-samples). [Shaula](../Examples/README.md#232-shaula-mandrel-family) starts with four identical bearing seats. Two more sizes reveal which pair needs its own dimension. Change one length and the whole tail moves with it. Switch between all three in **Model → Product Configurations…**. [Test every size against one fixture](mcp.md#check-every-saved-configuration-before-applying) and [repair only the failing configuration](mcp.md#repair-one-saved-size).
 
-[![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.png)](../Examples/README.md#232-shaula-mandrel-family)
+[![The three recovered Shaula mandrels](../Examples/screenshots/232-shaula.webp)](../Examples/README.md#232-shaula-mandrel-family)
 
 [Recover an editable spindle from STEP](solid-modeling.md#recover-a-turned-part-from-step) from the Model menu or [in one MCP call](mcp.md#recover-an-editable-turning-from-step). MacCad checks a reconstructed profile against the source solid. [Open Proxima](../Examples/README.md#231-proxima-spindle) or [explore its section offline](../Examples/studies/231-proxima.html) and grow three ribs with one parameter. The [turning schedule](../Examples/drawings/231-proxima-turning.pdf) shows all 37 stations.
 
@@ -170,23 +170,23 @@ Open the HTML studies from the unzipped **Examples/studies** folder in a browser
 
 [Build a reducer from a target ratio](mcp.md#design-a-gear-train-from-a-ratio). MacCad finds gear counts that fit the shaft spacing, aligns both meshes and checks the starting clearances. Include the motor in the same preview. [Open Alrescha](../Examples/README.md#228-alrescha-reduction-drive) or watch six input turns become one output turn.
 
-[![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)
+[![Alrescha’s four gears and jeweled bearing caps](../Examples/screenshots/228-alrescha.webp)](../Examples/videos/228-alrescha.mp4)
 
 [Check a moving gear mesh](mcp.md#check-a-running-gear-mesh). Sample a single tooth pitch, jump to the tightest gap and inspect a section through the two teeth. [Choose a tooth thickness](mcp.md#choose-a-tooth-thickness-that-survives-variation) that keeps the sampled gaps in range at both tolerance limits. The motor editor and MCP now skip redundant checks for rigidly connected parts after a clear pose.
 
-[![Alrescha output gear clearance measured during rotation](../Examples/screenshots/228-alrescha-clearance.png)](mcp.md#check-a-running-gear-mesh)
+[![Alrescha output gear clearance measured during rotation](../Examples/screenshots/228-alrescha-clearance.webp)](mcp.md#check-a-running-gear-mesh)
 
 [Find collisions throughout an assembly](mcp.md#find-interference-across-an-assembly), including hidden parts. Inspect the shared material in red and reject a proposed edit if it introduces interference.
 
 [Probe a spindle from a picture](mcp.md#look-through-an-assembly). Choose a point on Riverton and see both walls of the hollow spindle, the bore and the gaps behind the housing. [Save the line as a check](mcp.md#preserve-a-passage-through-an-edit) to keep a hidden passage clear and catch shifted walls before applying an edit. [Try a round gauge](mcp.md#check-a-passage-diameter) to measure how much room remains on each side and locate the tightest point. If it misses, [find a better axis](mcp.md#find-a-better-axis) and keep the adjusted position for later checks.
 
-[![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.png)](mcp.md#look-through-an-assembly)
+[![Riverton’s spindle walls and bore measured from a Studio image](../Examples/screenshots/199-riverton-probe.webp)](mcp.md#look-through-an-assembly)
 
 ### Compare proposed designs through MCP
 
 [Give Porrima a target mass and moment of inertia](mcp.md#solve-for-mass-and-inertia-together). MacCad varies both dimensions of the brass rim, measures the entire assembly and checks both goals before applying. Unchanged solids reuse their geometric mass properties across trials. [See exactly what changed](mcp.md#see-what-material-changed) with separate views of material removed and added.
 
-[![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.png)](../Examples/README.md#226-porrima-inertia-wheel)
+[![The original Porrima flywheel beside the solved rim](../Examples/screenshots/226-porrima-solved.webp)](../Examples/README.md#226-porrima-inertia-wheel)
 
 [Find the dimension that controls Spica’s roller clearance](mcp.md#find-the-dimension-that-controls-a-gap). Measure each input’s effect, solve for the required gap and check the adjacent shaft fit on the proposed assembly. [Reuse both requirements](mcp.md#reuse-design-requirements) to block an edit or check a saved copy.
 
@@ -224,7 +224,7 @@ Choose the [smallest liner by volume](mcp.md#choose-a-bore-that-passes-at-the-li
 
 [Compare balance against inertia](mcp.md#trade-balance-against-inertia) on Wasat. MacCad plots the measured choices and identifies the ones where improving either goal would cost you on the other.
 
-[![Wasat balance and inertia study](../Examples/screenshots/176-wasat-frontier.png)](../Examples/screenshots/176-wasat-frontier.png)
+[![Wasat balance and inertia study](../Examples/screenshots/176-wasat-frontier.webp)](../Examples/screenshots/176-wasat-frontier.webp)
 
 [Share a study as a single offline page](mcp.md#share-an-interactive-study). Pick a point on the tradeoff plot, drag a divider between two Studio views and read the measurements for each design.
 
@@ -330,7 +330,7 @@ Use a copy of each model. In **Model → Parameters…**, change the named value
 
 | [211 · Alphard](../Examples/README.md#211-alphard-keyed-gear) | [212 · Thuban](../Examples/README.md#212-thuban-hub-drive) | [213 · Denebola](../Examples/README.md#213-denebola-spoked-drive) |
 | --- | --- | --- |
-| ![Keyway cut through a herringbone gear](../Examples/screenshots/211-alphard-keyed-gear.png) | ![Raised steel pinion hub beside a brass wheel](../Examples/screenshots/212-thuban-hub-drive.png) | ![Brass wheel with six spokes](../Examples/screenshots/213-denebola-spoked-drive.png) |
+| ![Keyway cut through a herringbone gear](../Examples/screenshots/211-alphard-keyed-gear.webp) | ![Raised steel pinion hub beside a brass wheel](../Examples/screenshots/212-thuban-hub-drive.webp) | ![Brass wheel with six spokes](../Examples/screenshots/213-denebola-spoked-drive.webp) |
 | Change `key_angle` from **55° to 145°**. The [keyway](solid-modeling.md#cut-a-bore-keyway) turns a quarter turn while the teeth stay put. | Reduce `reach` from **12 to 6 mm**. The [two hubs](solid-modeling.md#extend-a-gear-hub) sit level and the pinion teeth stay 16 mm wide. | Change `arms` from **6 to 8**. Only the brass wheel gains [two spokes](solid-modeling.md#make-a-spoked-gear). |
 
 To compare the designs from the same angle, start from the original Denebola and [switch between Current and Proposed](solid-modeling.md#make-a-spoked-gear). You can also [build the wheel through MCP](mcp.md#make-a-spoked-gear).
@@ -361,7 +361,7 @@ Open any of the 34 new models in [the 0.6.0 example set](https://github.com/dshi
 
 | [Dabih · Herringbone gears](../Examples/README.md#195-dabih-planetary-drive) | [Sabik · Paired guides](../Examples/README.md#193-sabik-venturi) | [Furud · Angled patterns](../Examples/README.md#197-furud-index-plate) |
 | --- | --- | --- |
-| ![Three planets inside a blue herringbone ring](../Examples/screenshots/195-dabih.png) | ![A narrow brass throat meeting a round flange](../Examples/screenshots/193-sabik.png) | ![A sloping grid of twelve level indicators](../Examples/screenshots/197-furud.png) |
+| ![Three planets inside a blue herringbone ring](../Examples/screenshots/195-dabih.webp) | ![A narrow brass throat meeting a round flange](../Examples/screenshots/193-sabik.webp) | ![A sloping grid of twelve level indicators](../Examples/screenshots/197-furud.webp) |
 
 **Before you edit**, duplicate the entire `.maccad` package in Finder. Open the copy with **File → Open**. For a named value, choose **Model → Parameters…**, change the value, then **Preview → Apply**. For a feature name, select it in the navigator and choose **Edit Feature**. Use **⌘Z** to compare the result with the original. Each project link leads to the model, its screenshots and a longer exercise.
 
@@ -428,7 +428,7 @@ The [Twin Helix](../Examples/README.md#163-almach-twin-helix) also shows a fix f
 
 | [Ankaa · internal ring gear](../Examples/README.md#157-ankaa-planetary-drive) | [Hadar · rack and pinion](../Examples/README.md#159-hadar-index-drive) |
 | --- | --- |
-| ![Three silver planets between an orange sun and a blue annulus](../Examples/screenshots/157-ankaa.png) | ![A pinion meshing with a straight rack at a 25° pressure angle](../Examples/screenshots/159-hadar-steep.png) |
+| ![Three silver planets between an orange sun and a blue annulus](../Examples/screenshots/157-ankaa.webp) | ![A pinion meshing with a straight rack at a 25° pressure angle](../Examples/screenshots/159-hadar-steep.webp) |
 
 1. Open **157 Ankaa Planetary Drive** in **Top** view. Before turning anything, open **Measure → Interference → Check Groups…**. Put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B.
 2. Set **Minimum gap** to **0.11 mm** and click **Check Pairs**. All six pairs pass. Repeat at **0.12 mm**. All six fall short, even though the teeth do not overlap. Select a result and use **Fit Pair** to see the gap of about **0.113 mm**. [Read the two reports](inspection-and-exchange.md#read-a-clearance-report-on-ankaa)
@@ -456,7 +456,7 @@ Choose a profile in **Sketch → Precision tools**. **Extrude** the shaft profil
 
 | [163 Almach · 32 mm end diameter](../Examples/README.md#163-almach-twin-helix) | Same pair of tubes · 108 mm end diameter |
 | --- | --- |
-| ![Silver and copper tubes narrow toward the top of a spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the base](../Examples/screenshots/163-almach-flared.png) |
+| ![Silver and copper tubes narrow toward the top of a spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the base](../Examples/screenshots/163-almach-flared.webp) |
 
 1. In **Almach Twin Helix**, change `crown` from **32 to 80 mm**. Both [tapered coils](solid-modeling.md#taper-a-coil) become cylindrical because the two end diameters now match.
 2. Change it again to **108 mm**. Edit **Copper winding**. The tube length has grown from the original 712.30 mm to 1,185.93 mm. The bore is still 6.2 mm and the four turns still rise 104 mm.
@@ -470,7 +470,7 @@ Choose a profile in **Sketch → Precision tools**. **Extrude** the shaft profil
 
 | [153 Bellatrix · 20 shoes](../Examples/README.md#153-bellatrix-indexing-loop) | 32 shoes on the same path |
 | --- | --- |
-| ![Twenty shoes and pivots on two straights and four quarter arcs](../Examples/screenshots/153-bellatrix.png) | ![Twelve additional shoes evenly distributed around the same loop](../Examples/screenshots/153-bellatrix-close.png) |
+| ![Twenty shoes and pivots on two straights and four quarter arcs](../Examples/screenshots/153-bellatrix.webp) | ![Twelve additional shoes evenly distributed around the same loop](../Examples/screenshots/153-bellatrix-close.webp) |
 
 In **Bellatrix Indexing Loop**, edit **Shoes around loop**. Check **Spacing on Path**, then cancel. Raise `shoe_count` from **20 to 32** and inspect the same feature. Spacing drops from **23.57 to 14.73 mm**. The collars and pivots turn with the shoes through each bend. [Connected Curves](solid-modeling.md#follow-connected-curves) can follow 2 to 16 curves in one sketch.
 
@@ -485,7 +485,7 @@ In **Bellatrix Indexing Loop**, edit **Shoes around loop**. Check **Spacing on P
 
 | [162 Avior · 15° ports, 1 mm corners](../Examples/README.md#162-avior-port-rotor) | 65° ports, 4 mm corners on the outer ring |
 | --- | --- |
-| ![Two rings of narrow rounded openings reveal copper and blue inserts](../Examples/screenshots/162-avior.png) | ![The outer openings turn toward the rim and the inner openings turn the other way](../Examples/screenshots/162-avior-turned.png) |
+| ![Two rings of narrow rounded openings reveal copper and blue inserts](../Examples/screenshots/162-avior.webp) | ![The outer openings turn toward the rim and the inner openings turn the other way](../Examples/screenshots/162-avior-turned.webp) |
 
 In **Avior Port Rotor**, choose **Top**. Set `port_angle` to **65°** and `corner_radius` to **4 mm** together. The two rows turn in opposite directions. The [rounded rectangles](sketching.md#rotate-a-rounded-rectangle) on the outside still measure 24 × 10 mm. Inspect **Port rotor** alone. Its volume increases from about 101,684 to 103,423 mm³ because larger corners remove less material.
 
@@ -497,7 +497,7 @@ In **Avior Port Rotor**, choose **Top**. Set `port_angle` to **65°** and `corne
 
 | [145 Dubhe · 50° reverse angle](../Examples/README.md#145-dubhe-cutaway-motor) | 170° reverse angle |
 | --- | --- |
-| ![A half-open motor guard exposes the copper coils](../Examples/screenshots/145-dubhe.png) | ![The longer guard leaves a narrow opening at the front](../Examples/screenshots/145-dubhe-closed.png) |
+| ![A half-open motor guard exposes the copper coils](../Examples/screenshots/145-dubhe.webp) | ![The longer guard leaves a narrow opening at the front](../Examples/screenshots/145-dubhe-closed.webp) |
 
 Edit **Guard sleeve** in **Dubhe Cutaway Motor**. Choose **Show Inputs** to see the [two revolve angles](solid-modeling.md#set-independent-angles-on-a-revolve), then cancel. Change `return_arc` from **50° to 170°**. The forward side stays at 130°, leaving a 60° opening. For equal growth on both sides, open [141 Deneb](../Examples/README.md#141-deneb-segmented-chuck) and raise `shoe_arc` from **36° to 54°**. Each [symmetric revolve](solid-modeling.md#center-a-revolve-on-the-sketch) gains 9° at each end.
 
@@ -528,7 +528,7 @@ In [138 Lyra](../Examples/README.md#138-lyra-contour-grip), edit **Finger contou
 
 | Carina · 90° and 3 mm lift | 180° and 6 mm lift |
 | --- | --- |
-| ![Brass pointer on the blue rotor at its starting angle](../Examples/screenshots/132-carina.png) | ![A low view shows the rotor lifted above the bezel](../Examples/screenshots/132-lift.png) |
+| ![Brass pointer on the blue rotor at its starting angle](../Examples/screenshots/132-carina.webp) | ![A low view shows the rotor lifted above the bezel](../Examples/screenshots/132-lift.webp) |
 
 **Repeat a project with AI.** [Connect an MCP client to the installed app](mcp.md#connect-a-client). Try the [Diphda pitch change](mcp.md#try-a-coil-edit) on a duplicate. You can also [build an internal gear](mcp.md#create-an-internal-ring-gear) or [check Carina’s travel](assembly-motion.md#drive-a-helical-joint-with-mcp).
 
@@ -540,7 +540,7 @@ In [138 Lyra](../Examples/README.md#138-lyra-contour-grip), edit **Finger contou
 
 | 240° curl | 300° curl |
 | --- | --- |
-| [![Cut through the blue hinge leaf and hollow spindle with a wide opening](../Examples/screenshots/130-calypso-section.png)](../Examples/screenshots/130-calypso-section.png) | [![The same cut with the return leg closer to the flat leaf](../Examples/screenshots/130-calypso-wrapped.png)](../Examples/screenshots/130-calypso-wrapped.png) |
+| [![Cut through the blue hinge leaf and hollow spindle with a wide opening](../Examples/screenshots/130-calypso-section.webp)](../Examples/screenshots/130-calypso-section.webp) | [![The same cut with the return leg closer to the flat leaf](../Examples/screenshots/130-calypso-wrapped.webp)](../Examples/screenshots/130-calypso-wrapped.webp) |
 
 1. Open [Calypso Hinge](../Examples/130%20Calypso%20Hinge.maccad). Choose **Views → Section** and cut at **Y = 54 mm**.
 2. Change `wrap_angle` from **240° to 300°**. The tail wraps farther around the spindle. Measure **Hinge leaf** against **Hollow spindle**. The radial clearance stays **1.5 mm**.
@@ -554,7 +554,7 @@ Use [punch grids and rings](solid-modeling.md#repeat-a-punch-in-a-grid), [edge n
 
 | [Canopus · two guide rails](../Examples/README.md#129-canopus-offset-manifold) | [Adhara · two shell openings](../Examples/README.md#127-adhara-spherical-coupling) |
 | --- | --- |
-| [![Six curved ducts with trapezoidal ports and copper trim](../Examples/screenshots/129-canopus-wide.png)](../Examples/129%20Canopus%20Offset%20Manifold.maccad) | [![Section through the spherical sleeve and two flanges](../Examples/screenshots/127-adhara-section.png)](../Examples/127%20Adhara%20Spherical%20Coupling.maccad) |
+| [![Six curved ducts with trapezoidal ports and copper trim](../Examples/screenshots/129-canopus-wide.webp)](../Examples/129%20Canopus%20Offset%20Manifold.maccad) | [![Section through the spherical sleeve and two flanges](../Examples/screenshots/127-adhara-section.webp)](../Examples/127%20Adhara%20Spherical%20Coupling.maccad) |
 
 **Change the outside profile.** In Canopus, change `flare` from **12 to −12 mm**. At **Z = 45 mm**, choose one duct under **Body areas** in Section. Its cut material drops from **294 to 150 mm²**. The two guides move the sides while both flanges stay fixed. Use [paired guides](solid-modeling.md#guide-a-trapezoid-with-two-splines) to vary width, [chain splines](solid-modeling.md#join-cubic-guides-at-section-rims) for several bends, or [sweep a polygon](solid-modeling.md#sweep-a-polygonal-tube) to carry a constant section along a route.
 
@@ -586,7 +586,7 @@ For an individual pattern, try [Libra](../Examples/README.md#leave-two-sockets-e
 
 | [Alcyone · camera position](../Examples/README.md#aim-the-camera-on-alcyone) | [Mirach · shadows in a reflection](../Examples/README.md#121-mirach-shadow-theater) |
 | --- | --- |
-| [![View up through the lower ring of the Alcyone jet crown](../Examples/screenshots/125-alcyone-under.png)](../Examples/screenshots/125-alcyone-under.png) | [![Projected dots spell CAD in the polished base](../Examples/screenshots/121-mirach-lit.png)](../Examples/screenshots/121-mirach-lit.png) |
+| [![View up through the lower ring of the Alcyone jet crown](../Examples/screenshots/125-alcyone-under.webp)](../Examples/screenshots/125-alcyone-under.webp) | [![Projected dots spell CAD in the polished base](../Examples/screenshots/121-mirach-lit.webp)](../Examples/screenshots/121-mirach-lit.webp) |
 
 In **Views → Photo Studio**, recall **Low three-quarter** on Alcyone. Set **Camera Angles** to **−118° azimuth** and **−42° elevation**. Choose **Fill HD Frame** and compare the result with **Underside** in [Saved Views](inspection-and-exchange.md#save-a-camera-view).
 

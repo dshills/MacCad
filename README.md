@@ -18,6 +18,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
+  <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">252&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0160">What’s&nbsp;new</a>

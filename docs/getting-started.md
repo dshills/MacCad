@@ -1,6 +1,6 @@
 # Getting started with MacCad
 
-[MacCad README](../README.md) · [Visual tour](whats-new.md) · [Adaptive workspace](#navigate-the-adaptive-workspace) · [Example gallery](../Examples/README.md)
+[MacCad README](../README.md) · [User’s guide](user-guide.md) · [Visual tour](whats-new.md) · [Adaptive workspace](#navigate-the-adaptive-workspace) · [Example gallery](../Examples/README.md)
 
 ## Install MacCad
 
@@ -14,7 +14,7 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 
 | 32 mm crown | 108 mm crown |
 | --- | --- |
-| ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
+| ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.webp) |
 
 The models come separately from the app. For MacCad 0.16.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip), unzip it and open **Examples** for models 01–252, including [Regent Automatic](assembly-motion.md#run-regent). If you [built MacCad from source](development.md#build-and-test), use **Examples** in the same checkout.
 
@@ -108,7 +108,7 @@ The **Blueprint** palette changes workspace colors. To inspect a model in the ac
 
 **Try two keys in one slide.** Save the original [Janus](../Examples/README.md#230-janus-captive-slide) as a snapshot, change `key_width` to 14.4 mm, select the original, enable **Branch from selection** and save the wider key with a reason. Undo the edit. Select the wider key to see the changed solid and the withdrawal warning.
 
-![Janus geometry and withdrawal check](../Examples/screenshots/230-janus-branches.png)
+![Janus geometry and withdrawal check](../Examples/screenshots/230-janus-branches.webp)
 
 Choose **Preview Branch Merge** to combine independent edits since the parent. The receiving model keeps its requirements and locks. The wider key fails the saved withdrawal check. Repeat at 14.3 mm to get a passing preview. Overlapping edits to one feature require a decision. Restore a copy to resolve them or bring over just a compatible parameter. [Replay the same exercise through MCP](mcp.md#replay-and-merge-a-branch).
 
@@ -121,7 +121,7 @@ Use **File → Design History…** to keep a version you can return to after sav
 3. Return to **Design History** and select **Long throw**. The left image shows the snapshot. The right shows the current design. Both use the same framing and lighting. Select **Split** and drag the divider across the slot. Eight bodies moved 28 mm toward the pivot. Total volume stayed the same.
 4. Choose **Restore as Copy**. The new untitled design has the original **14 mm** throw and its own document ID. Save it under another name. The open working copy keeps its **−14 mm** setting and its history.
 
-[![MacCad Design History comparing the grip position and listing eight bodies that moved 28 mm](../Examples/screenshots/224-mirzam-history.png)](../Examples/screenshots/224-mirzam-history.png)
+[![MacCad Design History comparing the grip position and listing eight bodies that moved 28 mm](../Examples/screenshots/224-mirzam-history.webp)](../Examples/screenshots/224-mirzam-history.webp)
 
 **What gets saved?** A snapshot captures the editable model at that moment, including applied edits you have yet to save, imported solids, configurations, joints, saved views and drawing settings. Snapshot names can repeat. The list shows the revision and capture time. Capturing leaves the document’s save state and Undo history alone.
 

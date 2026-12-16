@@ -815,125 +815,86 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func recoverTurning() { presentRecovery(.turning) }
     @objc private func recoverPlate() { presentRecovery(.plate) }
 
-    private func presentRecovery(_ kind: SolidRecoverySheet.Kind) {
+    private func showSheet<Content: View>(_ title: String, when allowed: KeyPath<SceneDocument, Bool>,
+                                          minimum: NSSize, preferred: NSSize,
+                                          content: (SceneDocument, @escaping () -> NSWindow?) -> Content) {
         guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canRecoverSolid else { return }
-        let doc = owner.sceneDocument, client = MacCadMCP(application: self)
+              owner.sceneDocument[keyPath: allowed] else { return }
         let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = kind == .turning ? "Recover Turning" : "Recover Plate"
-        let review = SolidRecoverySheet(kind: kind, document: doc, client: client) { [weak parent, weak sheet] inspected, linked in
-            guard let parent, let sheet else { return }
+        sheet.title = title
+        sheet.contentView = NSHostingView(rootView: content(owner.sceneDocument) { [weak parent, weak sheet] in
+            guard let parent, let sheet, parent.attachedSheet === sheet else { return nil }
             parent.endSheet(sheet)
-            guard let inspected else { return }
-            do {
-                switch inspected {
-                case .turning(let turned):
-                    _ = try client.openTurningPreview(turned, linked: linked, in: doc)
-                case .plate(let recovered):
-                    try recovered.source.validate()
-                    _ = try client.openRecipePreview(recovered.plan, from: doc)
-                }
-            } catch { doc.report(error) }
-        }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 760, height: 510)
-        sheet.setContentSize(NSSize(width: min(1030, max(760, parent.frame.width - 40)),
-                                    height: min(660, max(510, parent.frame.height - 90))))
+            return parent
+        })
+        sheet.contentMinSize = minimum
+        sheet.setContentSize(NSSize(width: min(preferred.width, max(minimum.width, parent.frame.width - 40)),
+                                    height: min(preferred.height, max(minimum.height, parent.frame.height - 90))))
         parent.beginSheet(sheet)
+    }
+
+    private func presentRecovery(_ kind: SolidRecoverySheet.Kind) {
+        showSheet(kind == .turning ? "Recover Turning" : "Recover Plate", when: \.canRecoverSolid,
+                  minimum: NSSize(width: 760, height: 510), preferred: NSSize(width: 1030, height: 660)) { doc, close in
+            let client = MacCadMCP(application: self)
+            return SolidRecoverySheet(kind: kind, document: doc, client: client) { inspected, linked in
+                guard close() != nil, let inspected else { return }
+                do {
+                    switch inspected {
+                    case .turning(let turned):
+                        _ = try client.openTurningPreview(turned, linked: linked, in: doc)
+                    case .plate(let recovered):
+                        try recovered.source.validate()
+                        _ = try client.openRecipePreview(recovered.plan, from: doc)
+                    }
+                } catch { doc.report(error) }
+            }
+        }
     }
 
     @objc private func assemblyLens() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canStartFeature else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Assembly Lens"
-        let review = AssemblyLensSheet(document: owner.sceneDocument) { [weak parent, weak sheet] in
-            if let parent, let sheet { parent.endSheet(sheet) }
+        showSheet("Assembly Lens", when: \.canStartFeature, minimum: NSSize(width: 810, height: 530),
+                  preferred: NSSize(width: 990, height: 735)) { doc, close in
+            AssemblyLensSheet(document: doc) { _ = close() }
         }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 810, height: 530)
-        sheet.setContentSize(NSSize(width: min(990, max(810, parent.frame.width - 40)),
-                                    height: min(735, max(530, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc private func mechanicalDesign() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canStartFeature else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Mechanical Design"
-        let review = MechanicalDesignSheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
-            if let parent, let sheet { parent.endSheet(sheet) }
+        showSheet("Mechanical Design", when: \.canStartFeature, minimum: NSSize(width: 780, height: 530),
+                  preferred: NSSize(width: 900, height: 620)) { doc, close in
+            MechanicalDesignSheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 780, height: 530)
-        sheet.setContentSize(NSSize(width: min(900, max(780, parent.frame.width - 40)),
-                                    height: min(620, max(530, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc private func linkedAssemblies() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canReviewDesign else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Linked Assemblies"
-        let review = LinkedAssemblySheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
-            if let parent, let sheet { parent.endSheet(sheet) }
+        showSheet("Linked Assemblies", when: \.canReviewDesign, minimum: NSSize(width: 710, height: 500),
+                  preferred: NSSize(width: 900, height: 590)) { doc, close in
+            LinkedAssemblySheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 710, height: 500)
-        sheet.setContentSize(NSSize(width: min(900, max(710, parent.frame.width - 40)),
-                                    height: min(590, max(500, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc private func linkedDimensions() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canLinkDimensions else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Linked Dimensions"
-        let review = LinkedDimensionsSheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
-            if let parent, let sheet { parent.endSheet(sheet) }
+        showSheet("Linked Dimensions", when: \.canLinkDimensions, minimum: NSSize(width: 710, height: 500),
+                  preferred: NSSize(width: 900, height: 590)) { doc, close in
+            LinkedDimensionsSheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 710, height: 500)
-        sheet.setContentSize(NSSize(width: min(900, max(710, parent.frame.width - 40)),
-                                    height: min(590, max(500, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc func showDesignChecks() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canReviewChecks else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Design Checks"
-        let review = DesignChecksSheet(document: owner.sceneDocument, client: MacCadMCP(application: self)) { [weak parent, weak sheet] in
-            if let parent, let sheet { parent.endSheet(sheet) }
+        showSheet("Design Checks", when: \.canReviewChecks, minimum: NSSize(width: 760, height: 520),
+                  preferred: NSSize(width: 1050, height: 750)) { doc, close in
+            DesignChecksSheet(document: doc, client: MacCadMCP(application: self)) { _ = close() }
         }
-        sheet.contentView = NSHostingView(rootView: review)
-        sheet.contentMinSize = NSSize(width: 760, height: 520)
-        sheet.setContentSize(NSSize(width: min(1050, max(760, parent.frame.width - 40)),
-                                    height: min(750, max(520, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc private func showDesignHistory() {
-        guard !quitting, let owner = current, let parent = owner.window, parent.attachedSheet == nil,
-              owner.sceneDocument.canReviewDesign else { return }
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        sheet.title = "Design History"
-        let view = DesignHistorySheet(document: owner.sceneDocument, store: designHistory) { [weak self, weak parent, weak sheet] package in
-            guard let self, let parent, let sheet else { return }
-            parent.endSheet(sheet)
-            if let package, !self.quitting {
-                self.createWindow(beside: parent).sceneDocument.openCopy(package)
+        showSheet("Design History", when: \.canReviewDesign, minimum: NSSize(width: 680, height: 480),
+                  preferred: NSSize(width: 920, height: 640)) { doc, close in
+            DesignHistorySheet(document: doc, store: designHistory) { [weak self] package in
+                guard let self, let parent = close() else { return }
+                if let package, !self.quitting { self.createWindow(beside: parent).sceneDocument.openCopy(package) }
             }
         }
-        sheet.contentView = NSHostingView(rootView: view)
-        sheet.contentMinSize = NSSize(width: 680, height: 480)
-        sheet.setContentSize(NSSize(width: min(920, max(680, parent.frame.width - 40)),
-                                    height: min(640, max(480, parent.frame.height - 90))))
-        parent.beginSheet(sheet)
     }
 
     @objc private func duplicate() {

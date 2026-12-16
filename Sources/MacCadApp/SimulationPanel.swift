@@ -287,7 +287,6 @@ struct SimulationPanel: View {
         .onChange(of: selection) { _,_ in refresh() }
         .onChange(of: motion.drive) { _,_ in refresh() }
         .onChange(of: trails) { _,_ in document.automatedMotor = false; refresh() }
-        .onDisappear { document.clearSimulationOverlay() }
     }
 }
 

@@ -155,7 +155,7 @@
 
 [Editable plate](01%20First%20Plate.maccad) · [Sketch corners](../docs/sketching.md#trim-extend-and-finish-corners) · [Corner edits through MCP](../docs/mcp.md#round-or-bevel-a-sketch-corner)
 
-[![The plate with one rounded corner and a two-distance bevel](screenshots/01-plate-corners.png)](screenshots/01-plate-corners.png)
+[![The plate with one rounded corner and a two-distance bevel](screenshots/01-plate-corners.webp)](screenshots/01-plate-corners.webp)
 
 1. On a copy, edit **Dimensioned Rectangle**. Use **Sketch Fillet** on the upper and left sides at **(0, 40) mm**. Enter a **12 mm** radius, preview and apply.
 2. Use **Sketch Chamfer** at the opposite corner **(60, 0) mm**. Pick the bottom line first, then the right line. Choose **Two Distances**, enter **15 mm** and **8 mm**, preview and apply.
@@ -167,7 +167,7 @@
 
 | Bore at X = 15 mm | Bore at X = 45 mm |
 | --- | --- |
-| [![Section with a bore on the left](screenshots/01-centroid-left.png)](screenshots/01-centroid-left.png) | [![Same section with the bore moved to the right](screenshots/01-centroid-right.png)](screenshots/01-centroid-right.png) |
+| [![Section with a bore on the left](screenshots/01-centroid-left.webp)](screenshots/01-centroid-left.webp) | [![Same section with the bore moved to the right](screenshots/01-centroid-right.webp)](screenshots/01-centroid-right.webp) |
 
 1. Open a fresh copy of **First Plate**. Choose **Views → Section**, **XY** at **4 mm**. Expand **Area centroid**. The uncut rectangle is centered at **(30, 20, 4) mm**.
 2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. Under **Area centroid**, enable **Mark in view and PNG**. The cyan marker at the center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
@@ -179,7 +179,7 @@
 
 | Two Ø8 mm bores | Four Ø12 mm bores |
 | --- | --- |
-| [![Two bores along one edge of First Plate](screenshots/01-copy-pair.png)](screenshots/01-copy-pair.png) | [![Four larger bores on the thicker plate](screenshots/01-copy-four.png)](screenshots/01-copy-four.png) |
+| [![Two bores along one edge of First Plate](screenshots/01-copy-pair.webp)](screenshots/01-copy-pair.webp) | [![Four larger bores on the thicker plate](screenshots/01-copy-four.webp)](screenshots/01-copy-four.webp) |
 
 1. On a fresh copy, edit **Dimensioned Rectangle**. Draw a circle centered at (12, 10) mm. Fix the center and set its radius to `plate_thickness / 2`.
 2. Select the circle, press **⌘C** then **⌘V**, and place the copy at (48, 10) mm. Apply the paste. Copy both circles together and place their first center at (12, 30) mm.
@@ -191,7 +191,7 @@ Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plat
 
 | Original entry | Reversed entry |
 | --- | --- |
-| [![Section through the two front counterbores with the seats at the top](screenshots/02-entry-top.png)](screenshots/02-entry-top.png) | [![Section showing the same counterbores entering from below](screenshots/02-entry-underside.png)](screenshots/02-entry-underside.png) |
+| [![Section through the two front counterbores with the seats at the top](screenshots/02-entry-top.webp)](screenshots/02-entry-top.webp) | [![Section showing the same counterbores entering from below](screenshots/02-entry-underside.webp)](screenshots/02-entry-underside.webp) |
 
 Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole guide](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
 
@@ -201,7 +201,7 @@ Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole gu
 
 | Z = 7 mm · straight bores | Z = 13 mm · countersinks |
 | --- | --- |
-| [![Six 4 mm holes through the flange](screenshots/03-flange-cut-7.png)](screenshots/03-flange-cut-7.png) | [![Six wider openings at the countersunk end](screenshots/03-flange-cut-13.png)](screenshots/03-flange-cut-13.png) |
+| [![Six 4 mm holes through the flange](screenshots/03-flange-cut-7.webp)](screenshots/03-flange-cut-7.webp) | [![Six wider openings at the countersunk end](screenshots/03-flange-cut-13.webp)](screenshots/03-flange-cut-13.webp) |
 
 1. Choose **Views → Section**, select **XY**, and enter **7 mm**. Keep the lower half and choose **Look at Section**. The perimeter is **333.009 mm**, including the outer edge, center bore and six bolt holes.
 2. Change the offset to **13 mm**. Each bolt opening grows from Ø4 to Ø6 mm. The cut perimeter rises to **370.708 mm** and the area falls from **2,887.124** to **2,792.876 mm²**.
@@ -214,7 +214,7 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 
 | Straight walls | 8° inward taper |
 | --- | --- |
-| [![Straight enclosure section](screenshots/04-enclosure-straight.png)](screenshots/04-enclosure-straight.png) | [![Tapered enclosure section with unchanged floor](screenshots/04-enclosure-taper.png)](screenshots/04-enclosure-taper.png) |
+| [![Straight enclosure section](screenshots/04-enclosure-straight.webp)](screenshots/04-enclosure-straight.webp) | [![Tapered enclosure section with unchanged floor](screenshots/04-enclosure-taper.webp)](screenshots/04-enclosure-taper.webp) |
 
 ## Recent modeling and drawing features
 
@@ -222,12 +222,12 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 | --- | --- | --- |
 | [10 Metric Thread Pair](10%20Metric%20Thread%20Pair.maccad)<br><a href="screenshots/10-metric-thread-pair.png"><img src="screenshots/10-metric-thread-pair.png" width="420" alt="Hatched section through the steel stud and aluminum nut showing external and internal threads"></a> | Advanced | Inspect the modeled M10 × 1.5 threads on the steel stud and inside the aluminum nut. Change `engagement` from 4.5 to 6 mm to lengthen both threads. Use **Section** to look into the bore. |
 | [11 Tangent Spline Tube](11%20Tangent%20Spline%20Tube.maccad)<br><a href="screenshots/11-tangent-spline-tube.png"><img src="screenshots/11-tangent-spline-tube.png" width="420" alt="Hollow blue tube with a smooth S-shaped spline path"></a> | Advanced | Change `guide_rise` from 4 to 7 mm to move a spline control point. The two spans stay tangent at the join and the hollow sweep follows the new path. |
-| [12 Drafted Housing with Linked Drawing](12%20Drafted%20Housing%20with%20Linked%20Drawing.maccad)<br><a href="screenshots/12-drafted-housing.png"><img src="screenshots/12-drafted-housing.png" width="420" alt="Native shop drawing of the tapered enclosure with the section through its floor"></a> | Advanced | Select **Drafted Housing Blank** in Blueprint to see the draft callout, then change `draft_angle` from 8° to 10°. Open the saved **Tabloid** shop drawing and change `section_z` from 2 to 8 mm to move the cut from the floor into the open cavity. |
-| [13 Face-Offset Fixture](13%20Face-Offset%20Fixture.maccad)<br><a href="screenshots/13-face-offset-fixture.png"><img src="screenshots/13-face-offset-fixture.png" width="420" alt="Side view split between Solid and Blueprint, showing the sloped roof above the riser and base"></a> | Advanced | Change `roof_gap` from 1.5 to 2.5 mm to shorten the joined riser while preserving its slope. Change `pocket_floor` from 2 to 3 mm to leave a thicker floor under the separate pocket. |
-| [14 Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad)<br><a href="screenshots/14-blind-counterbore-grid.png"><img src="screenshots/14-blind-counterbore-grid.png" width="420" alt="Steel plate with six blind counterbores in two rows"></a> | Intermediate | Change `hole_floor` from 2 to 3 mm to raise the floors of all six counterbores. The saved **Letter** drawing sections through the middle row and shows the signed end offset. |
-| [15 Curve-Guided Bore](15%20Curve-Guided%20Bore.maccad)<br><a href="screenshots/15-curve-guided-bore.png"><img src="screenshots/15-curve-guided-bore.png" width="420" alt="Isometric view of the locator plate with an off-center through bore"></a> | Intermediate | Edit **Sliding Bore Center on Construction Rail** and drag the circle center along the finite guide. Change `rail_end_height` from 10 to 22 mm to tilt the guide and move the through bore with it. |
-| [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad)<br><a href="screenshots/16-spindle-cartridge.png"><img src="screenshots/16-spindle-cartridge.png" width="420" alt="Stepped aluminum housing with two bolt circles and a threaded steel spindle"></a> | Advanced | Explore the turned aluminum housing and steel spindle. Change `mounting_pcd` from 88 to 90 mm or `thread_length` from 15 to 12 mm. Select **Aluminum Bearing Housing** and open **Shop Drawing…** to see the saved section and bolt-circle dimension. [Trace the affected drawing](#trace-the-bolt-circle-on-example-16) |
-| [17 Cyclone Reducer](17%20Cyclone%20Reducer.maccad)<br><a href="screenshots/17-cyclone-reducer.png"><img src="screenshots/17-cyclone-reducer.png" width="420" alt="Cyclone reducer in a split Solid and Blueprint view with a hatched cut through the assembly"></a> | Very complex | Requires a MacCad build with Exploded View support. Choose **View → Show Exploded View** to see the six saved groups. Open **File → Exploded Assembly Drawing…**, choose **Presentation** or **Engineering**, then choose **Export PDF…**. Section the assembled model through **XZ** at **Y = 0** to see both eccentric races. [Presentation PDF](drawings/cyclone-presentation.pdf) · [Engineering PDF](drawings/cyclone-engineering.pdf) · [Four-sheet drawing set](drawings/cyclone-drawing-set.pdf) |
+| [12 Drafted Housing with Linked Drawing](12%20Drafted%20Housing%20with%20Linked%20Drawing.maccad)<br><a href="screenshots/12-drafted-housing.webp"><img src="screenshots/12-drafted-housing.webp" width="420" alt="Native shop drawing of the tapered enclosure with the section through its floor"></a> | Advanced | Select **Drafted Housing Blank** in Blueprint to see the draft callout, then change `draft_angle` from 8° to 10°. Open the saved **Tabloid** shop drawing and change `section_z` from 2 to 8 mm to move the cut from the floor into the open cavity. |
+| [13 Face-Offset Fixture](13%20Face-Offset%20Fixture.maccad)<br><a href="screenshots/13-face-offset-fixture.webp"><img src="screenshots/13-face-offset-fixture.webp" width="420" alt="Side view split between Solid and Blueprint, showing the sloped roof above the riser and base"></a> | Advanced | Change `roof_gap` from 1.5 to 2.5 mm to shorten the joined riser while preserving its slope. Change `pocket_floor` from 2 to 3 mm to leave a thicker floor under the separate pocket. |
+| [14 Blind Counterbore Grid](14%20Blind%20Counterbore%20Grid.maccad)<br><a href="screenshots/14-blind-counterbore-grid.webp"><img src="screenshots/14-blind-counterbore-grid.webp" width="420" alt="Steel plate with six blind counterbores in two rows"></a> | Intermediate | Change `hole_floor` from 2 to 3 mm to raise the floors of all six counterbores. The saved **Letter** drawing sections through the middle row and shows the signed end offset. |
+| [15 Curve-Guided Bore](15%20Curve-Guided%20Bore.maccad)<br><a href="screenshots/15-curve-guided-bore.webp"><img src="screenshots/15-curve-guided-bore.webp" width="420" alt="Isometric view of the locator plate with an off-center through bore"></a> | Intermediate | Edit **Sliding Bore Center on Construction Rail** and drag the circle center along the finite guide. Change `rail_end_height` from 10 to 22 mm to tilt the guide and move the through bore with it. |
+| [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad)<br><a href="screenshots/16-spindle-cartridge.webp"><img src="screenshots/16-spindle-cartridge.webp" width="420" alt="Stepped aluminum housing with two bolt circles and a threaded steel spindle"></a> | Advanced | Explore the turned aluminum housing and steel spindle. Change `mounting_pcd` from 88 to 90 mm or `thread_length` from 15 to 12 mm. Select **Aluminum Bearing Housing** and open **Shop Drawing…** to see the saved section and bolt-circle dimension. [Trace the affected drawing](#trace-the-bolt-circle-on-example-16) |
+| [17 Cyclone Reducer](17%20Cyclone%20Reducer.maccad)<br><a href="screenshots/17-cyclone-reducer.webp"><img src="screenshots/17-cyclone-reducer.webp" width="420" alt="Cyclone reducer in a split Solid and Blueprint view with a hatched cut through the assembly"></a> | Very complex | Requires a MacCad build with Exploded View support. Choose **View → Show Exploded View** to see the six saved groups. Open **File → Exploded Assembly Drawing…**, choose **Presentation** or **Engineering**, then choose **Export PDF…**. Section the assembled model through **XZ** at **Y = 0** to see both eccentric races. [Presentation PDF](drawings/cyclone-presentation.pdf) · [Engineering PDF](drawings/cyclone-engineering.pdf) · [Four-sheet drawing set](drawings/cyclone-drawing-set.pdf) |
 | [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad)<br><a href="screenshots/18-meridian-screw-lift.png"><img src="screenshots/18-meridian-screw-lift.png" width="420" alt="Assembled Meridian Screw Lift in MacCad with a scalloped handwheel, two guide rods, and a teal guard on the moving carriage"></a> | Very complex | Turn the two-start screw to move the carriage through its guides, then compare the two saved guard fits. [Try the screw drive and guard configurations](#try-the-meridian-screw-lift) · [Presentation PDF](drawings/meridian-presentation.pdf) |
 
 ### Reverse the Metric Thread Pair
@@ -240,7 +240,7 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 
 | Original right-hand pair | Left-hand pair with entry relief |
 | --- | --- |
-| [![Section through the right-hand shaft and bore](screenshots/10-metric-right.png)](screenshots/10-metric-right.png) | [![Both left-hand grooves start above a relieved rim](screenshots/10-metric-left.png)](screenshots/10-metric-left.png) |
+| [![Section through the right-hand shaft and bore](screenshots/10-metric-right.webp)](screenshots/10-metric-right.webp) | [![Both left-hand grooves start above a relieved rim](screenshots/10-metric-left.webp)](screenshots/10-metric-left.webp) |
 
 ### Enlarge the pocket on example 13
 
@@ -248,7 +248,7 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 
 | Original pocket | Enlarged pocket |
 | --- | --- |
-| [![Base with a 16 by 17 mm pocket](screenshots/13-pocket-original.png)](screenshots/13-pocket-original.png) | [![Base with a 21 by 26 mm pocket and unchanged riser](screenshots/13-pocket-larger.png)](screenshots/13-pocket-larger.png) |
+| [![Base with a 16 by 17 mm pocket](screenshots/13-pocket-original.webp)](screenshots/13-pocket-original.webp) | [![Base with a 21 by 26 mm pocket and unchanged riser](screenshots/13-pocket-larger.webp)](screenshots/13-pocket-larger.webp) |
 
 On a copy, hide the upper plate to see the base. Edit **Pocket Profile** and choose **Resize Rectangle**. Set the width to **21 mm** and height to **26 mm**. Review **Show Solid Preview**, choose **Apply Resize** and finish the sketch. The lower-left corner stays at **(39, 14) mm** and the 2 mm floor stays in place. The base loses **1,096 mm³** while the riser still stops short of the tilted plate.
 
@@ -256,7 +256,7 @@ On a copy, hide the upper plate to see the base. Edit **Pocket Profile** and cho
 
 [Spindle Cartridge](16%20Spindle%20Cartridge.maccad) · [Dependency Inspector](../docs/solid-modeling.md#trace-dependencies) · [Trace through MCP](../docs/mcp.md#trace-dependencies)
 
-[![Spindle and housing with flange mounting holes](screenshots/16-spindle-cartridge.png)](screenshots/16-spindle-cartridge.png)
+[![Spindle and housing with flange mounting holes](screenshots/16-spindle-cartridge.webp)](screenshots/16-spindle-cartridge.webp)
 
 Trace **Affected Outputs** for `mounting_pcd`. The first stop is **Flange Mounting Bolt Circle**. The drawing depends on that feature through a hole dimension. The other branch reaches the aluminum housing through **Retainer Bolt Circle**. Switch to the drawing’s **Inputs** to follow the path back to the parameter. Neither trace edits the part.
 
@@ -268,7 +268,7 @@ Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and
 
 | Saved at −360° · nut at 30 mm | After one turn to 0° · nut at 20 mm |
 | --- | --- |
-| [![Front view of Meridian with the teal guard near the top plate](screenshots/18-meridian-raised.png)](screenshots/18-meridian-raised.png) | [![Front view with the guard and carriage 10 mm lower on the guide rods](screenshots/18-meridian-lowered.png)](screenshots/18-meridian-lowered.png) |
+| [![Front view of Meridian with the teal guard near the top plate](screenshots/18-meridian-raised.webp)](screenshots/18-meridian-raised.webp) | [![Front view with the guard and carriage 10 mm lower on the guide rods](screenshots/18-meridian-lowered.webp)](screenshots/18-meridian-lowered.webp) |
 
 1. Open **Model → Assembly Motion…** and select the saved screw drive. The model opens at **−360°**. Set **Screw Angle** to **0°** and choose **Preview**. The right-hand screw turns one revolution and lowers the nut, carriage, and adaptive guard by **10 mm**. Choose **Cancel** to keep the saved pose.
 2. Press **Command-K** and open **Product Configurations**. Select **Production · 0.6 mm guard gap** and **Service · 1.4 mm guard gap**, then choose **Compare**. Select each result and choose **Preview** to see the guard resize. Production uses a **3 mm** wall and Service uses a **4 mm** wall. Choose **Apply** to keep the previewed configuration or **Cancel** to leave the current one in place.
@@ -291,15 +291,15 @@ A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It c
 
 | Tall | Strip |
 | --- | --- |
-| [![Tall Studio highlight on the raised bearing shoulder](screenshots/19-aster-tall.png)](screenshots/19-aster-tall.png) | [![Narrow highlight around the outside of the bore](screenshots/19-aster-strip.png)](screenshots/19-aster-strip.png) |
+| [![Tall Studio highlight on the raised bearing shoulder](screenshots/19-aster-tall.webp)](screenshots/19-aster-tall.webp) | [![Narrow highlight around the outside of the bore](screenshots/19-aster-strip.webp)](screenshots/19-aster-strip.webp) |
 | **Square** | **Wide** |
-| [![Broad square reflection on the aluminum shoulder](screenshots/19-aster-square.png)](screenshots/19-aster-square.png) | [![Wide reflection across the facing edge of the casting](screenshots/19-aster-wide.png)](screenshots/19-aster-wide.png) |
+| [![Broad square reflection on the aluminum shoulder](screenshots/19-aster-square.webp)](screenshots/19-aster-square.webp) | [![Wide reflection across the facing edge of the casting](screenshots/19-aster-wide.webp)](screenshots/19-aster-wide.webp) |
 
 In **Saved Views**, recall **Tall softbox**, then **Strip softbox**. Watch the bright band just left of the center bore narrow. Recall **Square softbox** and **Wide softbox** to spread light across the shoulder. These four native Studio images use the same camera, lighting levels and aluminum finish. [Reflections and shadows](../docs/inspection-and-exchange.md#reflections-and-shadows) · [MCP](../docs/mcp.md#shape-studio-highlights)
 
 #### Move the Gallery light on Aster
 
-[![Aster in Gallery lighting with a broad highlight on the left shoulder and a cool reflection along the bore](screenshots/19-aster-gallery.png)](screenshots/19-aster-gallery.png)
+[![Aster in Gallery lighting with a broad highlight on the left shoulder and a cool reflection along the bore](screenshots/19-aster-gallery.webp)](screenshots/19-aster-gallery.webp)
 
 Open the [editable housing](19%20Aster%20Indexer%20Housing.maccad) and recall **Gallery light** in **Saved Views**. Change **Light Rotation** from **10° to 45°**. The warm reflection moves toward the middle of the shoulder and the left front wall darkens. The camera stays fixed. [Gallery lighting](../docs/inspection-and-exchange.md#photograph-a-part-with-gallery) · [MCP](../docs/mcp.md#render-a-native-studio-image)
 
@@ -309,7 +309,7 @@ Open the [editable housing](19%20Aster%20Indexer%20Housing.maccad) and recall **
 
 | 12 · Gear detail | 06 · Backplate |
 | --- | --- |
-| [![Scalloped propeller flange above the brass cam ring, copper gallery and paired steel pushrods](screenshots/20-solstice-r9.png)](screenshots/20-solstice-r9.png) | [![Rear view of the blue crankcase, induction drum and copper return pipes between the finned cylinders](screenshots/20-solstice-r9-rear.png)](screenshots/20-solstice-r9-rear.png) |
+| [![Scalloped propeller flange above the brass cam ring, copper gallery and paired steel pushrods](screenshots/20-solstice-r9.webp)](screenshots/20-solstice-r9.webp) | [![Rear view of the blue crankcase, induction drum and copper return pipes between the finned cylinders](screenshots/20-solstice-r9-rear.webp)](screenshots/20-solstice-r9-rear.webp) |
 
 Solstice is a static study of a nine-cylinder radial engine. Its 116 features build 249 solids, from the hollow crankshaft to the 45-tooth brass cam ring. Look for **Inlet return** and **Outlet return** in the feature history. Each starts as a hollow sweep, then a circular pattern repeats it every 40° around the shaft.
 
@@ -324,7 +324,7 @@ Solstice is a static study of a nine-cylinder radial engine. Its 116 features bu
 
 | Starting position · 0° | Six stations later · 90° |
 | --- | --- |
-| [![Orion with the blue index arm and brass handle pointing toward the near edge](screenshots/21-orion-index-table.png)](screenshots/21-orion-index-table.png) | [![The same table with the handle rotated a quarter turn toward the far edge](screenshots/21-orion-quarter-turn.png)](screenshots/21-orion-quarter-turn.png) |
+| [![Orion with the blue index arm and brass handle pointing toward the near edge](screenshots/21-orion-index-table.webp)](screenshots/21-orion-index-table.webp) | [![The same table with the handle rotated a quarter turn toward the far edge](screenshots/21-orion-quarter-turn.webp)](screenshots/21-orion-quarter-turn.webp) |
 
 The outer ring has 24 holes spaced 15° apart. Move the blue arm and its four handle parts as a group while the table and central pivot stay fixed.
 
@@ -338,7 +338,7 @@ The outer ring has 24 holes spaced 15° apart. Move the blue arm and its four ha
 
 | Saved opening · 56 mm | Aligned opening · 12 mm |
 | --- | --- |
-| [![Blue vise jaws with brass liners at opposite ends of the steel guideways](screenshots/22-kestrel-open.png)](screenshots/22-kestrel-open.png) | [![Sliding jaw moved toward the fixed jaw, exposing the guideways on the right](screenshots/22-kestrel-aligned.png)](screenshots/22-kestrel-aligned.png) |
+| [![Blue vise jaws with brass liners at opposite ends of the steel guideways](screenshots/22-kestrel-open.webp)](screenshots/22-kestrel-open.webp) | [![Sliding jaw moved toward the fixed jaw, exposing the guideways on the right](screenshots/22-kestrel-aligned.webp)](screenshots/22-kestrel-aligned.webp) |
 
 Set the opening by picking the two brass faces that would touch the workpiece.
 
@@ -353,7 +353,7 @@ Set the opening by picking the two brass faces that would touch the workpiece.
 
 | Elbow at −90° · pickup at 4 mm | Elbow at −35° · pickup at 18 mm |
 | --- | --- |
-| [![Lyra with its silver forearm folded across the blue shoulder link and its pickup raised](screenshots/23-lyra-transfer-arm.png)](screenshots/23-lyra-transfer-arm.png) | [![Lyra reaching out with the steel slide extended below the brass bushing](screenshots/23-lyra-lowered.png)](screenshots/23-lyra-lowered.png) |
+| [![Lyra with its silver forearm folded across the blue shoulder link and its pickup raised](screenshots/23-lyra-transfer-arm.webp)](screenshots/23-lyra-transfer-arm.webp) | [![Lyra reaching out with the steel slide extended below the brass bushing](screenshots/23-lyra-lowered.webp)](screenshots/23-lyra-lowered.webp) |
 
 Two hinges swing the arm and a slider lowers the vacuum pad. Seven fixed joints carry the bearings, caps and pad with their parent bodies.
 
@@ -367,7 +367,7 @@ Two hinges swing the arm and a slider lowers the vacuum pad. Seven fixed joints 
 
 | Both drives at 0° | Both drives at +540° |
 | --- | --- |
-| [![Copper and brass nuts level on two steel screws beneath blue handwheels](screenshots/24-gemini-twin-screws.png)](screenshots/24-gemini-twin-screws.png) | [![Copper nut near the left handwheel and brass nut near the right bearing](screenshots/24-gemini-opposed.png)](screenshots/24-gemini-opposed.png) |
+| [![Copper and brass nuts level on two steel screws beneath blue handwheels](screenshots/24-gemini-twin-screws.webp)](screenshots/24-gemini-twin-screws.webp) | [![Copper nut near the left handwheel and brass nut near the right bearing](screenshots/24-gemini-opposed.webp)](screenshots/24-gemini-opposed.webp) |
 
 Turn both handwheels in the same direction and watch the nuts travel in opposite directions. Each screw has two starts and a 4 mm pitch, so one turn moves its nut 8 mm. The copper nut rides a left-hand thread and the brass nut rides a right-hand thread.
 
@@ -381,7 +381,7 @@ Turn both handwheels in the same direction and watch the nuts travel in opposite
 
 | Tower · 32 fins, 36 mm tall | Low profile · 16 fins, 12 mm tall |
 | --- | --- |
-| [![Tall radial fins around the copper hub](screenshots/25-atlas-tower.png)](screenshots/25-atlas-tower.png) | [![Short fins with wider gaps on the same mounting flange](screenshots/25-atlas-low-profile.png)](screenshots/25-atlas-low-profile.png) |
+| [![Tall radial fins around the copper hub](screenshots/25-atlas-tower.webp)](screenshots/25-atlas-tower.webp) | [![Short fins with wider gaps on the same mounting flange](screenshots/25-atlas-low-profile.webp)](screenshots/25-atlas-low-profile.webp) |
 
 The blue fin is the source of the circular pattern. Two parameters control the design. `fin_count` changes the spacing around the hub, and `fin_height` drives the fins, copper hub and steel sleeve together.
 
@@ -397,7 +397,7 @@ The blue fin is the source of the circular pattern. Two parameters control the d
 
 | Five rollers and one empty socket | Sixth roller inserted at the origin |
 | --- | --- |
-| [![Vega with the front right socket open](screenshots/26-vega-five-stations.png)](screenshots/26-vega-five-stations.png) | [![Six blue and black rollers around the copper spindle collar](screenshots/26-vega-complete.png)](screenshots/26-vega-complete.png) |
+| [![Vega with the front right socket open](screenshots/26-vega-five-stations.webp)](screenshots/26-vega-five-stations.webp) | [![Six blue and black rollers around the copper spindle collar](screenshots/26-vega-complete.webp)](screenshots/26-vega-complete.webp) |
 
 The empty socket sits at the world origin. Each roller is a seven-solid component, from the steel locating pin underneath to the drilled blue cheek and brass washer on top.
 
@@ -409,7 +409,7 @@ The empty socket sits at the world origin. Each roller is a seven-solid componen
 
 [Editable model](27%20Vega%20Exploded%20Assembly.maccad) · [Engineering PDF](drawings/vega-engineering.pdf) · [Presentation PDF](drawings/vega-presentation.pdf) · [Exploded views](../docs/inspection-and-exchange.md#exploded-views) · [Edit through MCP](../docs/mcp.md#edit-an-exploded-layout-and-export-a-pdf)
 
-[![Completed Vega carousel in Photo Studio with the rollers separated and the spindle lifted](screenshots/27-vega-exploded.png)](screenshots/27-vega-exploded.png)
+[![Completed Vega carousel in Photo Studio with the rollers separated and the spindle lifted](screenshots/27-vega-exploded.webp)](screenshots/27-vega-exploded.webp)
 
 The completed carousel has 49 solids and nine saved groups. Each roller moves outward and up as one unit while the index table stays fixed.
 
@@ -421,7 +421,7 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 [Editable model](28%20Nova%20Inspection%20Gauge.maccad) · [Measure and check interference](../docs/inspection-and-exchange.md#measure-and-check-interference) · [Measure through MCP](../docs/mcp.md#measure-trimmed-geometry)
 
-[![Two drilled gauge discs on a brushed metal fixture with polished reference sleeves](screenshots/28-nova-inspection-gauge.png)](screenshots/28-nova-inspection-gauge.png)
+[![Two drilled gauge discs on a brushed metal fixture with polished reference sleeves](screenshots/28-nova-inspection-gauge.webp)](screenshots/28-nova-inspection-gauge.webp)
 
 1. Open a copy. In **Measure → Distance → Faces**, pick the blue disc's flat top and Shift-click the copper disc's flat top. Both are at Z = 10 mm, but their nearest rims are **8 mm** apart.
 2. Finish measuring. Edit the **Left gauge disc** extrusion from 10 to **8 mm** and apply. Pick the same two faces again. The gap is now **8.246 mm**, with a horizontal run of 8 mm and a rise of 2 mm.
@@ -429,7 +429,7 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 **Try a CNC correction** on a fresh copy. Choose **Model → Manufacturing Checks → CNC**, set **Tool Diameter** to **9 mm** and click **Check**. Select **Hole smaller than selected tool** for **Left pitch circle**. Choose **Preview Correction**, compare with **Show Current**, then **Show Preview → Apply Correction**. The eight blue-disc holes grow to **9 mm**. The six copper-disc holes stay at **6 mm**. Undo restores the original pattern. [Manufacturing checks](../docs/solid-modeling.md#run-manufacturing-checks) · [Review a correction through MCP](../docs/mcp.md#review-manufacturing-corrections)
 
-[![After applying the correction, the blue disc has larger holes than the copper disc](screenshots/28-nova-cnc-correction.png)](screenshots/28-nova-cnc-correction.png)
+[![After applying the correction, the blue disc has larger holes than the copper disc](screenshots/28-nova-cnc-correction.webp)](screenshots/28-nova-cnc-correction.webp)
 
 ### 29 Pulsar Socket Bank
 
@@ -437,7 +437,7 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 | Six complete sockets | Socket barrel 6 hidden |
 | --- | --- |
-| [![Six blue sockets with copper contacts and brass bezels](screenshots/29-pulsar-socket-bank.png)](screenshots/29-pulsar-socket-bank.png) | [![The exposed sleeve, ring and bezel of the sixth socket](screenshots/29-pulsar-hidden-barrel.png)](screenshots/29-pulsar-hidden-barrel.png) |
+| [![Six blue sockets with copper contacts and brass bezels](screenshots/29-pulsar-socket-bank.webp)](screenshots/29-pulsar-socket-bank.webp) | [![The exposed sleeve, ring and bezel of the sixth socket](screenshots/29-pulsar-hidden-barrel.webp)](screenshots/29-pulsar-hidden-barrel.webp) |
 
 1. Open a copy and choose **File → Parts List…**. The 26 solids share six rows. Each socket uses a brass bezel, a blue barrel, a copper sleeve and a steel ring.
 2. Hide **Socket barrel 6** in the body navigator. Its copper sleeve is now exposed. Check the **Socket barrel** row again. The quantity stays at **6** and the hidden count becomes **1**.
@@ -451,7 +451,7 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 2. In **Contact sleeve 6 · Contact sleeve**, change the extrusion depth from **19 mm** to **31 mm**. Keep **Contact sleeve 6 · Contact bore** in place. Its sketch still sits at 19 mm and drills down, leaving a solid 12 mm tip.
 3. Rename the body **Locating pin**. The parts list now has five contact sleeves and one locating pin. The other 25 bodies keep their original shapes and placements.
 
-[![The sixth socket has a raised copper locating pin while five sleeves stay open](screenshots/29-pulsar-locating-pin.png)](screenshots/29-pulsar-locating-pin.png)
+[![The sixth socket has a raised copper locating pin while five sleeves stay open](screenshots/29-pulsar-locating-pin.webp)](screenshots/29-pulsar-locating-pin.webp)
 
 #### Machine all six sleeves at once
 
@@ -463,13 +463,13 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 | Original 9 mm bores | After the shared cut |
 | --- | --- |
-| [![Section through three straight copper sleeves](screenshots/29-pulsar-plain-bores.png)](screenshots/29-pulsar-plain-bores.png) | [![The top 4 mm of all three visible sleeves has a wider seat](screenshots/29-pulsar-shared-bores.png)](screenshots/29-pulsar-shared-bores.png) |
+| [![Section through three straight copper sleeves](screenshots/29-pulsar-plain-bores.webp)](screenshots/29-pulsar-plain-bores.webp) | [![The top 4 mm of all three visible sleeves has a wider seat](screenshots/29-pulsar-shared-bores.webp)](screenshots/29-pulsar-shared-bores.webp) |
 
 ### 30 Eclipse Aperture Stack
 
 [Editable model](30%20Eclipse%20Aperture%20Stack.maccad) · [Repair a linked boundary](../docs/sketching.md#replace-or-detach-a-linked-boundary) · [Edit through MCP](../docs/mcp.md#project-and-repair-a-face-boundary)
 
-[![Eclipse with three perforated plates, four brass spacers per level and blue retainers](screenshots/30-eclipse-aperture-stack.png)](screenshots/30-eclipse-aperture-stack.png)
+[![Eclipse with three perforated plates, four brass spacers per level and blue retainers](screenshots/30-eclipse-aperture-stack.webp)](screenshots/30-eclipse-aperture-stack.webp)
 
 Each upper sketch projects 25 edges from the blue base. Eight edges form the outside, and 17 circles form the aperture, vents and guide holes.
 
@@ -479,7 +479,7 @@ Each upper sketch projects 25 edges from the blue base. Eight edges form the out
 
 | Independent upper plate | All three linked |
 | --- | --- |
-| [![The silver plate overhangs the two larger openings](screenshots/30-eclipse-independent-top.png)](screenshots/30-eclipse-independent-top.png) | [![The three cut openings align at 40 mm](screenshots/30-eclipse-linked-openings.png)](screenshots/30-eclipse-linked-openings.png) |
+| [![The silver plate overhangs the two larger openings](screenshots/30-eclipse-independent-top.webp)](screenshots/30-eclipse-independent-top.webp) | [![The three cut openings align at 40 mm](screenshots/30-eclipse-linked-openings.webp)](screenshots/30-eclipse-linked-openings.webp) |
 
 #### Export an isolated part and its source sketch
 
@@ -487,13 +487,13 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 | Upper linked outline | Upper aperture plate |
 | --- | --- |
-| [![Projected outline with clipped corners and 17 circles](screenshots/30-eclipse-outline.png)](screenshots/30-eclipse-outline.png) | [![Isolated silver plate framed in Studio](screenshots/30-eclipse-isolated.png)](screenshots/30-eclipse-isolated.png) |
+| [![Projected outline with clipped corners and 17 circles](screenshots/30-eclipse-outline.webp)](screenshots/30-eclipse-outline.webp) | [![Isolated silver plate framed in Studio](screenshots/30-eclipse-isolated.webp)](screenshots/30-eclipse-isolated.webp) |
 
 ### 31 Lumen Depth Fixture
 
 [Editable model](31%20Lumen%20Depth%20Fixture.maccad) · [Hole depth and end offsets](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
 
-[![Blue block with eight counterbores between copper and brass depth stops](screenshots/31-lumen-depth-fixture.png)](screenshots/31-lumen-depth-fixture.png)
+[![Blue block with eight counterbores between copper and brass depth stops](screenshots/31-lumen-depth-fixture.webp)](screenshots/31-lumen-depth-fixture.webp)
 
 1. On a copy, choose **Front** and set a **Y** section at **−12 mm**. The four front bores stop 2 mm above the copper **Low stop**. Their floors sit at **Z = 6 mm**.
 2. Select **Eight stepped bores → Replace End Face**. Pick the top of the brass **High stop** on the right, clear of the screw heads. Preview and apply.
@@ -501,13 +501,13 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 | Low stop · 22 mm deep | High stop · 12 mm deep |
 | --- | --- |
-| [![A front section showing the deep bores above the low stop](screenshots/31-lumen-low-stop.png)](screenshots/31-lumen-low-stop.png) | [![The four sectioned bores now stop above the high stop](screenshots/31-lumen-high-stop.png)](screenshots/31-lumen-high-stop.png) |
+| [![A front section showing the deep bores above the low stop](screenshots/31-lumen-low-stop.webp)](screenshots/31-lumen-low-stop.webp) | [![The four sectioned bores now stop above the high stop](screenshots/31-lumen-high-stop.webp)](screenshots/31-lumen-high-stop.webp) |
 
 ### 32 Strata Drill Stack
 
 [Editable model](32%20Strata%20Drill%20Stack.maccad) · [Drill from a sketch plane](../docs/solid-modeling.md#drill-from-a-sketch-plane) · [Capture through MCP](../docs/mcp.md#capture-intersecting-stock)
 
-[![Strata with a blue guide plate, silver and copper stock and four capped guide pillars](screenshots/32-strata-drill-stack.png)](screenshots/32-strata-drill-stack.png)
+[![Strata with a blue guide plate, silver and copper stock and four capped guide pillars](screenshots/32-strata-drill-stack.webp)](screenshots/32-strata-drill-stack.webp)
 
 1. On a copy, switch to **Front** and set a **Y** section at **−14 mm**. Only the blue plate has holes.
 2. Open **Eight guide holes → Edit Feature** and choose **Capture Intersecting Targets**. Check that **Stock Bodies** lists all three plates.
@@ -515,13 +515,13 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 | Upper plate only | All three plates |
 | --- | --- |
-| [![A section through the first four guide holes](screenshots/32-strata-upper.png)](screenshots/32-strata-upper.png) | [![Four continuous passages through the plates above an intact base](screenshots/32-strata-through.png)](screenshots/32-strata-through.png) |
+| [![A section through the first four guide holes](screenshots/32-strata-upper.webp)](screenshots/32-strata-upper.webp) | [![Four continuous passages through the plates above an intact base](screenshots/32-strata-through.webp)](screenshots/32-strata-through.webp) |
 
 ### 33 Altair Tilt Table
 
 [Editable model](33%20Altair%20Tilt%20Table.maccad) · [Sketch through three vertices](../docs/sketching.md#sketch-through-three-vertices) · [Change the plane through MCP](../docs/mcp.md#sketch-through-three-vertices)
 
-[![Altair with a 21-hole blue index plate, copper reference bar and brass posts](screenshots/33-altair-tilt-table.png)](screenshots/33-altair-tilt-table.png)
+[![Altair with a 21-hole blue index plate, copper reference bar and brass posts](screenshots/33-altair-tilt-table.webp)](screenshots/33-altair-tilt-table.webp)
 
 1. In a copy, choose **Tilting grid → Edit Plane Vertices**. Keep **Origin** and **+X direction** on the front silver bar.
 2. For **+Y side**, choose the top front inside corner of **Left high reference**, the brass post at **(−50, 22, 30) mm**. Open the sketch and finish it.
@@ -529,13 +529,13 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 | Low copper reference | High brass reference |
 | --- | --- |
-| [![Table sloping gently toward the low reference](screenshots/33-altair-low.png)](screenshots/33-altair-low.png) | [![Steeper table with the front edge fixed](screenshots/33-altair-high.png)](screenshots/33-altair-high.png) |
+| [![Table sloping gently toward the low reference](screenshots/33-altair-low.webp)](screenshots/33-altair-low.webp) | [![Steeper table with the front edge fixed](screenshots/33-altair-high.webp)](screenshots/33-altair-high.webp) |
 
 #### Inspect the tilted plate at mid-thickness
 
-[![Section aligned with the top of the index plate](screenshots/33-altair-section-face.png)](screenshots/33-altair-section-face.png)
+[![Section aligned with the top of the index plate](screenshots/33-altair-section-face.webp)](screenshots/33-altair-section-face.webp)
 
-Start with the original [Altair](33%20Altair%20Tilt%20Table.maccad). Select the broad upper face of **Index table**. Open [Views → Section](../docs/inspection-and-exchange.md#blueprint-and-section) and choose **Align to Selected Face**. Enter **2.5 mm** for **Depth from face**, then choose **Look at Section**. The cut runs halfway through the 5 mm plate. All 21 bores appear round. Turn on Blueprint and switch to Isometric for [a side-by-side comparison](screenshots/33-altair-section-split.png). [Try it through MCP](../docs/mcp.md#align-a-section-to-a-face).
+Start with the original [Altair](33%20Altair%20Tilt%20Table.maccad). Select the broad upper face of **Index table**. Open [Views → Section](../docs/inspection-and-exchange.md#blueprint-and-section) and choose **Align to Selected Face**. Enter **2.5 mm** for **Depth from face**, then choose **Look at Section**. The cut runs halfway through the 5 mm plate. All 21 bores appear round. Turn on Blueprint and switch to Isometric for [a side-by-side comparison](screenshots/33-altair-section-split.webp). [Try it through MCP](../docs/mcp.md#align-a-section-to-a-face).
 
 Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of material and **810.415 mm** of perimeter for this plate. The other rows include the supports the plane also cuts. Check the result by subtracting four 4 × 4 mm corner triangles and 21 holes of radius 4 mm from a 96 × 50 mm rectangle. [Measure at several depths through MCP](../docs/mcp.md#measure-section-areas).
 
@@ -545,7 +545,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 12 vanes · 30° apart | 18 vanes · 20° apart |
 | --- | --- |
-| [![Twelve curved aluminum vanes around a brass hub in a blue carrier](screenshots/34-helios-impeller.png)](screenshots/34-helios-impeller.png) | [![Eighteen vanes on the same wheel with the carrier ports and hub pockets unchanged](screenshots/34-helios-eighteen.png)](screenshots/34-helios-eighteen.png) |
+| [![Twelve curved aluminum vanes around a brass hub in a blue carrier](screenshots/34-helios-impeller.webp)](screenshots/34-helios-impeller.webp) | [![Eighteen vanes on the same wheel with the carrier ports and hub pockets unchanged](screenshots/34-helios-eighteen.webp)](screenshots/34-helios-eighteen.webp) |
 
 1. In a copy, inspect **Radial vanes**. It repeats **Curved vane**, one spline profile joined to the rotor.
 2. In **Parameters**, change `vane_count` from **12** to **18** and apply. The wheel gains six vanes and **5,998.2 mm³** of aluminum. The vanes stay part of one rotor.
@@ -557,7 +557,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 28 mm posts · 30° opening | 40 mm posts · 65° opening |
 | --- | --- |
-| [![Five slotted louvers on a suspended blue frame](screenshots/35-solstice-louver-bank.png)](screenshots/35-solstice-louver-bank.png) | [![The frame rises and all five louvers open together](screenshots/35-solstice-open.png)](screenshots/35-solstice-open.png) |
+| [![Five slotted louvers on a suspended blue frame](screenshots/35-solstice-louver-bank.webp)](screenshots/35-solstice-louver-bank.webp) | [![The frame rises and all five louvers open together](screenshots/35-solstice-open.webp)](screenshots/35-solstice-open.webp) |
 
 1. On a copy, change `post_height` from **28 mm** to **40 mm** in **Parameters**. **Suspended frame layout** tracks the midpoint between the base and the first pillar's top. The frame rises **6 mm**.
 2. Change `opening` from **30°** to **65°**. Each blade turns around the front edge of its own slot. The highest points now sit **39.25 mm** above the base's top face.
@@ -566,7 +566,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 [Editable model](36%20Kepler%20Fit%20Kit.maccad) · [Build a fitted part](../docs/solid-modeling.md#build-a-fitted-part) · [Fit through MCP](../docs/mcp.md#fit-a-part-around-a-source-body)
 
-[![Three linked copper heat sinks in a blue enclosure, L bracket and sleeve](screenshots/36-kepler-fit-kit.png)](screenshots/36-kepler-fit-kit.png)
+[![Three linked copper heat sinks in a blue enclosure, L bracket and sleeve](screenshots/36-kepler-fit-kit.webp)](screenshots/36-kepler-fit-kit.webp)
 
 1. In a copy, switch to **Front** and cut a **Y** section at **0 mm**. Compare the closed floor on the left, the bracket in the middle and the open sleeve on the right.
 2. In **Parameters**, change `fin_height` from **13 mm** to **21 mm** and `fit_gap` from **1 mm** to **3 mm**. Keep `wall` at **2 mm**.
@@ -574,13 +574,13 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 1 mm clearance | 3 mm clearance · taller fins |
 | --- | --- |
-| [![Section showing the original one millimeter gaps](screenshots/36-kepler-tight.png)](screenshots/36-kepler-tight.png) | [![Taller fins and three millimeter gaps at the floors and sidewalls](screenshots/36-kepler-wide.png)](screenshots/36-kepler-wide.png) |
+| [![Section showing the original one millimeter gaps](screenshots/36-kepler-tight.webp)](screenshots/36-kepler-tight.webp) | [![Taller fins and three millimeter gaps at the floors and sidewalls](screenshots/36-kepler-wide.webp)](screenshots/36-kepler-wide.webp) |
 
 ### 37 Vela Hardware Rail
 
 [Editable model](37%20Vela%20Hardware%20Rail.maccad) · [Socket-head blanks](../docs/solid-modeling.md#insert-a-socket-head-fastener-blank) · [Catalog through MCP](../docs/mcp.md#match-fasteners-and-holes)
 
-[![Six steel metric and six brass UNC socket heads arranged by size in a blue rail](screenshots/37-vela-hardware-rail.png)](screenshots/37-vela-hardware-rail.png)
+[![Six steel metric and six brass UNC socket heads arranged by size in a blue rail](screenshots/37-vela-hardware-rail.webp)](screenshots/37-vela-hardware-rail.webp)
 
 1. Switch to **Front** and set a **Y** section at **−12 mm** to look inside the six steel metric blanks. The brass back row uses UNC sizes. Both rows have smooth shanks and blind hex sockets.
 2. On a copy, change `grip` from **16 mm** to **24 mm**. All twelve tips move down **8 mm**. The heads stay at the same height.
@@ -588,7 +588,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 16 mm below the head | 24 mm below the head |
 | --- | --- |
-| [![Section through the six steel socket heads and short shanks](screenshots/37-vela-short.png)](screenshots/37-vela-short.png) | [![All six tips extend a further eight millimeters below the rail](screenshots/37-vela-long.png)](screenshots/37-vela-long.png) |
+| [![Section through the six steel socket heads and short shanks](screenshots/37-vela-short.webp)](screenshots/37-vela-short.webp) | [![All six tips extend a further eight millimeters below the rail](screenshots/37-vela-long.webp)](screenshots/37-vela-long.webp) |
 
 #### Check an oversized blank and move it clear
 
@@ -598,7 +598,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 2. Apply and measure the gap to **Clearance gauge**. The shank grows from 10 to 10.5 mm, so radial clearance falls from **0.50** to **0.25 mm**.
 3. In **Move / Rotate → By Axes**, use the same pivot. Rotate **+90° about Y** and translate **+26 mm along Z**. In Front view the shank points left above the rail.
 
-[![The oversized steel blank turned sideways above the other eleven fasteners](screenshots/37-vela-pivot.png)](screenshots/37-vela-pivot.png)
+[![The oversized steel blank turned sideways above the other eleven fasteners](screenshots/37-vela-pivot.webp)](screenshots/37-vela-pivot.webp)
 
 ### 38 Aquila Bridge Clamp
 
@@ -606,7 +606,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 8 mm opening | 26 mm opening |
 | --- | --- |
-| [![Blue fixed jaw and silver sliding jaw on four guides](screenshots/38-aquila-bridge-clamp.png)](screenshots/38-aquila-bridge-clamp.png) | [![The sliding jaw and four collars move together](screenshots/38-aquila-open.png)](screenshots/38-aquila-open.png) |
+| [![Blue fixed jaw and silver sliding jaw on four guides](screenshots/38-aquila-bridge-clamp.webp)](screenshots/38-aquila-bridge-clamp.webp) | [![The sliding jaw and four collars move together](screenshots/38-aquila-open.webp)](screenshots/38-aquila-open.webp) |
 
 1. Find **Complete the fixed jaw** in History. It joins a machined wing to its reflection across YZ. **Opposing jaw** reflects the finished part across an offset XZ plane as a separate solid.
 2. On a copy, change `opening` from **8 mm** to **26 mm**. The reflection plane shifts 9 mm, moving the sliding jaw and its four collars 18 mm along the guides.
@@ -616,7 +616,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 [Editable model](39%20Orion%20Heat%20Exchanger.maccad) · [Sweep a tube](../docs/solid-modeling.md#sweep-a-solid-tube-or-duct) · [Sweep through MCP](../docs/mcp.md#sweep-a-section-along-a-route)
 
-[![Orion with three levels of copper returns, aluminum fins and brass ferrules](screenshots/39-orion-filled.png)](screenshots/39-orion-filled.png)
+[![Orion with three levels of copper returns, aluminum fins and brass ferrules](screenshots/39-orion-filled.webp)](screenshots/39-orion-filled.webp)
 
 1. Select **Continuous coil** in History. One 8 mm diameter section follows six straight runs and ten quarter-circle bends. A pattern stacks three circuits through fifteen pierced fins.
 2. Choose **Top** and section at **Z = 36 mm**, keeping the lower side. Trace the passage from one ferrule to the other.
@@ -624,7 +624,7 @@ Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of mat
 
 | 1 mm wall | 2 mm wall |
 | --- | --- |
-| [![Section following the 6 mm passage around five returns](screenshots/39-orion-thin.png)](screenshots/39-orion-thin.png) | [![Section through the narrower 4 mm passage](screenshots/39-orion-thick.png)](screenshots/39-orion-thick.png) |
+| [![Section following the 6 mm passage around five returns](screenshots/39-orion-thin.webp)](screenshots/39-orion-thin.webp) | [![Section through the narrower 4 mm passage](screenshots/39-orion-thick.webp)](screenshots/39-orion-thick.webp) |
 
 #### Frame Orion in Photo Studio
 
@@ -632,7 +632,7 @@ In **Saved Views**, recall **Coil bank HD**. Choose **Fit** for the wider view, 
 
 | Fit | Perspective at 91% | Top section at 88% |
 | --- | --- | --- |
-| [![Original isometric view](screenshots/39-orion-exchanger.png)](screenshots/39-orion-exchanger.png) | [![Perspective close-up of the return bends](screenshots/39-orion-perspective.png)](screenshots/39-orion-perspective.png) | [![Section framed to show the full serpentine passage](screenshots/39-orion-framed-section.png)](screenshots/39-orion-framed-section.png) |
+| [![Original isometric view](screenshots/39-orion-exchanger.webp)](screenshots/39-orion-exchanger.webp) | [![Perspective close-up of the return bends](screenshots/39-orion-perspective.webp)](screenshots/39-orion-perspective.webp) | [![Section framed to show the full serpentine passage](screenshots/39-orion-framed-section.webp)](screenshots/39-orion-framed-section.webp) |
 
 ### 40 Lyra Radial Grille
 
@@ -640,7 +640,7 @@ In **Saved Views**, recall **Coil bank HD**. Choose **Fit** for the wider view, 
 
 | 28 slots, 1.2 mm wide | 44 slots, 1.8 mm wide |
 | --- | --- |
-| [![Lyra with narrow radial slots and brass trim](screenshots/40-lyra-grille.png)](screenshots/40-lyra-grille.png) | [![Lyra with a denser pattern and wider openings](screenshots/40-lyra-wide.png)](screenshots/40-lyra-wide.png) |
+| [![Lyra with narrow radial slots and brass trim](screenshots/40-lyra-grille.webp)](screenshots/40-lyra-grille.webp) | [![Lyra with a denser pattern and wider openings](screenshots/40-lyra-wide.webp)](screenshots/40-lyra-wide.webp) |
 
 1. Look at **Slot centerline** and **Radial slots** in History. One 32 mm line drives the entire circular pattern. The sleeve and brass bezel use thin walls centered on circles.
 2. On a copy change `slot_count` to **44** and `slot_width` to **1.8 mm**. The combined area of the slots grows from **1,075.2** to **2,534.4 mm²**. The eight recessed mounting holes stay put.
@@ -652,7 +652,7 @@ Right-click **Radial slots** and choose **Compare Before and After…**. The cut
 
 | Before the cut | Original cut | Wider cut |
 | --- | --- | --- |
-| ![Uncut grille blank](screenshots/40-lyra-blank.png) | ![28 radial slots](screenshots/40-lyra-slots.png) | ![44 radial slots](screenshots/40-lyra-wide-slots.png) |
+| ![Uncut grille blank](screenshots/40-lyra-blank.webp) | ![28 radial slots](screenshots/40-lyra-slots.webp) | ![44 radial slots](screenshots/40-lyra-wide-slots.webp) |
 
 ### 41 Rigel Index Fixture
 
@@ -660,7 +660,7 @@ Right-click **Radial slots** and choose **Compare Before and After…**. The cut
 
 | Seated at 15° | Raised 9 mm at 75° |
 | --- | --- |
-| [![Blue cap seated on a brass bushing in the steel flange](screenshots/41-rigel-fixture.png)](screenshots/41-rigel-fixture.png) | [![Raised blue cap revealing the center bore](screenshots/41-rigel-raised.png)](screenshots/41-rigel-raised.png) |
+| [![Blue cap seated on a brass bushing in the steel flange](screenshots/41-rigel-fixture.webp)](screenshots/41-rigel-fixture.webp) | [![Raised blue cap revealing the center bore](screenshots/41-rigel-raised.webp)](screenshots/41-rigel-raised.webp) |
 
 1. Inspect **Concentric sleeve**. The shoulder rim of a brass bushing aligns with the center bore in [example 03](03%20Steel%20Bolt-Circle%20Flange.maccad). **Clock indicator cap** aligns the underside of the cap to the bushing’s top face.
 2. Set `clocking` to **75°** and `cap_lift` to **9 mm**. The indicator turns 60° and lifts clear of the bushing. The flange and sleeve stay concentric.
@@ -668,7 +668,7 @@ Right-click **Radial slots** and choose **Compare Before and After…**. The cut
 
 #### Move the sleeve and cap together
 
-[![Rigel sleeve and cap lifted together above the flange](screenshots/41-rigel-group.png)](screenshots/41-rigel-group.png)
+[![Rigel sleeve and cap lifted together above the flange](screenshots/41-rigel-group.webp)](screenshots/41-rigel-group.webp)
 
 Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-modeling.md#move-bodies-together) and select **Flanged bushing** and **Indicator cap**. Rotate **60°** around world Z at the origin and translate **+30 mm** in Z. Apply the move. The cap stays seated and the flange stays put. The vertical gap is 11 mm. The closest edges are **11.003 mm** apart because of the 0.25 mm radial clearance. Undo once to reseat the pair. [Repeat through MCP](../docs/mcp.md#move-bodies-together).
 
@@ -678,7 +678,7 @@ Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-model
 
 | 48 divisions · 5 mm pitch | 60 divisions · 4 mm pitch |
 | --- | --- |
-| [![Carina brass index dial and six by six sensor mask](screenshots/42-carina-dial.png)](screenshots/42-carina-dial.png) | [![Finer divisions and a tighter centered grid](screenshots/42-carina-fine.png)](screenshots/42-carina-fine.png) |
+| [![Carina brass index dial and six by six sensor mask](screenshots/42-carina-dial.webp)](screenshots/42-carina-dial.webp) | [![Finer divisions and a tighter centered grid](screenshots/42-carina-fine.webp)](screenshots/42-carina-fine.webp) |
 
 1. Edit **Index windows** to see how four lines drive a full circular sketch pattern. In **Reader apertures**, one circle drives the rectangular grid. Each sketch cuts through its own plate.
 2. In **Parameters**, change `divisions` from **48** to **60** and `grid_pitch` from **5 mm** to **4 mm**. The brass disc loses another **748.8 mm³**. The 36 holes stay centered because the first hole’s X and Y coordinates both use `-2.5 * grid_pitch`.
@@ -690,7 +690,7 @@ On a copy of [Carina](42%20Carina%20Index%20Dial.maccad), [inspect the solved sk
 
 #### Angle the index windows
 
-[![Carina with 48 slanted windows on the brass disc](screenshots/42-carina-twisted.png)](screenshots/42-carina-twisted.png)
+[![Carina with 48 slanted windows on the brass disc](screenshots/42-carina-twisted.webp)](screenshots/42-carina-twisted.webp)
 
 On a fresh copy of [Carina](42%20Carina%20Index%20Dial.maccad), edit **Index windows**. Select all four lines of the original slot on the positive X axis. Apply each operation to those source lines only.
 
@@ -702,28 +702,28 @@ On a fresh copy of [Carina](42%20Carina%20Index%20Dial.maccad), edit **Index win
 
 [Editable model](43%20Gemini%20Port%20Bridge.maccad) · [Sketch mirrors](../docs/sketching.md#mirror-curves-and-offset-outlines) · [Mirrors through MCP](../docs/mcp.md#mirror-sketch-curves)
 
-[![Gemini blue bridge with twin brass and steel couplings](screenshots/43-gemini-bridge.png)](screenshots/43-gemini-bridge.png)
+[![Gemini blue bridge with twin brass and steel couplings](screenshots/43-gemini-bridge.webp)](screenshots/43-gemini-bridge.webp)
 
 | Linked bores · both Ø40 mm | Left copy detached · Ø30 and Ø40 mm |
 | --- | --- |
-| [![Both port openings enlarged](screenshots/43-gemini-open.png)](screenshots/43-gemini-open.png) | [![The left port keeps its smaller opening](screenshots/43-gemini-detached.png)](screenshots/43-gemini-detached.png) |
+| [![Both port openings enlarged](screenshots/43-gemini-open.webp)](screenshots/43-gemini-open.webp) | [![The left port keeps its smaller opening](screenshots/43-gemini-detached.webp)](screenshots/43-gemini-detached.webp) |
 
 1. Change `throat_radius` from **15 mm** to **20 mm**. Both bores in the blue bridge grow to **Ø40 mm**. The 16 small bolt holes stay at **Ø5 mm**.
 2. Undo. Edit **Mirrored ports**, then choose **Make Independent** under **Linked Mirrors**. Finish the sketch and repeat the radius change. The left bore stays at **Ø30 mm**. Look straight down the couplings to compare the blue shoulders.
 
 #### Widen the perimeter rim
 
-[![A wider silver rim following the bridge’s two inward steps](screenshots/43-gemini-wide.png)](screenshots/43-gemini-wide.png)
+[![A wider silver rim following the bridge’s two inward steps](screenshots/43-gemini-wide.webp)](screenshots/43-gemini-wide.webp)
 
 On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid perimeter** to see how one linked [outline offset](../docs/sketching.md#mirror-curves-and-offset-outlines) follows all 16 edges. Finish the sketch and change `rim_width` from **1.5 mm** to **3.5 mm**. The inner edge moves toward the couplings while the outer edge stays flush. Measure **6.5 mm** from **Raised rim** to either brass shoulder. [Try the offset through MCP](../docs/mcp.md#offset-a-closed-sketch-outline).
 
 ### 44 Vesper Inlay Gauge
 
-[Editable model](44%20Vesper%20Inlay%20Gauge.maccad) · [Unfinished sketch](screenshots/44-vesper-unfinished.png) · [Trim and Extend](../docs/sketching.md#trim-extend-and-finish-corners) · [Try it through MCP](../docs/mcp.md#trim-and-extend-sketch-curves)
+[Editable model](44%20Vesper%20Inlay%20Gauge.maccad) · [Unfinished sketch](screenshots/44-vesper-unfinished.webp) · [Trim and Extend](../docs/sketching.md#trim-extend-and-finish-corners) · [Try it through MCP](../docs/mcp.md#trim-and-extend-sketch-curves)
 
 | Machined bed | Fitted brass insert |
 | --- | --- |
-| [![Blue bed with three locating posts](screenshots/44-vesper-bed.png)](screenshots/44-vesper-bed.png) | [![Brass inlay around all three posts](screenshots/44-vesper-fitted.png)](screenshots/44-vesper-fitted.png) |
+| [![Blue bed with three locating posts](screenshots/44-vesper-bed.webp)](screenshots/44-vesper-bed.webp) | [![Brass inlay around all three posts](screenshots/44-vesper-fitted.webp)](screenshots/44-vesper-fitted.webp) |
 
 1. On a copy, edit **Inlay layout**. Use **Trim** on the 10 mm overhang at the lower right, near **(53, −23) mm**.
 2. Use **Extend** on the left endpoint of the top edge. Confirm **Extend Endpoint** to reach the left wall. Finish the sketch.
@@ -731,11 +731,11 @@ On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid p
 
 ### 45 Argo Transfer Link
 
-[Editable fixture](45%20Argo%20Transfer%20Link.maccad) · [Open sketch](screenshots/45-argo-unfinished.png) · [Close a profile](../docs/sketching.md#close-a-gap-in-a-profile) · [Repair through MCP](../docs/mcp.md#add-a-missing-closing-edge)
+[Editable fixture](45%20Argo%20Transfer%20Link.maccad) · [Open sketch](screenshots/45-argo-unfinished.webp) · [Close a profile](../docs/sketching.md#close-a-gap-in-a-profile) · [Repair through MCP](../docs/mcp.md#add-a-missing-closing-edge)
 
 | Empty seats | Link blank |
 | --- | --- |
-| [![Two copper seats on the Argo fixture](screenshots/45-argo-bed.png)](screenshots/45-argo-bed.png) | [![A brass link spanning both seats](screenshots/45-argo-fitted.png)](screenshots/45-argo-fitted.png) |
+| [![Two copper seats on the Argo fixture](screenshots/45-argo-bed.webp)](screenshots/45-argo-bed.webp) | [![A brass link spanning both seats](screenshots/45-argo-fitted.webp)](screenshots/45-argo-fitted.webp) |
 
 1. On a copy, edit **Transfer link**. In **Select**, look for the dashed line between the lower ends of the arcs. Leave the horizontal centerline as construction geometry.
 2. Under **Missing Closing Edge**, choose **Preview** and then **Add Missing Closing Edge**. The new straight edge measures **64 mm**. Finish the sketch.
@@ -743,7 +743,7 @@ On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid p
 
 #### Bore both ends of the link
 
-[![Finished brass link with two aligned bearing bores](screenshots/45-argo-bores.png)](screenshots/45-argo-bores.png)
+[![Finished brass link with two aligned bearing bores](screenshots/45-argo-bores.webp)](screenshots/45-argo-bores.webp)
 
 Continue with the link blank. Edit **Transfer link** and draw two **5 mm radius** circles at **(−32, 0)** and **(32, 0) mm**. [Constrain](../docs/sketching.md#select-constrain-and-edit-geometry) each circle concentric with its end arc. Give the circles **Equal Radius** and dimension just the left radius. Finish the sketch to reveal two openings aligned with the copper seats. Change that radius to **6 mm**. Both bores grow to **12 mm** across, leaving a visible copper lip inside each one. [Add the bores through MCP](../docs/mcp.md#add-geometry-to-a-saved-sketch).
 
@@ -753,7 +753,7 @@ Continue with the link blank. Edit **Transfer link** and draw two **5 mm radius*
 
 | Linked to Seat 1 | Relinked to Seat 2 |
 | --- | --- |
-| [![Opening at the left end of the link](screenshots/45-argo-left-seat.png)](screenshots/45-argo-left-seat.png) | [![Opening at the right end of the link](screenshots/45-argo-right-seat.png)](screenshots/45-argo-right-seat.png) |
+| [![Opening at the left end of the link](screenshots/45-argo-left-seat.webp)](screenshots/45-argo-left-seat.webp) | [![Opening at the right end of the link](screenshots/45-argo-right-seat.webp)](screenshots/45-argo-right-seat.webp) |
 
 Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the two bores. Edit **Transfer link**, choose **Project Edge → Profile** and pick the top inside rim of **Seat 1**. Choose **Add Linked Edge** and finish the sketch. Edit it again and use **Replace Edge…** on that link. Select the matching rim on **Seat 2** and accept. The 10 mm opening travels 64 mm across the blank. The volume stays at **11,459.097 mm³**.
 
@@ -763,7 +763,7 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 
 | Stations at 34 mm | Stations at 56 mm |
 | --- | --- |
-| [![Six steel heads gathered around the brass center of Corvus](screenshots/46-corvus-inner.png)](screenshots/46-corvus-inner.png) | [![The heads and copper washers near the outer rim](screenshots/46-corvus-outer.png)](screenshots/46-corvus-outer.png) |
+| [![Six steel heads gathered around the brass center of Corvus](screenshots/46-corvus-inner.webp)](screenshots/46-corvus-inner.webp) | [![The heads and copper washers near the outer rim](screenshots/46-corvus-outer.webp)](screenshots/46-corvus-outer.webp) |
 
 1. Edit **Radial tracks outline**. The fully constrained sketch has six dimensioned slots, a hexagonal opening and a circular perimeter. Finish the sketch.
 2. On a copy, change `station_radius` from **34 mm** to **56 mm** and `slot_width` from **9 mm** to **11 mm** in Parameters. All six pins, washers and heads travel outward by **22 mm**.
@@ -775,7 +775,7 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 
 | 22 mm straight walls | 34 mm straight walls |
 | --- | --- |
-| [![Four low copper fins above a silver spreader and blue carrier](screenshots/47-phoenix-low.png)](screenshots/47-phoenix-low.png) | [![Four taller copper fins on the same mounting hardware](screenshots/47-phoenix-tall.png)](screenshots/47-phoenix-tall.png) |
+| [![Four low copper fins above a silver spreader and blue carrier](screenshots/47-phoenix-low.webp)](screenshots/47-phoenix-low.webp) | [![Four taller copper fins on the same mounting hardware](screenshots/47-phoenix-tall.webp)](screenshots/47-phoenix-tall.webp) |
 
 1. In History, edit **Copper fins**. A single strip bends 16 times. Its original blank measures **296.255 × 72 mm**. Open **Bend Table…** and check the last center at **286.747 mm**. Cancel the editor.
 2. On a copy, change `fin_wall` from **22 mm** to **34 mm** in Parameters. The four fins grow from **27 mm** to **39 mm** above the spreader. The mounting holes and hardware stay put.
@@ -787,7 +787,7 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 
 | Original Ø8 mm vents | Enlarged Ø11 mm vents | Enlarged blank |
 | --- | --- | --- |
-| [![Blue cover over copper fins and a silver carrier](screenshots/48-cygnus-assembled.png)](screenshots/48-cygnus-assembled.png) | [![Larger vents expose the copper fins below](screenshots/48-cygnus-open.png)](screenshots/48-cygnus-open.png) | [![Developed blank with 35 vents and four corner mounting holes](screenshots/48-cygnus-blank.png)](screenshots/48-cygnus-blank.png) |
+| [![Blue cover over copper fins and a silver carrier](screenshots/48-cygnus-assembled.webp)](screenshots/48-cygnus-assembled.webp) | [![Larger vents expose the copper fins below](screenshots/48-cygnus-open.webp)](screenshots/48-cygnus-open.webp) | [![Developed blank with 35 vents and four corner mounting holes](screenshots/48-cygnus-blank.webp)](screenshots/48-cygnus-blank.webp) |
 
 1. On a copy, change `vent_diameter` from **8 mm** to **11 mm**. The 21 top vents and seven vents on each side open up. The four mounting holes stay at **7 mm**.
 2. Edit **Vent bridge** and choose **Punches (39)…**. The first four rows place the fasteners on runs 1 and 5. Rows on runs 2 and 4 use `wall_rise / 2` to stay halfway up each wall.
@@ -803,7 +803,7 @@ On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-shee
 
 | Original · 40 mm bow | Compact · 16 mm bow |
 | --- | --- |
-| [![Five copper and blue ducts curve in alternating directions](screenshots/49-antares-wide.png)](screenshots/49-antares-wide.png) | [![The same ducts tucked between the mounting flanges](screenshots/49-antares-compact.png)](screenshots/49-antares-compact.png) |
+| [![Five copper and blue ducts curve in alternating directions](screenshots/49-antares-wide.webp)](screenshots/49-antares-wide.webp) | [![The same ducts tucked between the mounting flanges](screenshots/49-antares-compact.webp)](screenshots/49-antares-compact.webp) |
 
 On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 mm. Preview and apply. The five ducts draw inward while the ports stay seated. Take an XY section at Z = 42 mm. The centers move from 30 to 12 mm on either side of X = 0. Each duct keeps its 1.5 mm walls and 75 mm² of material at that section.
 
@@ -823,7 +823,7 @@ Choose one **Airway** under **Body areas**. Its section stays the same in both l
 
 | 40 mm bow | 16 mm bow |
 | --- | --- |
-| [![The minimum axis runs across the wide layout](screenshots/49-antares-axes-wide.png)](screenshots/49-antares-axes-wide.png) | [![The minimum axis turns a quarter turn in the compact layout](screenshots/49-antares-axes-compact.png)](screenshots/49-antares-axes-compact.png) |
+| [![The minimum axis runs across the wide layout](screenshots/49-antares-axes-wide.webp)](screenshots/49-antares-axes-wide.webp) | [![The minimum axis turns a quarter turn in the compact layout](screenshots/49-antares-axes-compact.webp)](screenshots/49-antares-axes-compact.webp) |
 
 For the views above, hide everything except **Airway 1** through **Airway 5**. Choose **Top**, fit the visible bodies, and section at Z = 42 mm. Use **Flip Section** if needed to keep the lower half. Turn on **Second moments of area → Show principal axes**. With all five ducts included, the solid cyan line runs along X at `rail_bow` = 40 mm and along Y at 16 mm. The dashed gold line shows the maximum moment. Select a single airway to compare its own axes with those of the group.
 
@@ -833,7 +833,7 @@ For the views above, hide everything except **Airway 1** through **Airway 5**. C
 
 | Full flare · 30 mm | Slim flare · 2 mm |
 | --- | --- |
-| [![Twelve curved blue and copper horns around the finned resonator](screenshots/50-capella-bloom.png)](screenshots/50-capella-bloom.png) | [![A slimmer ring of hexagonal horns with the same collars](screenshots/50-capella-slim.png)](screenshots/50-capella-slim.png) |
+| [![Twelve curved blue and copper horns around the finned resonator](screenshots/50-capella-bloom.webp)](screenshots/50-capella-bloom.webp) | [![A slimmer ring of hexagonal horns with the same collars](screenshots/50-capella-slim.webp)](screenshots/50-capella-slim.webp) |
 
 Change `bell_flare` from 30 to 2 mm in **Model → Parameters…** on a copy. The twelve bells pull in toward the center while the collars stay put. In an XY section at Z = 36 mm, each horn center moves from 64.5 to 43.5 mm from the central axis. Edit **Guided horn** to see the two hexagons and **Bell curve** that drive the whole array.
 
@@ -843,7 +843,7 @@ Change `bell_flare` from 30 to 2 mm in **Model → Parameters…** on a copy. Th
 
 | High arch · 36 mm | Low arch · 18 mm |
 | --- | --- |
-| [![Five copper straps arch over the cooling fins](screenshots/51-mira-high.png)](screenshots/51-mira-high.png) | [![Lower arches with the clamps in their original positions](screenshots/51-mira-low.png)](screenshots/51-mira-low.png) |
+| [![Five copper straps arch over the cooling fins](screenshots/51-mira-high.webp)](screenshots/51-mira-high.webp) | [![Lower arches with the clamps in their original positions](screenshots/51-mira-low.webp)](screenshots/51-mira-low.webp) |
 
 On a copy, change `arch_height` from 36 to 18 mm in **Model → Parameters…**. The five rounded straps drop together while their ten ends stay fixed. Inspect a YZ section at X = 60 mm. The middle strap center drops from Z = 60 to 42 mm and the two outside centers from 36 to 18 mm. All five keep a 12 × 6 mm profile with 2.4 mm corner radii.
 
@@ -855,7 +855,7 @@ Try [appearance inheritance](../docs/solid-modeling.md#solid-appearance) on anot
 
 | Original · 48 mm floor slots | Extended · 74 mm floor slots | Extended blank |
 | --- | --- | --- |
-| [![Blue tray with short slots in its floor](screenshots/52-lynx-standard.png)](screenshots/52-lynx-standard.png) | [![Longer openings between the copper runners](screenshots/52-lynx-long.png)](screenshots/52-lynx-long.png) | [![Flat sheet showing both slot directions and six mounting holes](screenshots/52-lynx-blank.png)](screenshots/52-lynx-blank.png) |
+| [![Blue tray with short slots in its floor](screenshots/52-lynx-standard.webp)](screenshots/52-lynx-standard.webp) | [![Longer openings between the copper runners](screenshots/52-lynx-long.webp)](screenshots/52-lynx-long.webp) | [![Flat sheet showing both slot directions and six mounting holes](screenshots/52-lynx-blank.webp)](screenshots/52-lynx-blank.webp) |
 
 On a copy, open **Slotted cradle → Edit Feature → Blank Layout…**. Select punch 7 for a 5 × 26 mm side vent and punch 25 for an 8 × 48 mm floor slot. Close the layout and cancel the edit. In **Model → Parameters…** change `floor_span` from 40 to 66 mm. The ten floor slots lengthen to 74 mm overall. The eighteen side vents and six mounting holes stay put. To inspect the blank on its own, isolate the tray before switching to **Flat**.
 
@@ -865,7 +865,7 @@ On a copy, open **Slotted cradle → Edit Feature → Blank Layout…**. Select 
 
 | Outlets at X = 36 mm | Outlets at X = −18 mm |
 | --- | --- |
-| [![Four copper intake runners leading to steel collars](screenshots/53-fornax-forward.png)](screenshots/53-fornax-forward.png) | [![Runners curve back across the mounting flange](screenshots/53-fornax-return.png)](screenshots/53-fornax-return.png) |
+| [![Four copper intake runners leading to steel collars](screenshots/53-fornax-forward.webp)](screenshots/53-fornax-forward.webp) | [![Runners curve back across the mounting flange](screenshots/53-fornax-return.webp)](screenshots/53-fornax-return.webp) |
 
 On a copy, change `outlet_shift` from **36 mm** to **−18 mm** under **Model → Parameters…**. The four circular mouths and their collars move left by 54 mm. The rectangular ports stay bolted in place. Inspect an XY section at Z = 45 mm. The four centers move from X = 18 to −9 mm and the combined cut area stays 742.140 mm².
 
@@ -879,7 +879,7 @@ Open [Measure → Interference → Check Groups…](../docs/inspection-and-excha
 
 | 52 mm openings | 78 mm openings |
 | --- | --- |
-| [![Three top windows in a five-run shield over copper fins](screenshots/54-rigel-standard.png)](screenshots/54-rigel-standard.png) | [![The same blue cover with longer openings revealing more of the copper vanes](screenshots/54-rigel-long.png)](screenshots/54-rigel-long.png) |
+| [![Three top windows in a five-run shield over copper fins](screenshots/54-rigel-standard.webp)](screenshots/54-rigel-standard.webp) | [![The same blue cover with longer openings revealing more of the copper vanes](screenshots/54-rigel-long.webp)](screenshots/54-rigel-long.webp) |
 
 On a copy, change `aperture` from **52 mm** to **78 mm** in **Model → Parameters…**. All three top windows grow by 13 mm at each end. The 28 side vents, eight bolt holes and 63 copper fins stay put. Open **Window shield → Edit Feature → Blank Layout…** and select **Punch 37**. It should read **78 × 42 mm** with a **5 mm** corner radius.
 
@@ -889,7 +889,7 @@ On a copy, change `aperture` from **52 mm** to **78 mm** in **Model → Paramete
 
 | R20 shoulders | R6 shoulders |
 | --- | --- |
-| [![Broad blue shoulders over two flanged copper pipes](screenshots/55-deneb-round.png)](screenshots/55-deneb-round.png) | [![Tighter corners and a longer flat crown between them](screenshots/55-deneb-tight.png)](screenshots/55-deneb-tight.png) |
+| [![Broad blue shoulders over two flanged copper pipes](screenshots/55-deneb-round.webp)](screenshots/55-deneb-round.webp) | [![Tighter corners and a longer flat crown between them](screenshots/55-deneb-tight.webp)](screenshots/55-deneb-tight.webp) |
 
 On a copy, change `shoulder` from **20 mm** to **6 mm**. Open **Saddle → Edit Feature → Bend Table…**. Bends 2 and 3 tighten while the feet stay at R3. The blank grows from **205.535 mm** to **217.552 mm**. The linked straight runs compensate for the smaller corners. Check the two pipes against the saddle in **Measure → Interference**. Each still has **2 mm** of clearance.
 
@@ -899,7 +899,7 @@ On a copy, change `shoulder` from **20 mm** to **6 mm**. Open **Saddle → Edit 
 
 | 0.55 mm walls | 1.35 mm walls |
 | --- | --- |
-| [![Thin copper honeycomb secured between aluminum flanges](screenshots/56-hydra-light.png)](screenshots/56-hydra-light.png) | [![Same 61 hexagonal cells with thicker walls](screenshots/56-hydra-heavy.png)](screenshots/56-hydra-heavy.png) |
+| [![Thin copper honeycomb secured between aluminum flanges](screenshots/56-hydra-light.webp)](screenshots/56-hydra-light.webp) | [![Same 61 hexagonal cells with thicker walls](screenshots/56-hydra-heavy.webp)](screenshots/56-hydra-heavy.webp) |
 
 Edit **Through shell 5** to see both end faces selected. Cancel the edit. On a copy, change `foil` from **0.55 mm** to **1.35 mm**. All nine patterned columns rebuild. The openings shrink from **10.9 mm** to **9.3 mm** across the flats. Take an XY section at Z = 9 mm to see the 61 through passages. Their combined internal area drops from **6,276.44** to **4,569.05 mm²**, excluding the space outside the honeycomb.
 
@@ -909,7 +909,7 @@ Edit **Through shell 5** to see both end faces selected. Cancel the edit. On a c
 
 | 0.8 mm walls | 3 mm walls |
 | --- | --- |
-| [![Ten thin brass sleeves on a blue and aluminum carousel](screenshots/57-borealis-slim.png)](screenshots/57-borealis-slim.png) | [![The same carousel with thicker sleeves around the five gauges](screenshots/57-borealis-thick.png)](screenshots/57-borealis-thick.png) |
+| [![Ten thin brass sleeves on a blue and aluminum carousel](screenshots/57-borealis-slim.webp)](screenshots/57-borealis-slim.webp) | [![The same carousel with thicker sleeves around the five gauges](screenshots/57-borealis-thick.webp)](screenshots/57-borealis-thick.webp) |
 
 Open **Outside wall 1 → Edit Feature** and check **Outward** and the two selected faces. Cancel. On a copy, change `jacket` from **0.8 mm** to **3 mm**. **Sleeve 1** grows from **13.6 to 18 mm** across its outer flats. The opening stays **12 mm** across. In **Measure → Interference**, check **Sleeve 1** against **Gauge 1**. Expect **0.25 mm** clearance. Try the other installed gauges at stations 3, 5, 7 and 9.
 
@@ -919,7 +919,7 @@ Open **Outside wall 1 → Edit Feature** and check **Outward** and the two selec
 
 | 7 mm vent pitch | 20 mm vent pitch |
 | --- | --- |
-| [![Pavo with two closely spaced rows of side vents beneath 24 sockets](screenshots/58-pavo-compact.png)](screenshots/58-pavo-compact.png) | [![Pavo with the rows spread toward the upper and lower bends](screenshots/58-pavo-spaced.png)](screenshots/58-pavo-spaced.png) |
+| [![Pavo with two closely spaced rows of side vents beneath 24 sockets](screenshots/58-pavo-compact.webp)](screenshots/58-pavo-compact.webp) | [![Pavo with the rows spread toward the upper and lower bends](screenshots/58-pavo-spaced.webp)](screenshots/58-pavo-spaced.webp) |
 
 Open **Patch panel → Edit Feature → Punches (60)…**. Five grids define 24 socket holes, 32 vents and four mounting holes. Click **2 × 8** on the second row to find the linked pitch. Cancel the edit. On a copy, change `vent_pitch` from **7 mm** to **20 mm**. The two rows of vents on each side move apart by 13 mm. The sockets stay in place. Inspect **Blank Layout** to see the wider spacing on both flanges.
 
@@ -929,17 +929,17 @@ Open **Patch panel → Edit Feature → Punches (60)…**. Five grids define 24 
 
 | Outward bow | Inward bow |
 | --- | --- |
-| [![Ten copper ducts bow outward between a blue manifold and polished rounded inlets](screenshots/59-draco-flared.png)](screenshots/59-draco-flared.png) | [![The same ten ducts curve toward the hub with both ends fixed](screenshots/59-draco-drawn.png)](screenshots/59-draco-drawn.png) |
+| [![Ten copper ducts bow outward between a blue manifold and polished rounded inlets](screenshots/59-draco-flared.webp)](screenshots/59-draco-flared.webp) | [![The same ten ducts curve toward the hub with both ends fixed](screenshots/59-draco-drawn.webp)](screenshots/59-draco-drawn.webp) |
 
 On a copy, change `rail_bow` from **24 mm** to **−14 mm**. The ten copper ducts bend inward while the round throats and rounded rectangular inlets stay put. Cut an XY section at **Z = 42 mm**. The duct centers move from an **81 mm** circle radius to **52.5 mm**. The total wall area stays at **1,376.814 mm²**.
 
 ### 60 Iris Reflection Bench
 
-[Editable assembly](60%20Iris%20Reflection%20Bench.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [Isometric setup](screenshots/60-iris-bench.png)
+[Editable assembly](60%20Iris%20Reflection%20Bench.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [Isometric setup](screenshots/60-iris-bench.webp)
 
 | One bounce | Two bounces |
 | --- | --- |
-| [![Front view with a plain lower mirror](screenshots/60-iris-one.png)](screenshots/60-iris-one.png) | [![Four colored rings reflected through both steel mirrors](screenshots/60-iris-two.png)](screenshots/60-iris-two.png) |
+| [![Front view with a plain lower mirror](screenshots/60-iris-one.webp)](screenshots/60-iris-one.webp) | [![Four colored rings reflected through both steel mirrors](screenshots/60-iris-two.webp)](screenshots/60-iris-two.webp) |
 
 Open **Saved Views → Bench** to see the target behind the upper mirror. Recall **One bounce**, then **Two bounces**. The camera stays fixed. The lower mirror now shows all four target rings via the upper mirror. In **Photo Studio**, switch back to **1 Bounce** to hide the rings again. This exercise requires Metal ray tracing from render shaders.
 
@@ -949,7 +949,7 @@ Open **Saved Views → Bench** to see the target behind the upper mirror. Recall
 
 | Start at 6 mm | Beside the brass feeler at 44 mm |
 | --- | --- |
-| [![Blue carriage at the foot of a four-post tower](screenshots/61-ara-start.png)](screenshots/61-ara-start.png) | [![Blue carriage passing the brass feeler with a 0.4 mm gap](screenshots/61-ara-gauge.png)](screenshots/61-ara-gauge.png) |
+| [![Blue carriage at the foot of a four-post tower](screenshots/61-ara-start.webp)](screenshots/61-ara-start.webp) | [![Blue carriage passing the brass feeler with a 0.4 mm gap](screenshots/61-ara-gauge.webp)](screenshots/61-ara-gauge.webp) |
 
 In **Model → Assembly Motion…**, choose **Lift**, enter **106 mm** and set **Minimum gap** to **1 mm**. Run **Check Travel** with **Quick**, then **Adaptive**. Only Adaptive catches the approach near **40.084 mm**. Try **0.3 mm** instead. The full path clears.
 
@@ -961,7 +961,7 @@ Restore **1 mm** and set **Gap against** to **Plinth**. The 106 mm move clears b
 
 | Staggered vents | Aligned vents |
 | --- | --- |
-| [![Lyra amplifier with staggered holes above a copper heat sink](screenshots/62-lyra-staggered.png)](screenshots/62-lyra-staggered.png) | [![Lyra with all eight columns aligned](screenshots/62-lyra-aligned.png)](screenshots/62-lyra-aligned.png) |
+| [![Lyra amplifier with staggered holes above a copper heat sink](screenshots/62-lyra-staggered.webp)](screenshots/62-lyra-staggered.webp) | [![Lyra with all eight columns aligned](screenshots/62-lyra-aligned.webp)](screenshots/62-lyra-aligned.webp) |
 
 Change `stagger` from **9 mm** to **0 mm**. Rows 2, 4 and 6 slide into line with their neighbors. The four side slots and four mounting holes stay put. Edit **Vent cover** and inspect **Blank Layout**. The first vent in row 2 now sits 9 mm along run 3, matching the first vent in row 1. The sheet still has 64 openings.
 
@@ -971,7 +971,7 @@ Change `stagger` from **9 mm** to **0 mm**. Rows 2, 4 and 6 slide into line with
 
 | Narrow center | Expanded center |
 | --- | --- |
-| [![Four copper tubes with narrow throats between two plates](screenshots/63-carillon-narrow.png)](screenshots/63-carillon-narrow.png) | [![Four bowed copper tubes with wider middle sections in the same frame](screenshots/63-carillon-wide.png)](screenshots/63-carillon-wide.png) |
+| [![Four copper tubes with narrow throats between two plates](screenshots/63-carillon-narrow.webp)](screenshots/63-carillon-narrow.webp) | [![Four bowed copper tubes with wider middle sections in the same frame](screenshots/63-carillon-wide.webp)](screenshots/63-carillon-wide.webp) |
 
 Change `throat_radius` from **7 mm** to **22 mm**. All four tubes expand in the middle while their 32 mm ends stay seated. Inspect **Section** at **Z = 45 mm**. Each bore grows from 10 to 40 mm across. The wall stays 2 mm thick in this plane. Open **Paired guides** to see the two splines driving the shape.
 
@@ -981,7 +981,7 @@ Change `throat_radius` from **7 mm** to **22 mm**. All four tubes expand in the 
 
 | Narrow ducts | Expanded ducts |
 | --- | --- |
-| [![Ten slim rectangular ducts surrounding a copper heat sink](screenshots/64-auriga-narrow.png)](screenshots/64-auriga-narrow.png) | [![Widened aluminum ducts beneath the same blue and brass openings](screenshots/64-auriga-wide.png)](screenshots/64-auriga-wide.png) |
+| [![Ten slim rectangular ducts surrounding a copper heat sink](screenshots/64-auriga-narrow.webp)](screenshots/64-auriga-narrow.webp) | [![Widened aluminum ducts beneath the same blue and brass openings](screenshots/64-auriga-wide.webp)](screenshots/64-auriga-wide.webp) |
 
 Set `mid_width` to **48 mm** instead of **12 mm**. The ten aluminum ducts widen around the copper fins while their blue collars stay put. Cut at **Z = 42 mm**. Each passage grows from 8 × 17 mm to 44 × 17 mm. Inspect **Diffuser guides** to see the two curves that control the width.
 
@@ -991,7 +991,7 @@ Set `mid_width` to **48 mm** instead of **12 mm**. The ten aluminum ducts widen 
 
 | Start at 6 mm | Shuttle at 78 mm |
 | --- | --- |
-| [![Blue perforated shuttle at the left end of a polished spindle](screenshots/65-tucana-start.png)](screenshots/65-tucana-start.png) | [![Shuttle advanced along its spindle beside a brass scale](screenshots/65-tucana-end.png)](screenshots/65-tucana-end.png) |
+| [![Blue perforated shuttle at the left end of a polished spindle](screenshots/65-tucana-start.webp)](screenshots/65-tucana-start.webp) | [![Shuttle advanced along its spindle beside a brass scale](screenshots/65-tucana-end.webp)](screenshots/65-tucana-end.webp) |
 
 Open **Model → Assembly Motion…** and set **Traverse** to **106 mm**. With **Minimum gap** at **0.1 mm**, use **Adaptive → Check Travel**. MacCad verifies four intervals over the full 100 mm stroke. Raise the minimum to **0.11 mm**. The gap between **Shuttle** and **Spindle** falls short at the very first pose. For the second image, preview **78 mm**.
 
@@ -1001,7 +1001,7 @@ Open **Model → Assembly Motion…** and set **Traverse** to **106 mm**. With *
 
 | Dial at 0° | Dial at 60° |
 | --- | --- |
-| [![Perforated blue rotor inside a circular aluminum bezel](screenshots/66-circinus-zero.png)](screenshots/66-circinus-zero.png) | [![Brass needle and blue rotor turned sixty degrees](screenshots/66-circinus-sixty.png)](screenshots/66-circinus-sixty.png) |
+| [![Perforated blue rotor inside a circular aluminum bezel](screenshots/66-circinus-zero.webp)](screenshots/66-circinus-zero.webp) | [![Brass needle and blue rotor turned sixty degrees](screenshots/66-circinus-sixty.webp)](screenshots/66-circinus-sixty.webp) |
 
 Open **Model → Assembly Motion…**. Set **Dial** to **360°**, enter **0.19 mm** for **Minimum gap**, and choose **Bezel** under **Gap against**. Run **Adaptive → Check Travel** to verify all 16 intervals. Try **0.21 mm**. The rotor falls short by 0.01 mm at the start. Preview **60°** to watch the linked needle move while the minute marks stay fixed.
 
@@ -1011,7 +1011,7 @@ Open **Model → Assembly Motion…**. Set **Dial** to **360°**, enter **0.19 m
 
 | 55 mm outer radius | 64 mm outer radius |
 | --- | --- |
-| [![Four close vent rings over a copper impeller](screenshots/67-selene-compact.png)](screenshots/67-selene-compact.png) | [![The outer 24 vents moved outward on the blue guard](screenshots/67-selene-open.png)](screenshots/67-selene-open.png) |
+| [![Four close vent rings over a copper impeller](screenshots/67-selene-compact.webp)](screenshots/67-selene-compact.webp) | [![The outer 24 vents moved outward on the blue guard](screenshots/67-selene-open.webp)](screenshots/67-selene-open.webp) |
 
 Change `outer_radius` from **55 mm** to **64 mm**. Only the outer 24 vents move. Edit **Air screen → Punches (64)…** and click **Ring 24**. Choose **Single** to reduce the total to 41. Choose **Ring** again to restore all 64 before leaving the editor.
 
@@ -1021,7 +1021,7 @@ Change `outer_radius` from **55 mm** to **64 mm**. Only the outer 24 vents move.
 
 | Float gauge | 2 mm wall | 5 mm wall |
 | --- | --- | --- |
-| [![Blue float gauge and graduated center guide](screenshots/68-delphinus-gauge.png)](screenshots/68-delphinus-gauge.png) | [![Two cuts through the thin annular chamber](screenshots/68-delphinus-cut.png)](screenshots/68-delphinus-cut.png) | [![Thicker walls inside the same envelope](screenshots/68-delphinus-thick.png)](screenshots/68-delphinus-thick.png) |
+| [![Blue float gauge and graduated center guide](screenshots/68-delphinus-gauge.webp)](screenshots/68-delphinus-gauge.webp) | [![Two cuts through the thin annular chamber](screenshots/68-delphinus-cut.webp)](screenshots/68-delphinus-cut.webp) | [![Thicker walls inside the same envelope](screenshots/68-delphinus-thick.webp)](screenshots/68-delphinus-thick.webp) |
 
 Set **Section** to **Y = 0 mm**. The two empty rectangles belong to the same ring-shaped cavity. Change `skin` from **2 mm** to **5 mm**. Each opening in the cut shrinks from **42 × 28 mm** to **36 × 22 mm**. The outside diameter stays at **136 mm** and the center bore stays at **44 mm**.
 
@@ -1031,7 +1031,7 @@ Set **Section** to **Y = 0 mm**. The two empty rectangles belong to the same rin
 
 | 270° scales | 180° scales |
 | --- | --- |
-| [![Three knurled dials with broad brass scales](screenshots/69-lacerta-wide.png)](screenshots/69-lacerta-wide.png) | [![The same dials with shorter semicircular scales](screenshots/69-lacerta-half.png)](screenshots/69-lacerta-half.png) |
+| [![Three knurled dials with broad brass scales](screenshots/69-lacerta-wide.webp)](screenshots/69-lacerta-wide.webp) | [![The same dials with shorter semicircular scales](screenshots/69-lacerta-half.webp)](screenshots/69-lacerta-half.webp) |
 
 Change `dial_arc` from **−270°** to **−180°**. Each scale keeps 19 holes and its first hole stays fixed. Open **Control deck → Blank Layout…** to see the three new semicircles alongside the unchanged shaft and mounting holes.
 
@@ -1041,7 +1041,7 @@ Change `dial_arc` from **−270°** to **−180°**. Each scale keeps 19 holes a
 
 | 18 mm midpoint | 46 mm midpoint |
 | --- | --- |
-| [![Four copper ducts with narrow waists](screenshots/70-octans-narrow.png)](screenshots/70-octans-narrow.png) | [![Four broadened ducts with the same blue outlets](screenshots/70-octans-wide.png)](screenshots/70-octans-wide.png) |
+| [![Four copper ducts with narrow waists](screenshots/70-octans-narrow.webp)](screenshots/70-octans-narrow.webp) | [![Four broadened ducts with the same blue outlets](screenshots/70-octans-wide.webp)](screenshots/70-octans-wide.webp) |
 
 Change `mid_width` from **18 mm** to **46 mm**. All four ducts widen between the same collars. Set **Section** to **Z = 57 mm** to see the openings grow from **14 × 23 mm** to **42 × 23 mm** with unchanged 5 mm inside corners.
 
@@ -1051,7 +1051,7 @@ Change `mid_width` from **18 mm** to **46 mm**. All four ducts widen between the
 
 | Start | Closest approach at 37.37° |
 | --- | --- |
-| [![Brass pin between the steel timing pins](screenshots/71-horologium-zero.png)](screenshots/71-horologium-zero.png) | [![Brass pin aligned with a stationary steel pin](screenshots/71-horologium-aligned.png)](screenshots/71-horologium-aligned.png) |
+| [![Brass pin between the steel timing pins](screenshots/71-horologium-zero.webp)](screenshots/71-horologium-zero.webp) | [![Brass pin aligned with a stationary steel pin](screenshots/71-horologium-aligned.webp)](screenshots/71-horologium-aligned.webp) |
 
 In **Assembly Motion**, choose **Index wheel**, set **360°** and use **Adaptive** with **Gap against → Stop pin**. Try **0.24 mm** and **0.26 mm**. The second check finds a brief shortfall between regular samples. Set **37.37°** and measure the **Orbit pin** against **Stop pin** to see the 0.25 mm gap.
 
@@ -1061,7 +1061,7 @@ In **Assembly Motion**, choose **Index wheel**, set **360°** and use **Adaptive
 
 | 0% softness | 175% softness · Fine |
 | --- | --- |
-| [![Crisp shadows from the raised wheel on the dial](screenshots/72-solstice-hard.png)](screenshots/72-solstice-hard.png) | [![Soft spoke shadows on the same dial](screenshots/72-solstice-soft.png)](screenshots/72-solstice-soft.png) |
+| [![Crisp shadows from the raised wheel on the dial](screenshots/72-solstice-hard.webp)](screenshots/72-solstice-hard.webp) | [![Soft spoke shadows on the same dial](screenshots/72-solstice-soft.webp)](screenshots/72-solstice-soft.webp) |
 
 On a Mac with Studio ray tracing, recall **Hard shadows** and then **Soft shadows** in **Saved Views**. Watch the spoke shadows spread across the silver dial. Change **Shadow Softness** to **75%** for a sharper outline and try **Fast** and **Fine** at the same zoom.
 
@@ -1069,7 +1069,7 @@ On a Mac with Studio ray tracing, recall **Hard shadows** and then **Soft shadow
 
 [Editable assembly](73%20Electra%20Relay%20Bracket.maccad) · [Bend K-factors](../docs/solid-modeling.md#set-a-k-factor-per-bend) · [MCP](../docs/mcp.md#override-bend-k-factors)
 
-[![Blue relay bracket and its matching pierced flat blank](screenshots/73-electra-bracket.png)](screenshots/73-electra-bracket.png)
+[![Blue relay bracket and its matching pierced flat blank](screenshots/73-electra-bracket.webp)](screenshots/73-electra-bracket.webp)
 
 Change `neutral` from **0.30** to **0.50**. The flat blank length grows from **239.248 mm** to **240.504 mm**. The folded bracket stays **172 mm** long. Open **Relay bracket → Bend Table…** and compare K on bends 2 and 3 with the 0.40 sheet default on bends 1 and 4.
 
@@ -1079,7 +1079,7 @@ Change `neutral` from **0.30** to **0.50**. The flat blank length grows from **2
 
 | 5.5 mm waist | 15 mm waist |
 | --- | --- |
-| [![Five slender pentagonal lanterns around a cooling stack](screenshots/74-atria-narrow.png)](screenshots/74-atria-narrow.png) | [![The same five lanterns with widened copper bodies](screenshots/74-atria-wide.png)](screenshots/74-atria-wide.png) |
+| [![Five slender pentagonal lanterns around a cooling stack](screenshots/74-atria-narrow.webp)](screenshots/74-atria-narrow.webp) | [![The same five lanterns with widened copper bodies](screenshots/74-atria-wide.webp)](screenshots/74-atria-wide.webp) |
 
 Change `waist` from **5.5 mm** to **15 mm**. The five columns bow outward between fixed collars. At **Z = 54 mm** the inside flats move from **4 mm** to **13.5 mm** from each column center. The walls stay **1.5 mm** thick.
 
@@ -1089,7 +1089,7 @@ Change `waist` from **5.5 mm** to **15 mm**. The five columns bow outward betwee
 
 | 32 mm midpoint | 64 mm midpoint |
 | --- | --- |
-| [![Twin copper tubes connecting a flat mounting plate to circular outlets](screenshots/75-cetus-narrow.png)](screenshots/75-cetus-narrow.png) | [![Wider copper tubes with unchanged flanges and outlets](screenshots/75-cetus-wide.png)](screenshots/75-cetus-wide.png) |
+| [![Twin copper tubes connecting a flat mounting plate to circular outlets](screenshots/75-cetus-narrow.webp)](screenshots/75-cetus-narrow.webp) | [![Wider copper tubes with unchanged flanges and outlets](screenshots/75-cetus-wide.webp)](screenshots/75-cetus-wide.webp) |
 
 Change `mid_width` from **32 mm** to **64 mm**. Both mirrored intakes widen while their collars stay fixed. Use **Section** at **Z = 48 mm** to see the openings grow from **28 × 37 mm** to **60 × 37 mm**.
 
@@ -1099,7 +1099,7 @@ Change `mid_width` from **32 mm** to **64 mm**. Both mirrored intakes widen whil
 
 | 44 mm midpoint | 100 mm midpoint |
 | --- | --- |
-| [![Narrow air scoop below a rectangular grille](screenshots/76-hadar-narrow.png)](screenshots/76-hadar-narrow.png) | [![Wider air scoop on the same circular flange](screenshots/76-hadar-wide.png)](screenshots/76-hadar-wide.png) |
+| [![Narrow air scoop below a rectangular grille](screenshots/76-hadar-narrow.webp)](screenshots/76-hadar-narrow.webp) | [![Wider air scoop on the same circular flange](screenshots/76-hadar-wide.webp)](screenshots/76-hadar-wide.webp) |
 
 Change `mid_width` from **44 mm** to **100 mm**. Inspect **Section** at **Z = 54 mm**. The section widens by **28 mm** on each side. The grille and circular mounting flange stay fixed.
 
@@ -1109,7 +1109,7 @@ Change `mid_width` from **44 mm** to **100 mm**. Inspect **Section** at **Z = 54
 
 | 18 mm gauge | 36 mm gauge |
 | --- | --- |
-| [![Blue gauge plate with a square window and small round bushings](screenshots/77-norma-narrow.png)](screenshots/77-norma-narrow.png) | [![Blue plate with wider bushings and a longer rectangular window](screenshots/77-norma-wide.png)](screenshots/77-norma-wide.png) |
+| [![Blue gauge plate with a square window and small round bushings](screenshots/77-norma-narrow.webp)](screenshots/77-norma-narrow.webp) | [![Blue plate with wider bushings and a longer rectangular window](screenshots/77-norma-wide.webp)](screenshots/77-norma-wide.webp) |
 
 Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diameter and the center window grows from **24 × 24 mm** to **42 × 24 mm**. The rim and bushings follow the cuts. The mounting slots stay fixed.
 
@@ -1119,7 +1119,7 @@ Change `gauge_size` from **18 mm** to **36 mm**. The two bores double in diamete
 
 | 12 mm center distance | 30 mm center distance |
 | --- | --- |
-| [![Dorado screen with short radial slots and a ring of tangential windows](screenshots/78-dorado-compact.png)](screenshots/78-dorado-compact.png) | [![The same rotor screen with longer radial vents](screenshots/78-dorado-open.png)](screenshots/78-dorado-open.png) |
+| [![Dorado screen with short radial slots and a ring of tangential windows](screenshots/78-dorado-compact.webp)](screenshots/78-dorado-compact.webp) | [![The same rotor screen with longer radial vents](screenshots/78-dorado-open.webp)](screenshots/78-dorado-open.webp) |
 
 Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm** to **35.5 mm** long. The outer windows stay tangential. Edit **Air screen** and inspect punch 2 in **Blank Layout** to see its **22.5°** rotation.
 
@@ -1129,7 +1129,7 @@ Change `vent_span` from **12 mm** to **30 mm**. All 16 slots grow from **17.5 mm
 
 | 20° | 60° |
 | --- | --- |
-| [![Blue folded vent panel with shallow angled windows](screenshots/79-alcor-compact.png)](screenshots/79-alcor-compact.png) | [![Steeper herringbone window pattern over copper fins](screenshots/79-alcor-open.png)](screenshots/79-alcor-open.png) |
+| [![Blue folded vent panel with shallow angled windows](screenshots/79-alcor-compact.webp)](screenshots/79-alcor-compact.webp) | [![Steeper herringbone window pattern over copper fins](screenshots/79-alcor-open.webp)](screenshots/79-alcor-open.webp) |
 
 Change `vent_angle` from **20°** to **60°**. The 25 windows alternate between **+60°** and **−60°**. The ten side slots turn by half the parameter value. Inspect **Vent panel → Blank Layout** to check the directions on the developed sheet.
 
@@ -1139,7 +1139,7 @@ Change `vent_angle` from **20°** to **60°**. The 25 windows alternate between 
 
 | Starting position | Closest approach at 147.37° |
 | --- | --- |
-| [![Orbit pin at the starting position of the copper rotor](screenshots/80-antlia-zero.png)](screenshots/80-antlia-zero.png) | [![The steel pin at the tightest point inside the silver race](screenshots/80-antlia-aligned.png)](screenshots/80-antlia-aligned.png) |
+| [![Orbit pin at the starting position of the copper rotor](screenshots/80-antlia-zero.webp)](screenshots/80-antlia-zero.webp) | [![The steel pin at the tightest point inside the silver race](screenshots/80-antlia-aligned.webp)](screenshots/80-antlia-aligned.webp) |
 
 Set **Index wheel** to **360°**. Choose **Gap against → Offset race** and run **Adaptive** at **0.24 mm**, then **0.26 mm**. The first check clears. The second reports a shortfall without a collision. Inspect the **147.37°** pose for the **0.25 mm** minimum.
 
@@ -1149,7 +1149,7 @@ Set **Index wheel** to **360°**. Choose **Gap against → Offset race** and run
 
 | Mirror | Fine |
 | --- | --- |
-| [![Copper pipes reflected sharply in both plates](screenshots/81-arcturus-mirror.png)](screenshots/81-arcturus-mirror.png) | [![Polished and brushed plates reflect the same copper pipes with different sharpness](screenshots/81-arcturus-fine.png)](screenshots/81-arcturus-fine.png) |
+| [![Copper pipes reflected sharply in both plates](screenshots/81-arcturus-mirror.webp)](screenshots/81-arcturus-mirror.webp) | [![Polished and brushed plates reflect the same copper pipes with different sharpness](screenshots/81-arcturus-fine.webp)](screenshots/81-arcturus-fine.webp) |
 
 On a Mac with Studio ray tracing, recall **Mirror rays**. In **Photo Studio**, change **Reflection Quality** to **Fine** or recall **Finish reflections**. Compare the reflections of the tall copper pipes. The brushed plate on the right softens the edges while the polished steel on the left preserves them.
 
@@ -1159,7 +1159,7 @@ On a Mac with Studio ray tracing, recall **Mirror rays**. In **Photo Studio**, c
 
 | Eight radial slots | All twelve slots |
 | --- | --- |
-| [![Vent grid with four solid sectors around the control dial](screenshots/82-cursa-reserved.png)](screenshots/82-cursa-reserved.png) | [![The same folded grille with four extra slots around the dial](screenshots/82-cursa-full.png)](screenshots/82-cursa-full.png) |
+| [![Vent grid with four solid sectors around the control dial](screenshots/82-cursa-reserved.webp)](screenshots/82-cursa-reserved.webp) | [![The same folded grille with four extra slots around the dial](screenshots/82-cursa-full.webp)](screenshots/82-cursa-full.webp) |
 
 Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → Skip Positions (4)… → Restore All**. Four more slots appear around the dial and the total rises from 60 to 64. The 8 × 8 grid still leaves its inner 16 positions solid.
 
@@ -1169,25 +1169,25 @@ Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → 
 
 | Starting position | Closest approach at 123.37° |
 | --- | --- |
-| [![Steel pin at the front of a blue index wheel](screenshots/83-sextans-zero.png)](screenshots/83-sextans-zero.png) | [![Pin directly in front of the ground face on the fixed stop](screenshots/83-sextans-aligned.png)](screenshots/83-sextans-aligned.png) |
+| [![Steel pin at the front of a blue index wheel](screenshots/83-sextans-zero.webp)](screenshots/83-sextans-zero.webp) | [![Pin directly in front of the ground face on the fixed stop](screenshots/83-sextans-aligned.webp)](screenshots/83-sextans-aligned.webp) |
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Ground stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **123.37°** the pin clears the stop by **0.125 mm**.
 
 [Run the full-turn check](../docs/mcp.md#require-a-clear-motion-path) with [the saved requirements](requirements/83-sextans.json). Ask for **0.13 mm** and send the tightest reported pose to clearance inspection. The sheet should show **0.125 mm** at **123.37°** without moving the saved wheel.
 
-[![Sextans inspection at 123.37 degrees with a magnified pin and stop section](screenshots/83-sextans-clearance.png)](screenshots/83-sextans-clearance.png)
+[![Sextans inspection at 123.37 degrees with a magnified pin and stop section](screenshots/83-sextans-clearance.webp)](screenshots/83-sextans-clearance.webp)
 
 [Open the offline motion study](studies/83-sextans.html) in a browser. Choose **Near minimum** and compare **First violation** with **Smallest gap**. Use the arrow keys to step through the 26 measured positions or [export a new report](../docs/mcp.md#share-a-motion-study).
 
 **Pick the largest pin that clears.** [Rank four diameters over a full turn](../docs/mcp.md#rank-designs-through-a-full-turn). With **0.130 mm** required, the best of the four is **5.95 mm**. Change `pin_diameter` from 6 to **5.95 mm** on a copy and compare the gap at the same position. It should grow from **0.125 mm** to **0.150 mm**.
 
-[![The winning pin clears the ground stop by 0.15 mm at the same angle and magnification](screenshots/83-sextans-ranked.png)](screenshots/83-sextans-ranked.png)
+[![The winning pin clears the ground stop by 0.15 mm at the same angle and magnification](screenshots/83-sextans-ranked.webp)](screenshots/83-sextans-ranked.webp)
 
 **Allow for machining variation.** Run [the diameter limit check](requirements/83-sextans-limits.json). It should fail at **6.02 mm** even though **6.00 mm** clears. [Compare two smaller pins](studies/83-sextans-limits.html) with a tighter **0.130 mm** minimum. [Repeat the study](../docs/mcp.md#check-motion-at-manufacturing-limits) and check why only the **5.95 mm** pin clears at both limits.
 
 [Replay the failed corner](../docs/mcp.md#replay-a-failed-clearance-check) on the original model. Compare **0.115 mm** at the upper limit with **0.125 mm** at nominal size, both at **123.37°**.
 
-[![Sextans pin at its 6.02 mm upper limit](screenshots/83-sextans-upper-limit.png)](screenshots/83-sextans-upper-limit.png)
+[![Sextans pin at its 6.02 mm upper limit](screenshots/83-sextans-upper-limit.webp)](screenshots/83-sextans-upper-limit.webp)
 
 ### 84 Sextans Drilled Bezel
 
@@ -1195,7 +1195,7 @@ In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with 
 
 | Drilled plinth | Pin at the stop |
 | --- | --- |
-| [![Top view of the 24-hole copper bezel around the blue wheel](screenshots/84-sextans-zero.png)](screenshots/84-sextans-zero.png) | [![Orbit pin at 112.37 degrees beside the flat stop](screenshots/84-sextans-aligned.png)](screenshots/84-sextans-aligned.png) |
+| [![Top view of the 24-hole copper bezel around the blue wheel](screenshots/84-sextans-zero.webp)](screenshots/84-sextans-zero.webp) | [![Orbit pin at 112.37 degrees beside the flat stop](screenshots/84-sextans-aligned.webp)](screenshots/84-sextans-aligned.webp) |
 
 Compare with [the smooth gauge](#83-sextans-limit-gauge). Set **Index wheel** to **360°** and run **Adaptive** with **Gap against → Plinth**. A **0.24 mm** minimum clears the turn. A **0.26 mm** minimum falls short because the pin runs **0.25 mm** inside the bore. The stop has a separate **0.125 mm** gap at **112.37°**.
 
@@ -1205,7 +1205,7 @@ Compare with [the smooth gauge](#83-sextans-limit-gauge). Set **Index wheel** to
 
 | 1 mm radius | 45 mm radius |
 | --- | --- |
-| [![Grid of aluminum and plastic blocks with short-range shading](screenshots/85-nashira-short.png)](screenshots/85-nashira-short.png) | [![Deeper shading between tall cells at a 45 mm radius](screenshots/85-nashira-deep.png)](screenshots/85-nashira-deep.png) |
+| [![Grid of aluminum and plastic blocks with short-range shading](screenshots/85-nashira-short.webp)](screenshots/85-nashira-short.webp) | [![Deeper shading between tall cells at a 45 mm radius](screenshots/85-nashira-deep.webp)](screenshots/85-nashira-deep.webp) |
 
 On a Mac with ray tracing, recall **Short reach** in **Saved Views**. Change **Occlusion Radius** from **1 mm** to **45 mm**, or recall **Deep wells**. Look at the aluminum steps below the taller plastic blocks. More of the surrounding walls block light in the recesses.
 
@@ -1215,7 +1215,7 @@ On a Mac with ray tracing, recall **Short reach** in **Saved Views**. Change **O
 
 | 8 mm waist radius | 16 mm waist radius |
 | --- | --- |
-| [![Eight copper ducts with narrow waists on two blue decks](screenshots/86-caelum-narrow.png)](screenshots/86-caelum-narrow.png) | [![The same five-section ducts with wider centers](screenshots/86-caelum-wide.png)](screenshots/86-caelum-wide.png) |
+| [![Eight copper ducts with narrow waists on two blue decks](screenshots/86-caelum-narrow.webp)](screenshots/86-caelum-narrow.webp) | [![The same five-section ducts with wider centers](screenshots/86-caelum-wide.webp)](screenshots/86-caelum-wide.webp) |
 
 Edit **Parameters → waist** from **8 mm** to **16 mm**. All eight copper pipes widen halfway up while following the same outer curve. Cut a section at **Z = 60 mm**. The bore grows from 12 to 28 mm across, and the walls stay 2 mm thick.
 
@@ -1225,7 +1225,7 @@ Edit **Parameters → waist** from **8 mm** to **16 mm**. All eight copper pipes
 
 | 12 mm neck | 36 mm neck |
 | --- | --- |
-| [![Five narrow aluminum ducts between blue flanges](screenshots/87-volans-narrow.png)](screenshots/87-volans-narrow.png) | [![Wider aluminum S bends on the same flanges](screenshots/87-volans-wide.png)](screenshots/87-volans-wide.png) |
+| [![Five narrow aluminum ducts between blue flanges](screenshots/87-volans-narrow.webp)](screenshots/87-volans-narrow.webp) | [![Wider aluminum S bends on the same flanges](screenshots/87-volans-wide.webp)](screenshots/87-volans-wide.webp) |
 
 Set **Parameters → neck** to **36 mm**. All five ducts widen at both intermediate rectangles while the end openings stay fixed. Measure a section at **Z = 54 mm**. Each inner opening grows from 8 to 32 mm wide and remains 20 mm deep.
 
@@ -1235,7 +1235,7 @@ Set **Parameters → neck** to **36 mm**. All five ducts widen at both intermedi
 
 | 16 mm ribbons | 34 mm ribbons |
 | --- | --- |
-| [![Five narrow copper passages arch over the cooling fins](screenshots/88-reticulum-narrow.png)](screenshots/88-reticulum-narrow.png) | [![Broader copper passages connect the same round ports](screenshots/88-reticulum-wide.png)](screenshots/88-reticulum-wide.png) |
+| [![Five narrow copper passages arch over the cooling fins](screenshots/88-reticulum-narrow.webp)](screenshots/88-reticulum-narrow.webp) | [![Broader copper passages connect the same round ports](screenshots/88-reticulum-wide.webp)](screenshots/88-reticulum-wide.webp) |
 
 Set **Parameters → ribbon_width** to **34 mm**. The copper arches broaden, leaving 6 mm between neighbors at the midpoint. The round connections at either end stay fixed. Inspect the **X = 60 mm** section to see the 2 mm walls and rounded corners.
 
@@ -1245,7 +1245,7 @@ Set **Parameters → ribbon_width** to **34 mm**. The copper arches broaden, lea
 
 | 7 mm radius | 14 mm radius |
 | --- | --- |
-| [![Sixteen narrow brass passages below the upper flange](screenshots/89-mensa-narrow.png)](screenshots/89-mensa-narrow.png) | [![Wider hexagonal passages between the same flanges](screenshots/89-mensa-wide.png)](screenshots/89-mensa-wide.png) |
+| [![Sixteen narrow brass passages below the upper flange](screenshots/89-mensa-narrow.webp)](screenshots/89-mensa-narrow.webp) | [![Wider hexagonal passages between the same flanges](screenshots/89-mensa-wide.webp)](screenshots/89-mensa-wide.webp) |
 
 Change **Parameters → prism_radius** from **7 mm** to **14 mm**. At **Z = 45 mm**, each hexagon doubles in width toward the left. Its right vertex stays on the guide, and both ends still line up with their ports.
 
@@ -1255,7 +1255,7 @@ Change **Parameters → prism_radius** from **7 mm** to **14 mm**. At **Z = 45 m
 
 | 10 mm vanes | 36 mm vanes |
 | --- | --- |
-| [![Eight slim silver vanes around a blue core](screenshots/90-sculptor-narrow.png)](screenshots/90-sculptor-narrow.png) | [![Eight broad vanes meeting the same circular ports](screenshots/90-sculptor-wide.png)](screenshots/90-sculptor-wide.png) |
+| [![Eight slim silver vanes around a blue core](screenshots/90-sculptor-narrow.webp)](screenshots/90-sculptor-narrow.webp) | [![Eight broad vanes meeting the same circular ports](screenshots/90-sculptor-wide.webp)](screenshots/90-sculptor-wide.webp) |
 
 Change **Parameters → vane_width** to **36 mm**. Move a Z section from the circular ports into the middle of the ring. At **60 mm**, each vane has a rectangular opening of **12 × 32 mm**. The eight ports stay round.
 
@@ -1265,13 +1265,13 @@ Change **Parameters → vane_width** to **36 mm**. Move a Z section from the cir
 
 | Starting position | Closest approach at 98.37° |
 | --- | --- |
-| [![Steel pin at the front of a copper index wheel](screenshots/91-pyxis-zero.png)](screenshots/91-pyxis-zero.png) | [![Steel pin passing the rounded corner of the clamp](screenshots/91-pyxis-aligned.png)](screenshots/91-pyxis-aligned.png) |
+| [![Steel pin at the front of a copper index wheel](screenshots/91-pyxis-zero.webp)](screenshots/91-pyxis-zero.webp) | [![Steel pin passing the rounded corner of the clamp](screenshots/91-pyxis-aligned.webp)](screenshots/91-pyxis-aligned.webp) |
 
 In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Radius stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **98.37°** the pin clears the 4 mm corner fillet by **0.125 mm**.
 
-Choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.png).
+Choose **Motion → Play Drive** to watch a full turn. Close playback and run **Model → Design Checks…**. The pin maintains the saved 0.10 mm minimum over the turn. [Try 0.13 mm in the Clearance tab](../docs/assembly-motion.md#find-a-tight-spot-during-a-turn) or [check it through MCP](../docs/mcp.md#check-clearance-between-motor-positions) to catch the close pass at 98.4375° and [inspect the gap](screenshots/91-pyxis-clearance.webp).
 
-For a [continuous collision check](../docs/assembly-motion.md#check-for-collisions), open **Motion → Edit Motor Drive → Stages**. Select **Continuous** and **Watch → Orbit pin**. Set **Running gap** to **0.10 mm** and click **Check for Collisions**. Raise it to **0.13 mm** and repeat. The pin [falls short at about 1.635 seconds](screenshots/91-pyxis-sweep.png), just before the tightest approach. The scope excludes the intentional contact between the rotor and its support.
+For a [continuous collision check](../docs/assembly-motion.md#check-for-collisions), open **Motion → Edit Motor Drive → Stages**. Select **Continuous** and **Watch → Orbit pin**. Set **Running gap** to **0.10 mm** and click **Check for Collisions**. Raise it to **0.13 mm** and repeat. The pin [falls short at about 1.635 seconds](screenshots/91-pyxis-sweep.webp), just before the tightest approach. The scope excludes the intentional contact between the rotor and its support.
 
 [Open the Pyxis clearance PDF](drawings/91-pyxis-clearance.pdf) · [Recreate the 0.13 mm test](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
 
@@ -1279,7 +1279,7 @@ For a [continuous collision check](../docs/assembly-motion.md#check-for-collisio
 
 [Editable model and blank](92%20Alhena%20Control%20Pod.maccad) · [Measured allowances](../docs/solid-modeling.md#enter-measured-bend-allowances) · [MCP](../docs/mcp.md#use-measured-bend-allowances)
 
-[![Blue control pod with two dials and its punched aluminum blank](screenshots/92-alhena-pod.png)](screenshots/92-alhena-pod.png)
+[![Blue control pod with two dials and its punched aluminum blank](screenshots/92-alhena-pod.webp)](screenshots/92-alhena-pod.webp)
 
 Change **Parameters → die_allowance** from **5.5 mm** to **6.5 mm**. Open **Edit Feature → Bend Table** on **Control pod**. Bends 2 and 3 share the new length. The blank grows from **238.938 mm** to **240.938 mm** while the assembled pod stays the same size.
 
@@ -1289,7 +1289,7 @@ Change **Parameters → die_allowance** from **5.5 mm** to **6.5 mm**. Open **Ed
 
 | 2 mm wall | 6 mm wall |
 | --- | --- |
-| [![Six slender copper spools on a blue carrier](screenshots/93-eridanus-narrow.png)](screenshots/93-eridanus-narrow.png) | [![Thicker spool hubs and flanges on the same pins](screenshots/93-eridanus-wide.png)](screenshots/93-eridanus-wide.png) |
+| [![Six slender copper spools on a blue carrier](screenshots/93-eridanus-narrow.webp)](screenshots/93-eridanus-narrow.webp) | [![Thicker spool hubs and flanges on the same pins](screenshots/93-eridanus-wide.webp)](screenshots/93-eridanus-wide.webp) |
 
 Change **Parameters → reel_wall** to **6 mm**. All six hubs grow from Ø20 to Ø28 mm between the flanges. Check **Bobbin** against **Pin** in Measure. The bore stays Ø16 mm and the gap stays **0.2 mm**.
 
@@ -1299,7 +1299,7 @@ Change **Parameters → reel_wall** to **6 mm**. All six hubs grow from Ø20 to 
 
 | Direct light | Color bounce |
 | --- | --- |
-| [![Pale samples seated in copper and blue wells](screenshots/94-caph-direct.png)](screenshots/94-caph-direct.png) | [![Warm and cool light on the pale samples](screenshots/94-caph-bounce.png)](screenshots/94-caph-bounce.png) |
+| [![Pale samples seated in copper and blue wells](screenshots/94-caph-direct.webp)](screenshots/94-caph-direct.webp) | [![Warm and cool light on the pale samples](screenshots/94-caph-bounce.webp)](screenshots/94-caph-bounce.webp) |
 
 On a Mac with ray tracing, recall **Direct light** in **Saved Views**. Raise **Color Bounce** to **100%**, or recall **Color bounce**. Look at the pale rings around the brass inserts. Their tint changes with the surrounding metal.
 
@@ -1309,7 +1309,7 @@ On a Mac with ray tracing, recall **Direct light** in **Saved Views**. Raise **C
 
 | Cyan selector | Gold selector |
 | --- | --- |
-| [![Twelve colored knobs around a cyan selector](screenshots/95-pictor-cyan.png)](screenshots/95-pictor-cyan.png) | [![The same dial with a gold selector](screenshots/95-pictor-gold.png)](screenshots/95-pictor-gold.png) |
+| [![Twelve colored knobs around a cyan selector](screenshots/95-pictor-cyan.webp)](screenshots/95-pictor-cyan.webp) | [![The same dial with a gold selector](screenshots/95-pictor-gold.webp)](screenshots/95-pictor-gold.webp) |
 
 Select **Selector**, the wide cyan ring at the center. Choose **Custom Finish…**, enter **#FFA811**, set **Metallic** to **90%** and **Roughness** to **27%**, then **Apply**. Recall **Spectrum** in Saved Views. Only the center ring turns gold. Undo restores cyan.
 
@@ -1317,7 +1317,7 @@ Select **Selector**, the wide cyan ring at the center. Choose **Custom Finish…
 
 [Editable dial](95%20Pictor%20Sample%20Dial.maccad) · [Match a finish across bodies](../docs/solid-modeling.md#match-a-finish-across-bodies)
 
-[![All twelve knobs match the cyan selector while the screw heads stay silver](screenshots/95-pictor-matched.png)](screenshots/95-pictor-matched.png)
+[![All twelve knobs match the cyan selector while the screw heads stay silver](screenshots/95-pictor-matched.webp)](screenshots/95-pictor-matched.webp)
 
 On a fresh copy, type **Sample** in the navigator and scroll to **Bodies**. Open the palette, check **12** matching bodies and choose **From Document → Selector · Custom #24DDD4**. Recall **Spectrum**. All twelve knobs match the selector, leaving the silver screws alone. Undo once to bring back the full spectrum.
 
@@ -1327,7 +1327,7 @@ On a fresh copy, type **Sample** in the navigator and scroll to **Bodies**. Open
 
 | 2 mm wall | 7 mm wall |
 | --- | --- |
-| [![Three slim orange rollers with tapered flanges](screenshots/96-indus-narrow.png)](screenshots/96-indus-narrow.png) | [![The same rollers with thicker hubs and broader flanges](screenshots/96-indus-wide.png)](screenshots/96-indus-wide.png) |
+| [![Three slim orange rollers with tapered flanges](screenshots/96-indus-narrow.webp)](screenshots/96-indus-narrow.webp) | [![The same rollers with thicker hubs and broader flanges](screenshots/96-indus-wide.webp)](screenshots/96-indus-wide.webp) |
 
 Set **Parameters → web** to **7 mm**. All three hubs grow from Ø24 to Ø34 mm and the space between the tapered flanges shrinks from 44 to 34 mm. Measure **Roller** against **Pin**. The radial gap stays **0.2 mm**.
 
@@ -1337,7 +1337,7 @@ Set **Parameters → web** to **7 mm**. All three hubs grow from Ø24 to Ø34 mm
 
 | 14 mm pitch | 18 mm pitch |
 | --- | --- |
-| [![Four groups of colored openings at the corners of a folded panel](screenshots/97-crux-corners.png)](screenshots/97-crux-corners.png) | [![All four groups spread toward the center dial](screenshots/97-crux-spread.png)](screenshots/97-crux-spread.png) |
+| [![Four groups of colored openings at the corners of a folded panel](screenshots/97-crux-corners.webp)](screenshots/97-crux-corners.webp) | [![All four groups spread toward the center dial](screenshots/97-crux-spread.webp)](screenshots/97-crux-spread.webp) |
 
 Change **Parameters → pitch** to **18 mm**. The four corner holes stay put as the other openings move toward the center. Edit **Signal mask** and open **Punches…**. Each grid skips position 16 to leave space around the dial. The blank has 60 signal holes and four mounting holes.
 
@@ -1347,7 +1347,7 @@ Change **Parameters → pitch** to **18 mm**. The four corner holes stay put as 
 
 | 45° | 30° |
 | --- | --- |
-| [![Diamond array of gold slots in a teal mask](screenshots/98-lepus-diamond.png)](screenshots/98-lepus-diamond.png) | [![The tilted array with the same horizontal slots](screenshots/98-lepus-lean.png)](screenshots/98-lepus-lean.png) |
+| [![Diamond array of gold slots in a teal mask](screenshots/98-lepus-diamond.webp)](screenshots/98-lepus-diamond.webp) | [![The tilted array with the same horizontal slots](screenshots/98-lepus-lean.webp)](screenshots/98-lepus-lean.webp) |
 
 Switch to **Top** and set **Parameters → bank** to **30°**. Watch the 49 centers turn around the first slot at (80, 23) mm. All slots remain horizontal and the four mounting holes stay put.
 
@@ -1357,7 +1357,7 @@ Switch to **Top** and set **Parameters → bank** to **30°**. Watch the 49 cent
 
 | −5 mm swell | 12 mm swell |
 | --- | --- |
-| [![Narrow orange and blue passages around the finned core](screenshots/99-pollux-narrow.png)](screenshots/99-pollux-narrow.png) | [![Broad round chambers joining the same rectangular ports](screenshots/99-pollux-wide.png)](screenshots/99-pollux-wide.png) |
+| [![Narrow orange and blue passages around the finned core](screenshots/99-pollux-narrow.webp)](screenshots/99-pollux-narrow.webp) | [![Broad round chambers joining the same rectangular ports](screenshots/99-pollux-wide.webp)](screenshots/99-pollux-wide.webp) |
 
 Change **Parameters → swell** from **−5 mm** to **12 mm**. The orange and blue passages widen while their rectangular ports stay fixed. Section at **Z = 48 mm**. The outside diameter of each passage grows from **12.75 to 51 mm** with a constant 2 mm wall at that plane.
 
@@ -1365,7 +1365,7 @@ Change **Parameters → swell** from **−5 mm** to **12 mm**. The orange and bl
 
 [Editable flow cell](99%20Pollux%20Flow%20Cell.maccad) · [Edit an existing loft through MCP](../docs/mcp.md#edit-an-existing-loft)
 
-[![Straight orange duct beside the curved blue passage](screenshots/99-pollux-bypass.png)](screenshots/99-pollux-bypass.png)
+[![Straight orange duct beside the curved blue passage](screenshots/99-pollux-bypass.webp)](screenshots/99-pollux-bypass.webp)
 
 On a fresh copy, edit **Feed duct**. Remove the guide and keep only **Feed inlet** and **Feed outlet** as sections. Keep the 2 mm wall. The orange duct straightens and the blue return keeps its narrow throat.
 
@@ -1373,7 +1373,7 @@ On a fresh copy, edit **Feed duct**. Remove the guide and keep only **Feed inlet
 
 [Editable tension rollers](96%20Indus%20Tension%20Rollers.maccad) · [Edit an existing shell through MCP](../docs/mcp.md#edit-an-existing-shell)
 
-[![Three orange tapered shells around their original pins](screenshots/96-indus-bore.png)](screenshots/96-indus-bore.png)
+[![Three orange tapered shells around their original pins](screenshots/96-indus-bore.webp)](screenshots/96-indus-bore.webp)
 
 On a fresh copy, edit **Open the taper**. Replace the conical opening with the cylindrical bore and keep the 2 mm inward offset. All three rollers now have continuous tapered outer walls. Section at **Z = 30 mm** and increase **web** from **2 to 7 mm**. Each wall section grows from **323.43 to 1,015.17 mm²** and the pin clearance stays **0.2 mm**.
 
@@ -1383,7 +1383,7 @@ On a fresh copy, edit **Open the taper**. Replace the conical opening with the c
 
 | 8 mm start | 62.37 mm closest approach |
 | --- | --- |
-| [![Centauri shuttle at the left end of its two ground rails](screenshots/100-centauri-start.png)](screenshots/100-centauri-start.png) | [![Steel probe beside the rounded gold gauge shoe](screenshots/100-centauri-aligned.png)](screenshots/100-centauri-aligned.png) |
+| [![Centauri shuttle at the left end of its two ground rails](screenshots/100-centauri-start.webp)](screenshots/100-centauri-start.webp) | [![Steel probe beside the rounded gold gauge shoe](screenshots/100-centauri-aligned.webp)](screenshots/100-centauri-aligned.webp) |
 
 Set **Scan** to **132 mm**, **Gap against** to **Gauge shoe** and **Minimum gap** to **0.21 mm**. Compare **Quick** and **Adaptive** in **Check Travel**. Only Adaptive finds the shortfall. Inspect **62.37 mm** to see the probe pass the gold corner with **0.2 mm** to spare. Lower the minimum to **0.19 mm** and check again to clear the whole slide.
 
@@ -1393,7 +1393,7 @@ Set **Scan** to **132 mm**, **Gap against** to **Gauge shoe** and **Minimum gap*
 
 | Moving edge +X | Moving edge +Y |
 | --- | --- |
-| [![Hydrus on its cooling pedestal facing along positive X](screenshots/101-hydrus-east.png)](screenshots/101-hydrus-east.png) | [![The same optics turned ninety degrees toward negative Y](screenshots/101-hydrus-south.png)](screenshots/101-hydrus-south.png) |
+| [![Hydrus on its cooling pedestal facing along positive X](screenshots/101-hydrus-east.webp)](screenshots/101-hydrus-east.webp) | [![The same optics turned ninety degrees toward negative Y](screenshots/101-hydrus-south.webp)](screenshots/101-hydrus-south.webp) |
 
 Open **Model → Assembly Motion** and choose **Aim camera**. Change **Moving Edge** from **Edge 15 · +X** to **Edge 21 · +Y** and choose **Preview**. The camera, lens stack and rear connector rotate together by 90°. The pedestal stays put and the panel reports **No overlaps**. Choose **Automatic** on the moving side to restore the original direction.
 
@@ -1401,7 +1401,7 @@ Open **Model → Assembly Motion** and choose **Aim camera**. Change **Moving Ed
 
 [Editable fan assembly and blank](102%20Fomalhaut%20Fan%20Deck.maccad) · [Use a bend deduction](../docs/solid-modeling.md#use-a-bend-deduction) · [MCP](../docs/mcp.md#apply-a-bend-deduction)
 
-[![Twin fans on the folded cover beside its punched aluminum blank](screenshots/102-fomalhaut-deck.png)](screenshots/102-fomalhaut-deck.png)
+[![Twin fans on the folded cover beside its punched aluminum blank](screenshots/102-fomalhaut-deck.webp)](screenshots/102-fomalhaut-deck.webp)
 
 Change **Parameters → deduct** from **3.5 mm** to **4.5 mm**. The four deductions shorten **Developed blank** from **258 to 254 mm**. The last mounting holes move 4 mm toward the start of the blank. The folded deck keeps both fans in place.
 
@@ -1411,7 +1411,7 @@ Change **Parameters → deduct** from **3.5 mm** to **4.5 mm**. The four deducti
 
 | 4 mm inside radius | 20 mm inside radius |
 | --- | --- |
-| [![Two copper coils under a blue cover with tight bends](screenshots/103-lupus-tight.png)](screenshots/103-lupus-tight.png) | [![Broad return bends on the same coil assembly](screenshots/103-lupus-wide.png)](screenshots/103-lupus-wide.png) |
+| [![Two copper coils under a blue cover with tight bends](screenshots/103-lupus-tight.webp)](screenshots/103-lupus-tight.webp) | [![Broad return bends on the same coil assembly](screenshots/103-lupus-wide.webp)](screenshots/103-lupus-wide.webp) |
 
 Change **Parameters → tool_radius** from **4 mm** to **20 mm**. The rear corners round over while the **Wrap** stays **112 × 84 × 70 mm**. The clearance between **Stud** and **Wrap** stays **0.5 mm**. Open the bend table to see the developed length fall from **229.205 to 215.471 mm**.
 
@@ -1421,7 +1421,7 @@ Change **Parameters → tool_radius** from **4 mm** to **20 mm**. The rear corne
 
 | Balanced | Edge light |
 | --- | --- |
-| [![Silver vanes and orange trim on a blue impeller under three lights](screenshots/104-sirius-balanced.png)](screenshots/104-sirius-balanced.png) | [![Darker vane faces and highlights along the impeller edges](screenshots/104-sirius-edge.png)](screenshots/104-sirius-edge.png) |
+| [![Silver vanes and orange trim on a blue impeller under three lights](screenshots/104-sirius-balanced.webp)](screenshots/104-sirius-balanced.webp) | [![Darker vane faces and highlights along the impeller edges](screenshots/104-sirius-edge.webp)](screenshots/104-sirius-edge.webp) |
 
 Recall **Balanced** from Saved Views. In **Photo Studio → Light Levels** set **Key** to **15%**, **Fill** to **55%** and **Rim** to **300%**. Compare with **Edge light**. The faces of the 20 swept vanes darken while the edges catch the light. **Reset Light Levels** restores the balanced look without moving the camera.
 
@@ -1433,7 +1433,7 @@ See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](
 
 | Fire and ice | Ultraviolet |
 | --- | --- |
-| [![Copper highlights and blue reflections on Sirius](screenshots/104-sirius-duo.png)](screenshots/104-sirius-duo.png) | [![Blue key, pink fill and cyan edge light on Sirius](screenshots/104-sirius-violet.png)](screenshots/104-sirius-violet.png) |
+| [![Copper highlights and blue reflections on Sirius](screenshots/104-sirius-duo.webp)](screenshots/104-sirius-duo.webp) | [![Blue key, pink fill and cyan edge light on Sirius](screenshots/104-sirius-violet.webp)](screenshots/104-sirius-violet.webp) |
 
 Recall **Fire and ice** in [Sirius](104%20Sirius%20Impeller.maccad). Choose **Light Levels → Clear Color Filters** to return to the balanced lighting without moving the camera. Recall **Ultraviolet** to see the same metal surfaces under blue, pink and cyan lights. [Filter each Studio light](../docs/inspection-and-exchange.md#filter-each-studio-light) · [MCP](../docs/mcp.md#filter-studio-lights)
 
@@ -1443,7 +1443,7 @@ Recall **Fire and ice** in [Sirius](104%20Sirius%20Impeller.maccad). Choose **Li
 
 | 200 mm deck | 240 mm deck |
 | --- | --- |
-| [![Blue and orange encoder scales punched into a folded deck](screenshots/105-castor-compact.png)](screenshots/105-castor-compact.png) | [![Wider panel with the same margin at each dial](screenshots/105-castor-wide.png)](screenshots/105-castor-wide.png) |
+| [![Blue and orange encoder scales punched into a folded deck](screenshots/105-castor-compact.webp)](screenshots/105-castor-compact.webp) | [![Wider panel with the same margin at each dial](screenshots/105-castor-wide.webp)](screenshots/105-castor-wide.webp) |
 
 Change `deck_width` from **200 to 240 mm** and `tool_radius` from **5 to 15 mm**. The blue dial moves 40 mm with the far edge. Each shaft stays 50 mm from its nearest side and keeps 1 mm radial clearance. Edit **Dial deck → Punches…** to compare the **From** settings for the two 24-slot scales.
 
@@ -1453,7 +1453,7 @@ Change `deck_width` from **200 to 240 mm** and `tool_radius` from **5 to 15 mm**
 
 | 80 mm reach | 56 mm reach |
 | --- | --- |
-| [![Twelve orange double bends between machined end plates](screenshots/106-serpens-extended.png)](screenshots/106-serpens-extended.png) | [![Shorter bends drawn in around the cooling fins](screenshots/106-serpens-compact.png)](screenshots/106-serpens-compact.png) |
+| [![Twelve orange double bends between machined end plates](screenshots/106-serpens-extended.webp)](screenshots/106-serpens-extended.webp) | [![Shorter bends drawn in around the cooling fins](screenshots/106-serpens-compact.webp)](screenshots/106-serpens-compact.webp) |
 
 Set `reach` from **80 to 56 mm**. Both bends on each of the twelve tubes draw inward. The two end plates stay fixed. Section at **Z = 18 mm** to see the tube centers move from a 66 mm radius to 54 mm with a 1.5 mm wall.
 
@@ -1461,7 +1461,7 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 
 | Lagoon at 32° | Lagoon at −90° |
 | --- | --- |
-| [![Serpens on a diagonal blue gradient](screenshots/106-serpens-lagoon.png)](screenshots/106-serpens-lagoon.png) | [![Serpens with a horizontal gradient fading to navy at the right](screenshots/106-serpens-left.png)](screenshots/106-serpens-left.png) |
+| [![Serpens on a diagonal blue gradient](screenshots/106-serpens-lagoon.webp)](screenshots/106-serpens-lagoon.webp) | [![Serpens with a horizontal gradient fading to navy at the right](screenshots/106-serpens-left.webp)](screenshots/106-serpens-left.webp) |
 
 ### 107 Libra Socket Carousel
 
@@ -1469,13 +1469,13 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 
 | Keep Orientation on | Keep Orientation off |
 | --- | --- |
-| [![Eight blue connectors aligned with parallel key slots](screenshots/107-libra-parallel.png)](screenshots/107-libra-parallel.png) | [![The key slots turn 45 degrees at each position](screenshots/107-libra-rotated.png)](screenshots/107-libra-rotated.png) |
+| [![Eight blue connectors aligned with parallel key slots](screenshots/107-libra-parallel.webp)](screenshots/107-libra-parallel.webp) | [![The key slots turn 45 degrees at each position](screenshots/107-libra-rotated.webp)](screenshots/107-libra-rotated.webp) |
 
 Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots. To compare both settings through MCP, use `maccad_edit_body_pattern` on **Connector orbit**.
 
 #### Leave two sockets empty
 
-[![Libra with two empty sockets opposite each other](screenshots/107-libra-skipped.png)](screenshots/107-libra-skipped.png)
+[![Libra with two empty sockets opposite each other](screenshots/107-libra-skipped.webp)](screenshots/107-libra-skipped.webp)
 
 In the [Libra model](107%20Libra%20Socket%20Carousel.maccad), edit **Connector orbit** and expand **Pattern Positions**. Clear **Instance 3** and **Instance 7**. Preview in **Top** view. Six connectors remain and the two opposite sockets are empty. Apply, reopen the editor and choose **Restore All** to bring the same two connectors back. [Skip body copies](../docs/solid-modeling.md#skip-body-copies)
 
@@ -1485,7 +1485,7 @@ In the [Libra model](107%20Libra%20Socket%20Carousel.maccad), edit **Connector o
 
 | Nested returns · 1.25 mm wall | Front · 3 mm wall |
 | --- | --- |
-| [![Twelve nested returns and the fin stack](screenshots/108-corona-returns.png)](screenshots/108-corona-returns.png) | [![Twenty-four hexagonal and octagonal openings through polished collars](screenshots/108-corona-bores.png)](screenshots/108-corona-bores.png) |
+| [![Twelve nested returns and the fin stack](screenshots/108-corona-returns.webp)](screenshots/108-corona-returns.webp) | [![Twenty-four hexagonal and octagonal openings through polished collars](screenshots/108-corona-bores.webp)](screenshots/108-corona-bores.webp) |
 
 Choose **Front** and change `tube_wall` from 1.25 to 3 mm. The opening in each tube shrinks from 11.5 to 8 mm across the flats while the outer flats stay 14 mm apart. Use **Section** through a bend to follow the opening around the return.
 
@@ -1495,7 +1495,7 @@ Choose **Front** and change `tube_wall` from 1.25 to 3 mm. The opening in each t
 
 | Inward draft · 9° | Outward draft · −4° |
 | --- | --- |
-| [![Twelve tapered orange jaws around a steel spindle](screenshots/109-spica-narrow.png)](screenshots/109-spica-narrow.png) | [![Top view of flared trapezoidal jaws with narrow gaps](screenshots/109-spica-flare.png)](screenshots/109-spica-flare.png) |
+| [![Twelve tapered orange jaws around a steel spindle](screenshots/109-spica-narrow.webp)](screenshots/109-spica-narrow.webp) | [![Top view of flared trapezoidal jaws with narrow gaps](screenshots/109-spica-flare.webp)](screenshots/109-spica-flare.webp) |
 
 Choose **Top** and change `pull` from 9° to −4°. All twelve jaws flare at the top, narrowing the gaps between them. The base outlines and screw centers stay in place. At Z = 10 mm the section area of one jaw grows from 1,064.09 to 1,404.97 mm².
 
@@ -1505,7 +1505,7 @@ Choose **Top** and change `pull` from 9° to −4°. All twelve jaws flare at th
 
 | Deep cells · 1.5 mm walls | Shallow cells · 4 mm walls |
 | --- | --- |
-| [![Nineteen hexagonal bins mounted in a circular tray](screenshots/110-apis-deep.png)](screenshots/110-apis-deep.png) | [![Top view of the thicker rims and raised floors](screenshots/110-apis-shallow.png)](screenshots/110-apis-shallow.png) |
+| [![Nineteen hexagonal bins mounted in a circular tray](screenshots/110-apis-deep.webp)](screenshots/110-apis-deep.webp) | [![Top view of the thicker rims and raised floors](screenshots/110-apis-shallow.webp)](screenshots/110-apis-shallow.webp) |
 
 Change `sole` from 3 to 18 mm. All 19 floors rise by 15 mm. Change `web` from 1.5 to 4 mm to shrink the openings from 31 to 26 mm across the flats. Slice at Z = 10 mm to see solid floors, then move up to Z = 25 mm to see open cells.
 
@@ -1515,7 +1515,7 @@ Change `sole` from 3 to 18 mm. All 19 floors rise by 15 mm. Change `web` from 1.
 
 | Flare · −12° | Inward taper · 6° |
 | --- | --- |
-| [![Seven flared octagonal hoods in the circular mount](screenshots/111-pleiades-flare.png)](screenshots/111-pleiades-flare.png) | [![Top view through the narrow octagonal openings](screenshots/111-pleiades-hood.png)](screenshots/111-pleiades-hood.png) |
+| [![Seven flared octagonal hoods in the circular mount](screenshots/111-pleiades-flare.webp)](screenshots/111-pleiades-flare.webp) | [![Top view through the narrow octagonal openings](screenshots/111-pleiades-hood.webp)](screenshots/111-pleiades-hood.webp) |
 
 Change `pull` from −12° to 6°. The openings shrink from 56.44 to 27.30 mm across the inside flats. Slice through the central lens. The sloping walls stay 2.5 mm thick and the floor remains 9 mm above the mounting face.
 
@@ -1525,7 +1525,7 @@ Change `pull` from −12° to 6°. The openings shrink from 56.44 to 27.30 mm ac
 
 | Square windows · [SVG](drawings/lyric-square.svg) · [DXF](drawings/lyric-square.dxf) | R4 windows · [SVG](drawings/lyric-round.svg) · [DXF](drawings/lyric-round.dxf) |
 | --- | --- |
-| [![Folded controller with eight columns of six pads and four dials](screenshots/112-lyric-sharp.png)](screenshots/112-lyric-sharp.png) | [![Controller with rounded cutouts viewed from above](screenshots/112-lyric-round.png)](screenshots/112-lyric-round.png) |
+| [![Folded controller with eight columns of six pads and four dials](screenshots/112-lyric-sharp.webp)](screenshots/112-lyric-sharp.webp) | [![Controller with rounded cutouts viewed from above](screenshots/112-lyric-round.webp)](screenshots/112-lyric-round.webp) |
 
 Change `corner_dia` from 0 to 8 mm. Edit **Switch matrix** and open **Blank Layout…**. All 48 square openings gain 4 mm corner radii. The pads, four round shaft holes and bend line stay in place.
 
@@ -1535,7 +1535,7 @@ Change `corner_dia` from 0 to 8 mm. Edit **Switch matrix** and open **Blank Layo
 
 | 16 mm across flats | 10 mm across flats |
 | --- | --- |
-| [![A folded honeycomb guard over a ten-blade impeller](screenshots/113-scorpius-vent.png)](screenshots/113-scorpius-vent.png) | [![Smaller hexagonal vents in eight staggered rows](screenshots/113-scorpius-fine.png)](screenshots/113-scorpius-fine.png) |
+| [![A folded honeycomb guard over a ten-blade impeller](screenshots/113-scorpius-vent.webp)](screenshots/113-scorpius-vent.webp) | [![Smaller hexagonal vents in eight staggered rows](screenshots/113-scorpius-fine.webp)](screenshots/113-scorpius-fine.webp) |
 
 Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens from 2 to 8 mm. In **Honeycomb shield → Blank Layout…**, check that the four mounting holes and four flange slots stayed in place.
 
@@ -1545,7 +1545,7 @@ Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens
 
 | 25 mm starting position | 125 mm end position |
 | --- | --- |
-| [![Orange hexagonal shoe and brass dial at the home stop](screenshots/114-aludra-home.png)](screenshots/114-aludra-home.png) | [![Shoe and dial at the far end of the steel guides](screenshots/114-aludra-far.png)](screenshots/114-aludra-far.png) |
+| [![Orange hexagonal shoe and brass dial at the home stop](screenshots/114-aludra-home.webp)](screenshots/114-aludra-home.webp) | [![Shoe and dial at the far end of the steel guides](screenshots/114-aludra-far.webp)](screenshots/114-aludra-far.webp) |
 
 In **Assembly Motion**, change **Traverse** from 25 to 125 mm. In **Check Travel**, select **Adaptive**, set **Gap against** to **Datum rail** and enter **0.125 mm** for **Minimum gap**. All four intervals clear. Increase the minimum to **0.13 mm** to see a shortfall at the first position. Apply the move, save a copy and try the return trip.
 
@@ -1553,7 +1553,7 @@ Edit the **Hex shoe** extrusion and set **Draft Angle** to **16°**. The orange 
 
 | Tapered shoe at 25 mm | Tapered shoe at 125 mm |
 | --- | --- |
-| [![Tapered shoe beneath the brass dial at the start](screenshots/114-aludra-taper-home.png)](screenshots/114-aludra-taper-home.png) | [![Tapered shoe at the far stop](screenshots/114-aludra-taper-far.png)](screenshots/114-aludra-taper-far.png) |
+| [![Tapered shoe beneath the brass dial at the start](screenshots/114-aludra-taper-home.webp)](screenshots/114-aludra-taper-home.webp) | [![Tapered shoe at the far stop](screenshots/114-aludra-taper-far.webp)](screenshots/114-aludra-taper-far.webp) |
 
 ### 115 Izar Radial Diffuser
 
@@ -1561,7 +1561,7 @@ Edit the **Hex shoe** extrusion and set **Draft Angle** to **16°**. The orange 
 
 | 1.25 mm walls | 2.75 mm walls |
 | --- | --- |
-| [![Ten swept orange ducts around a brass-lined hub](screenshots/115-izar-volute.png)](screenshots/115-izar-volute.png) | [![Thicker walls at each trapezoidal outlet](screenshots/115-izar-passages.png)](screenshots/115-izar-passages.png) |
+| [![Ten swept orange ducts around a brass-lined hub](screenshots/115-izar-volute.webp)](screenshots/115-izar-volute.webp) | [![Thicker walls at each trapezoidal outlet](screenshots/115-izar-passages.webp)](screenshots/115-izar-passages.webp) |
 
 Change `duct_wall` from **1.25 to 2.75 mm**. Look at the two outlets facing you. The opening between each pair of upright walls shrinks from **7.5 to 4.5 mm**. All ten passages retain the same sloping roof and 75° bend. Select **Curved duct** to check its new volume of **6,888.31 mm³**.
 
@@ -1571,7 +1571,7 @@ Change `duct_wall` from **1.25 to 2.75 mm**. Look at the two outlets facing you.
 
 | 1.5 mm walls | 4 mm walls from above |
 | --- | --- |
-| [![Seven teal return ducts arch around a finned feed tube](screenshots/116-bellatrix-arch.png)](screenshots/116-bellatrix-arch.png) | [![Seven eight-sided mouths with thicker rims around the feed](screenshots/116-bellatrix-rims.png)](screenshots/116-bellatrix-rims.png) |
+| [![Seven teal return ducts arch around a finned feed tube](screenshots/116-bellatrix-arch.webp)](screenshots/116-bellatrix-arch.webp) | [![Seven eight-sided mouths with thicker rims around the feed](screenshots/116-bellatrix-rims.webp)](screenshots/116-bellatrix-rims.webp) |
 
 Change `duct_wall` from **1.5 to 4 mm**. In **Top**, inspect the clipped corners of the seven mouths. The opening across the shorter dimension narrows from 29 to 24 mm. In **Section**, cut at **Z = 48 mm**. The wall area of each duct grows from 153.21 to 375.43 mm² while its center stays 83 mm from the shaft axis.
 
@@ -1581,7 +1581,7 @@ Change `duct_wall` from **1.5 to 4 mm**. In **Top**, inspect the clipped corners
 
 | 18 mm depth | 30 mm depth from above |
 | --- | --- |
-| [![Folded blue comb around sixteen color-coded leads](screenshots/117-aurora-comb.png)](screenshots/117-aurora-comb.png) | [![Two rows of deeper notches exposing the orange insulator](screenshots/117-aurora-deep.png)](screenshots/117-aurora-deep.png) |
+| [![Folded blue comb around sixteen color-coded leads](screenshots/117-aurora-comb.webp)](screenshots/117-aurora-comb.webp) | [![Two rows of deeper notches exposing the orange insulator](screenshots/117-aurora-deep.webp)](screenshots/117-aurora-deep.webp) |
 
 Change `notch_depth` from **18 to 30 mm**. All 16 notches reach farther toward the center vents while the 12 mm openings stay aligned with the cables. Open **Edge comb → Blank Layout…** and follow the outside cut around both rows. Each notch opens directly onto the sheet edge.
 
@@ -1591,7 +1591,7 @@ Change `notch_depth` from **18 to 30 mm**. All 16 notches reach farther toward t
 
 | Two R3 corners | One R6 semicircle |
 | --- | --- |
-| [![Six millimeter flat between two corner arcs behind each cable](screenshots/117-aurora-round.png)](screenshots/117-aurora-round.png) | [![A single circular arc wraps around each cable](screenshots/117-aurora-u.png)](screenshots/117-aurora-u.png) |
+| [![Six millimeter flat between two corner arcs behind each cable](screenshots/117-aurora-round.webp)](screenshots/117-aurora-round.webp) | [![A single circular arc wraps around each cable](screenshots/117-aurora-u.webp)](screenshots/117-aurora-u.webp) |
 
 With `notch_depth` at **18 mm**, change `corner_diameter` from **0 to 6 mm**, then to **12 mm**. In **Blank Layout…**, the short flat between the two corner arcs disappears. The mouth and depth stay fixed. The U-slot files above show the final cut path.
 
@@ -1601,7 +1601,7 @@ With `notch_depth` at **18 mm**, change `corner_diameter` from **0 to 6 mm**, th
 
 | 16 mm waist | 52 mm waist |
 | --- | --- |
-| [![Two banks of narrow copper and teal ducts on either side of the center bridge](screenshots/118-nereid-throat.png)](screenshots/118-nereid-throat.png) | [![The ten ducts flare outward while their inlet and outlet rims stay fixed](screenshots/118-nereid-plenum.png)](screenshots/118-nereid-plenum.png) |
+| [![Two banks of narrow copper and teal ducts on either side of the center bridge](screenshots/118-nereid-throat.webp)](screenshots/118-nereid-throat.webp) | [![The ten ducts flare outward while their inlet and outlet rims stay fixed](screenshots/118-nereid-plenum.webp)](screenshots/118-nereid-plenum.webp) |
 
 Change `waist` from **16 to 52 mm**. The ten ducts widen around the center bridge while both ends stay fixed. Open **Section** at **Z = 48 mm**. The area of metal in each duct grows from **139.31 to 283.31 mm²**. The four clipped corners and the 2 mm wall are easiest to see on the wider section.
 
@@ -1611,7 +1611,7 @@ Change `waist` from **16 to 52 mm**. The ten ducts widen around the center bridg
 
 | 7 mm deep, 90° | 16 mm deep, about 47° |
 | --- | --- |
-| [![A red sight rides over a graduated rule between two rows of triangular edge cuts](screenshots/119-regulus-teeth.png)](screenshots/119-regulus-teeth.png) | [![Top view of the deeper staggered V-notches exposing the orange isolator](screenshots/119-regulus-deep.png)](screenshots/119-regulus-deep.png) |
+| [![A red sight rides over a graduated rule between two rows of triangular edge cuts](screenshots/119-regulus-teeth.webp)](screenshots/119-regulus-teeth.webp) | [![Top view of the deeper staggered V-notches exposing the orange isolator](screenshots/119-regulus-deep.webp)](screenshots/119-regulus-deep.webp) |
 
 Change `notch_depth` from **7 to 16 mm** and choose **Top**. All 21 V-notches grow deeper while their mouths stay 14 mm wide. In **Timing rack → Blank Layout…**, select a notch to check the included angle. The linked SVG and DXF show the original 90° cuts.
 
@@ -1621,7 +1621,7 @@ Change `notch_depth` from **7 to 16 mm** and choose **Top**. All 21 V-notches gr
 
 | 2 mm sleeve | 5 mm sleeve from above |
 | --- | --- |
-| [![The orange elbow and two eight-bolt flanges on the Zosma coupling](screenshots/120-zosma-elbow.png)](screenshots/120-zosma-elbow.png) | [![Top view of the thicker sleeve between two dark blue flange assemblies](screenshots/120-zosma-jacket.png)](screenshots/120-zosma-jacket.png) |
+| [![The orange elbow and two eight-bolt flanges on the Zosma coupling](screenshots/120-zosma-elbow.webp)](screenshots/120-zosma-elbow.webp) | [![Top view of the thicker sleeve between two dark blue flange assemblies](screenshots/120-zosma-jacket.webp)](screenshots/120-zosma-jacket.webp) |
 
 Change `jacket` from **2 to 5 mm**. In **Measure → Wall Thickness**, click the orange curve halfway between the collars. The wall reads 5 mm. Open **Section** at **Z = 0 mm** to check that the 16 mm bore still runs through both fittings.
 
@@ -1631,7 +1631,7 @@ Change `jacket` from **2 to 5 mm**. In **Measure → Wall Thickness**, click the
 
 | Unshaded reflection | Projected letters |
 | --- | --- |
-| [![A perforated mask above a plain reflection of the screen](screenshots/121-mirach-plain.png)](screenshots/121-mirach-plain.png) | [![The 49 points of light spell CAD in the lower mirror](screenshots/121-mirach-lit.png)](screenshots/121-mirach-lit.png) |
+| [![A perforated mask above a plain reflection of the screen](screenshots/121-mirach-plain.webp)](screenshots/121-mirach-plain.webp) | [![The 49 points of light spell CAD in the lower mirror](screenshots/121-mirach-lit.webp)](screenshots/121-mirach-lit.webp) |
 
 On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Studio**, turn on **Shadows in Reflections** or recall **Projected letters**. Light passes through 49 holes in the mask onto a screen at the back. The polished steel base shows **CAD** in dots. Look at the A in the mask to see how the model accounts for the mirror.
 
@@ -1641,13 +1641,13 @@ On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Stu
 
 | Scan at 30 mm | Scan at 62 mm |
 | --- | --- |
-| [![The stationary probe sits just inside the right edge of the orange ring](screenshots/122-umbra-home.png)](screenshots/122-umbra-home.png) | [![The ring slides under the blue arm to the other side of the probe](screenshots/122-umbra-far.png)](screenshots/122-umbra-far.png) |
+| [![The stationary probe sits just inside the right edge of the orange ring](screenshots/122-umbra-home.webp)](screenshots/122-umbra-home.webp) | [![The ring slides under the blue arm to the other side of the probe](screenshots/122-umbra-far.webp)](screenshots/122-umbra-far.webp) |
 
 In **Assembly Motion**, change **Scan** from **30 to 62 mm**. In **Check Travel**, select **Adaptive**, choose **Hollow probe** for **Gap against** and enter **0.20 mm** for **Minimum gap**. The 56 mm bore clears the probe over all four intervals. Raise the minimum to **0.21 mm** to flag the first position. Apply the move on a copy and try the return stroke.
 
 #### Find the tight spot between samples
 
-[![The orange ring passes the small brass probe on the front arm at Scan 42.37 mm](screenshots/122-umbra-outboard.png)](screenshots/122-umbra-outboard.png)
+[![The orange ring passes the small brass probe on the front arm at Scan 42.37 mm](screenshots/122-umbra-outboard.webp)](screenshots/122-umbra-outboard.webp)
 
 Start again at **30 mm**. Choose **Outboard probe** and a **0.13 mm** gap for the same stroke to **62 mm**. **Quick** misses the shortfall. **Adaptive** finds it near **41.718 mm**. Select **42.37 mm** to see where the two outside walls come closest. Reduce the requirement to **0.125 mm** to clear the full stroke.
 
@@ -1657,13 +1657,13 @@ Start again at **30 mm**. Choose **Outboard probe** and a **0.13 mm** gap for th
 
 | Rollers 4 mm above the rim | Rollers 5 mm below the rim |
 | --- | --- |
-| [![Six alternating amber and teal rollers in a folded carrier](screenshots/123-merope-slots.png)](screenshots/123-merope-slots.png) | [![Right view of six axles seated in the deeper U-slots](screenshots/123-merope-deep.png)](screenshots/123-merope-deep.png) |
+| [![Six alternating amber and teal rollers in a folded carrier](screenshots/123-merope-slots.webp)](screenshots/123-merope-slots.webp) | [![Right view of six axles seated in the deeper U-slots](screenshots/123-merope-deep.webp)](screenshots/123-merope-deep.webp) |
 
 Change `notch_depth` from **15 to 24 mm**. All six axles, collars and rollers drop 9 mm. Switch to **Right** to see the axles in their seats. Export a flat DXF from **Slotted carrier** to see twelve R5 arcs along the two ends and fourteen round holes in the base.
 
 #### Trim the corners on Merope
 
-[![Steeper diagonals expose the two end rollers in the right view](screenshots/123-merope-bevel.png)](screenshots/123-merope-bevel.png)
+[![Steeper diagonals expose the two end rollers in the right view](screenshots/123-merope-bevel.webp)](screenshots/123-merope-bevel.webp)
 
 With `notch_depth` at **15 mm**, change `cutback` from **6 to 26 mm**. The [four clips](../docs/solid-modeling.md#clip-a-sheet-corner) keep their 12 mm setbacks across the strip and extend 20 mm farther down each side. Use **Right** to compare the end rollers. In **Blank Layout…**, check that each clip leaves 1 mm to the nearest slot.
 
@@ -1673,7 +1673,7 @@ With `notch_depth` at **15 mm**, change `cutback` from **6 to 26 mm**. The [four
 
 | 2 mm canopy | 5 mm wall in section |
 | --- | --- |
-| [![Teal hemispherical canopy on a finned sensor barrel with a copper trim ring](screenshots/124-polaris-canopy.png)](screenshots/124-polaris-canopy.png) | [![Cut through the dome and finned base showing the thicker curved wall](screenshots/124-polaris-inside.png)](screenshots/124-polaris-inside.png) |
+| [![Teal hemispherical canopy on a finned sensor barrel with a copper trim ring](screenshots/124-polaris-canopy.webp)](screenshots/124-polaris-canopy.webp) | [![Cut through the dome and finned base showing the thicker curved wall](screenshots/124-polaris-inside.webp)](screenshots/124-polaris-inside.webp) |
 
 Change `skin` from **2 to 5 mm**. Set **Section** to **Y = 0 mm**. In **Measure → Diameter → Face**, select the curved inside wall to see its diameter shrink from **68 to 62 mm**. The outer face stays at **72 mm**. Pick a point halfway up the dome in **Wall Thickness** to check the new **5 mm** radial span.
 
@@ -1681,7 +1681,7 @@ Change `skin` from **2 to 5 mm**. Set **Section** to **Y = 0 mm**. In **Measure 
 
 | Edge highlights | Crown highlights |
 | --- | --- |
-| [![Small reflected lights along the rim of the dome](screenshots/124-polaris-edge.png)](screenshots/124-polaris-edge.png) | [![Two broad reflections across the upper surface of the same dome](screenshots/124-polaris-crown.png)](screenshots/124-polaris-crown.png) |
+| [![Small reflected lights along the rim of the dome](screenshots/124-polaris-edge.webp)](screenshots/124-polaris-edge.webp) | [![Two broad reflections across the upper surface of the same dome](screenshots/124-polaris-crown.webp)](screenshots/124-polaris-crown.webp) |
 
 Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspection-and-exchange.md#photo-studio), raise **Softbox Lift** from **0° to 85°** and **Softbox Size** from **65% to 135%**. Compare with **Crown highlights**. The camera and light directions match in both views.
 
@@ -1691,7 +1691,7 @@ Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspectio
 
 | Flare 12 mm | Flare −8 mm |
 | --- | --- |
-| [![Twelve curved copper ducts swell between blue port rings](screenshots/125-alcyone-wide.png)](screenshots/125-alcyone-wide.png) | [![The paired rails pull the middle of each duct inward](screenshots/125-alcyone-narrow.png)](screenshots/125-alcyone-narrow.png) |
+| [![Twelve curved copper ducts swell between blue port rings](screenshots/125-alcyone-wide.webp)](screenshots/125-alcyone-wide.webp) | [![The paired rails pull the middle of each duct inward](screenshots/125-alcyone-narrow.webp)](screenshots/125-alcyone-narrow.webp) |
 
 Change `flare` from **12 to −8 mm**. At **Z = 40 mm**, the distance between the tips of each hexagon shrinks from **58 to 28 mm**. The two end plates and their ports stay fixed. In **Section**, check that each duct’s wall area falls from **177 to 87 mm²**.
 
@@ -1699,7 +1699,7 @@ Change `flare` from **12 to −8 mm**. At **Z = 40 mm**, the distance between th
 
 | Low three-quarter | Underside |
 | --- | --- |
-| [![Low view across the copper ducts](screenshots/125-alcyone-low.png)](screenshots/125-alcyone-low.png) | [![Looking up at the underside of the lower port ring](screenshots/125-alcyone-under.png)](screenshots/125-alcyone-under.png) |
+| [![Low view across the copper ducts](screenshots/125-alcyone-low.webp)](screenshots/125-alcyone-low.webp) | [![Looking up at the underside of the lower port ring](screenshots/125-alcyone-under.webp)](screenshots/125-alcyone-under.webp) |
 
 Recall **Low three-quarter** in [Photo Studio](../docs/inspection-and-exchange.md#photo-studio). In **Camera Angles**, change **Azimuth** from **−67.5° to −118°** and **Elevation** from **14° to −42°**. The lower port ring comes into view from below. Choose **Fill HD Frame**, then recall **Underside** to compare. [Set the angles over MCP](../docs/mcp.md#set-exact-camera-angles).
 
@@ -1709,7 +1709,7 @@ Recall **Low three-quarter** in [Photo Studio](../docs/inspection-and-exchange.m
 
 | 7 mm openings | 12 mm openings |
 | --- | --- |
-| [![Three colored trays inside a folded sheet with hexagonal vents](screenshots/126-maia-closed.png)](screenshots/126-maia-closed.png) | [![Front view of the three trays centered between alternating return bends](screenshots/126-maia-open.png)](screenshots/126-maia-open.png) |
+| [![Three colored trays inside a folded sheet with hexagonal vents](screenshots/126-maia-closed.webp)](screenshots/126-maia-closed.webp) | [![Front view of the three trays centered between alternating return bends](screenshots/126-maia-open.webp)](screenshots/126-maia-open.webp) |
 
 Change `return_radius` from **3.5 to 6 mm**. In **Front** view the three 6.5 mm trays stay centered as the clearance on each side grows from **0.25 to 2.75 mm**. In **Blank Layout…**, check that the developed length grows from **402.412 to 425.973 mm**.
 
@@ -1719,7 +1719,7 @@ Change `return_radius` from **3.5 to 6 mm**. In **Front** view the three 6.5 mm 
 
 | 2 mm wall | 5 mm wall in section |
 | --- | --- |
-| [![Turquoise spherical sleeve between blue flanges](screenshots/127-adhara-sleeve.png)](screenshots/127-adhara-sleeve.png) | [![Cutaway showing both open ends and the thicker sleeve](screenshots/127-adhara-section.png)](screenshots/127-adhara-section.png) |
+| [![Turquoise spherical sleeve between blue flanges](screenshots/127-adhara-sleeve.webp)](screenshots/127-adhara-sleeve.webp) | [![Cutaway showing both open ends and the thicker sleeve](screenshots/127-adhara-section.webp)](screenshots/127-adhara-section.webp) |
 
 Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphere shrinks from **Ø76 to Ø70 mm**. The Ø80 mm outside stays put and the copper seats remain **48 mm** apart. Check the radial wall with **Measure → Wall Thickness** at the equator.
 
@@ -1729,7 +1729,7 @@ Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphe
 
 | Climb at 24 mm | Closest approach at 42.37 mm |
 | --- | --- |
-| [![Copper sleeve on a blue carriage above a brass bush](screenshots/128-acrux-start.png)](screenshots/128-acrux-start.png) | [![Front view of the two rims as the sleeve clears the bush](screenshots/128-acrux-closest.png)](screenshots/128-acrux-closest.png) |
+| [![Copper sleeve on a blue carriage above a brass bush](screenshots/128-acrux-start.webp)](screenshots/128-acrux-start.webp) | [![Front view of the two rims as the sleeve clears the bush](screenshots/128-acrux-closest.webp)](screenshots/128-acrux-closest.webp) |
 
 Check **Climb** to **74 mm** with **Gap against → Reference bush**. At a **0.13 mm** minimum, Quick misses the tight spot. Adaptive detects a shortfall. Reduce the minimum to **0.125 mm** and the full stroke clears. Set **Climb** to **42.37 mm** and measure **Travelling sleeve** to **Reference bush** to see the closest points.
 
@@ -1739,7 +1739,7 @@ Check **Climb** to **74 mm** with **Gap against → Reference bush**. At a **0.1
 
 | Flare 12 mm | Flare −12 mm |
 | --- | --- |
-| [![Wide turquoise ducts and six trapezoidal ports with copper trim](screenshots/129-canopus-wide.png)](screenshots/129-canopus-wide.png) | [![The same ducts with narrow waists and fixed flanges](screenshots/129-canopus-narrow.png)](screenshots/129-canopus-narrow.png) |
+| [![Wide turquoise ducts and six trapezoidal ports with copper trim](screenshots/129-canopus-wide.webp)](screenshots/129-canopus-wide.webp) | [![The same ducts with narrow waists and fixed flanges](screenshots/129-canopus-narrow.webp)](screenshots/129-canopus-narrow.webp) |
 
 Change `flare` from **12 to −12 mm**. Both flanges stay put. In **Section** at **Z = 45 mm**, check that the material area in each duct drops from **294 to 150 mm²**. The 2 mm wall follows the sloped side of each trapezoid.
 
@@ -1747,11 +1747,11 @@ Change `flare` from **12 to −12 mm**. Both flanges stay put. In **Section** at
 
 [Editable hinge](130%20Calypso%20Hinge.maccad) · [Roll a sheet edge into a curl](../docs/solid-modeling.md#roll-a-sheet-edge-into-a-curl) · [MCP](../docs/mcp.md#roll-an-edge-around-a-shaft)
 
-[![Calypso hinge with a rolled blue leaf and copper end discs](screenshots/130-calypso-open.png)](screenshots/130-calypso-open.png)
+[![Calypso hinge with a rolled blue leaf and copper end discs](screenshots/130-calypso-open.webp)](screenshots/130-calypso-open.webp)
 
 | 240° curl | 300° curl |
 | --- | --- |
-| [![Section through the open knuckle and spindle](screenshots/130-calypso-section.png)](screenshots/130-calypso-section.png) | [![The straight tail turns down toward the leaf](screenshots/130-calypso-wrapped.png)](screenshots/130-calypso-wrapped.png) |
+| [![Section through the open knuckle and spindle](screenshots/130-calypso-section.webp)](screenshots/130-calypso-section.webp) | [![The straight tail turns down toward the leaf](screenshots/130-calypso-wrapped.webp)](screenshots/130-calypso-wrapped.webp) |
 
 Cut a **Section** at **Y = 54 mm** and change `wrap_angle` from **240° to 300°**. Select the bend in **Blank Layout…**. The open arc shrinks from **120° to 60°** and the blank grows from **147.832 to 163.540 mm**. Measure **Hinge leaf** to **Hollow spindle** to check that the clearance stays **1.5 mm**.
 
@@ -1761,7 +1761,7 @@ Cut a **Section** at **Y = 54 mm** and change `wrap_angle` from **240° to 300°
 
 | 50% along the edge | 35% along the edge |
 | --- | --- |
-| [![A variable fillet centered on the long front edge](screenshots/131-vega.png)](screenshots/131-vega.png) | [![The broadest portion of the blend shifts to the left](screenshots/131-shifted.png)](screenshots/131-shifted.png) |
+| [![A variable fillet centered on the long front edge](screenshots/131-vega.webp)](screenshots/131-vega.webp) | [![The broadest portion of the blend shifts to the left](screenshots/131-shifted.webp)](screenshots/131-shifted.webp) |
 
 Choose **Crowned rail → Edit Feature**, change **Position (%)** from **50 to 35** and preview the result. The 14 mm radius moves from 60 to 42 mm along the rail. The end radii stay at 2 and 4 mm.
 
@@ -1771,7 +1771,7 @@ Choose **Crowned rail → Edit Feature**, change **Position (%)** from **50 to 3
 
 | 90° · 3 mm rise | 180° · 6 mm rise |
 | --- | --- |
-| [![A brass pointer and blue rotor at a quarter turn](screenshots/132-carina.png)](screenshots/132-carina.png) | [![A low viewing angle reveals the raised rotor](screenshots/132-lift.png)](screenshots/132-lift.png) |
+| [![A brass pointer and blue rotor at a quarter turn](screenshots/132-carina.webp)](screenshots/132-carina.webp) | [![A low viewing angle reveals the raised rotor](screenshots/132-lift.webp)](screenshots/132-lift.webp) |
 
 Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle from **90° to 180°** and preview. The rotor turns another 90° and rises 3 mm. Select **Adaptive → Check Travel** to see axial offsets along the path.
 
@@ -1781,7 +1781,7 @@ Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle
 
 | 3 mm sleeve · 4 mm tray | 6 mm sleeve · 7 mm tray |
 | --- | --- |
-| [![Two rows of copper and blue sleeves in a rounded carrier](screenshots/133-vela.png)](screenshots/133-vela.png) | [![Narrower bore in the front left sleeve and a wider blue tray rim](screenshots/133-vela-thick.png)](screenshots/133-vela-thick.png) |
+| [![Two rows of copper and blue sleeves in a rounded carrier](screenshots/133-vela.webp)](screenshots/133-vela.webp) | [![Narrower bore in the front left sleeve and a wider blue tray rim](screenshots/133-vela-thick.webp)](screenshots/133-vela-thick.webp) |
 
 1. Edit **Sleeve 1 skin** and increase **Wall Thickness** from **3 to 6 mm**. The bore narrows from Ø26 to Ø20 mm. The outside diameter stays at 32 mm and the band still fits.
 2. Edit **Roll outside corners** and increase **Wall Thickness** from **4 to 7 mm**. The tray grows from 128 to 134 mm wide. Its corner radius grows with the wall while the 120 mm cavity stays fixed.
@@ -1792,7 +1792,7 @@ Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle
 
 | 1.6 mm vanes | 4.8 mm vanes |
 | --- | --- |
-| [![Eighteen curved copper vanes around a stepped hub](screenshots/134-tethys.png)](screenshots/134-tethys.png) | [![The same rotor with thicker vanes and narrower passages](screenshots/134-tethys-thick.png)](screenshots/134-tethys-thick.png) |
+| [![Eighteen curved copper vanes around a stepped hub](screenshots/134-tethys.webp)](screenshots/134-tethys.webp) | [![The same rotor with thicker vanes and narrower passages](screenshots/134-tethys-thick.webp)](screenshots/134-tethys-thick.webp) |
 
 In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Preview the wheel from above. The gaps between all 18 vanes narrow while the hub and mounting plate stay fixed. Each vane grows from **3,054.66 to 9,163.97 mm³**. To see how the pattern starts, edit **Vane skin** and inspect the selected curved wall of **Guided blank**.
 
@@ -1802,7 +1802,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 2 mm total thickness | 5 mm total thickness |
 | --- | --- |
-| [![Six thin copper leaves in a blue spring fixture](screenshots/135-oberon.png)](screenshots/135-oberon.png) | [![Thicker leaves with smaller gaps in the same fixture](screenshots/135-oberon-thick.png)](screenshots/135-oberon-thick.png) |
+| [![Six thin copper leaves in a blue spring fixture](screenshots/135-oberon.webp)](screenshots/135-oberon.webp) | [![Thicker leaves with smaller gaps in the same fixture](screenshots/135-oberon-thick.webp)](screenshots/135-oberon-thick.webp) |
 
 1. Choose **Views → Section** and place the **YZ** plane at **X = 0 mm**. Under **Body areas**, select the lowest leaf, **Centered spring**. Its section is **84 mm²**. Expand **Area centroid** to see **Z = 24 mm**.
 2. In **Model → Parameters…**, change `leaf_gauge` from **2 mm to 5 mm** and apply. Inspect the same cut. The section grows to **210 mm²** while its centroid stays at **Z = 24 mm**. Each leaf gains 1.5 mm on either side.
@@ -1814,7 +1814,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 6 mm clearance on both sides | 0.75 mm inside and 0.50 mm outside |
 | --- | --- |
-| [![Gold seal with wide gaps between the rotor and the seat](screenshots/136-callisto.png)](screenshots/136-callisto.png) | [![Wider gold seal fitted between the rotor and the seat](screenshots/136-callisto-fit.png)](screenshots/136-callisto-fit.png) |
+| [![Gold seal with wide gaps between the rotor and the seat](screenshots/136-callisto.webp)](screenshots/136-callisto.webp) | [![Wider gold seal fitted between the rotor and the seat](screenshots/136-callisto-fit.webp)](screenshots/136-callisto-fit.webp) |
 
 1. Open a copy. Edit **Independent seal faces** to inspect the two expressions under **Thicken Face → Two Sides**.
 2. In **Model → Parameters…**, change `bore_stock` from **2 to 7.25 mm** and apply. The gap between **Floating seal** and **Rotor land** drops to **0.75 mm**. The outer gap stays at **6 mm**.
@@ -1826,7 +1826,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 4 mm retainer wall | 16 mm retainer wall |
 | --- | --- |
-| [![A thin copper band surrounds a teal rotor in a blue mounting frame](screenshots/137-aquila.png)](screenshots/137-aquila.png) | [![A wider copper band leaves a smaller gap around the same rotor](screenshots/137-aquila-wide.png)](screenshots/137-aquila-wide.png) |
+| [![A thin copper band surrounds a teal rotor in a blue mounting frame](screenshots/137-aquila.webp)](screenshots/137-aquila.webp) | [![A wider copper band leaves a smaller gap around the same rotor](screenshots/137-aquila-wide.webp)](screenshots/137-aquila-wide.webp) |
 
 1. Open a copy and set **Section** to **Y = 0 mm**. The teal **Orb** is a complete sphere with a 2 mm wall. The copper **Retainer** is a spherical band with angled rims.
 2. In **Model → Parameters…**, change `band_wall` from **4 to 16 mm** and apply. Both rims widen. The clearance to the rotor falls from **8 to 2 mm**.
@@ -1838,7 +1838,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 14 mm radii | 5 mm radii |
 | --- | --- |
-| [![Three deep curves on both edges of the blue grip](screenshots/138-lyra.png)](screenshots/138-lyra.png) | [![Shallower curves leave more material along both upper edges](screenshots/138-lyra-low.png)](screenshots/138-lyra-low.png) |
+| [![Three deep curves on both edges of the blue grip](screenshots/138-lyra.webp)](screenshots/138-lyra.webp) | [![Shallower curves leave more material along both upper edges](screenshots/138-lyra-low.webp)](screenshots/138-lyra-low.webp) |
 
 1. On a copy, edit **Finger contours**. The five station positions are **18%, 34%, 50%, 66% and 82%** along the 192 mm edge. **Palm contours** shapes the opposite edge.
 2. In **Model → Parameters…**, change `grip_radius` from **14 to 5 mm**. Preview and apply. All three broad curves on each edge become shallower. Both ends and the two smaller radii stay at **3 mm**.
@@ -1850,7 +1850,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 2 mm wall | Section through the 6 mm wall |
 | --- | --- |
-| [![Copper inlet with a rolled lip on a blue flange](screenshots/139-altair.png)](screenshots/139-altair.png) | [![Section through the rolled lip, collar, outlet and mounting holes](screenshots/139-altair-section.png)](screenshots/139-altair-section.png) |
+| [![Copper inlet with a rolled lip on a blue flange](screenshots/139-altair.webp)](screenshots/139-altair.webp) | [![Section through the rolled lip, collar, outlet and mounting holes](screenshots/139-altair-section.webp)](screenshots/139-altair-section.webp) |
 
 1. Open a copy. Inspect **Rolled lip path**, the single open sketch that **Bellmouth** turns 360° about **Sketch Y**.
 2. In **Model → Parameters…**, change `lip_wall` from **2 to 6 mm** and apply. The inlet grows by 2 mm on each side of the sketch.
@@ -1862,7 +1862,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 2 mm walls and 7 mm passages | 5 mm walls and 1 mm passages |
 | --- | --- |
-| [![Six copper feed tubes inside ribbed teal jackets](screenshots/140-elara.png)](screenshots/140-elara.png) | [![Thicker tubes with narrow passages between the feed tubes and jackets](screenshots/140-elara-thick.png)](screenshots/140-elara-thick.png) |
+| [![Six copper feed tubes inside ribbed teal jackets](screenshots/140-elara.webp)](screenshots/140-elara.webp) | [![Thicker tubes with narrow passages between the feed tubes and jackets](screenshots/140-elara-thick.webp)](screenshots/140-elara-thick.webp) |
 
 1. Open a copy. **Fixed bore** revolves a vertical line with **Wall Side → Right**. **Fixed envelope** extrudes a circle with **Wall Side → Inside**.
 2. In **Model → Parameters…**, change `tube_wall` from **2 to 5 mm**. Each copper feed tube grows outward by 3 mm while its jacket grows inward by 3 mm.
@@ -1874,7 +1874,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 36° shoes | 54° shoes |
 | --- | --- |
-| [![Six blue shoes with copper pads around a stepped hub](screenshots/141-deneb.png)](screenshots/141-deneb.png) | [![Wider shoes nearly close the gaps around the same hub](screenshots/141-deneb-closed.png)](screenshots/141-deneb-closed.png) |
+| [![Six blue shoes with copper pads around a stepped hub](screenshots/141-deneb.webp)](screenshots/141-deneb.webp) | [![Wider shoes nearly close the gaps around the same hub](screenshots/141-deneb-closed.webp)](screenshots/141-deneb-closed.webp) |
 
 1. Open a copy. Edit **Arc shoe** and choose **Show Inputs**. The sketch lies midway between the two amber outlines, 18° from each end.
 2. In **Model → Parameters…**, change `shoe_arc` from **36° to 54°**. Each shoe extends another 9° at both ends. The copper pads widen with the shoes, and the black locators stay centered.
@@ -1886,7 +1886,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | 8 mm face width | 14 mm face width |
 | --- | --- |
-| [![Gold pinion and blue wheel on two stepped shafts](screenshots/142-mizar.png)](screenshots/142-mizar.png) | [![Wider teeth reach up toward the black collars](screenshots/142-mizar-wide.png)](screenshots/142-mizar-wide.png) |
+| [![Gold pinion and blue wheel on two stepped shafts](screenshots/142-mizar.webp)](screenshots/142-mizar.webp) | [![Wider teeth reach up toward the black collars](screenshots/142-mizar-wide.webp)](screenshots/142-mizar-wide.webp) |
 
 1. Open a copy and edit **Input pinion**. Compare its 20 teeth and 40 mm pitch diameter with the 32 teeth and 64 mm pitch diameter of **Output wheel**.
 2. In **Model → Parameters…**, change `face_width` from **8 to 14 mm**. Both gears grow toward the collars. The two rings of counterbored holes follow the top faces.
@@ -1898,7 +1898,7 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 
 | Sun at 0° | Sun at 15° |
 | --- | --- |
-| [![Three teal satellite gears around a bronze central gear](screenshots/143-procyon.png)](screenshots/143-procyon.png) | [![Central pockets turn counterclockwise and the three smaller patterns turn clockwise](screenshots/143-procyon-turned.png)](screenshots/143-procyon-turned.png) |
+| [![Three teal satellite gears around a bronze central gear](screenshots/143-procyon.webp)](screenshots/143-procyon.webp) | [![Central pockets turn counterclockwise and the three smaller patterns turn clockwise](screenshots/143-procyon-turned.webp)](screenshots/143-procyon-turned.webp) |
 
 1. Open a copy and look down from **Top**. Find the six pockets in the central gear and the three in each satellite.
 2. In **Model → Parameters…**, change `sun_angle` from **0° to 15°** and `flank_trim` from **0.1 to 0.45 mm**. Preview and apply together.
@@ -1912,7 +1912,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy
 
 | Centered | 20 mm stroke |
 | --- | --- |
-| [![Gold pinion between two blue racks on a dark carriage](screenshots/144-mintaka.png)](screenshots/144-mintaka.png) | [![Front rack extended to the right and rear rack to the left](screenshots/144-mintaka-extended.png)](screenshots/144-mintaka-extended.png) |
+| [![Gold pinion between two blue racks on a dark carriage](screenshots/144-mintaka.webp)](screenshots/144-mintaka.webp) | [![Front rack extended to the right and rear rack to the left](screenshots/144-mintaka-extended.webp)](screenshots/144-mintaka-extended.webp) |
 
 1. Open a copy and choose **Top**. The two racks start with their ends aligned.
 2. In **Model → Parameters…**, change `stroke` from **0 to 20 mm**. The front rack slides 20 mm right. The rear rack slides 20 mm left. The 24-tooth pinion turns about **47.75°** counterclockwise.
@@ -1920,7 +1920,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive) on a fresh copy
 
 On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the-case-in-maccad). Choose **Motion → Edit Motor Drive → Space**. Measure with a **1 mm** gap, set **Wall** to **4 mm**, then select **Preview Case → Apply Plan**. The case measures **173.363 × 96 × 35 mm**. Leave **Keep fit check** selected to monitor the rack travel after edits.
 
-[![Mintaka fitted to a new open-top case](screenshots/144-mintaka-guard.png)](screenshots/144-mintaka-guard.png)
+[![Mintaka fitted to a new open-top case](screenshots/144-mintaka-guard.webp)](screenshots/144-mintaka-guard.webp)
 
 ### 145 Dubhe Cutaway Motor
 
@@ -1928,7 +1928,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 180° opening | 60° opening |
 | --- | --- |
-| [![Half-open motor housing exposes the copper coils](screenshots/145-dubhe.png)](screenshots/145-dubhe.png) | [![The housing and fins wrap around all but a narrow opening](screenshots/145-dubhe-closed.png)](screenshots/145-dubhe-closed.png) |
+| [![Half-open motor housing exposes the copper coils](screenshots/145-dubhe.webp)](screenshots/145-dubhe.webp) | [![The housing and fins wrap around all but a narrow opening](screenshots/145-dubhe-closed.webp)](screenshots/145-dubhe-closed.webp) |
 
 1. Open a copy. Edit **Guard sleeve** and choose **Show Inputs**. The forward angle is 130° and the reverse angle is 50°. Cancel the edit.
 2. In **Model → Parameters…**, change `return_arc` from **50° to 170°**. The sleeve, liner, rim, trim and five fins extend together around the copper coils.
@@ -1940,7 +1940,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 1.5 mm walls | 3.5 mm walls |
 | --- | --- |
-| [![Copper, silver and blue pipes nested inside a return bend](screenshots/146-aries.png)](screenshots/146-aries.png) | [![Thicker walls reduce the gaps between the three nested pipes](screenshots/146-aries-thick.png)](screenshots/146-aries-thick.png) |
+| [![Copper, silver and blue pipes nested inside a return bend](screenshots/146-aries.webp)](screenshots/146-aries.webp) | [![Thicker walls reduce the gaps between the three nested pipes](screenshots/146-aries-thick.webp)](screenshots/146-aries-thick.webp) |
 
 1. Open a copy. Inspect **Copper feed**, **Silver return** and **Blue jacket**. They use **Outward**, **Centered** and **Inward** respectively.
 2. In **Model → Parameters…**, change `wall` from **1.5 to 3.5 mm**. The copper bore stays at **Ø10 mm**, the silver wall stays centered on **Ø22 mm**, and the blue exterior stays at **Ø34 mm**.
@@ -1952,7 +1952,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 16° travel | 44° travel |
 | --- | --- |
-| [![Two rings of short curved slots in a blue timing plate](screenshots/147-algol.png)](screenshots/147-algol.png) | [![Long slots reveal copper and steel rings beneath the plate](screenshots/147-algol-open.png)](screenshots/147-algol-open.png) |
+| [![Two rings of short curved slots in a blue timing plate](screenshots/147-algol.webp)](screenshots/147-algol.webp) | [![Long slots reveal copper and steel rings beneath the plate](screenshots/147-algol-open.webp)](screenshots/147-algol-open.webp) |
 
 1. Open a copy and choose **Top**. Each row has six rounded tracks. The outer row follows a 50 mm radius and the inner row follows a 33 mm radius.
 2. In **Model → Parameters…**, change `track_arc` from **16° to 44°**. All twelve slots lengthen counterclockwise, exposing more of the races beneath them.
@@ -1964,7 +1964,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | Flats 11 mm from center | Flats 6 mm from center |
 | --- | --- |
-| [![Single and double D shafts in blue and copper flanges](screenshots/148-aldebaran.png)](screenshots/148-aldebaran.png) | [![Deeper flats with matching sockets on both shafts](screenshots/148-aldebaran-flat.png)](screenshots/148-aldebaran-flat.png) |
+| [![Single and double D shafts in blue and copper flanges](screenshots/148-aldebaran.webp)](screenshots/148-aldebaran.webp) | [![Deeper flats with matching sockets on both shafts](screenshots/148-aldebaran-flat.webp)](screenshots/148-aldebaran-flat.webp) |
 
 1. Open a copy and choose **Top**. Both drives start with a 28 mm diameter. The left drive has one flat and the right drive has two.
 2. In **Model → Parameters…**, change `flat_offset` from **11 mm to 6 mm**. The left shaft now measures 20 mm from the flat to the opposite rim. The right shaft measures 12 mm across the flats.
@@ -1976,7 +1976,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | Pitch 10 mm | Pitch 6.5 mm |
 | --- | --- |
-| [![Two oppositely wound springs beside a raised press punch](screenshots/149-capella.png)](screenshots/149-capella.png) | [![Lower crosshead with shorter springs and a narrow gap above the die](screenshots/149-capella-low.png)](screenshots/149-capella-low.png) |
+| [![Two oppositely wound springs beside a raised press punch](screenshots/149-capella.webp)](screenshots/149-capella.webp) | [![Lower crosshead with shorter springs and a narrow gap above the die](screenshots/149-capella-low.webp)](screenshots/149-capella-low.webp) |
 
 1. Open a copy and choose **Front**. Each spring winds six times around its guide post. The punch starts 23 mm above the die.
 2. In **Model → Parameters…**, change `winding_pitch` from **10 mm to 6.5 mm**. Both springs shorten by 21 mm and the crosshead drops with them.
@@ -1988,7 +1988,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 1.25 mm walls | 3.5 mm walls |
 | --- | --- |
-| [![Nested copper and blue tubing with four open ends](screenshots/150-arcturus.png)](screenshots/150-arcturus.png) | [![The same tubes with thicker walls and smaller openings](screenshots/150-arcturus-thick.png)](screenshots/150-arcturus-thick.png) |
+| [![Nested copper and blue tubing with four open ends](screenshots/150-arcturus.webp)](screenshots/150-arcturus.webp) | [![The same tubes with thicker walls and smaller openings](screenshots/150-arcturus-thick.webp)](screenshots/150-arcturus-thick.webp) |
 
 1. Open a copy and choose **Front**. Follow the copper tube around the blue return tube. The two coils wind in opposite directions.
 2. In **Model → Parameters…**, change `tube_wall` from **1.25 mm to 3.5 mm**. The four visible openings shrink from 9.5 mm to 5 mm across. The tubing keeps its 12 mm outside diameter.
@@ -2000,7 +2000,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 12° per step | 27° per step |
 | --- | --- |
-| [![Slotted metal vanes stacked around a central shaft](screenshots/151-antares.png)](screenshots/151-antares.png) | [![The same stack of vanes through a turn and a half](screenshots/151-antares-twist.png)](screenshots/151-antares-twist.png) |
+| [![Slotted metal vanes stacked around a central shaft](screenshots/151-antares.webp)](screenshots/151-antares.webp) | [![The same stack of vanes through a turn and a half](screenshots/151-antares-twist.webp)](screenshots/151-antares-twist.webp) |
 
 1. Open a copy and edit **Twisted rotor**. The 21 vanes include the starting vane, so there are 20 steps. Each vane is 3 mm thick and each spacer is 1 mm thick.
 2. In **Model → Parameters…**, change `index_angle` from **12° to 27°**. Total rotation grows from 240° to 540°, a turn and a half.
@@ -2012,7 +2012,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 11 slats | 17 slats |
 | --- | --- |
-| [![Slats following an S bend above a dark base](screenshots/152-alhena.png)](screenshots/152-alhena.png) | [![Additional slats with the endpoints held in place](screenshots/152-alhena-close.png)](screenshots/152-alhena-close.png) |
+| [![Slats following an S bend above a dark base](screenshots/152-alhena.webp)](screenshots/152-alhena.webp) | [![Additional slats with the endpoints held in place](screenshots/152-alhena-close.webp)](screenshots/152-alhena-close.webp) |
 
 1. Open a copy and choose **Top**. Edit **Slats on spline** to see the path and the spacing markers. Cancel the edit.
 2. In **Model → Parameters…**, change `slat_count` from **11 to 17**. Six slats appear with their silver treads and copper collars. The two end slats stay in place.
@@ -2024,7 +2024,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 20 shoes | 32 shoes |
 | --- | --- |
-| [![Blue shoes and copper collars following the rail around two drums](screenshots/153-bellatrix.png)](screenshots/153-bellatrix.png) | [![Tighter spacing on both the straight runs and the bends](screenshots/153-bellatrix-close.png)](screenshots/153-bellatrix-close.png) |
+| [![Blue shoes and copper collars following the rail around two drums](screenshots/153-bellatrix.webp)](screenshots/153-bellatrix.webp) | [![Tighter spacing on both the straight runs and the bends](screenshots/153-bellatrix-close.webp)](screenshots/153-bellatrix-close.webp) |
 
 1. Open a copy and edit **Shoes around loop**. The route has two straight runs and four quarter-circle arcs. Check **Spacing on Path**, then cancel the edit.
 2. In **Model → Parameters…**, change `shoe_count` from **20 to 32**. Twelve new shoes appear, each with a copper collar and a silver pivot.
@@ -2036,7 +2036,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 13 mm pitch | 17 mm pitch |
 | --- | --- |
-| [![Twenty copper contacts on a circular track with an open sector](screenshots/154-electra.png)](screenshots/154-electra.png) | [![The same contacts spread farther around the index boss](screenshots/154-electra-close.png)](screenshots/154-electra-close.png) |
+| [![Twenty copper contacts on a circular track with an open sector](screenshots/154-electra.webp)](screenshots/154-electra.webp) | [![The same contacts spread farther around the index boss](screenshots/154-electra-close.webp)](screenshots/154-electra-close.webp) |
 
 1. Open a copy and choose **Top**. Notice the blue index boss in the gap between the first and last copper contacts.
 2. In **Model → Parameters…**, change `contact_pitch` from **13 mm to 17 mm**. The first contact stays put. The other 19 spread counterclockwise around the track, carrying their silver rivets with them.
@@ -2048,7 +2048,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 6 mm inlet trim | 54 mm inlet trim |
 | --- | --- |
-| [![Three pipes curving around a bearing on a round plate](screenshots/155-elnath.png)](screenshots/155-elnath.png) | [![Three trimmed pipes with a wider opening and the same fixed collars](screenshots/155-elnath-open.png)](screenshots/155-elnath-open.png) |
+| [![Three pipes curving around a bearing on a round plate](screenshots/155-elnath.webp)](screenshots/155-elnath.webp) | [![Three trimmed pipes with a wider opening and the same fixed collars](screenshots/155-elnath-open.webp)](screenshots/155-elnath-open.webp) |
 
 1. Open a copy and choose **Top**. Each pipe follows a single **300°** arc. The three outlets line up, while the inlets start 6 mm along the arcs.
 2. In **Model → Parameters…**, change `inlet_trim` from **6 mm to 54 mm**. Each pipe shortens by **48 mm**. The silver bands and the far ends stay fixed.
@@ -2060,7 +2060,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 135° travel | 255° travel |
 | --- | --- |
-| [![Thirteen index shoes over a short silver track](screenshots/156-suhail.png)](screenshots/156-suhail.png) | [![The same shoes spaced farther apart on a longer track](screenshots/156-suhail-wide.png)](screenshots/156-suhail-wide.png) |
+| [![Thirteen index shoes over a short silver track](screenshots/156-suhail.webp)](screenshots/156-suhail.webp) | [![The same shoes spaced farther apart on a longer track](screenshots/156-suhail-wide.webp)](screenshots/156-suhail-wide.webp) |
 
 1. Open a copy and choose **Top**. The first copper shoe sits at twelve o’clock. The silver marks on the blue bezel are 10° apart.
 2. In **Model → Parameters…**, change `travel` from **135° to 255°**. The track extends counterclockwise and all 13 shoes follow it.
@@ -2072,7 +2072,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 9 mm rim, sun at 0° | 13 mm rim, sun at 30° |
 | --- | --- |
-| [![Three silver planets between a copper sun and a blue internally toothed ring](screenshots/157-ankaa.png)](screenshots/157-ankaa.png) | [![The gears turned on fixed axes with extra material outside the ring](screenshots/157-ankaa-wide.png)](screenshots/157-ankaa-wide.png) |
+| [![Three silver planets between a copper sun and a blue internally toothed ring](screenshots/157-ankaa.webp)](screenshots/157-ankaa.webp) | [![The gears turned on fixed axes with extra material outside the ring](screenshots/157-ankaa-wide.webp)](screenshots/157-ankaa-wide.webp) |
 
 1. Open a copy and choose **Top**. The blue ring has 54 teeth. The sun and each of the three planets have 18 teeth.
 2. In **Model → Parameters…**, change `sun_angle` from **0° to 30°**. Watch the pockets. Each planet rotates 30° clockwise on its own pin and the ring rotates 10° clockwise. Parameter formulas set the angles with the carrier held still.
@@ -2084,7 +2084,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 6 mm key | 14 mm key |
 | --- | --- |
-| [![A copper key between a silver shaft and its bronze bushing](screenshots/158-regor.png)](screenshots/158-regor.png) | [![A wider key seated in matching slots in the shaft and bushing](screenshots/158-regor-wide.png)](screenshots/158-regor-wide.png) |
+| [![A copper key between a silver shaft and its bronze bushing](screenshots/158-regor.webp)](screenshots/158-regor.webp) | [![A wider key seated in matching slots in the shaft and bushing](screenshots/158-regor-wide.webp)](screenshots/158-regor-wide.webp) |
 
 1. Open a copy and choose **Top**. Find the copper key between the silver shaft and the bronze bushing.
 2. In **Model → Parameters…**, change `key_width` from **6 mm to 14 mm**. The slot in the shaft widens to **14.2 mm** and the slot in the bushing widens to **14.3 mm**.
@@ -2096,7 +2096,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 14.5° | 25° |
 | --- | --- |
-| [![Hadar with the copper pinion above the blue rack](screenshots/159-hadar.png)](screenshots/159-hadar.png) | [![Rack teeth with a broader base and narrower tips](screenshots/159-hadar-steep.png)](screenshots/159-hadar-steep.png) |
+| [![Hadar with the copper pinion above the blue rack](screenshots/159-hadar.webp)](screenshots/159-hadar.webp) | [![Rack teeth with a broader base and narrower tips](screenshots/159-hadar-steep.webp)](screenshots/159-hadar-steep.webp) |
 
 1. Open a copy and choose **Top**. Zoom in where the pinion meets the rack. In **Model → Parameters…**, change `mesh_angle` from **14.5° to 25°**.
 2. The rack teeth narrow at the tips. The pinion still has a **64 mm** pitch diameter. Check **Base Pitch** on both parts. It decreases from about **6.083 mm** to **5.6945 mm**.
@@ -2108,7 +2108,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 4 mm teeth | 8 mm teeth |
 | --- | --- |
-| [![Steel shaft with twelve narrow splines in a copper sleeve](screenshots/160-sargas.png)](screenshots/160-sargas.png) | [![Wider spline teeth and matching recesses around the bore](screenshots/160-sargas-wide.png)](screenshots/160-sargas-wide.png) |
+| [![Steel shaft with twelve narrow splines in a copper sleeve](screenshots/160-sargas.webp)](screenshots/160-sargas.webp) | [![Wider spline teeth and matching recesses around the bore](screenshots/160-sargas-wide.webp)](screenshots/160-sargas-wide.webp) |
 
 1. Open a copy and choose **Top**. Zoom in on the twelve teeth where the shaft passes through the copper sleeve.
 2. In **Model → Parameters…**, change `tooth_width` from **4 mm to 8 mm**. Each recess widens from **4.24 mm to 8.24 mm**. The shaft keeps its **46 mm** outside diameter.
@@ -2120,7 +2120,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 18° inner row | 66° inner row |
 | --- | --- |
-| [![Two rows of vanes close to radial on the dark blue bed](screenshots/161-mirfak.png)](screenshots/161-mirfak.png) | [![Gold inner vanes and blue outer vanes tilted in opposite directions](screenshots/161-mirfak-turned.png)](screenshots/161-mirfak-turned.png) |
+| [![Two rows of vanes close to radial on the dark blue bed](screenshots/161-mirfak.webp)](screenshots/161-mirfak.webp) | [![Gold inner vanes and blue outer vanes tilted in opposite directions](screenshots/161-mirfak-turned.webp)](screenshots/161-mirfak-turned.webp) |
 
 1. Open a copy in **Top** view. Find the gold inner vane and blue outer vane on the right, along +X.
 2. In **Model → Parameters…**, change `vane_angle` from **18° to 66°**. The 16 inner vanes turn counterclockwise. The 24 outer vanes turn clockwise as their source angle changes from **162° to 114°**.
@@ -2132,7 +2132,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 15° with 1 mm corners | 65° with 4 mm corners |
 | --- | --- |
-| [![The outer ports reveal a copper track beneath a silver rotor](screenshots/162-avior.png)](screenshots/162-avior.png) | [![The outer and inner ports turn in opposite directions and the corners round over](screenshots/162-avior-turned.png)](screenshots/162-avior-turned.png) |
+| [![The outer ports reveal a copper track beneath a silver rotor](screenshots/162-avior.webp)](screenshots/162-avior.webp) | [![The outer and inner ports turn in opposite directions and the corners round over](screenshots/162-avior-turned.webp)](screenshots/162-avior-turned.webp) |
 
 1. Open a copy and choose **Top**. The twelve large ports show copper. The twelve small ports show blue.
 2. In **Model → Parameters…**, change `port_angle` from **15° to 65°** and `corner_radius` from **1 mm to 4 mm**.
@@ -2145,7 +2145,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | 32 mm end diameter | 108 mm end diameter |
 | --- | --- |
-| [![Silver and copper tubes narrow toward the central guide](screenshots/163-almach.png)](screenshots/163-almach.png) | [![Flared tubes open outward above the blue base](screenshots/163-almach-flared.png)](screenshots/163-almach-flared.png) |
+| [![Silver and copper tubes narrow toward the central guide](screenshots/163-almach.webp)](screenshots/163-almach.webp) | [![Flared tubes open outward above the blue base](screenshots/163-almach-flared.webp)](screenshots/163-almach-flared.webp) |
 
 1. Open a copy and choose **Model → Parameters…**. The two hollow tubes start **180°** apart on an **80 mm** mean diameter.
 2. Change `crown` from **32 mm to 80 mm**. Both tubes become cylindrical. Change it to **108 mm** and the windings flare outward.
@@ -2155,7 +2155,7 @@ On a fresh copy, [build an open-top case](../docs/mechanical-design.md#build-the
 
 | Light from left · −30° | Light from right · 150° |
 | --- | --- |
-| [![Copper and silver coils lit from the left, casting a shadow to the right](screenshots/163-almach-light-left.png)](screenshots/163-almach-light-left.png) | [![Highlights on the right of the coils and a soft shadow to the left of the blue foot](screenshots/163-almach-light-right.png)](screenshots/163-almach-light-right.png) |
+| [![Copper and silver coils lit from the left, casting a shadow to the right](screenshots/163-almach-light-left.webp)](screenshots/163-almach-light-left.webp) | [![Highlights on the right of the coils and a soft shadow to the left of the blue foot](screenshots/163-almach-light-right.webp)](screenshots/163-almach-light-right.webp) |
 
 Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light from left** in **Saved Views**. In [Photo Studio](../docs/inspection-and-exchange.md#reflections-and-shadows), drag **Light Rotation** from **−30°** to **150°** or recall **Light from right**. Watch the highlight travel across the copper tube. The broad shadow moves to the opposite side while a thin dark edge stays under the foot.
 
@@ -2165,7 +2165,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Tight at the foot | Tight at the cap |
 | --- | --- |
-| [![Copper spring with tight lower turns around a steel guide](screenshots/164-diphda.png)](screenshots/164-diphda.png) | [![The same spring with tight upper turns beneath the cap](screenshots/164-diphda-reversed.png)](screenshots/164-diphda-reversed.png) |
+| [![Copper spring with tight lower turns around a steel guide](screenshots/164-diphda.webp)](screenshots/164-diphda.webp) | [![The same spring with tight upper turns beneath the cap](screenshots/164-diphda-reversed.webp)](screenshots/164-diphda-reversed.webp) |
 
 1. Open a copy and inspect **Progressive spring**. It starts at **7 mm** pitch and finishes at **21 mm**.
 2. In **Model → Parameters…**, change `start_spacing` to **14 mm** for an even winding, then to **21 mm**. The tight turns move to the cap.
@@ -2177,7 +2177,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Opposite shifts of ±0.30 | ±0.45 after a 45° turn |
 | --- | --- |
-| [![Two gold pinions driving a teal wheel on a bearing bridge](screenshots/165-menkent.png)](screenshots/165-menkent.png) | [![Top view of both gear meshes with the same shaft spacing](screenshots/165-menkent-shifted.png)](screenshots/165-menkent-shifted.png) |
+| [![Two gold pinions driving a teal wheel on a bearing bridge](screenshots/165-menkent.webp)](screenshots/165-menkent.webp) | [![Top view of both gear meshes with the same shaft spacing](screenshots/165-menkent-shifted.webp)](screenshots/165-menkent-shifted.webp) |
 
 1. On a copy, inspect **Left pinion**. Its 12 teeth have a **24 mm** pitch diameter and a **29.2 mm** tip diameter.
 2. In **Model → Parameters…**, change `pinion_shift` from **0.30** to **0.45**. The pinion tips grow to **29.8 mm** and the 36-tooth wheel gets smaller. Each shaft stays **48 mm** from the center.
@@ -2189,7 +2189,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | 11 mm at entry, 24 mm at exit | 24 mm at entry, 11 mm at exit |
 | --- | --- |
-| [![Orange rollers spread apart from the lower run to the upper run](screenshots/166-tarazed.png)](screenshots/166-tarazed.png) | [![Rollers close up as they pass around the bend](screenshots/166-tarazed-reversed.png)](screenshots/166-tarazed-reversed.png) |
+| [![Orange rollers spread apart from the lower run to the upper run](screenshots/166-tarazed.webp)](screenshots/166-tarazed.webp) | [![Rollers close up as they pass around the bend](screenshots/166-tarazed-reversed.webp)](screenshots/166-tarazed-reversed.webp) |
 
 1. Open a copy and follow the track from the lower left, around the bend, and back along the upper run. The 17 silver shoes and their rollers share the same pitch parameters.
 2. In **Model → Parameters…**, change `entry_pitch` from **11 mm** to **24 mm**. The exit pitch drops to **11 mm**. Watch the middle shoe cross the bend while the first and last stay in place.
@@ -2201,7 +2201,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | 2 mm gauge | 3.5 mm gauge |
 | --- | --- |
-| [![A copper strip winding around a dark sleeve between teal retainers](screenshots/167-hamal.png)](screenshots/167-hamal.png) | [![Thicker stock closing the gap between adjacent turns](screenshots/167-hamal-heavy.png)](screenshots/167-hamal-heavy.png) |
+| [![A copper strip winding around a dark sleeve between teal retainers](screenshots/167-hamal.webp)](screenshots/167-hamal.webp) | [![Thicker stock closing the gap between adjacent turns](screenshots/167-hamal-heavy.webp)](screenshots/167-hamal-heavy.webp) |
 
 1. On a copy, recall **Saved Views → Copper winding**. Look for the flat end of the copper strip just above the lower saddle.
 2. Return to the model and change `gauge` from **2 mm** to **3.5 mm** in **Model → Parameters…**. Recall the saved view again. The gaps narrow while the width stays **8 mm** and the pitch stays **6 mm**.
@@ -2213,7 +2213,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Racing Enamel | Anodized Blue |
 | --- | --- |
-| [![Green enamel ring around five exposed gears with gold indices and a red sweep hand](screenshots/168-kitalpha.png)](screenshots/168-kitalpha.png) | [![The same regulator with a blue chapter ring and green bridge inlays](screenshots/168-kitalpha-blue.png)](screenshots/168-kitalpha-blue.png) |
+| [![Green enamel ring around five exposed gears with gold indices and a red sweep hand](screenshots/168-kitalpha.webp)](screenshots/168-kitalpha.webp) | [![The same regulator with a blue chapter ring and green bridge inlays](screenshots/168-kitalpha-blue.webp)](screenshots/168-kitalpha-blue.webp) |
 
 1. Open a copy and recall **Saved Views → Emerald dial**. Compare the polished gold center wheel with the satin bronze wheels above and below it.
 2. Return to the model and select **Chapter ring** in the body list. In **Appearance**, choose **Anodized Blue**. Recall **Emerald dial**. Only the ring beneath the minute marks changes color.
@@ -2225,7 +2225,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Candy red | Inspect crown · 45° | Horizontal bands · 0° |
 | --- | --- | --- |
-| [![Red intake fairing with metal vanes and a dark mounting flange](screenshots/169-merak.png)](screenshots/169-merak.png) | [![Reflected bands following the crown of the fairing](screenshots/169-merak-stripes.png)](screenshots/169-merak-stripes.png) | [![The same surface with the reflected bands rotated to zero degrees](screenshots/169-merak-horizontal.png)](screenshots/169-merak-horizontal.png) |
+| [![Red intake fairing with metal vanes and a dark mounting flange](screenshots/169-merak.webp)](screenshots/169-merak.webp) | [![Reflected bands following the crown of the fairing](screenshots/169-merak-stripes.webp)](screenshots/169-merak-stripes.webp) | [![The same surface with the reflected bands rotated to zero degrees](screenshots/169-merak-horizontal.webp)](screenshots/169-merak-horizontal.webp) |
 
 1. Open a copy and recall **Saved Views → Candy red**. Two spline guides shape the 2.3 mm wall between the front and rear openings.
 2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
@@ -2233,7 +2233,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 **Try [clearcoat paint](../docs/solid-modeling.md#solid-appearance).** Select **Fairing** and change **Appearance** to **Cobalt Metallic**. Recall **Candy red** to reuse its camera. In Photo Studio choose **Preset → Gallery**, turn on ray tracing and set **Light Rotation** to **−40°**. Choose **Wide** for **Softbox Shape**, **95%** for **Softbox Size** and **45°** for **Softbox Lift**. Look for a broad reflection across the crown and a narrow streak along the shoulder. Change the finish to **Pearl White** to see the warm face shift toward blue at grazing angles.
 
-[![Merak in Cobalt Metallic reflecting a wide softbox above the intake](screenshots/169-merak-cobalt.png)](screenshots/169-merak-cobalt.png)
+[![Merak in Cobalt Metallic reflecting a wide softbox above the intake](screenshots/169-merak-cobalt.webp)](screenshots/169-merak-cobalt.webp)
 
 ### 170 Ascella Draft Gauge
 
@@ -2241,7 +2241,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Gauge bench | +Z pull at 3° | Middle boss after editing |
 | --- | --- | --- |
-| [![Five colored bosses with different tapers on a titanium plate](screenshots/170-ascella.png)](screenshots/170-ascella.png) | [![Two teal walls, one amber wall and two coral walls](screenshots/170-ascella-pull.png)](screenshots/170-ascella-pull.png) | [![The middle wall turns teal with a 7° taper](screenshots/170-ascella-edited.png)](screenshots/170-ascella-edited.png) |
+| [![Five colored bosses with different tapers on a titanium plate](screenshots/170-ascella.webp)](screenshots/170-ascella.webp) | [![Two teal walls, one amber wall and two coral walls](screenshots/170-ascella-pull.webp)](screenshots/170-ascella-pull.webp) | [![The middle wall turns teal with a 7° taper](screenshots/170-ascella-edited.webp)](screenshots/170-ascella-edited.webp) |
 
 1. Open a copy and recall **Saved Views → Three degree check**. From left to right the outside walls have **+8°, +4°, +1.5°, −4° and −8°** draft. Look for two teal walls, one amber and two coral.
 2. Raise **Draft Angle** from **3°** to **6°**. The middle three walls turn amber. Change **Pull Direction** to **−Z** and watch the outer two exchange colors. These controls only change the inspection.
@@ -2253,7 +2253,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | 26 mm right extension | 42 mm right extension |
 | --- | --- |
-| [![A bronze pinion driving a titanium rack with a short mounting slot](screenshots/171-rasalas.png)](screenshots/171-rasalas.png) | [![The right mounting slot grows while the left round hole stays put](screenshots/171-rasalas-extended.png)](screenshots/171-rasalas-extended.png) |
+| [![A bronze pinion driving a titanium rack with a short mounting slot](screenshots/171-rasalas.webp)](screenshots/171-rasalas.webp) | [![The right mounting slot grows while the left round hole stays put](screenshots/171-rasalas-extended.webp)](screenshots/171-rasalas-extended.webp) |
 
 1. Open a copy and recall **Rack and pinion**. Find the round hole at the left end and the slot on the right.
 2. In **Model → Parameters…**, change `right_pad` from **26 mm** to **42 mm**. The rack and the slot grow 16 mm to the right. The left end stays at **−68.265 mm**. Check **Travel rack** against **Drive pinion** for about **0.075 mm** clearance in both positions.
@@ -2265,7 +2265,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Ready to lift off | Seated 14 mm up the slot |
 | --- | --- |
-| [![Two screw heads centered in the round openings on the left of the vent panel](screenshots/172-phecda.png)](screenshots/172-phecda.png) | [![The screws sit in the necks and leave the round openings exposed](screenshots/172-phecda-seated.png)](screenshots/172-phecda-seated.png) |
+| [![Two screw heads centered in the round openings on the left of the vent panel](screenshots/172-phecda.webp)](screenshots/172-phecda.webp) | [![The screws sit in the necks and leave the round openings exposed](screenshots/172-phecda-seated.webp)](screenshots/172-phecda-seated.webp) |
 
 1. Open a copy and recall **Slot detail**. The right pair of keyholes shows the full profile. On the left, each 11 mm screw head fits through a 13 mm opening.
 2. In **Model → Parameters…**, change `slide` from **0 mm** to **14 mm** and choose **Preview → Apply**. Both screws move to the narrow ends. Check **Vent panel** against **Stem 1**. Clearance falls from **4 mm** to **0.5 mm**.
@@ -2277,7 +2277,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 
 | Folded with 14 mm between centers | Flat with 22 mm between centers |
 | --- | --- |
-| [![A copper-colored rail with three radial vents and two mounting feet](screenshots/173-gacrux.png)](screenshots/173-gacrux.png) | [![The unfolded blank with six longer keyholes along its two edges](screenshots/173-gacrux-flat.png)](screenshots/173-gacrux-flat.png) |
+| [![A copper-colored rail with three radial vents and two mounting feet](screenshots/173-gacrux.webp)](screenshots/173-gacrux.webp) | [![The unfolded blank with six longer keyholes along its two edges](screenshots/173-gacrux-flat.webp)](screenshots/173-gacrux-flat.webp) |
 
 1. Open a copy and recall **Mounting feet**. Each foot has three 13 mm entry holes on 60 mm centers. The 6 mm necks all point the same way.
 2. In **Model → Parameters…**, change `travel` from **14 mm** to **22 mm** and choose **Preview → Apply**. Each keyhole grows from **23.5 mm** to **31.5 mm** overall. The round entries stay put.
@@ -2291,7 +2291,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 | Larger driver | Equal pulleys | Larger follower |
 | --- | --- | --- |
-| [![A black belt wrapped around a large bronze drive pulley and a smaller titanium pulley](screenshots/174-algedi.png)](screenshots/174-algedi.png) | [![The two belt runs become parallel at equal radii](screenshots/174-algedi-equal.png)](screenshots/174-algedi-equal.png) | [![The longer contact arc moves to the right pulley](screenshots/174-algedi-reversed.png)](screenshots/174-algedi-reversed.png) |
+| [![A black belt wrapped around a large bronze drive pulley and a smaller titanium pulley](screenshots/174-algedi.webp)](screenshots/174-algedi.webp) | [![The two belt runs become parallel at equal radii](screenshots/174-algedi-equal.webp)](screenshots/174-algedi-equal.webp) | [![The longer contact arc moves to the right pulley](screenshots/174-algedi-reversed.webp)](screenshots/174-algedi-reversed.webp) |
 
 1. Open a copy and recall **Belt line**. The bronze pulley has a **34 mm** radius and the titanium pulley an **18 mm** radius. Edit **Belt outline** to see a contact length of **373.829 mm**. Close the sketch.
 2. In **Model → Parameters…**, set `spacing` to **116 mm** and choose **Preview → Apply**. The right carriage slides out 12 mm and the contact length increases to **397.573 mm**.
@@ -2304,7 +2304,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 | 24° · Scissor action | 54° · Raised table |
 | --- | --- |
-| [![Alula’s slotted blue table on folded bronze and steel arms](screenshots/175-alula.png)](screenshots/175-alula.png) | [![The pins slide toward the fixed hinges as the table rises](screenshots/175-alula-raised.png)](screenshots/175-alula-raised.png) |
+| [![Alula’s slotted blue table on folded bronze and steel arms](screenshots/175-alula.webp)](screenshots/175-alula.webp) | [![The pins slide toward the fixed hinges as the table rises](screenshots/175-alula-raised.webp)](screenshots/175-alula-raised.webp) |
 
 1. Open a copy and recall **Scissor action**. In **Model → Parameters…**, find `span` and `rise`. Both use the same **130 mm** arm length and **24°** tilt.
 2. Change only `tilt` to **54 deg**. Choose **Preview → Apply**, then recall **Raised table**. The view sets the camera. The formulas set the height.
@@ -2316,7 +2316,7 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 | Weights at ±84 mm | Red weight at +40 mm |
 | --- | --- |
-| [![Matching blue and red weights at equal distances from the brass pivot](screenshots/176-wasat.png)](screenshots/176-wasat.png) | [![The red weight moves inward on the slotted beam](screenshots/176-wasat-moved.png)](screenshots/176-wasat-moved.png) |
+| [![Matching blue and red weights at equal distances from the brass pivot](screenshots/176-wasat.webp)](screenshots/176-wasat.webp) | [![The red weight moves inward on the slotted beam](screenshots/176-wasat-moved.webp)](screenshots/176-wasat-moved.webp) |
 
 1. Open a copy and recall **Balance**. Choose **Measure → Mass Properties → Visible**. With all **34** bodies visible, enter **2700 kg/m³** for a uniform-density comparison. Check for **0.781675 kg** and **X = 0 mm**.
 2. Close Measure. In **Model → Parameters…**, set `slider` to **40 mm** and choose **Preview → Apply**. The red weight moves **44 mm** toward the pivot.
@@ -2324,13 +2324,13 @@ Open [Motor Drive](../docs/assembly-motion.md#run-a-motor-drive). Select stage 2
 
 **Ask MacCad to find the position.** On a fresh copy, [balance the two weights through MCP](../docs/mcp.md#balance-a-mechanism-with-goal-seek) using densities of 2700 and 4500 kg/m³. The red weight moves to **+50.3984 mm**, bringing the pair’s center within **0.001 mm** of the pivot.
 
-[![Wasat after goal seek, with the heavier red weight closer to the brass pivot](screenshots/176-wasat-goal.png)](screenshots/176-wasat-goal.png)
+[![Wasat after goal seek, with the heavier red weight closer to the brass pivot](screenshots/176-wasat-goal.webp)](screenshots/176-wasat-goal.webp)
 
 Try [a plan with a balance check](../docs/mcp.md#require-a-design-check-before-applying-edits). With those densities, a proposed **51 mm** slider position should fail the check. Change it to **50.4 mm** to get a valid preview.
 
 **Explore a tradeoff.** [Compare balance against inertia](../docs/mcp.md#trade-balance-against-inertia) for those same two weights. Move the slider from **50.4 to 40 mm**. Z inertia about the pair’s center falls by about **14%**, but that center moves **6.5 mm** left of the pivot.
 
-[![Three Wasat positions above a plot of measured center error and Z inertia](screenshots/176-wasat-frontier.png)](screenshots/176-wasat-frontier.png)
+[![Three Wasat positions above a plot of measured center error and Z inertia](screenshots/176-wasat-frontier.webp)](screenshots/176-wasat-frontier.webp)
 
 Download [the interactive Wasat study](studies/176-wasat.html) and open it in a browser. Select point **5** on the plot and drag the **Compare with baseline** divider across the red weight. [Export your own comparison](../docs/mcp.md#share-an-interactive-study) with a different slider position.
 
@@ -2338,11 +2338,11 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 [Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)
 
-[![A vented rotor with seven blue inserts and one heavier red insert on a gold-trimmed rim](screenshots/177-syrma.png)](screenshots/177-syrma.png)
+[![A vented rotor with seven blue inserts and one heavier red insert on a gold-trimmed rim](screenshots/177-syrma.webp)](screenshots/177-syrma.webp)
 
 **Try the [turned finishes](../docs/solid-modeling.md#solid-appearance).** In the body inspector set **Web** to **Turned Steel**, **Collar** to **Turned Brass** and **Arbor** to **Turned Aluminum**. Recall **Trim station**, choose **Preset → Gallery**, enable ray tracing and set **Light Rotation** to **−24°**. Rotate the lights and watch the highlights sweep around the shaft while the circular tool marks stay in place.
 
-[![Syrma in Photo Studio with steel tool marks around the web and a bright brass collar](screenshots/177-syrma-turned.png)](screenshots/177-syrma-turned.png)
+[![Syrma in Photo Studio with steel tool marks around the web and a bright brass collar](screenshots/177-syrma-turned.webp)](screenshots/177-syrma-turned.webp)
 
 **Check the balance with saved densities.**
 
@@ -2354,7 +2354,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 [Editable gauges](178%20Zaniah%20Gauge%20Set.maccad) · [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) · [MCP](../docs/mcp.md#inspect-and-export-a-parts-list) · [Original CSV](drawings/zaniah-parts.csv) · [Mixed CSV](drawings/zaniah-mixed.csv)
 
-[![Eight stepped steel gauges in linked sleeves on a black tray with a gold inlay](screenshots/178-zaniah.png)](screenshots/178-zaniah.png)
+[![Eight stepped steel gauges in linked sleeves on a black tray with a gold inlay](screenshots/178-zaniah.webp)](screenshots/178-zaniah.webp)
 
 1. Open a copy and recall **Gauge tray**. Choose **File → Parts List…**. The 59 bodies occupy 24 rows. Find **Gauge sleeve** and check its quantity of eight.
 2. Click **Edit Densities…** and switch **Scope** to **Visible**. With **Saved** selected, choose **Sleeve 8** under **Edit body**, enter **7800 kg/m³** and click **Save**.
@@ -2366,7 +2366,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | First vertex at 15° | First vertex at 45° |
 | --- | --- |
-| [![Blue hex driver with its red pointer near the right of the graduated dial](screenshots/179-lesath.png)](screenshots/179-lesath.png) | [![Hex socket and inlay rotated together by two long graduations](screenshots/179-lesath-45.png)](screenshots/179-lesath-45.png) |
+| [![Blue hex driver with its red pointer near the right of the graduated dial](screenshots/179-lesath.webp)](screenshots/179-lesath.webp) | [![Hex socket and inlay rotated together by two long graduations](screenshots/179-lesath-45.webp)](screenshots/179-lesath-45.webp) |
 
 1. Open a copy and recall **Index**. The red pointer lines up with a corner of the blue driver. Each long mark on the outer scale represents 15°.
 2. In **Model → Parameters…**, change `clocking` from **15 deg** to **45 deg** and choose **Preview → Apply**. The socket, driver, inlay and pointer turn two long marks counterclockwise. The case and its eight screws stay put.
@@ -2378,7 +2378,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | 18° per span | 8° per span |
 | --- | --- |
-| [![Blue central spire twisting a quarter turn between two silver columns on a gold-trimmed base](screenshots/180-thalassa.png)](screenshots/180-thalassa.png) | [![The same three open columns with straighter walls and matching rotated rims](screenshots/180-thalassa-8.png)](screenshots/180-thalassa-8.png) |
+| [![Blue central spire twisting a quarter turn between two silver columns on a gold-trimmed base](screenshots/180-thalassa.webp)](screenshots/180-thalassa.webp) | [![The same three open columns with straighter walls and matching rotated rims](screenshots/180-thalassa-8.webp)](screenshots/180-thalassa-8.webp) |
 
 1. Open a copy and recall **Colonnade**. Follow one corner of the blue **Spire** from base to rim. It turns **90°** over five spans. The two shorter columns twist in the opposite direction.
 2. In **Model → Parameters…**, set `turn` to **8 deg** and choose **Preview → Apply**. The center now turns **40°**. The dark lips and gold rims follow the openings.
@@ -2390,7 +2390,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | Opposite 20° helices | Straight teeth |
 | --- | --- |
-| [![A brass pinion and steel wheel with helical teeth mounted on a cobalt gearbox](screenshots/181-mirzam.png)](screenshots/181-mirzam.png) | [![The same two gears with straight teeth and unchanged shaft spacing](screenshots/181-mirzam-straight.png)](screenshots/181-mirzam-straight.png) |
+| [![A brass pinion and steel wheel with helical teeth mounted on a cobalt gearbox](screenshots/181-mirzam.webp)](screenshots/181-mirzam.webp) | [![The same two gears with straight teeth and unchanged shaft spacing](screenshots/181-mirzam-straight.webp)](screenshots/181-mirzam-straight.webp) |
 
 1. Open a copy and recall **Gearbox**. The brass **Pinion** has 20 teeth. Its right-hand helix meshes with a left-hand helix on the 30-tooth steel **Wheel**.
 2. Check clearance between **Pinion** and **Wheel** in this pose. Expect about **0.124 mm** with zero overlap.
@@ -2402,7 +2402,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | First half at +28° on the center wheel | First half at −28° |
 | --- | --- |
-| [![Brass herringbone wheel meshing with two steel pinions on a garnet base](screenshots/182-rotanev.png)](screenshots/182-rotanev.png) | [![All three chevrons reversed while their end faces stay aligned](screenshots/182-rotanev-reverse.png)](screenshots/182-rotanev-reverse.png) |
+| [![Brass herringbone wheel meshing with two steel pinions on a garnet base](screenshots/182-rotanev.webp)](screenshots/182-rotanev.webp) | [![All three chevrons reversed while their end faces stay aligned](screenshots/182-rotanev-reverse.webp)](screenshots/182-rotanev-reverse.webp) |
 
 1. Open a copy and recall **Chevron**. Look at the front of **Center**, the brass 24-tooth wheel. Each tooth changes direction halfway across its **26 mm** width.
 2. Open **Model → Parameters…**. Change `helix` from **28 deg** to **−28 deg** and choose **Preview → Apply**. The two 18-tooth steel pinions reverse along with the wheel. The top and bottom of each tooth stay put.
@@ -2414,7 +2414,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | 24° herringbone | Straight teeth |
 | --- | --- |
-| [![Two steel pinions engaging a brass herringbone rack on a cobalt base](screenshots/183-kochab.png)](screenshots/183-kochab.png) | [![The same mechanism with a shorter brass backing and straight teeth](screenshots/183-kochab-straight.png)](screenshots/183-kochab-straight.png) |
+| [![Two steel pinions engaging a brass herringbone rack on a cobalt base](screenshots/183-kochab.webp)](screenshots/183-kochab.webp) | [![The same mechanism with a shorter brass backing and straight teeth](screenshots/183-kochab-straight.webp)](screenshots/183-kochab-straight.webp) |
 
 1. Open a copy and recall **Chevron**. Follow a tooth across the brass **Rack**. It shifts **4.452 mm** along +X at mid-width and returns to its starting position.
 2. In **Model → Parameters…**, change `helix` from **24 deg** to **0 deg** and choose **Preview → Apply**. The rack and both pinions straighten together. Recall **Front guides** to see where the right end of the backing retracts by **4.452 mm**.
@@ -2426,7 +2426,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | 1.5 mm walls | 3 mm walls |
 | --- | --- |
-| [![Seven aluminum intakes with hexagonal brass rims and circular throats](screenshots/184-matar.png)](screenshots/184-matar.png) | [![Thicker walls and narrower openings on both rows of intakes](screenshots/184-matar-thick.png)](screenshots/184-matar-thick.png) |
+| [![Seven aluminum intakes with hexagonal brass rims and circular throats](screenshots/184-matar.webp)](screenshots/184-matar.webp) | [![Thicker walls and narrower openings on both rows of intakes](screenshots/184-matar-thick.webp)](screenshots/184-matar-thick.webp) |
 
 1. Open a copy and recall **Intake**. Each horn starts with two circles and ends in an offset hexagon. The brass lip follows the inside flats.
 2. Choose **Model → Parameters…**, change `wall` from **1.5 mm** to **3 mm**, then **Preview → Apply**. The seven openings narrow from **40 mm** to **37 mm** across the flats. The outside stays fixed.
@@ -2438,7 +2438,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | 28 mm guide offset | 8 mm guide offset |
 | --- | --- |
-| [![Eight brass transition ducts bow around a finned core between blue flanges](screenshots/185-zaurak.png)](screenshots/185-zaurak.png) | [![The same ducts drawn inward without moving the ports](screenshots/185-zaurak-slim.png)](screenshots/185-zaurak-slim.png) |
+| [![Eight brass transition ducts bow around a finned core between blue flanges](screenshots/185-zaurak.webp)](screenshots/185-zaurak.webp) | [![The same ducts drawn inward without moving the ports](screenshots/185-zaurak-slim.webp)](screenshots/185-zaurak-slim.webp) |
 
 1. Open a copy and recall **Flow**. Follow **Bridge** from the lower hexagonal opening to the round upper port. Its XZ sketch, **Flow guide**, drives the bend.
 2. Choose **Model → Parameters…**, change `bow` from **28 mm** to **8 mm**, then **Preview → Apply**. The circular pattern brings all eight ducts inward together.
@@ -2451,7 +2451,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | First tooth at 12° | First tooth at 32° |
 | --- | --- |
-| [![Steel splined shaft seated in a brass hub beside an open eight-tooth gauge](screenshots/186-alzirr.png)](screenshots/186-alzirr.png) | [![The red tooth marker and both brass sockets rotated by twenty degrees against fixed scales](screenshots/186-alzirr-32.png)](screenshots/186-alzirr-32.png) |
+| [![Steel splined shaft seated in a brass hub beside an open eight-tooth gauge](screenshots/186-alzirr.webp)](screenshots/186-alzirr.webp) | [![The red tooth marker and both brass sockets rotated by twenty degrees against fixed scales](screenshots/186-alzirr-32.webp)](screenshots/186-alzirr-32.webp) |
 
 1. Open a copy and recall **Tooth angle**. Find the red dot on **Shaft** and the matching red marks on **Hub** and **Gauge**.
 2. Choose **Model → Parameters…**. Set `clocking` from **12 deg** to **32 deg**, then **Preview → Apply**. Both marks advance four small divisions. The empty gauge shows the matching recesses turning with the shaft.
@@ -2463,7 +2463,7 @@ Download [the interactive Wasat study](studies/176-wasat.html) and open it in a 
 
 | Vented rotor | Hub detail at 25° | Hub detail at 115° |
 | --- | --- | --- |
-| [![Celaeno rotor with eight brass bobbins](screenshots/187-celaeno.png)](screenshots/187-celaeno.png) | [![Red key on the near side](screenshots/187-celaeno-25.png)](screenshots/187-celaeno-25.png) | [![Red key on the far side](screenshots/187-celaeno-115.png)](screenshots/187-celaeno-115.png) |
+| [![Celaeno rotor with eight brass bobbins](screenshots/187-celaeno.webp)](screenshots/187-celaeno.webp) | [![Red key on the near side](screenshots/187-celaeno-25.webp)](screenshots/187-celaeno-25.webp) | [![Red key on the far side](screenshots/187-celaeno-115.webp)](screenshots/187-celaeno-115.webp) |
 
 Open a copy and recall **Rotor**. In **Model → Parameters…**, change `key_angle` from **25 deg** to **115 deg**, then **Preview** and **Apply**. The red key and both slots turn 90° while the vents stay put. Zoom in on the hub to compare with the detail views. Measure clearance from **Key** to **Shaft** and **Key** to **Hub**. Both gaps stay at **0.10 mm**.
 
@@ -2473,7 +2473,7 @@ Open a copy and recall **Rotor**. In **Model → Parameters…**, change `key_an
 
 | Fixture | 4 mm cutter | 8 mm cutter |
 | --- | --- | --- |
-| [![Three brass inserts in the six-pocket Talitha fixture](screenshots/188-talitha.png)](screenshots/188-talitha.png) | [![Small reliefs at the corners of each pocket](screenshots/188-talitha-4.png)](screenshots/188-talitha-4.png) | [![Larger corner reliefs with the same straight walls](screenshots/188-talitha-8.png)](screenshots/188-talitha-8.png) |
+| [![Three brass inserts in the six-pocket Talitha fixture](screenshots/188-talitha.webp)](screenshots/188-talitha.webp) | [![Small reliefs at the corners of each pocket](screenshots/188-talitha-4.webp)](screenshots/188-talitha-4.webp) | [![Larger corner reliefs with the same straight walls](screenshots/188-talitha-8.webp)](screenshots/188-talitha-8.webp) |
 
 Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter_diameter` from **4 mm** to **8 mm**. Choose **Preview**, then **Apply**. Look at an empty pocket to see all four corner reliefs grow. The straight walls stay **24 × 16 mm** apart. Measure **Fixture** against **Index**, **Stop** or **Gauge** to check that each brass tab still has **0.20 mm** of clearance.
 
@@ -2483,7 +2483,7 @@ Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutt
 
 | Ø10 mm seats | Ø13 mm seats |
 | --- | --- |
-| [![Sulafat iris and scalloped faceplate](screenshots/189-sulafat.png)](screenshots/189-sulafat.png) | [![Enlarged counterbores and countersinks on the faceplate](screenshots/189-sulafat-13.png)](screenshots/189-sulafat-13.png) |
+| [![Sulafat iris and scalloped faceplate](screenshots/189-sulafat.webp)](screenshots/189-sulafat.webp) | [![Enlarged counterbores and countersinks on the faceplate](screenshots/189-sulafat-13.webp)](screenshots/189-sulafat-13.webp) |
 
 Open a copy and recall **Lens**. In **Model → Parameters…**, change `seat_diameter` from **10 mm** to **13 mm**, then choose **Preview** and **Apply**. The alternating seats around the iris widen together. Compare the shop drawings of **Faceplate** and **Backplate**. The faceplate has six counterbores **4 mm** deep and six **90°** countersinks. All twelve entries on the blue backplate stay at **Ø6 mm**.
 
@@ -2493,7 +2493,7 @@ Open a copy and recall **Lens**. In **Model → Parameters…**, change `seat_di
 
 | Four M6 screws seated | Front screw raised 12 mm |
 | --- | --- |
-| [![Blue bearing clamp with flush steel screws](screenshots/190-marfik.png)](screenshots/190-marfik.png) | [![Front screw lifted out of the counterbore](screenshots/190-marfik-lift.png)](screenshots/190-marfik-lift.png) |
+| [![Blue bearing clamp with flush steel screws](screenshots/190-marfik.webp)](screenshots/190-marfik.webp) | [![Front screw lifted out of the counterbore](screenshots/190-marfik-lift.webp)](screenshots/190-marfik-lift.webp) |
 
 Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lift` from **0 mm** to **12 mm**, then **Preview** and **Apply**. Measure **Lift screw** against **Cap**. Seated contact changes to a **0.30 mm** radial gap. The other three heads stay flush. Inspect **M6 socket head seats** to see the **Ø6.6 mm** shaft hole and **Ø10.6 × 6 mm** counterbore.
 
@@ -2503,7 +2503,7 @@ Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lif
 
 | 27 mm opening | 43 mm opening |
 | --- | --- |
-| [![Alphecca with the red slide at 22 mm](screenshots/191-alphecca.png)](screenshots/191-alphecca.png) | [![Red slide at 38 mm with both screws still seated](screenshots/191-alphecca-38.png)](screenshots/191-alphecca-38.png) |
+| [![Alphecca with the red slide at 22 mm](screenshots/191-alphecca.webp)](screenshots/191-alphecca.webp) | [![Red slide at 38 mm with both screws still seated](screenshots/191-alphecca-38.webp)](screenshots/191-alphecca-38.webp) |
 
 Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station` from **22 mm** to **38 mm**, then **Preview** and **Apply**. The two screws on the red slide follow their counterbore floors. Both screws on the black jaw stay put. Measure **Fixed shoe** against **Slide shoe** to see the opening increase from **27 mm** to **43 mm**.
 
@@ -2513,7 +2513,7 @@ Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station
 
 | Center rows 52 mm apart | Center rows 64 mm apart |
 | --- | --- |
-| [![Wezen with the four central screws close to the raised cover](screenshots/192-wezen.png)](screenshots/192-wezen.png) | [![The four central screws shifted toward the perimeter](screenshots/192-wezen-32.png)](screenshots/192-wezen-32.png) |
+| [![Wezen with the four central screws close to the raised cover](screenshots/192-wezen.webp)](screenshots/192-wezen.webp) | [![The four central screws shifted toward the perimeter](screenshots/192-wezen-32.webp)](screenshots/192-wezen-32.webp) |
 
 Open a copy and recall **Cover**. In **Model → Parameters…**, change `spread` from **26 mm** to **32 mm**, then **Preview** and **Apply**. The four screws beside the middle two wells move outward by **6 mm** each, along with their counterbores. The other twelve stay put. Inspect **Gasket centers** to see how one sketch drives both **Cover bolt holes** and **Gasket screw set**.
 
@@ -2523,7 +2523,7 @@ Open a copy and recall **Cover**. In **Model → Parameters…**, change `spread
 
 | 20 mm outside span | 32 mm outside span |
 | --- | --- |
-| [![Sabik’s brass transition with a narrow waist](screenshots/193-sabik.png)](screenshots/193-sabik.png) | [![Sabik’s wider passage between the same flanges](screenshots/193-sabik-wide.png)](screenshots/193-sabik-wide.png) |
+| [![Sabik’s brass transition with a narrow waist](screenshots/193-sabik.webp)](screenshots/193-sabik.webp) | [![Sabik’s wider passage between the same flanges](screenshots/193-sabik-wide.webp)](screenshots/193-sabik-wide.webp) |
 
 Open a copy and recall **Throat**. In **Model → Parameters…**, change `pinch` from **16 mm** to **8 mm**, then **Preview** and **Apply**. Both guides move outward. In **Section** at **Z = 46 mm**, the inside opening across X grows from **16 mm** to **28 mm**. The hexagonal inlet and circular outlet stay fixed.
 
@@ -2531,11 +2531,11 @@ Open a copy and recall **Throat**. In **Model → Parameters…**, change `pinch
 
 [Editable plate](194%20Saiph%20Mortise%20Plate.maccad) · [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) · [MCP](../docs/mcp.md#cut-a-t-bone-pocket)
 
-[![Saiph plate with a red slide and a blue key in two banks of mortises](screenshots/194-saiph.png)](screenshots/194-saiph.png)
+[![Saiph plate with a red slide and a blue key in two banks of mortises](screenshots/194-saiph.webp)](screenshots/194-saiph.webp)
 
 | 4 mm cutter | 6 mm cutter |
 | --- | --- |
-| [![Four semicircles per mortise with a 2 mm radius](screenshots/194-saiph-4.png)](screenshots/194-saiph-4.png) | [![Larger reliefs leave the narrow webs intact](screenshots/194-saiph-6.png)](screenshots/194-saiph-6.png) |
+| [![Four semicircles per mortise with a 2 mm radius](screenshots/194-saiph-4.webp)](screenshots/194-saiph-4.webp) | [![Larger reliefs leave the narrow webs intact](screenshots/194-saiph-6.webp)](screenshots/194-saiph-6.webp) |
 
 Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter` from **4 mm** to **6 mm**, then **Preview** and **Apply**. The reliefs grow sideways in the left bank and vertically in the right bank. The **2 mm** webs between slots stay intact. Measure clearance from **Plate** to **Slide** or **Key** to check the **0.2 mm** fit.
 
@@ -2543,11 +2543,11 @@ Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutt
 
 [Editable planetary drive](195%20Dabih%20Planetary%20Drive.maccad) · [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) · [MCP](../docs/mcp.md#build-a-helical-ring-gear)
 
-[![Dabih with a blue herringbone ring, brass sun and three steel planets](screenshots/195-dabih.png)](screenshots/195-dabih.png)
+[![Dabih with a blue herringbone ring, brass sun and three steel planets](screenshots/195-dabih.webp)](screenshots/195-dabih.webp)
 
 | +25° on the ring | −25° on the ring |
 | --- | --- |
-| [![The brass sun and blue ring turn opposite ways at the middle](screenshots/195-dabih-25.png)](screenshots/195-dabih-25.png) | [![The same teeth reverse their lean while the end faces stay aligned](screenshots/195-dabih-reverse.png)](screenshots/195-dabih-reverse.png) |
+| [![The brass sun and blue ring turn opposite ways at the middle](screenshots/195-dabih-25.webp)](screenshots/195-dabih-25.webp) | [![The same teeth reverse their lean while the end faces stay aligned](screenshots/195-dabih-reverse.webp)](screenshots/195-dabih-reverse.webp) |
 
 Open a copy and recall **Teeth**. In **Model → Parameters…**, change `helix` from **25°** to **−25°**, then **Preview** and **Apply**. Follow one blue tooth halfway down the inside wall. Its bend reverses, while its ends stay put. Check **Ring** against **Planet** for about **0.116 mm** clearance in either pose. Recall **Drive** for the full assembly.
 
@@ -2555,11 +2555,11 @@ Open a copy and recall **Teeth**. In **Model → Parameters…**, change `helix`
 
 [Editable vent panel](196%20Rukbat%20Vent%20Panel.maccad) · [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) · [MCP](../docs/mcp.md#rotate-a-rectangular-sketch-pattern)
 
-[![Rukbat console with a cobalt vent panel and three rotary controls](screenshots/196-rukbat.png)](screenshots/196-rukbat.png)
+[![Rukbat console with a cobalt vent panel and three rotary controls](screenshots/196-rukbat.webp)](screenshots/196-rukbat.webp)
 
 | +15° on the left | −15° on the left |
 | --- | --- |
-| [![Two rows of vents rise toward the center](screenshots/196-rukbat-15.png)](screenshots/196-rukbat-15.png) | [![The vent banks slope down toward the center](screenshots/196-rukbat-reverse.png)](screenshots/196-rukbat-reverse.png) |
+| [![Two rows of vents rise toward the center](screenshots/196-rukbat-15.webp)](screenshots/196-rukbat-15.webp) | [![The vent banks slope down toward the center](screenshots/196-rukbat-reverse.webp)](screenshots/196-rukbat-reverse.webp) |
 
 Open a copy and recall **Vents**. In **Model → Parameters…**, set `slant` to **0°** and choose **Preview**. The two banks line up. Enter **−15°**, then **Preview** and **Apply**. The rows now slope down toward the center, while all 32 slots stay horizontal. Recall **Console** for the angled view.
 
@@ -2567,11 +2567,11 @@ Open a copy and recall **Vents**. In **Model → Parameters…**, set `slant` to
 
 [Editable index plate](197%20Furud%20Index%20Plate.maccad) · [Rotate a rectangular solid pattern](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) · [MCP](../docs/mcp.md#rotate-a-rectangular-solid-pattern)
 
-[![Furud’s garnet plate with twelve brass bushings and marked black knobs](screenshots/197-furud.png)](screenshots/197-furud.png)
+[![Furud’s garnet plate with twelve brass bushings and marked black knobs](screenshots/197-furud.webp)](screenshots/197-furud.webp)
 
 | +20° | −20° |
 | --- | --- |
-| [![Rows climb to the right](screenshots/197-furud-20.png)](screenshots/197-furud-20.png) | [![Rows fall to the right](screenshots/197-furud-reverse.png)](screenshots/197-furud-reverse.png) |
+| [![Rows climb to the right](screenshots/197-furud-20.webp)](screenshots/197-furud-20.webp) | [![Rows fall to the right](screenshots/197-furud-reverse.webp)](screenshots/197-furud-reverse.webp) |
 
 Open a copy and recall **Rake**. In **Model → Parameters…**, set `rake` to **0°** and choose **Preview** to line the knobs up with the plate edges. Enter **−20°**, then **Preview** and **Apply**. The rows now slope down to the right. The twelve brass bushings and steel pins follow the cuts while the white marks stay level. Recall **Plate** for the three-quarter view.
 
@@ -2579,11 +2579,11 @@ Open a copy and recall **Rake**. In **Model → Parameters…**, set `rake` to *
 
 [Editable cooling bridge](198%20Acamar%20Cooling%20Bridge.maccad) · [Angle a linear feature repeat](../docs/solid-modeling.md#angle-a-linear-feature-repeat) · [MCP](../docs/mcp.md#angle-a-linear-feature-repeat)
 
-[![Acamar cooling bridge with thirteen aluminum fins and garnet inlays](screenshots/198-acamar.png)](screenshots/198-acamar.png)
+[![Acamar cooling bridge with thirteen aluminum fins and garnet inlays](screenshots/198-acamar.webp)](screenshots/198-acamar.webp)
 
 | +16° | −16° |
 | --- | --- |
-| [![The fin row rises to the right](screenshots/198-acamar-16.png)](screenshots/198-acamar-16.png) | [![The fin row falls to the right](screenshots/198-acamar-reverse.png)](screenshots/198-acamar-reverse.png) |
+| [![The fin row rises to the right](screenshots/198-acamar-16.webp)](screenshots/198-acamar-16.webp) | [![The fin row falls to the right](screenshots/198-acamar-reverse.webp)](screenshots/198-acamar-reverse.webp) |
 
 Open a copy and recall **Fins**. In **Model → Parameters…**, set `slope` to **0°** and choose **Preview**. The thirteen fins line up across the bridge. Change it to **−16°**, then **Preview** and **Apply**. The row now falls to the right. The middle fin stays centered and each red inlay follows its pocket. Recall **Bridge** for the angled view.
 
@@ -2591,7 +2591,7 @@ Open a copy and recall **Fins**. In **Model → Parameters…**, set `slope` to 
 
 [Editable spindle](199%20Riverton%20Lathe%20Spindle.maccad) · [Revolve](../docs/solid-modeling.md#choose-an-axis-for-revolve) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio)
 
-[![Riverton cutaway with a stepped spindle nose, tapered rollers and a cobalt blue finned housing](screenshots/199-riverton.png)](screenshots/199-riverton.png)
+[![Riverton cutaway with a stepped spindle nose, tapered rollers and a cobalt blue finned housing](screenshots/199-riverton.webp)](screenshots/199-riverton.webp)
 
 [Inspect the 16-sheet assembly PDF](drawings/199-riverton-assembly.pdf). In [Assembly Drawing](../docs/shop-drawings.md#draw-an-assembly), compare the 75 cut components on sheet 2 with the 8:1 bearing detail on sheet 3. Switch **Detail B** from **Front A roller 05** to **Front A roller 13**. The highlight moves below the spindle axis and the vertical center dimension changes from **134.694** to **43.106 mm**.
 
@@ -2599,11 +2599,11 @@ Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Save
 
 | Bearing train | Drive end |
 | --- | --- |
-| [![Side view of the three roller rows and copper ribs](screenshots/199-riverton-elevation.png)](screenshots/199-riverton-elevation.png) | [![Pulley, slotted locknut and bronze liner at the drive end](screenshots/199-riverton-drive.png)](screenshots/199-riverton-drive.png) |
+| [![Side view of the three roller rows and copper ribs](screenshots/199-riverton-elevation.webp)](screenshots/199-riverton-elevation.webp) | [![Pulley, slotted locknut and bronze liner at the drive end](screenshots/199-riverton-drive.webp)](screenshots/199-riverton-drive.webp) |
 
 | Register | Enclosed spindle |
 | --- | --- |
-| [![Six bronze bushes and six socket inserts around the spindle bore](screenshots/199-riverton-register.png)](screenshots/199-riverton-register.png) | [![The same assembly with the finned housing closed](screenshots/199-riverton-closed.png)](screenshots/199-riverton-closed.png) |
+| [![Six bronze bushes and six socket inserts around the spindle bore](screenshots/199-riverton-register.webp)](screenshots/199-riverton-register.webp) | [![The same assembly with the finned housing closed](screenshots/199-riverton-closed.webp)](screenshots/199-riverton-closed.webp) |
 
 1. Open a copy of Riverton. Recall **Spindle nose** for the opening shot.
 2. In **Model → Parameters…**, change `coverage` from **242°** to **360°**. Choose **Preview** and **Apply** to close the jacket and bearing cups together. Return to **242°** to see inside again.
@@ -2615,7 +2615,7 @@ Press **Command-K** and choose **Product Configurations**. Compare **Cutaway** w
 
 [Look through the spindle](../docs/mcp.md#look-through-an-assembly) with a **Top** image probe at `x = 0.46`, `y = 0.50`. Read both 11 mm walls and the 36 mm opening. Move to `y = 0.48` to see the opening narrow along an off-center line.
 
-[![Material and gaps through the Riverton spindle](screenshots/199-riverton-probe.png)](screenshots/199-riverton-probe.png)
+[![Material and gaps through the Riverton spindle](screenshots/199-riverton-probe.webp)](screenshots/199-riverton-probe.webp)
 
 Riverton is a study model. Its clearances and bearing arrangement are illustrative.
 
@@ -2627,7 +2627,7 @@ Use MacCad 0.7.0 or later for these ten models. Duplicate a package before editi
 
 [Editable pin bed](200%20Monarch%20Pin%20Bed.maccad) · [1,000-pin Presentation PDF](drawings/monarch-1000-presentation.pdf) · [Body patterns](../docs/solid-modeling.md#pattern-a-solid) · [Viewport performance](../docs/development.md#assembly-viewport-performance)
 
-[![Ten banks of steel, brass and dark pins form a stepped cradle](screenshots/200-monarch-pin-bed.png)](screenshots/200-monarch-pin-bed.png)
+[![Ten banks of steel, brass and dark pins form a stepped cradle](screenshots/200-monarch-pin-bed.webp)](screenshots/200-monarch-pin-bed.webp)
 
 Recall **Tooling bed**. Ten rectangular patterns each carry 100 pins. Change `lift` from **24 mm** to **12 mm**. The tallest pins drop from 34 mm to 22 mm and the cradle becomes shallower. In **Exploded View**, play the layout to separate all ten banks.
 
@@ -2635,7 +2635,7 @@ Recall **Tooling bed**. Ten rectangular patterns each carry 100 pins. Change `li
 
 [Editable shaft](201%20Monarch%20Stepped%20Shaft.maccad) · [Six-sheet PDF](drawings/monarch-turning.pdf) · [Turning schedules](../docs/shop-drawings.md#draw-a-turning-schedule)
 
-[![Turned steel shaft with tapered nose, flange, relieved shoulders and hollow journal](screenshots/201-monarch-stepped-shaft.png)](screenshots/201-monarch-stepped-shaft.png)
+[![Turned steel shaft with tapered nose, flange, relieved shoulders and hollow journal](screenshots/201-monarch-stepped-shaft.webp)](screenshots/201-monarch-stepped-shaft.webp)
 
 Before editing, open **Shop Drawing → Check Shaft Fit…**. Use the Ø40 rim at X = 40 mm for the shaft and enter a 40 mm bore with deviations of 0 and +0.025 mm. The [fit check](../docs/shop-drawings.md#check-a-shaft-and-bore-fit) should report a transition fit with diametral clearance from −0.010 to +0.045 mm.
 
@@ -2645,7 +2645,7 @@ Recall **Journal**. Set `journal_diameter` to **44 mm** and `journal_length` to 
 
 [Editable cartridge](202%20Monarch%20Bearing%20Cartridge.maccad) · [Bearing parameters](../docs/solid-modeling.md#start-a-stepped-shaft-or-bearing-cartridge)
 
-[![Blue cutaway cartridge revealing rollers, turned brass cage and steel races](screenshots/202-monarch-cartridge.png)](screenshots/202-monarch-cartridge.png)
+[![Blue cutaway cartridge revealing rollers, turned brass cage and steel races](screenshots/202-monarch-cartridge.webp)](screenshots/202-monarch-cartridge.webp)
 
 Recall **Journal**. Change `journal_diameter` from **40 mm** to **46 mm** and watch the races and 16 rollers move outward. Set `coverage` to **360°** to close the sleeve and outer race. Restore **240°** to see inside.
 
@@ -2653,7 +2653,7 @@ Recall **Journal**. Change `journal_diameter` from **40 mm** to **46 mm** and wa
 
 [Editable shaft hardware](203%20Monarch%20Shaft%20Hardware.maccad) · [Seal, ring and locknut](../docs/solid-modeling.md#fit-a-seal-retaining-ring-and-locknut)
 
-[![Bronze seal carrier and slotted brass locknut on a steel shaft](screenshots/203-monarch-hardware.png)](screenshots/203-monarch-hardware.png)
+[![Bronze seal carrier and slotted brass locknut on a steel shaft](screenshots/203-monarch-hardware.webp)](screenshots/203-monarch-hardware.webp)
 
 Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknut shift 16 mm along the shaft while the seal stays in place. Change `ring_gap` from **32°** to **48°** to widen the opening in the red ring. The locknut is an unthreaded blank.
 
@@ -2661,14 +2661,14 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 
 [Editable lathe](204%20Monarch%20Toolroom%20Lathe.maccad) · [Watch the 11-second breakdown](videos/monarch-motion.mp4) · [Presentation PDF](drawings/monarch-presentation.pdf) · [Engineering PDF](drawings/monarch-engineering.pdf) · [Exploded views](../docs/inspection-and-exchange.md#exploded-views)
 
-[![Monarch with a geared feed selector, compound rest, three-jaw chuck and live center](screenshots/204-monarch-lathe.png)](screenshots/204-monarch-lathe.png)
+[![Monarch with a geared feed selector, compound rest, three-jaw chuck and live center](screenshots/204-monarch-lathe.webp)](screenshots/204-monarch-lathe.webp)
 
 1. Recall **Toolroom** for the full machine. Try **Operator**, **Drive** and **Headstock** to inspect the controls, spindle and slide arrangement.
 2. Return to Model. In **Product Configurations**, compare **32 mm stock** and **40 mm stock**. Preview the larger size. The grip grows by 8 mm in diameter, all three jaws open by 4 mm and the quill nose and live center retract by 32 mm. Apply or cancel the preview.
 3. Press **Command-F**, search for `three jaw chuck` and isolate the result. Look for the stepped jaws and recessed socket details. Choose **Exit** to restore the whole machine.
 4. In **Views → Edit Exploded Layout…**, press **Play**. Pause halfway and drag the slider to inspect the cross slide, compound and tool post. Choose **Drawing…** for a sheet at full separation.
 
-[![Monarch from the drive end, showing the rear spindle cover and graduated handwheels](screenshots/204-monarch-drive.png)](screenshots/204-monarch-drive.png)
+[![Monarch from the drive end, showing the rear spindle cover and graduated handwheels](screenshots/204-monarch-drive.webp)](screenshots/204-monarch-drive.webp)
 
 5. Close the exploded view and open **Model → Motor Drive…**. Press **Play**. The spindle turns three times while the carriage advances **24 mm**. Close the preview to restore the starting position.
 6. In **Views → Exploded Assembly Drawing…**, select **Parts List**. [Match a balloon](../docs/shop-drawings.md#match-balloons-to-the-parts-list) to its row in the [36-page PDF](drawings/monarch-parts-list.pdf).
@@ -2681,7 +2681,7 @@ Change `drive_length` from **40 mm** to **56 mm**. The retaining ring and locknu
 
 Open **File → Export STEP…**. Switch from **Choose Bodies** with just one part checked to **All Visible**. The planned ZIP shows three files with **256, 256 and 55 bodies**. Choose **Verify STEP Set → Save STEP ZIP…**. [Import the three files](../docs/inspection-and-exchange.md#share-a-large-assembly-as-a-step-set) into one blank document to see all 567 bodies line up again. [Try the MCP workflow](../docs/mcp.md#export-a-verified-step-set).
 
-[![MacCad previews the three STEP files and manifest for the complete lathe](screenshots/204-monarch-step-set.png)](screenshots/204-monarch-step-set.png)
+[![MacCad previews the three STEP files and manifest for the complete lathe](screenshots/204-monarch-step-set.webp)](screenshots/204-monarch-step-set.webp)
 
 The 11-second video uses MacCad viewport frames captured through MCP and encoded with FFmpeg. It plays the layout forward, orbits the separated groups and brings them back together. In the editor, drag the slider left to reassemble.
 
@@ -2691,7 +2691,7 @@ The 567 solids form a visual assembly study. The controls and gearbox exterior i
 
 [Editable change gears](205%20Monarch%20Change%20Gear%20Train.maccad) · [Drive a change gear train](../docs/solid-modeling.md#drive-a-change-gear-train)
 
-[![Brass input, turned steel idler and bronze output wheels with red timing marks](screenshots/205-monarch-change-gears.png)](screenshots/205-monarch-change-gears.png)
+[![Brass input, turned steel idler and bronze output wheels with red timing marks](screenshots/205-monarch-change-gears.webp)](screenshots/205-monarch-change-gears.webp)
 
 On a fresh copy, choose **Model → Motor Drive…**. Play two revolutions in six seconds. Try the [same motion at 12.5% through MCP](../docs/mcp.md#run-a-motor-and-export-a-movie) to compare with the parameter edit below. Close the preview.
 
@@ -2703,7 +2703,7 @@ Change `gear_module` from **2 mm** to **2.5 mm**. The two shaft spacings increas
 
 [Editable shaft](206%20Monarch%20Precision%20Shaft.maccad) · [Tapers, reliefs and snap grooves](../docs/solid-modeling.md#turn-a-precision-shaft)
 
-[![Precision shaft with a shoulder, split retaining ring and threaded end](screenshots/206-monarch-precision-shaft.png)](screenshots/206-monarch-precision-shaft.png)
+[![Precision shaft with a shoulder, split retaining ring and threaded end](screenshots/206-monarch-precision-shaft.webp)](screenshots/206-monarch-precision-shaft.webp)
 
 Set `seat_length` to **30 mm**. The groove and snap ring shift 6 mm toward the drive end. In **Product Configurations**, apply **Taper 7:24**. The nose steepens while the longer seat stays in place.
 
@@ -2711,7 +2711,7 @@ Set `seat_length` to **30 mm**. The groove and snap ring shift 6 mm toward the d
 
 [Editable straight knurl](207%20Monarch%20Straight%20Knurl.maccad) · [Make a knurled grip](../docs/solid-modeling.md#make-a-knurled-grip)
 
-[![Straight grooves along a turned grip](screenshots/207-monarch-straight-knurl.png)](screenshots/207-monarch-straight-knurl.png)
+[![Straight grooves along a turned grip](screenshots/207-monarch-straight-knurl.webp)](screenshots/207-monarch-straight-knurl.webp)
 
 Set `flutes` to **54** and `grip_length` to **24 mm**. Recall **Machined**. Six more grooves fit around the hub and the grip extends 4 mm.
 
@@ -2719,7 +2719,7 @@ Set `flutes` to **54** and `grip_length` to **24 mm**. Recall **Machined**. Six 
 
 [Editable diamond knurl](208%20Monarch%20Diamond%20Knurl.maccad) · [Make a knurled grip](../docs/solid-modeling.md#make-a-knurled-grip)
 
-[![Staggered diamond teeth between turned collars](screenshots/208-monarch-diamond-knurl.png)](screenshots/208-monarch-diamond-knurl.png)
+[![Staggered diamond teeth between turned collars](screenshots/208-monarch-diamond-knurl.webp)](screenshots/208-monarch-diamond-knurl.webp)
 
 Set `knurl_height` to **2 mm** and `grip_length` to **24 mm**. Recall **Machined**. The five staggered rows spread along the hub and all 100 teeth have wider tops.
 
@@ -2729,7 +2729,7 @@ To reuse these parts, [import the eight-part library](../docs/solid-modeling.md#
 
 [Editable lathe](209%20Monarch%20Open%20Drive.maccad) · [Power feed movie](videos/monarch-power-feed.mp4) · [Set up a drive](../docs/assembly-motion.md#run-a-motor-drive)
 
-[![Monarch with the change gears exposed on the headstock](screenshots/209-monarch-open-drive.png)](screenshots/209-monarch-open-drive.png)
+[![Monarch with the change gears exposed on the headstock](screenshots/209-monarch-open-drive.webp)](screenshots/209-monarch-open-drive.webp)
 
 Recall **Power feed** or **Gear quadrant** in **Saved Views**, then click **Play Drive**. Pause and drag the slider to follow the carriage. At **30 RPM** the idler runs at −20 RPM and the last gear at 15 RPM.
 
@@ -2741,13 +2741,13 @@ In the [adaptive workspace](../docs/assembly-motion.md#follow-the-power-feed), s
 
 [Editable bearing](210%20Spica%20Bearing%20Showcase.maccad) · [Turntable](videos/spica-turntable.mp4) · [Explode and assemble](videos/spica-exploded.mp4) · [Photograph an exploded assembly](../docs/inspection-and-exchange.md#photograph-an-exploded-assembly)
 
-[![Spica bearing and housing separated in Photo Studio](screenshots/210-spica-bearing-showcase.png)](screenshots/210-spica-bearing-showcase.png)
+[![Spica bearing and housing separated in Photo Studio](screenshots/210-spica-bearing-showcase.webp)](screenshots/210-spica-bearing-showcase.webp)
 
 Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The assembly closes under the same lighting. Recall **Focus** and change the aperture from **f/2.2** to **f/16**. The foreground sharpens.
 
 **Find the right dimension.** On a fresh copy, [probe the bearing through MCP](../docs/mcp.md#find-the-dimension-that-controls-a-gap). Ask for a roller clearance of **0.075 mm**. MacCad should identify `running_gap`. Inspect the preview and confirm that the shaft’s clearance stays at **0.040 mm**.
 
-[![Native section showing the proposed clearance between the roller and inner race](screenshots/210-spica-clearance.png)](screenshots/210-spica-clearance.png)
+[![Native section showing the proposed clearance between the roller and inner race](screenshots/210-spica-clearance.webp)](screenshots/210-spica-clearance.webp)
 
 [Run both fit checks](../docs/mcp.md#reuse-design-requirements) with [Spica’s requirements](requirements/210-spica.json). [Request a failure image](../docs/mcp.md#show-the-first-failed-fit) to see why the original roller’s **0.060 mm** clearance falls below the new limit. The solved version should pass both checks, even at **±0.004 mm** on the roller clearance.
 
@@ -2757,13 +2757,13 @@ Recall **Unpacked** and reduce the exploded spread from **86%** to **0%**. The a
 
 | Interactive | Illustration |
 | --- | --- |
-| [![Steel shaft, frosted race and amber lubricant](screenshots/210-spica-interactive.png)](screenshots/210-spica-interactive.png) | [![Bearing in ink and colored hatching](screenshots/210-spica-illustration.png)](screenshots/210-spica-illustration.png) |
+| [![Steel shaft, frosted race and amber lubricant](screenshots/210-spica-interactive.webp)](screenshots/210-spica-interactive.webp) | [![Bearing in ink and colored hatching](screenshots/210-spica-illustration.webp)](screenshots/210-spica-illustration.webp) |
 
 ### 211 Alphard Keyed Gear
 
 [Editable gear](211%20Alphard%20Keyed%20Gear.maccad) · [Cut a bore keyway](../docs/solid-modeling.md#cut-a-bore-keyway) · [Build the blank with MCP](../docs/mcp.md#cut-a-bore-keyway)
 
-[![Turned brass herringbone gear with a straight keyway in its central bore](screenshots/211-alphard-keyed-gear.png)](screenshots/211-alphard-keyed-gear.png)
+[![Turned brass herringbone gear with a straight keyway in its central bore](screenshots/211-alphard-keyed-gear.webp)](screenshots/211-alphard-keyed-gear.webp)
 
 Use MacCad 0.8.0 or later for examples 211–213. Recall **Keyway**. In **Model → Parameters…**, change `key_angle` from **55 deg** to **145 deg**, then preview and apply. The slot rotates a quarter turn while the teeth and balancing holes stay put. Increase `key_depth` from **3 mm** to **4 mm** to cut another 108 mm³ from the hub. Recall **Tooth detail** to inspect the change of helix direction.
 
@@ -2771,7 +2771,7 @@ Use MacCad 0.8.0 or later for examples 211–213. Recall **Keyway**. In **Model 
 
 [Editable drive](212%20Thuban%20Hub%20Drive.maccad) · [Extend a gear hub](../docs/solid-modeling.md#extend-a-gear-hub) · [Build the pinion blank with MCP](../docs/mcp.md#extend-a-gear-hub)
 
-[![Thuban’s steel helical pinion with a raised keyed hub beside the brass driven wheel](screenshots/212-thuban-hub-drive.png)](screenshots/212-thuban-hub-drive.png)
+[![Thuban’s steel helical pinion with a raised keyed hub beside the brass driven wheel](screenshots/212-thuban-hub-drive.webp)](screenshots/212-thuban-hub-drive.webp)
 
 Open the drive and recall **Hub shoulders**. In **Model → Parameters…**, change `reach` from **12 mm** to **6 mm**, then preview and apply. The steel hub now stands level with the brass hub. Set `back` from **3 mm** to **0 mm** to make the pinion flush underneath. Its overall width drops from the original 31 mm to 22 mm while the teeth remain 16 mm wide. Recall **Raised pinion** to see the keyways.
 
@@ -2779,7 +2779,7 @@ Open the drive and recall **Hub shoulders**. In **Model → Parameters…**, cha
 
 [Editable gear train](213%20Denebola%20Spoked%20Drive.maccad) · [Make a spoked gear](../docs/solid-modeling.md#make-a-spoked-gear) · [Build the center wheel with MCP](../docs/mcp.md#make-a-spoked-gear)
 
-[![Denebola’s six-spoke brass wheel between a turned steel pinion and a cobalt output gear](screenshots/213-denebola-spoked-drive.png)](screenshots/213-denebola-spoked-drive.png)
+[![Denebola’s six-spoke brass wheel between a turned steel pinion and a cobalt output gear](screenshots/213-denebola-spoked-drive.webp)](screenshots/213-denebola-spoked-drive.webp)
 
 Open the drive and recall **Open web**. [Compare six and eight spokes](../docs/solid-modeling.md#compare-six-and-eight-spokes) in **Edit Gear**, then choose **Cancel** to preserve the formula.
 
@@ -2787,11 +2787,11 @@ In **Model → Parameters…**, change `arms` from **6** to **8**, then preview 
 
 **Compare four wheels at once.** Recall **Open web** on a fresh copy and [ask MCP for a Studio comparison](../docs/mcp.md#compare-designs-in-photo-studio). Try `arms` values 4, 8 and 10 alongside the original six. Check that the four-spoke version ranks first for minimum volume and that the two outer gears stay put.
 
-[![Denebola Study showing the same drive with four different brass wheels](screenshots/213-denebola-study.png)](screenshots/213-denebola-study.png)
+[![Denebola Study showing the same drive with four different brass wheels](screenshots/213-denebola-study.webp)](screenshots/213-denebola-study.webp)
 
 **Point at the part.** [Pick from a top view with MCP](../docs/mcp.md#pick-a-face-from-a-picture) and measure the face under marker 2. Look for **293.926 mm²** on the brass center wheel. Use marker 3 to select the output bore edge.
 
-[![Three native visual picks on Denebola’s input, hub and output bore](screenshots/213-denebola-picks.png)](screenshots/213-denebola-picks.png)
+[![Three native visual picks on Denebola’s input, hub and output bore](screenshots/213-denebola-picks.webp)](screenshots/213-denebola-picks.webp)
 
 ### 214 Saros Orrery
 
@@ -2801,15 +2801,15 @@ In **Model → Parameters…**, change `arms` from **6** to **8**, then preview 
 
 Open a copy. Choose **Play Drive → Hand Crank** and pick **Time machine** from the camera menu. Rewind, then drag the cyan ring clockwise through **120°**. At **2 s** Earth has traveled a quarter of its orbit and the Moon has circled Earth just over three times. Press **Play** to finish the year in the remaining six seconds.
 
-| [Lunar carriage](screenshots/214-saros-lunar.png) | [Clockwork](screenshots/214-saros-clockwork.png) | [Suspended](screenshots/214-saros-suspended.png) |
+| [Lunar carriage](screenshots/214-saros-lunar.webp) | [Clockwork](screenshots/214-saros-clockwork.webp) | [Suspended](screenshots/214-saros-suspended.webp) |
 | --- | --- | --- |
-| [![Earth and its moving lunar bridge](screenshots/214-saros-lunar.png)](screenshots/214-saros-lunar.png) | [![Pierced crank and the stack of pinions](screenshots/214-saros-clockwork.png)](screenshots/214-saros-clockwork.png) | [![Exploded view separating the four planet trains](screenshots/214-saros-suspended.png)](screenshots/214-saros-suspended.png) |
+| [![Earth and its moving lunar bridge](screenshots/214-saros-lunar.webp)](screenshots/214-saros-lunar.webp) | [![Pierced crank and the stack of pinions](screenshots/214-saros-clockwork.webp)](screenshots/214-saros-clockwork.webp) | [![Exploded view separating the four planet trains](screenshots/214-saros-suspended.webp)](screenshots/214-saros-suspended.webp) |
 
 Choose **Done**, then recall **Suspended** from **Saved Views** to separate the gear trains. In **Model → Parameters…**, change `earth_spokes` from **8** to **6**, preview and apply. The Earth wheel loses two spokes while its 36 teeth and eight-second year stay the same. Return to **Observatory** for the assembled portrait.
 
-| [Through the shafts](screenshots/214-saros-section.png) | [Blueprint cutaway](screenshots/214-saros-blueprint.png) |
+| [Through the shafts](screenshots/214-saros-section.webp) | [Blueprint cutaway](screenshots/214-saros-blueprint.png) |
 | --- | --- |
-| [![Front section through the concentric shafts and their pinions](screenshots/214-saros-section.png)](screenshots/214-saros-section.png) | [![Saros in a split Blueprint view with the central stack exposed](screenshots/214-saros-blueprint.png)](screenshots/214-saros-blueprint.png) |
+| [![Front section through the concentric shafts and their pinions](screenshots/214-saros-section.webp)](screenshots/214-saros-section.webp) | [![Saros in a split Blueprint view with the central stack exposed](screenshots/214-saros-blueprint.png)](screenshots/214-saros-blueprint.png) |
 
 To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views → Section**, select **XZ** and set the offset to **0 mm**. Keep the positive Y side. For the split view, start from **Time machine**, make the same cut and move the Blueprint divider just left of the Sun.
 
@@ -2817,11 +2817,11 @@ To see how the shafts fit together, recall **Anatomy** in Model. Choose **Views 
 
 [Editable crank](215%20Saros%20Crank.maccad) · [Smart Joints](../docs/assembly-motion.md#smart-joints) · [See the joint inspector](../docs/screenshots/saros-smart-joint.png)
 
-| [At rest](screenshots/215-saros-crank.png) | [Quarter turn](screenshots/215-saros-quarter-turn.png) |
+| [At rest](screenshots/215-saros-crank.webp) | [Quarter turn](screenshots/215-saros-quarter-turn.webp) |
 | --- | --- |
-| ![Brass crank and red grip on the Saros gear stack](screenshots/215-saros-crank.png) | ![Crank after a 90 degree swing](screenshots/215-saros-quarter-turn.png) |
+| ![Brass crank and red grip on the Saros gear stack](screenshots/215-saros-crank.webp) | ![Crank after a 90 degree swing](screenshots/215-saros-quarter-turn.webp) |
 
-[![The Saros crank swings through 90 degrees and back while the gear stack stays still](videos/saros-move-joint.gif)](screenshots/215-saros-move-joint.png)
+[![The Saros crank swings through 90 degrees and back while the gear stack stays still](videos/saros-move-joint.gif)](screenshots/215-saros-move-joint.webp)
 
 For a hands-on test, choose **Model → Move Joint**, then **View → Swing plane** in the inspector. Drag the ring to **90°** or enter **90** and press Return. Five parts move and the grip sweeps a quarter circle. Try **Cycle** at **0.5×**, then **Pause** to check the stopped position. [Learn how to keep or undo a pose](../docs/assembly-motion.md#move-a-joint-by-hand). Choose **Cancel** before trying the joint editor below.
 
@@ -2829,15 +2829,15 @@ Recall **Crank travel**. In **Model → Assembly Motion…**, choose **Crank swi
 
 [Measure the swept space](../docs/mcp.md#measure-the-space-a-mechanism-needs) from **−90°** to **90°**. Add **3 mm** on each side. The guard needs about **79.29 mm** along Y. Checking only the two ends would miss **18.36 mm** of swing.
 
-[![Saros half turn with intermediate positions and guard dimensions](screenshots/215-saros-envelope.png)](screenshots/215-saros-envelope.png)
+[![Saros half turn with intermediate positions and guard dimensions](screenshots/215-saros-envelope.webp)](screenshots/215-saros-envelope.webp)
 
 ### 216 Alhena Gear Cluster
 
 [Editable gear cluster](216%20Alhena%20Gear%20Cluster.maccad) · [Gear Mesh](../docs/assembly-motion.md#smart-joints)
 
-| [28 teeth](screenshots/216-alhena.png) | [34 teeth](screenshots/216-alhena-34.png) |
+| [28 teeth](screenshots/216-alhena.webp) | [34 teeth](screenshots/216-alhena-34.webp) |
 | --- | --- |
-| ![Alhena with a 28-tooth output wheel](screenshots/216-alhena.png) | ![The enlarged output wheel moves out to maintain pitch contact](screenshots/216-alhena-34.png) |
+| ![Alhena with a 28-tooth output wheel](screenshots/216-alhena.webp) | ![The enlarged output wheel moves out to maintain pitch contact](screenshots/216-alhena-34.webp) |
 
 Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` from **28** to **34** and apply. The output wheel moves 6 mm farther from the central wheel, increasing center distance from **72 to 78 mm**. MacCad turns the teeth into the new gaps. Recall **Tooth contact** for a closer look.
 
@@ -2845,31 +2845,31 @@ Recall **Pitch circles**. In **Model → Parameters…**, change `output_teeth` 
 
 [Light Capella in Cinema](../docs/inspection-and-exchange.md#shoot-capella-in-cinema). Recall **Capella • North light**, choose **Preset → Cinema** and change **Face Decal → Ink finish** to **Foil**. Lower **Opacity** to 40% to see cobalt behind the lettering, then rotate the Atelier dome from 25° to −35°.
 
-[![Capella with warm Atelier reflections and foil lettering](screenshots/217-capella-cinema.png)](screenshots/217-capella-cinema.png)
+[![Capella with warm Atelier reflections and foil lettering](screenshots/217-capella-cinema.webp)](screenshots/217-capella-cinema.webp)
 
 [Editable bearing carrier](217%20Capella%20Bearing%20Carrier.maccad) · [Shaft fits and fastener seats](../docs/assembly-motion.md#smart-joints) · [Eight-sheet assembly PDF](drawings/217-capella-assembly.pdf)
 
-| [Seated](screenshots/217-capella.png) | [Raised 2 mm](screenshots/217-capella-raised.png) |
+| [Seated](screenshots/217-capella.webp) | [Raised 2 mm](screenshots/217-capella-raised.webp) |
 | --- | --- |
-| ![Capella carrier with a steel spindle, brass sleeve and two socket screws](screenshots/217-capella.png) | ![The gold index ring lifted clear of the blue carrier](screenshots/217-capella-raised.png) |
+| ![Capella carrier with a steel spindle, brass sleeve and two socket screws](screenshots/217-capella.webp) | ![The gold index ring lifted clear of the blue carrier](screenshots/217-capella-raised.webp) |
 
-[![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.png)](drawings/217-capella-assembly.pdf)
+[![Assembly drawing of Capella with all nine components cut and the east screw highlighted for Detail B](screenshots/217-capella-assembly.webp)](drawings/217-capella-assembly.pdf)
 
 Open **Drawing → Assembly Drawing…**. On sheet 2 the east screw center is **72 mm** from the left edge. Compare the 7.5:1 detail on sheet 3. Select **Section C–C** to see the seven components cut between the two screws. Jump to **Detail · 5** for the sleeve. After applying the 2 mm lift described below, both cuts update and the register on sheet 7 shows the index ring’s center Z moving from **10.3 to 12.3 mm**. [Save a new revision and export the set](../docs/shop-drawings.md#draw-an-assembly).
 
-[![Auxiliary drawing of the east screw socket flat](screenshots/217-capella-auxiliary.png)](drawings/217-capella-assembly.pdf)
+[![Auxiliary drawing of the east screw socket flat](screenshots/217-capella-auxiliary.webp)](drawings/217-capella-assembly.pdf)
 
 Choose [**Auxiliary · 6**](../docs/shop-drawings.md#show-an-inclined-face-at-true-shape) to measure the angled socket wall face-on. It spans **2.887 × 3 mm**. On a copy, hide **East screw** and reopen the drawing. Detail B and the auxiliary view need repair. Show the screw again to restore the eight-sheet export.
 
 Recall **Bearing seat**. In **Model → Assembly Motion…**, choose **Index lift** and preview **Separation** at **2 mm**. Only the thin gold ring rises. Compare **Running fit**, which leaves the spindle free to slide and spin, with **Socket A** and **Socket B**, which keep each screw seated in its own hole. On a copy, [remove Socket B and let MacCad find the open seat](../docs/assembly-motion.md#rebuild-a-missing-relationship).
 
-[![Capella in north light with a gold and white decal on the cobalt carrier, a matte nylon collar and turned steel spindle](screenshots/217-capella-north-light.png)](screenshots/217-capella-north-light.png)
+[![Capella in north light with a gold and white decal on the cobalt carrier, a matte nylon collar and turned steel spindle](screenshots/217-capella-north-light.webp)](screenshots/217-capella-north-light.webp)
 
 Recall **Capella • North light**. Open **Face Decal**, change **Vertical** from **−22 to 22 mm** and set **Rotation** to **180°**. The lettering moves to the far side and faces the opposite edge. Recall the view to restore it. [Try your own logo](../docs/inspection-and-exchange.md#put-a-decal-on-capella) or inspect the [Quick Look USDZ](exchange/Capella.usdz) and [web GLB](exchange/Capella.glb).
 
 ### 218 Aurelia Chronograph
 
-[Editable chronograph](218%20Aurelia%20Chronograph.maccad) · [Six-second movie](videos/218-aurelia.mp4) · [Studio comparison](screenshots/218-aurelia-comparison.png) · [MCP walkthrough](../docs/mcp.md#automate-the-aurelia-chronograph)
+[Editable chronograph](218%20Aurelia%20Chronograph.maccad) · [Six-second movie](videos/218-aurelia.mp4) · [Studio comparison](screenshots/218-aurelia-comparison.webp) · [MCP walkthrough](../docs/mcp.md#automate-the-aurelia-chronograph)
 
 [![Aurelia’s engraved brass dial, twin cobalt counters and exposed wheel train](screenshots/218-aurelia.png)](videos/218-aurelia.mp4)
 
@@ -2881,7 +2881,7 @@ Select **Engrave** at the end of the timeline. Choose **Edit Engraving…**, rep
 
 [Editable optical stage](219%20Lacerta%20Optical%20Stage.maccad) · [Independent axes](../docs/assembly-motion.md#move-independent-axes) · [MCP exercise](../docs/mcp.md#define-and-edit-assembly-joints)
 
-[![Lacerta optical stage with a brass saddle, a blue slotted guide and an adjustable lens barrel](screenshots/219-lacerta.png)](screenshots/219-lacerta.png)
+[![Lacerta optical stage with a brass saddle, a blue slotted guide and an adjustable lens barrel](screenshots/219-lacerta.webp)](screenshots/219-lacerta.webp)
 
 In **Model → Assembly Motion…**, choose **Traverse slot**. Set **U travel** to **−13 mm** and preview. The brass saddle slides 26 mm across the guide, carrying the barrel and lens. Set **Spin** to **0°** to square the saddle at its new location. Try **Focus barrel** at **−7 mm** for a 4 mm lift. **Align stage** shifts the entire carriage in two directions and **Aim objective** turns the lens around its pivot.
 
@@ -2889,7 +2889,7 @@ In **Model → Assembly Motion…**, choose **Traverse slot**. Set **U travel** 
 
 [Editable crank and trip pin](220%20Saros%20Contact%20Stop.maccad) · [Stop at contact](../docs/assembly-motion.md#stop-at-contact) · [MCP](../docs/mcp.md#enforce-contact-stops)
 
-[![Saros crank with a slim garnet trip pin in the path of its brass handle](screenshots/220-saros-contact-stop.png)](screenshots/220-saros-contact-stop.png)
+[![Saros crank with a slim garnet trip pin in the path of its brass handle](screenshots/220-saros-contact-stop.webp)](screenshots/220-saros-contact-stop.webp)
 
 Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**. The handle would fit at the endpoint, but it encounters the red pin along the way. Expect a stop at **46.6°** with about **0.009 mm** remaining between **Knurled handle** and **Trip pin**. Drag back to **20°**, then press **Cycle** to meet the pin again. Choose **Cancel** to return to the starting pose.
 
@@ -2899,7 +2899,7 @@ Choose **Model → Move Joint**, turn on **Stop at contact** and enter **180°**
 
 | Folded · 1.6 mm stock | Flat · 2 mm stock |
 | --- | --- |
-| [![Cobalt tray with four bent walls and three rings of vents](screenshots/221-grus.png)](screenshots/221-grus.png) | [![Developed blank showing all 57 openings and the corner reliefs](screenshots/221-grus-flat.png)](screenshots/221-grus-flat.png) |
+| [![Cobalt tray with four bent walls and three rings of vents](screenshots/221-grus.webp)](screenshots/221-grus.webp) | [![Developed blank showing all 57 openings and the corner reliefs](screenshots/221-grus-flat.webp)](screenshots/221-grus-flat.webp) |
 
 Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat** and change **Thickness** from **1.6 mm** to **2 mm**. In **Blank Layout…**, check that the blank grows from **178.394 × 128.394 mm** to **178.922 × 128.922 mm**. Select the first front hole. Its center stays 9 mm above the lower edge. Export the DXF with bend lines and check for four lines on BEND_UP and 57 circles on CUT.
 
@@ -2907,7 +2907,7 @@ Recall **Vent field** on a copy. Edit **Grus • Folded chassis**, choose **Flat
 
 On a fresh copy of the **1.6 mm** tray, edit **Grus • Folded chassis** and open **Nest Blanks…**. Use **600 × 350 mm** stock, a **10 mm** margin and a **4 mm** gap. Leave **Copies** empty. Six trays fit. Turn on **Allow 90° turns** to fit seven. The four amber blanks turn across the sheet, bringing net area to **60.3%**.
 
-[![MacCad Nest Blanks preview with three cyan trays and four turned amber trays](screenshots/221-grus-nest.png)](screenshots/221-grus-nest.png)
+[![MacCad Nest Blanks preview with three cyan trays and four turned amber trays](screenshots/221-grus-nest.webp)](screenshots/221-grus-nest.webp)
 
 [Cut DXF](drawings/grus-seven-cut.dxf) · [DXF with bend lines](drawings/grus-seven-bends.dxf) · [Nest blanks on stock](../docs/solid-modeling.md#nest-blanks-on-stock) · [MCP](../docs/mcp.md#nest-and-export-sheet-blanks)
 
@@ -2917,7 +2917,7 @@ On a fresh copy of the **1.6 mm** tray, edit **Grus • Folded chassis** and ope
 
 | 2 mm wall · 40 mm pitch | 3 mm wall · 36 mm pitch |
 | --- | --- |
-| [![Errai control housing with six ribbed posts and the MC-222 engraving on the floor](screenshots/222-errai.png)](screenshots/222-errai.png) | [![Thicker walls and ribs with the outer columns closer to the center](screenshots/222-errai-adjusted.png)](screenshots/222-errai-adjusted.png) |
+| [![Errai control housing with six ribbed posts and the MC-222 engraving on the floor](screenshots/222-errai.webp)](screenshots/222-errai.webp) | [![Thicker walls and ribs with the outer columns closer to the center](screenshots/222-errai-adjusted.webp)](screenshots/222-errai-adjusted.webp) |
 
 On a copy, recall **Mounting deck** and edit **Shell**. Change **Wall Thickness** from **2 to 3 mm** and **X pitch** from **40 to 36 mm**. Preview the fit. The outer columns move 4 mm inward, the linked floor rises 1 mm and the pilot readout shows **5 mm** remaining. Apply and check that **MC-222** is still engraved between the two rows.
 
@@ -2925,7 +2925,7 @@ On a copy, recall **Mounting deck** and edit **Shell**. Change **Wall Thickness*
 
 [Editable plate](223%20Chara%20Selector%20Plate.maccad) · [Original STEP](exchange/Chara.step) · [STL with one missing triangle](exchange/Chara-open.stl) · [STEP edits](../docs/inspection-and-exchange.md#rework-a-step-solid) · [MCP](../docs/mcp.md#inspect-an-stl-and-rework-a-step-plate)
 
-[![Chara in turned brass with two rings of bores, a healed center and two long slots](screenshots/223-chara.png)](screenshots/223-chara.png)
+[![Chara in turned brass with two rings of bores, a healed center and two long slots](screenshots/223-chara.webp)](screenshots/223-chara.webp)
 
 Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** and choose **Edit Feature**. Change **Offset** from **2 to 4 mm**. Preview and apply. The original 10 mm plate grows from 12 to 14 mm and **Heal Hole** keeps the center filled. To inspect the original mesh, open the companion STL with [**Inspect STL Reference…**](../docs/inspection-and-exchange.md#inspect-an-stl-reference) at **1 mm per unit**. The missing triangle leaves three open edges.
 
@@ -2939,7 +2939,7 @@ Recall **Reworked plate** on a copy. In the feature tree, select **Move Face** a
 
 | Travel case · 16 mm sleeve, U = 14 mm | Extended grip · 22 mm sleeve, U = −14 mm |
 | --- | --- |
-| [![Mirzam in Photo Studio with a red grip on a brass sliding shoe, a cobalt slotted arm and a turned counterweight](screenshots/224-mirzam.png)](screenshots/224-mirzam.png) | [![The longer grip closer to the pivot with the sleeve raised 4 mm](screenshots/224-mirzam-extended.png)](screenshots/224-mirzam-extended.png) |
+| [![Mirzam in Photo Studio with a red grip on a brass sliding shoe, a cobalt slotted arm and a turned counterweight](screenshots/224-mirzam.webp)](screenshots/224-mirzam.webp) | [![The longer grip closer to the pivot with the sleeve raised 4 mm](screenshots/224-mirzam-extended.webp)](screenshots/224-mirzam-extended.webp) |
 
 Recall **Mirzam • Crank throw**. In **Model → Move Joint**, choose **Crank throw → U** and enter **−14 mm**. The shoe and grip travel 28 mm toward the pivot. Choose **Reset**, switch to **Grip lift → Spin** and set **90°**. The sleeve turns around the spindle and keeps the 2 mm lift. In **Product Configurations**, compare **Travel case** with **Extended grip**. To recreate the second photo, apply **Extended grip** and set **U** to **−14 mm**, **Slide** to **6 mm** and **Spin** on **Grip lift** to **90°**.
 
@@ -2949,29 +2949,29 @@ On a fresh copy, choose **Crank throw → Spin**, turn on **Stop at contact** an
 
 In **File → Design History…**, save **Long throw** before changing **Crank throw → U** from **14 mm** to **−14 mm**. Apply the move and reopen Design History. Eight bodies move **28 mm** with no change in total volume. [Restore the original as a copy](../docs/getting-started.md#compare-and-restore-designs) to keep both editable designs.
 
-[![Design History showing the two positions of Mirzam’s red grip and the 28 mm movement of the shoe and its followers](screenshots/224-mirzam-history.png)](screenshots/224-mirzam-history.png)
+[![Design History showing the two positions of Mirzam’s red grip and the 28 mm movement of the shoe and its followers](screenshots/224-mirzam-history.webp)](screenshots/224-mirzam-history.webp)
 
 [Measure the space for the moving grip](../docs/mcp.md#measure-the-space-a-mechanism-needs). Slide from **−14 to 14 mm**, leaving **3 mm** on each side. Look for an X span of **58 mm** including clearance.
 
-[![Mirzam carriage and grip sliding between both ends of the stroke](screenshots/224-mirzam-envelope.png)](screenshots/224-mirzam-envelope.png)
+[![Mirzam carriage and grip sliding between both ends of the stroke](screenshots/224-mirzam-envelope.webp)](screenshots/224-mirzam-envelope.webp)
 
 [Test the grip against an access window](../docs/mcp.md#reserve-space-for-moving-parts) with the [Mirzam requirements](requirements/224-mirzam.json). Compare the standard grip with the long grip and deep case. After allowing 3 mm around the moving sleeve and both cuffs, the standard grip has 1 mm left. The long grip needs 5 mm more room at the top.
 
 | Standard grip | Long grip |
 | --- | --- |
-| [![Grip path inside the window with a 1 mm margin](screenshots/224-mirzam-fit.png)](screenshots/224-mirzam-fit.png) | [![Upper cuff beyond the top of the window, highlighted in red](screenshots/224-mirzam-limit.png)](screenshots/224-mirzam-limit.png) |
+| [![Grip path inside the window with a 1 mm margin](screenshots/224-mirzam-fit.webp)](screenshots/224-mirzam-fit.webp) | [![Upper cuff beyond the top of the window, highlighted in red](screenshots/224-mirzam-limit.webp)](screenshots/224-mirzam-limit.webp) |
 
 ### 225 Achernar Spindle
 
 [Editable spindle](225%20Achernar%20Spindle.maccad) · [Test manufacturing limits with MCP](../docs/mcp.md#test-manufacturing-limits-on-the-assembled-model)
 
-[![Achernar spindle with a finned cobalt jacket, vented mounting flange, brass housing and six-segment collet](screenshots/225-achernar.png)](screenshots/225-achernar.png)
+[![Achernar spindle with a finned cobalt jacket, vented mounting flange, brass housing and six-segment collet](screenshots/225-achernar.webp)](screenshots/225-achernar.webp)
 
 Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index and countersunk pin holes, or **Toolroom** for the cooling fins. The assembly has 165 bodies and 109 features.
 
 **Run the spindle.** On a copy, choose **Play Drive**. Watch the collet turn twice in six seconds. Choose **Edit Drive → Clearance**. The running gap stays at **0.030 mm**. Close the editor and change `journal` to **40.04 mm**. **Model → Design Checks…** now reports a **0.010 mm** gap, below the saved minimum. [Try both limits](../docs/assembly-motion.md#check-a-spindle-journal-through-two-turns).
 
-[![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.png)](screenshots/225-achernar-running.png)
+[![Achernar's journal and bronze liner with an enlarged 0.030 mm gap](screenshots/225-achernar-running.webp)](screenshots/225-achernar-running.webp)
 
 [Running clearance PDF](drawings/225-achernar-clearance.pdf) · [Export the report](../docs/assembly-motion.md#export-a-drive-clearance-pdf)
 
@@ -2981,7 +2981,7 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 **See the gap.** With **Headstock** recalled, [request a clearance inspection](../docs/mcp.md#see-a-measured-gap-in-section) for **Spindle journal** and **Bronze liner**. Try a minimum of **0.035 mm** and then **0.025 mm**. The warning clears while the measured gap stays the same.
 
-[![Studio, longitudinal section and magnified journal clearance in one inspection sheet](screenshots/225-achernar-clearance.png)](screenshots/225-achernar-clearance.png)
+[![Studio, longitudinal section and magnified journal clearance in one inspection sheet](screenshots/225-achernar-clearance.webp)](screenshots/225-achernar-clearance.webp)
 
 **Protect a finished liner.** [Ask MCP to repair the fit](../docs/mcp.md#repair-a-fit-while-protecting-one-component) using the [repair request](limits/225-achernar-repair.json). The [side-by-side results](studies/225-achernar-repair.html) show why the solver chooses a **39.98 mm journal** even though opening the bore also reaches the target.
 
@@ -2995,35 +2995,35 @@ Open a copy and recall **Headstock**. Rotate to **Dividing plate** for the index
 
 **Save bronze.** [Rank five bore sizes](../docs/mcp.md#choose-a-bore-that-passes-at-the-limits) by liner volume. At ±0.010 mm, **40.07 mm** should win. The **40.08 mm** bore saves more material but opens the gap to **0.050 mm** at one corner.
 
-[![The rejected 40.08 mm bore with a measured 0.050 mm gap at the loose corner](screenshots/225-achernar-loose.png)](../docs/mcp.md#inspect-a-rejected-corner)
+[![The rejected 40.08 mm bore with a measured 0.050 mm gap at the loose corner](screenshots/225-achernar-loose.webp)](../docs/mcp.md#inspect-a-rejected-corner)
 
 Open the downloaded [interactive fit study](studies/225-achernar.html) in a browser. Select row **4** to see which combination fails. Switch to row **3** to see the loose corner meet the upper limit.
 
 **Preserve the spindle passage.** Run the [two line checks](requirements/225-achernar-stack.json) on the original and on a preview with a **40.08 mm** bore. The axis stays open. The bronze liner’s measured surfaces move **0.010 mm**, twice the allowed displacement. A **40.07 mm** bore passes. [Repeat the exercise through MCP](../docs/mcp.md#preserve-a-passage-through-an-edit).
 
-[![A red pointer marks the boundary shift on a probe through the bronze liner and hollow spindle](screenshots/225-achernar-stack.png)](screenshots/225-achernar-stack.png)
+[![A red pointer marks the boundary shift on a probe through the bronze liner and hollow spindle](screenshots/225-achernar-stack.webp)](screenshots/225-achernar-stack.webp)
 
 **Try a round gauge.** Run the [19 mm check](requirements/225-achernar-passage.json) through the spindle. Change `diameterMM` to **20**. The line still looks open, but the lapped bore only admits **19.4 mm**. [Inspect the restriction through MCP](../docs/mcp.md#check-a-passage-diameter).
 
-[![Red dot on the spindle locates a restriction for a 20 mm gauge](screenshots/225-achernar-passage.png)](screenshots/225-achernar-passage.png)
+[![Red dot on the spindle locates a restriction for a 20 mm gauge](screenshots/225-achernar-passage.webp)](screenshots/225-achernar-passage.webp)
 
 **Recover a misaligned gauge.** [Start 0.5 mm off center](../docs/mcp.md#find-a-better-axis) and allow up to **1 mm** of parallel movement. The available diameter grows from **18.4** to **19.4 mm**. Repeat with **0.2 mm** of movement. The gauge still misses by **0.1 mm** per side.
 
-[![MacCad shifts the gauge onto the spindle axis](screenshots/225-achernar-alignment.png)](screenshots/225-achernar-alignment.png)
+[![MacCad shifts the gauge onto the spindle axis](screenshots/225-achernar-alignment.webp)](screenshots/225-achernar-alignment.webp)
 
 [Check the entire spindle for interference](../docs/mcp.md#find-interference-across-an-assembly). Try a temporary **39 mm** bore through MCP. The journal and liner share **5,211.90 mm³** of material. Restore **40.06 mm** and the overlap disappears.
 
-[![Achernar’s journal and bronze liner with the overlap isolated in red](screenshots/225-achernar-interference.png)](screenshots/225-achernar-interference.png)
+[![Achernar’s journal and bronze liner with the overlap isolated in red](screenshots/225-achernar-interference.webp)](screenshots/225-achernar-interference.webp)
 
 **Compare five journal sizes.** In [Loaded transmission](../docs/mechanical-design.md#rank-designs-across-operating-conditions), bind **Shaft Ø** to `journal` and **Sleeve Ø** to `bore`. The **40.02 mm** journal misses the 0.01 mm hot clearance requirement. Preview **39.98 mm** to see a remaining margin of about **0.02853 mm**.
 
-[![Loaded spindle with bending, stress and support reactions](screenshots/225-achernar-transmission.png)](screenshots/225-achernar-transmission.png)
+[![Loaded spindle with bending, stress and support reactions](screenshots/225-achernar-transmission.webp)](screenshots/225-achernar-transmission.webp)
 
 ### 226 Porrima Inertia Wheel
 
 [Editable flywheel](226%20Porrima%20Inertia%20Wheel.maccad) · [Solve two design goals through MCP](../docs/mcp.md#solve-for-mass-and-inertia-together)
 
-[![Porrima’s green openwork spider, polished hub and brass inertia rim](screenshots/226-porrima.png)](screenshots/226-porrima.png)
+[![Porrima’s green openwork spider, polished hub and brass inertia rim](screenshots/226-porrima.webp)](screenshots/226-porrima.webp)
 
 Recall **Balance**, **Register** or **Rim**. The assembly has 174 bodies, each with a saved density. The model starts at **1,656.02 g** with **0.00928929 kg·m²** of inertia about its X axis.
 
@@ -3031,45 +3031,45 @@ Recall **Balance**, **Register** or **Rim**. The assembly has 174 bodies, each w
 
 On a copy, use **Model → Parameters…** to change `rim_od` from 184 to **194.8116 mm** and `rim_width` from 16 to **13.10873 mm**. The rim grows wider in diameter and thinner along the axis. The hub, vents and ten spokes stay in place.
 
-[![Porrima before and after the paired solve with measured mass and inertia](screenshots/226-porrima-solved.png)](screenshots/226-porrima-solved.png)
+[![Porrima before and after the paired solve with measured mass and inertia](screenshots/226-porrima-solved.webp)](screenshots/226-porrima-solved.webp)
 
 Try the [MCP exercise](../docs/mcp.md#solve-for-mass-and-inertia-together) on a fresh copy. Give MacCad the two target measurements and let it find the dimensions. Verify **1,800 g** and **0.011 kg·m²** with the saved body densities. This is a geometric mass study. It does not establish a safe operating speed.
 
 Before applying, [inspect the changed material](../docs/mcp.md#see-what-material-changed). The outer band in blue reaches beyond the original rim. The red rings show where both faces get thinner.
 
-[![MacCad isolates the two face cuts and the new outer band](screenshots/226-porrima-difference.png)](screenshots/226-porrima-difference.png)
+[![MacCad isolates the two face cuts and the new outer band](screenshots/226-porrima-difference.webp)](screenshots/226-porrima-difference.webp)
 
 ### 227 Saros Gallery
 
-[Editable assembly](227%20Saros%20Gallery.maccad) · [Full-turn motion map](screenshots/227-saros-motion.png) · [Check the rails through MCP](../docs/mcp.md#measure-the-space-a-mechanism-needs) · [Requirements](requirements/227-saros.json)
+[Editable assembly](227%20Saros%20Gallery.maccad) · [Full-turn motion map](screenshots/227-saros-motion.webp) · [Check the rails through MCP](../docs/mcp.md#measure-the-space-a-mechanism-needs) · [Requirements](requirements/227-saros.json)
 
-[![The Saros crank inside a graduated cobalt frame with brass grille bars and red inlays](screenshots/227-saros-gallery.png)](screenshots/227-saros-gallery.png)
+[![The Saros crank inside a graduated cobalt frame with brass grille bars and red inlays](screenshots/227-saros-gallery.webp)](screenshots/227-saros-gallery.webp)
 
 Recall **Gallery • Drive** to look through the grille or **Gallery • Crown** to look down on the gears. The frame surrounds the five moving bodies of [Saros Crank](#215-saros-crank). Its 98 mm square opening leaves at least 3 mm between the moving parts and each rail over a full turn.
 
 On a copy, change `clear_opening` from **98 to 96 mm** in **Model → Parameters…**. Both rails extend inward by 1 mm on each side. At **148°** the handle’s knurled edge passes just **2.757 mm** from the upper rail. Undo the change to restore the original gap.
 
-[![MacCad’s section through the handle and upper rail at 148 degrees with the narrow gap magnified](screenshots/227-saros-limit.png)](screenshots/227-saros-limit.png)
+[![MacCad’s section through the handle and upper rail at 148 degrees with the narrow gap magnified](screenshots/227-saros-limit.webp)](screenshots/227-saros-limit.webp)
 
 [Probe the gear stack](../docs/mcp.md#look-through-an-assembly) from **Top** at `x = 0.54`, `y = 0.48`. Look for four 4.8 mm pinions separated by 4.2 mm gaps. The bottom pinion sits 3.5 mm above the plinth.
 
-[![Mars, Earth, Venus and Mercury pinions measured through Saros Gallery](screenshots/227-saros-probe.png)](screenshots/227-saros-probe.png)
+[![Mars, Earth, Venus and Mercury pinions measured through Saros Gallery](screenshots/227-saros-probe.webp)](screenshots/227-saros-probe.webp)
 
 ### 228 Alrescha Reduction Drive
 
 [Editable assembly](228%20Alrescha%20Reduction%20Drive.maccad) · [Watch the six-second movie](videos/228-alrescha.mp4) · [Build the gear train through MCP](../docs/mcp.md#design-a-gear-train-from-a-ratio)
 
-[![Two stacked gear pairs, ruby caps and a cobalt perimeter on Alrescha](screenshots/228-alrescha.png)](screenshots/228-alrescha.png)
+[![Two stacked gear pairs, ruby caps and a cobalt perimeter on Alrescha](screenshots/228-alrescha.webp)](screenshots/228-alrescha.webp)
 
 Recall **Reduction** and choose **Play Drive**. The input makes **six turns** in six seconds. The steel wheel and its pinion turn twice in reverse. The brass output wheel turns once in the input direction. Recall **Stack** to see the two levels.
 
 On a copy, change `arms` from **6 to 9** in **Model → Parameters…**. Only the brass output wheel gains spokes. Its volume grows from **15,815 to 17,316 mm³**. Both meshes retain their **54 mm** centers and the drive keeps its **6:1** reduction.
 
-[![The brass output wheel after increasing its spoke count to nine](screenshots/228-alrescha-nine.png)](screenshots/228-alrescha-nine.png)
+[![The brass output wheel after increasing its spoke count to nine](screenshots/228-alrescha-nine.webp)](screenshots/228-alrescha-nine.webp)
 
 [Check the moving gear teeth](../docs/mcp.md#check-a-running-gear-mesh) with the [two gear checks](requirements/228-alrescha.json). The output pair has about **0.07047 mm** of clearance. For a [tolerance study](../docs/mcp.md#choose-a-tooth-thickness-that-survives-variation), try `pinion_trim` at **0.080 mm** with the [trim requirement](requirements/228-alrescha-trim.json). The nominal size passes, but the high corner exceeds the allowed gap. **0.070 mm** passes all sampled positions at both limits.
 
-[![Alrescha output gears and the measured gap between two teeth at 39.375 degrees of input rotation](screenshots/228-alrescha-clearance.png)](screenshots/228-alrescha-clearance.png)
+[![Alrescha output gears and the measured gap between two teeth at 39.375 degrees of input rotation](screenshots/228-alrescha-clearance.webp)](screenshots/228-alrescha-clearance.webp)
 
 ### 229 Hyperion Planetary Drive
 
@@ -3093,11 +3093,11 @@ Run the [two tooth checks](requirements/229-hyperion.json) through MCP. Each che
 
 [Watch the automatic installation](videos/230-janus-install.mp4). Choose **Model → Assembly Lens → Assembly order** and select **Captive slide**. Leave all parts free. Use **Export Installation…** for the three captioned steps. Now fix the foot and bed to see how that changes the [order](../docs/mechanical-design.md#see-inside-an-assembly).
 
-[Compare branches](screenshots/230-janus-branches.png) · [Replay and merge with MCP](../docs/mcp.md#replay-and-merge-a-branch). Try 14.3 and 14.4 mm against the same withdrawal check. Only the narrower key clears at both limits.
+[Compare branches](screenshots/230-janus-branches.webp) · [Replay and merge with MCP](../docs/mcp.md#replay-and-merge-a-branch). Try 14.3 and 14.4 mm against the same withdrawal check. Only the narrower key clears at both limits.
 
-[Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [12-second movie](videos/230-janus.mp4) · [Removal sheet](screenshots/230-janus-sequence.png) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
+[Editable assembly](230%20Janus%20Captive%20Slide.maccad) · [12-second movie](videos/230-janus.mp4) · [Removal sheet](screenshots/230-janus-sequence.webp) · [Width limits](requirements/230-janus.json) · [Plan a removal sequence](../docs/mcp.md#plan-a-removal-sequence)
 
-[![Janus with its red cross key over a captive brass slide](screenshots/230-janus.png)](screenshots/230-janus.png)
+[![Janus with its red cross key over a captive brass slide](screenshots/230-janus.webp)](screenshots/230-janus.webp)
 
 [Branch the design](../docs/mcp.md#compare-and-restore-design-snapshots) with `key_width` at **14.3 mm**. Cancel the preview, compare against the **14 mm** original, then recover just the width. The saved withdrawal check still passes at the upper tolerance limit.
 
@@ -3107,7 +3107,7 @@ Change **Parameters → key_width** from **14 mm** to **15 mm**. The key still f
 
 Try **14.4 mm** on a copy. Only the widest allowed key jams. [Find a repair in Design Checks](../docs/assembly-motion.md#review-design-checks) or [ask MCP to repair the fit](../docs/mcp.md#find-the-smallest-permitted-repair) in 0.1 mm steps. The first edit passes at both limits. [Compare 14.4 and 14.3 mm](studies/230-janus.html) and select **Base** to see where the withdrawal check fails.
 
-[Try a controlled trim](../docs/mcp.md#restrict-cuts-to-permitted-zones) on the original **14 mm** key. Preview **13.9 mm** with the [two allowed edge zones](limits/230-janus-trim.json). Check the [two strips of removed material](screenshots/230-janus-trim.png), then try **13.8 mm** to see the limit block the edit.
+[Try a controlled trim](../docs/mcp.md#restrict-cuts-to-permitted-zones) on the original **14 mm** key. Preview **13.9 mm** with the [two allowed edge zones](limits/230-janus-trim.json). Check the [two strips of removed material](screenshots/230-janus-trim.webp), then try **13.8 mm** to see the limit block the edit.
 
 ### 231 Proxima Spindle
 
@@ -3115,9 +3115,9 @@ Choose **Estimate…** and compare the suggested **2 mm** grooving insert with t
 
 [Play the 39 turning operations](studies/231-proxima-lathe.html) · [Plan a lathe setup](../docs/solid-modeling.md#plan-a-lathe-setup). Set **Insert width** to **2 mm** to clear the warning on the 2 mm groove. Keep the separate bar reach warning in view.
 
-[![Proxima spindle, round stock and lathe setup](screenshots/231-lathe.png)](studies/231-proxima-lathe.html)
+[![Proxima spindle, round stock and lathe setup](screenshots/231-lathe.webp)](studies/231-proxima-lathe.html)
 
-[See shaft stress](screenshots/231-shaft-stress.png) · [Read the stress map](../docs/mechanical-design.md#read-a-shaft-stress-map). On the [STEP spindle](exchange/231-proxima.step) choose **Model → Assembly Lens → Shaft stress**. Set load position to **40%** and torque to **0**. Doubling the transverse load from 1,000 to 2,000 N doubles the indicated peak from 6.35 to 12.71 MPa at the 65 mm shoulder.
+[See shaft stress](screenshots/231-shaft-stress.webp) · [Read the stress map](../docs/mechanical-design.md#read-a-shaft-stress-map). On the [STEP spindle](exchange/231-proxima.step) choose **Model → Assembly Lens → Shaft stress**. Set load position to **40%** and torque to **0**. Doubling the transverse load from 1,000 to 2,000 N doubles the indicated peak from 6.35 to 12.71 MPa at the 65 mm shoulder.
 
 [Editable model](231%20Proxima%20Spindle.maccad) · [Original STEP](exchange/231-proxima.step) · [Interactive section](studies/231-proxima.html) · [Shop drawing and turning schedule](drawings/231-proxima-turning.pdf) · [Rebuild from STEP with MCP](../docs/mcp.md#recover-an-editable-turning-from-step)
 
@@ -3141,7 +3141,7 @@ On a copy, change **Model → Parameters → land_diameter_7** from **66 mm** to
 
 [Editable family](232%20Shaula%20Mandrel%20Family.maccad) · [Standard STEP](exchange/232-shaula-standard.step) · [Extended STEP](exchange/232-shaula-extended.step) · [Heavy STEP](exchange/232-shaula-heavy.step) · [Recover the family with MCP](../docs/mcp.md#recover-a-family-from-step-samples)
 
-[![Standard, Extended and Heavy mandrels rendered side by side in MacCad Photo Studio](screenshots/232-shaula.png)](screenshots/232-shaula.png)
+[![Standard, Extended and Heavy mandrels rendered side by side in MacCad Photo Studio](screenshots/232-shaula.webp)](screenshots/232-shaula.webp)
 
 The three mandrels came from separate STEP files. The comparison shows **Standard**, **Extended** and **Heavy** from left to right in different finishes. The editable document has one brass part with three [Product Configurations](../docs/solid-modeling.md#compare-product-configurations). Recall **Nose** for a close view of the stepped bore.
 
@@ -3149,11 +3149,11 @@ The three mandrels came from separate STEP files. The comparison shows **Standar
 2. Return to **Standard**. Preview **Model → Parameters → land_diameter_8** at **23 mm**. The two rear seats shrink together and the end chamfer follows. Both front seats stay at **Ø24**.
 3. Cancel that edit. Set **station_35** to **108 mm**. The six preceding stations move **12 mm** with the end. The shoulder at X = 67 mm stays put. Inspect **station_29** to see the inferred formula `station_35 - 26 mm`.
 
-[Check the family against a fixture](../docs/mcp.md#check-every-saved-configuration-before-applying). The **110 mm** length limit and rear seat check pass on Standard. See [where Extended misses the fixture](screenshots/232-shaula-seat.png) and correct that size without changing the others.
+[Check the family against a fixture](../docs/mcp.md#check-every-saved-configuration-before-applying). The **110 mm** length limit and rear seat check pass on Standard. See [where Extended misses the fixture](screenshots/232-shaula-seat.webp) and correct that size without changing the others.
 
 [Ask MacCad to repair only Extended](../docs/mcp.md#repair-one-saved-size). Allow **2 mm steps** in length and rear diameter. The shortest passing sequence keeps **110 mm** of length and restores **Ø24** seats. Choose [Compare Size…](../docs/solid-modeling.md#review-a-proposed-change-to-one-configuration) before applying. [Open the interactive comparison](studies/232-shaula-repair.html) and move the divider across the tail.
 
-[![The original Extended size and the verified correction](screenshots/232-shaula-repair.png)](studies/232-shaula-repair.html)
+[![The original Extended size and the verified correction](screenshots/232-shaula-repair.webp)](studies/232-shaula-repair.html)
 
 ### 233 Chertan Fixture Plate
 
@@ -3161,11 +3161,11 @@ Choose **Estimate…** on the [mill setup](../docs/solid-modeling.md#estimate-th
 
 [Play the 14 milling operations](studies/233-chertan-mill.html) · [Plan a mill setup](../docs/solid-modeling.md#plan-a-mill-setup). Choose **Model → Recover Plate… → Plan Mill Setup…**. Change **Flute length** from **18** to **1 mm**. All thirteen hole and recess operations flag insufficient cutting depth. Reset with **Profiles → Sample**.
 
-[![Chertan setup with dashed bottom entries and a flip warning](screenshots/233-mill.png)](studies/233-chertan-mill.html)
+[![Chertan setup with dashed bottom entries and a flip warning](screenshots/233-mill.webp)](studies/233-chertan-mill.html)
 
 [Editable plate](233%20Chertan%20Fixture%20Plate.maccad) · [Original STEP](exchange/233-chertan.step) · [Recover Plate](../docs/solid-modeling.md#recover-a-drilled-plate-from-step) · [Recover the hole layouts through MCP](../docs/mcp.md#recover-a-drilled-plate-from-step)
 
-[![Chertan’s titanium plate with a recessed center bore and twelve countersinks in MacCad Photo Studio](screenshots/233-chertan.png)](screenshots/233-chertan.png)
+[![Chertan’s titanium plate with a recessed center bore and twelve countersinks in MacCad Photo Studio](screenshots/233-chertan.webp)](screenshots/233-chertan.webp)
 
 Open the **Pitch** saved view. In **Model → Parameters…**, change `pitch_diameter_1` from **78 mm** to **84 mm**. The twelve countersinks move 3 mm outward. Change `phase_1` from **15°** to **12°** to rotate them around the bore. Widen `blank_width` from **180 mm** to **200 mm**. The circle stays centered and the four corner holes keep their 14 mm margins. Switch to **Underside** to see the other six recesses.
 
@@ -3177,11 +3177,11 @@ Repeat the fit with a pitch diameter tolerance of **±0.5 mm**. A rotation toler
 
 Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks…** and select **Dial on twelve pins**. Look at the pieces of material on opposite sides of pin 1. Use the [Failure control](../docs/screenshots/chertan-checks.png) to inspect another pin and read its entry coordinates.
 
-[![Pin 1 shown with a red obstruction and copper missing stock](screenshots/233-chertan-pins.png)](screenshots/233-chertan-pins.png)
+[![Pin 1 shown with a red obstruction and copper missing stock](screenshots/233-chertan-pins.webp)](screenshots/233-chertan-pins.webp)
 
 **Try a supplier revision.** [Match two STEP revisions](../docs/mcp.md#match-a-revised-step-plate) against separate copies of Chertan. [Revision B](exchange/233-chertan-b.step) changes three diameters and fits both fixtures. [Revision C](exchange/233-chertan-c.step) has the same volume as the original but moves all twelve dial holes. Ask for a material comparison to see the change.
 
-[![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.png)](screenshots/233-chertan-revision.png)
+[![MacCad compares the equal-volume plates and isolates twelve regions of added and removed stock](screenshots/233-chertan-revision.webp)](screenshots/233-chertan-revision.webp)
 
 **Step through the bores.** Choose **Model → Recover Plate… → Plan Mill Setup… → Simulate…**. Step 7, **Through bore**, advances through 12 stations. [Inspect the remaining stock](../docs/solid-modeling.md#simulate-stock-removal).
 
@@ -3193,7 +3193,7 @@ Set `pitch_diameter_1` to **79 mm** on a copy. Choose **Model → Design Checks�
 
 [Editable adapter](234%20Kraz%20Adapter.maccad) · [Design an adapter between two bolt circles](../docs/mcp.md#design-an-adapter-between-two-bolt-circles)
 
-[![Kraz’s turned brass adapter with alternating recessed and plain holes in Photo Studio](screenshots/234-kraz.png)](screenshots/234-kraz.png)
+[![Kraz’s turned brass adapter with alternating recessed and plain holes in Photo Studio](screenshots/234-kraz.webp)](screenshots/234-kraz.webp)
 
 **MacCad 0.12.0** · This copy contains [three linked dimensions](../docs/assembly-motion.md#link-dimensions-between-designs). For the signed 0.11.0 app use the [original Kraz](https://github.com/dshills/MacCad/tree/v0.11.0/Examples/234%20Kraz%20Adapter.maccad). On a copy of Chertan, try a pitch diameter of 78.2 mm. Refresh the links in Kraz. Only the front pattern moves, and all 24 pins still fit.
 
@@ -3205,7 +3205,7 @@ On a copy, open **Model → Parameters…** and increase `center_bore` from 52 t
 
 [Editable drive study](235%20Atlas%20Input%20Coupling.maccad) · [Fit a coupling to two shafts](../docs/mcp.md#fit-a-coupling-to-two-shafts) · [Review design checks](../docs/assembly-motion.md#review-design-checks)
 
-[![Cobalt motor, stepped coupling and bolted retainer on the Atlas input axis](screenshots/235-atlas-input.png)](screenshots/235-atlas-input.png)
+[![Cobalt motor, stepped coupling and bolted retainer on the Atlas input axis](screenshots/235-atlas-input.webp)](screenshots/235-atlas-input.webp)
 
 Open a copy and recall **Worm end**. In **Model → Parameters…**, increase `servo_diameter` from 14 to 15 mm. The motor bore grows to 15.06 mm while the other bore stays at 18.06 mm. Run **Model → Design Checks…**. Both radial gaps stay at 0.03 mm. Changing `coupling_clearance` to 0.04 mm fails both checks.
 
@@ -3215,7 +3215,7 @@ The 46 solids illustrate the input stack and the stepped sleeve blank before ret
 
 [Editable cartridge](236%20Atlas%20Bearing%20Cartridge.maccad) · [Build a bearing cartridge](../docs/mechanical-design.md#build-a-bearing-cartridge)
 
-[![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.png)](screenshots/236-atlas-cartridge.png)
+[![Opposed bearings around a hollow spindle in two cobalt carriers](screenshots/236-atlas-cartridge.webp)](screenshots/236-atlas-cartridge.webp)
 
 Try the [journal fit exercise](../docs/assembly-motion.md#review-design-advisories). Change the first sketch’s outside radius from 20 to 17.5 mm on a copy. Open **Review design** in the sidebar. Preview Ø40, Ø39.98 and Ø39.96 mm one at a time, canceling each before trying the next. Both bearing warnings clear in each preview under the default 0.05 mm screen. Undo to restore the original.
 
@@ -3225,7 +3225,7 @@ Recall **Thrust face**. On a copy, change `front_wall` in **Model → Parameters
 
 [Editable stage](237%20Dione%20Linear%20Stage.maccad) · [Lay out a belt drive](../docs/mechanical-design.md#lay-out-a-belt-drive)
 
-[![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.png)](screenshots/237-dione.png)
+[![Dione with its belt, paired rails, ball screw envelopes and traveling bridge](screenshots/237-dione.webp)](screenshots/237-dione.webp)
 
 Choose **Model → Assembly Lens → Dependencies** to [see all ten linked parts](../docs/mechanical-design.md#see-inside-an-assembly). Close the view and recall **Carriage**. Set `lift` to 32 mm under **Model → Parameters…**. Ten bodies rise together and all 55 bodies clear. Try 46 mm and check the assembly again. Both nut bodies reach into the upper bridge. Undo to return to the clear position.
 
@@ -3235,11 +3235,11 @@ Choose **Model → Assembly Lens → Dependencies** to [see all ten linked parts
 
 [Exploded presentation](drawings/238-atlas-exploded.pdf) · [Assembly drawing](drawings/238-atlas-assembly.pdf) · [Larger servo drawing](drawings/238-atlas-servo-change.pdf) · [MCP walkthrough](../docs/mechanical-design.md#resize-the-atlas-servo)
 
-[![Atlas with its six-slot table, inspection window and servo drive](screenshots/238-atlas.png)](screenshots/238-atlas.png)
+[![Atlas with its six-slot table, inspection window and servo drive](screenshots/238-atlas.webp)](screenshots/238-atlas.webp)
 
 | Servo side | Power flow |
 | --- | --- |
-| [![Atlas coupling and adapter](screenshots/238-atlas-servo.png)](screenshots/238-atlas-servo.png) | [![Worm drive in gold and table group in cyan](screenshots/238-atlas-power.png)](screenshots/238-atlas-power.png) |
+| [![Atlas coupling and adapter](screenshots/238-atlas-servo.webp)](screenshots/238-atlas-servo.webp) | [![Worm drive in gold and table group in cyan](screenshots/238-atlas-power.webp)](screenshots/238-atlas-power.webp) |
 
 Recall **Inspection window** and look through the gold frame. Return to Model and choose **Motion → Play Drive**. Each full turn of the worm rotates the table 6° in the opposite direction. Explore the 15 groups in the saved exploded view. The motion illustrates a reduction ratio. The tooth forms are for layout studies.
 
@@ -3249,31 +3249,31 @@ On a copy, set `servo_diameter` to 16 mm, `servo_flange` to 60 mm and `servo_pit
 
 [Editable enclosure](239%20Pyxis%20Motion%20Enclosure.maccad) · [Build around a motion](../docs/mechanical-design.md#build-an-enclosure-around-a-motion)
 
-[![Pyxis index wheel and clamp inside a cobalt open-top case](screenshots/239-pyxis-enclosure.png)](screenshots/239-pyxis-enclosure.png)
+[![Pyxis index wheel and clamp inside a cobalt open-top case](screenshots/239-pyxis-enclosure.webp)](screenshots/239-pyxis-enclosure.webp)
 
 Open a copy. Change `guard_wall` from 2 to 4 mm under **Model → Parameters…**. The housing grows from 168 to 172 mm wide. The interior stays 164 mm wide and all 16 bodies clear at the saved pose.
 
 ### 240 Mintaka Travel Case
 
-[Editable rack mechanism](240%20Mintaka%20Travel%20Case.maccad) · [Size a case around a motor drive](../docs/mechanical-design.md#size-a-case-around-a-motor-drive) · [See the failed check](screenshots/240-mintaka-stroke.png)
+[Editable rack mechanism](240%20Mintaka%20Travel%20Case.maccad) · [Size a case around a motor drive](../docs/mechanical-design.md#size-a-case-around-a-motor-drive) · [See the failed check](screenshots/240-mintaka-stroke.webp)
 
-[![Twin racks and gold pinion inside a cobalt case with a brass rim and cooling fins](screenshots/240-mintaka.png)](screenshots/240-mintaka.png)
+[![Twin racks and gold pinion inside a cobalt case with a brass rim and cooling fins](screenshots/240-mintaka.webp)](screenshots/240-mintaka.webp)
 
 Open a copy, recall **Opposed racks** and choose **Play Drive**. The two racks move 18.85 mm in opposite directions. Finish playback. Set `stroke` to **0.5 mm** in **Model → Parameters…**, apply and run **Model → Design Checks…**. The racks have 0.5 mm to spare beyond the required 1 mm gap. Set `stroke` to **2 mm** and run the check again. The end positions fall short by 1 mm even though the starting position fits.
 
 To test the case without changing geometry, choose [Motion → Edit Motor Drive → Space](../docs/assembly-motion.md#check-how-much-space-the-drive-needs). Change **Gap** to **2.5 mm** and click **Measure**. The two X margins and the top turn negative. Close to discard the experiment.
 
-On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. Run **Model → Design Checks…** to see [both ends miss by 0.1814 mm](screenshots/240-mintaka-width.png). Change the width to **165.4 mm** and the check passes. Undo both edits to restore the original fit of the separate trim.
+On a fresh copy, leave `stroke` at zero and change `guard_width` to **165 mm**. Run **Model → Design Checks…** to see [both ends miss by 0.1814 mm](screenshots/240-mintaka-width.webp). Change the width to **165.4 mm** and the check passes. Undo both edits to restore the original fit of the separate trim.
 
 ### 241 Antikythera Precision Gearbox
 
 [Editable gearbox](241%20Antikythera%20Precision%20Gearbox.maccad) · [Watch one output revolution](videos/241-antikythera.mp4) · [Cinematic cutaway](videos/241-antikythera-cutaway.mp4) · [Motion checks](studies/241-antikythera-motion.json) · [Six-sheet assembly drawing](drawings/241-antikythera-assembly.pdf) · [Exploded presentation](drawings/241-antikythera-presentation.pdf) · [Patent figure](drawings/241-antikythera-figure.pdf)
 
-[![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.png)](videos/241-antikythera.mp4)
+[![Cobalt and brass Antikythera gearbox with three silver helical planets visible under the inspection glass](screenshots/241-antikythera.webp)](videos/241-antikythera.mp4)
 
 [Try the patina finish](../docs/solid-modeling.md#custom-surface-textures). On a copy, select **Windowed barrel · oil galleries**, set **Custom Finish → Surface** to **Oxidized** and raise grain size to **3.5×**. Watch the oxide patches widen while the machined edge stays sharp.
 
-[![Native Gallery render of Antikythera with an oxidized copper barrel and a teal anodized bezel](screenshots/241-patina.png)](screenshots/241-patina.png)
+[![Native Gallery render of Antikythera with an oxidized copper barrel and a teal anodized bezel](screenshots/241-patina.webp)](screenshots/241-patina.webp)
 
 **Two stages, four ratios.** The [compound search](../docs/mcp.md#generate-a-two-stage-helical-reducer) selected 18/15/48 and 22/14/50 teeth for a 12:1 drive. Follow the input quill through the window to the first sun. The first carrier drives the second sun through the intermediate sleeve. The 75 editable bodies include oil passages, two sets of rollers, a clutch collar and removable covers.
 
@@ -3285,7 +3285,7 @@ Choose **Model → Design Checks** to inspect the assembled position. For the mo
 
 [Editable reducer](242%20Lyra%20Lightweight%20Reducer.maccad) · [Three-sheet assembly drawing](drawings/242-lyra.pdf) · [Generate the alternatives](../docs/mcp.md#rank-a-gearbox-by-weight)
 
-[![Lyra’s helical sun and three planets inside the brass ring](screenshots/242-lyra.png)](drawings/242-lyra.pdf)
+[![Lyra’s helical sun and three planets inside the brass ring](screenshots/242-lyra.webp)](drawings/242-lyra.pdf)
 
 Lyra is the lightest of three generated 12∶1 gear sets. Its 12 parts weigh an estimated **383.2 g** using the assigned densities. The comparison covers gears and carriers. The housing, pins, shafts and bearings are separate design work.
 
@@ -3295,7 +3295,7 @@ On a copy choose **Motion → Edit Motor Drive**. Lower the input from 90 to **6
 
 [Editable drive](243%20Talos%20Reverted%20Drive.maccad) · [Assembly drawing](drawings/243-talos.pdf) · [Generate this design](../docs/mcp.md#rank-a-gearbox-by-weight)
 
-[![Talos with two brass wheels and steel pinions on parallel axes](screenshots/243-talos.png)](drawings/243-talos.pdf)
+[![Talos with two brass wheels and steel pinions on parallel axes](screenshots/243-talos.webp)](drawings/243-talos.pdf)
 
 A two-pattern limit produces two identical 18/54 stages. The steel pinions and brass wheels weigh an estimated **657.2 g** after cutting, down from **725.6 g** of annular blanks. Shafts and bearings are outside the study.
 
@@ -3305,13 +3305,13 @@ On a copy choose **Motion → Edit Motor Drive** and reduce input from 90 to **4
 
 [Open the editable movement](244%20Tourbillon.maccad) · [Watch the ten-second film](videos/244-tourbillon.mp4) · [Check the motion](../docs/assembly-motion.md#run-the-tourbillon)
 
-[![Tourbillon in Midnight with a gold cage, blue balance spring, open bridges and ruby pivots](screenshots/244-tourbillon.png)](videos/244-tourbillon.mp4)
+[![Tourbillon in Midnight with a gold cage, blue balance spring, open bridges and ruby pivots](screenshots/244-tourbillon.webp)](videos/244-tourbillon.mp4)
 
 Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion → Play Drive**. Switch to **Midnight** for a ray-traced still. The carriage makes one turn while the escape pinion spins twice. Look through the wheel from **Dial** or lower the camera with **Flight**. **Openwork** reveals the back.
 
 | Dial | Flight |
 | --- | --- |
-| [![The cage and four driven wheels from above](screenshots/244-dial.png)](screenshots/244-dial.png) | [![Side view of the balance, bridge and twin hands](screenshots/244-flight.png)](screenshots/244-flight.png) |
+| [![The cage and four driven wheels from above](screenshots/244-dial.webp)](screenshots/244-dial.webp) | [![Side view of the balance, bridge and twin hands](screenshots/244-flight.webp)](screenshots/244-flight.webp) |
 
 **Try a tighter clearance requirement.** In **Motion → Edit Motor Drive → Stages**, choose **Continuous** and watch **Minutes · lancet**. Check **0.03 mm**, then **0.15 mm**. The first clears. The second flags **Hours · roundel** at the start, with **0.07 mm** between them. The hands have a gap even though the larger requirement fails.
 
@@ -3319,13 +3319,13 @@ Open a copy in MacCad 0.14.0 or later. Recall **Playback** and choose **Motion �
 
 [Open the editable turret](245%20Imperial%20Turret.maccad) · [Watch the film](videos/245-imperial.mp4) · [Run the MCP checks](../docs/mcp.md#refresh-the-imperial-through-mcp)
 
-[![Imperial in cobalt, brass and steel with six indexed tools](screenshots/245-imperial-turret.png)](videos/245-imperial.mp4)
+[![Imperial in cobalt, brass and steel with six indexed tools](screenshots/245-imperial-turret.webp)](videos/245-imperial.mp4)
 
 Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the slotted wheel, then pause halfway. The dial should be 29.43° clockwise with 0.4 mm of roller side clearance and the locking pin 7.6 mm below its starting position. At the end the next station is seated. The movie combines three native exports at presentation speed. The saved drive takes ten seconds.
 
 | Index · Technical illustration | Mechanism · Twelve exploded groups |
 | --- | --- |
-| [![The six indexed seats from above](screenshots/245-imperial-index.png)](screenshots/245-imperial-index.png) | [![Exploded brass star, crank and six toolholders](screenshots/245-imperial-exploded.png)](screenshots/245-imperial-exploded.png) |
+| [![The six indexed seats from above](screenshots/245-imperial-index.webp)](screenshots/245-imperial-index.webp) | [![Exploded brass star, crank and six toolholders](screenshots/245-imperial-exploded.webp)](screenshots/245-imperial-exploded.webp) |
 
 **Change the tooling.** Open [the cartridge](#246-imperial-cartridge) alongside the turret. [Preview all six replacements](../docs/assembly-motion.md#link-all-six-imperial-cartridges) or turn off **Refresh every occurrence of this source** to update one seat at a time.
 
@@ -3333,11 +3333,11 @@ Recall **Royal** and choose **Motion → Play Drive**. Watch the throw move the 
 
 [Open the editable toolholder](246%20Imperial%20Cartridge.maccad) · [Return to the turret](#245-imperial-turret)
 
-[![The Imperial toolholder with its inlaid travel scale, saddle and triangular insert](screenshots/246-imperial-cartridge.png)](screenshots/246-imperial-cartridge.png)
+[![The Imperial toolholder with its inlaid travel scale, saddle and triangular insert](screenshots/246-imperial-cartridge.webp)](screenshots/246-imperial-cartridge.webp)
 
 In **Model → Parameters…**, change `cap_height` from **5.6 mm** to **7.6 mm**. The central socket screw rises by 2 mm. [Refresh the turret](../docs/assembly-motion.md#link-all-six-imperial-cartridges) to see the same change six times. For a second exercise, change `stop_gap` from **0.4 mm** to **0.8 mm**. Both adjustable stops under the tool bar retract 0.4 mm.
 
-[![Imperial cartridge under progressive Studio lighting](screenshots/246-imperial-path.png)](screenshots/246-imperial-path.png)
+[![Imperial cartridge under progressive Studio lighting](screenshots/246-imperial-path.webp)](screenshots/246-imperial-path.webp)
 
 **Try a different finish.** Under **Appearance → Machining & Wear**, give the tool bar Oil Film, the grip collar Engraved Brass, the saddle Fly-Cut Aluminum and the radial slide Worn Steel. Choose **Studio → Path Trace** and watch reflections settle over 16 passes. [Trace the cartridge](../docs/inspection-and-exchange.md#trace-a-machined-cartridge).
 
@@ -3353,13 +3353,13 @@ Choose **Edit Drive → Simulate**, open **Motor load and requirements**, lower 
 
 | Feed from the headstock | Plan view |
 | --- | --- |
-| [![Regent seen from the headstock](screenshots/247-feed.png)](screenshots/247-feed.png) | [![Regent camshafts and slides from above](screenshots/247-plan.png)](screenshots/247-plan.png) |
+| [![Regent seen from the headstock](screenshots/247-feed.webp)](screenshots/247-feed.webp) | [![Regent camshafts and slides from above](screenshots/247-plan.webp)](screenshots/247-plan.webp) |
 
 ### 248 Solara Actuators
 
 [Open the actuator bench](248%20Solara%20Actuators.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
 
-[![Hydraulic and pneumatic cylinders with three different springs](screenshots/248-solara.png)](screenshots/248-solara.png)
+[![Hydraulic and pneumatic cylinders with three different springs](screenshots/248-solara.webp)](screenshots/248-solara.webp)
 
 Recall **On the bench**. In **Model → Parameters…**, change `hyd_extension` from **35** to **55 mm**. The blue hydraulic cylinder’s rod advances 20 mm while the red pneumatic cylinder stays put.
 
@@ -3367,7 +3367,7 @@ Recall **On the bench**. In **Model → Parameters…**, change `hyd_extension` 
 
 [Open the transmission bench](249%20Argus%20Transmissions.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
 
-[![Bevel gears, belt, chain, joints and take-up bracket](screenshots/249-argus.png)](screenshots/249-argus.png)
+[![Bevel gears, belt, chain, joints and take-up bracket](screenshots/249-argus.webp)](screenshots/249-argus.webp)
 
 Recall **On the bench**. Change `takeup_position` from **32** to **42 mm** in **Model → Parameters…**. The brass idler and axle slide 10 mm toward the end of the blue slot.
 
@@ -3375,22 +3375,22 @@ Recall **On the bench**. Change `takeup_position` from **32** to **42 mm** in **
 
 [Open the indexers](250%20Celeste%20Indexers.maccad) · [Insert a mechanism](../docs/mechanical-design.md#insert-a-mechanism)
 
-[![An eccentric cam, ratchet, overrunning clutch and rolling bearing](screenshots/250-celeste.png)](screenshots/250-celeste.png)
+[![An eccentric cam, ratchet, overrunning clutch and rolling bearing](screenshots/250-celeste.webp)](screenshots/250-celeste.webp)
 
 Choose **Motion → Play Drive** to watch the brass eccentric and roller. Return to Model and change `cam_lift` from **10** to **16 mm**. The roller moves 3 mm outward. The saved roller track illustrates the original 10 mm lift. Regent uses a separate flat-tappet calculation.
 
 ### 251 Lyra Indexer
 
-[Open the generated indexer](251%20Lyra%20Indexer.maccad) · [Compare the alternatives](screenshots/251-alternatives.png) · [Build one through MCP](../docs/mcp.md#design-an-indexer-from-requirements)
+[Open the generated indexer](251%20Lyra%20Indexer.maccad) · [Compare the alternatives](screenshots/251-alternatives.webp) · [Build one through MCP](../docs/mcp.md#design-an-indexer-from-requirements)
 
-[![Lyra six-slot brass wheel and emerald crank](screenshots/251-lyra.png)](screenshots/251-lyra.png)
+[![Lyra six-slot brass wheel and emerald crank](screenshots/251-lyra.webp)](screenshots/251-lyra.webp)
 
 Choose **Motion → Edit Motor Drive**. Reduce the speed from **50** to **25 rpm**. Under **Simulate** the index window doubles from 0.4 to 0.8 seconds and fails its saved timing limit. Click the warning to inspect the end of engagement. Close without saving to keep the original.
 
 ### 252 Vesta Spring Bench
 
-[Open the spring bench](252%20Vesta%20Spring%20Bench.maccad) · [Inspect the spring load](screenshots/252-vesta-load.png) · [Set up a spring follower](../docs/assembly-motion.md#tune-a-spring-follower)
+[Open the spring bench](252%20Vesta%20Spring%20Bench.maccad) · [Inspect the spring load](screenshots/252-vesta-load.webp) · [Set up a spring follower](../docs/assembly-motion.md#tune-a-spring-follower)
 
-[![Vesta’s two indicator dials, vertical spring pack and load carriage](screenshots/252-vesta.png)](screenshots/252-vesta.png)
+[![Vesta’s two indicator dials, vertical spring pack and load carriage](screenshots/252-vesta.webp)](screenshots/252-vesta.webp)
 
 Recall **Twin indicators** and play the drive. At 0.6 seconds the 3 N spring force cannot overcome 4 N of dry friction. In **Motion → Edit Motor Drive → Stages**, select **Load carriage** and change **Spring · N/mm** from **2** to **3**. In **Simulate**, scrub to 3 seconds. The force rises from 20 to 30 N and the carriage stays at the 30 mm stop. Separate moving discs illustrate compression.

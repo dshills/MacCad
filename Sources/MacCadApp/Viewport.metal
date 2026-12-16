@@ -250,9 +250,9 @@ kernel void packAssembly(const device Vertex *surface [[buffer(0)]],
         vertices[start.x + i] = v;
     }
     if (i < count.y) {
-        Vertex v = wire[i];
-        v.positionAndOrigin.w |= start.w;
-        vertices[start.y + i] = v;
+        uint4 position = wire[i].positionAndOrigin;
+        position.w |= start.w;
+        reinterpret_cast<device uint4 *>(vertices)[start.y + i] = position;
     }
     if (i < count.z) indices[start.z + i] = source[i] + start.x;
 }
@@ -264,12 +264,8 @@ struct AssemblyTransform {
     uint4 origin;
 };
 
-vertex Varying assemblyVertex(const device Vertex *vertices [[buffer(0)]],
-                              constant float4x4 &camera [[buffer(1)]],
-                              const device float4 *origins [[buffer(2)]],
-                              const device AssemblyTransform *transforms [[buffer(7)]],
-                              uint index [[vertex_id]], uint instance [[instance_id]]) {
-    const Vertex v = vertices[index];
+static Varying assemblyPosition(Vertex v, constant float4x4 &camera, const device float4 *origins,
+                                const device AssemblyTransform *transforms, uint instance) {
     // Packed meshes use the upper 16 bits and instance zero. Instanced
     // meshes keep the original local grid index and use baseInstance.
     const uint body = (v.positionAndOrigin.w >> 16) + instance;
@@ -278,6 +274,25 @@ vertex Varying assemblyVertex(const device Vertex *vertices [[buffer(0)]],
         + origins[pose.origin.x + (v.positionAndOrigin.w & 65535u)].xyz;
     return {camera * float4(relative, 1), 7.0, rotatePreview(v.normal.xyz, pose.rotation), v.color,
             relative, v.normal.w, body};
+}
+
+vertex Varying assemblyVertex(const device Vertex *vertices [[buffer(0)]],
+                              constant float4x4 &camera [[buffer(1)]],
+                              const device float4 *origins [[buffer(2)]],
+                              const device AssemblyTransform *transforms [[buffer(7)]],
+                              uint index [[vertex_id]], uint instance [[instance_id]]) {
+    return assemblyPosition(vertices[index], camera, origins, transforms, instance);
+}
+
+vertex Varying assemblyWireVertex(const device uint4 *positions [[buffer(0)]],
+                                  constant float4x4 &camera [[buffer(1)]],
+                                  const device float4 *origins [[buffer(2)]],
+                                  const device AssemblyTransform *transforms [[buffer(7)]],
+                                  constant uint &stride [[buffer(8)]],
+                                  uint index [[vertex_id]], uint instance [[instance_id]]) {
+    // Packed wires and original instanced wires have the same position bits.
+    const Vertex line = {positions[index * stride], float4(0), float4(0, 0, 0, 1)};
+    return assemblyPosition(line, camera, origins, transforms, instance);
 }
 
 // Signed lattice values are deterministic in body space. Fade each scale as

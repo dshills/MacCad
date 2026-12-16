@@ -52,29 +52,14 @@ final class StudioAmbientOcclusion {
     private var cached: Cached?
     private(set) var samplePassCount = 0
 
-    init?(device: MTLDevice) {
-        guard let library = try? device.makeDefaultLibrary(bundle: .main) else { return nil }
-        func pipeline(_ vertex: String, _ fragment: String, pixelFormat: MTLPixelFormat,
-                      depth: Bool = false, blend: Bool = false) -> MTLRenderPipelineState? {
-            let descriptor = MTLRenderPipelineDescriptor()
-            guard let vertex = library.makeFunction(name: vertex), let fragment = library.makeFunction(name: fragment) else { return nil }
-            descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
-            if depth { descriptor.depthAttachmentPixelFormat = .depth32Float }
-            let color = descriptor.colorAttachments[0]!
-            color.pixelFormat = pixelFormat
-            if blend {
-                color.isBlendingEnabled = true
-                color.writeMask = [.red, .green, .blue]
-                color.sourceRGBBlendFactor = .one; color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-            }
-            return try? device.makeRenderPipelineState(descriptor: descriptor)
-        }
+    init?(_ programs: ViewportPrograms) {
+        let device = programs.device
         let depthDescriptor = MTLDepthStencilDescriptor()
         depthDescriptor.depthCompareFunction = .lessEqual
         depthDescriptor.isDepthWriteEnabled = true
-        guard let normal = pipeline("viewportVertex", "studioAONormalsFragment", pixelFormat: .rgba8Unorm, depth: true),
-              let sample = pipeline("blueprintContourVertex", "studioAOSampleFragment", pixelFormat: .r8Unorm),
-              let composite = pipeline("blueprintContourVertex", "studioAOCompositeFragment", pixelFormat: .bgra8Unorm, blend: true),
+        guard let normal = try? programs.render("viewportVertex", "studioAONormalsFragment", format: .rgba8Unorm, depth: true),
+              let sample = try? programs.render("blueprintContourVertex", "studioAOSampleFragment", format: .r8Unorm),
+              let composite = try? programs.render("blueprintContourVertex", "studioAOCompositeFragment", blend: .occlusion),
               let depthState = device.makeDepthStencilState(descriptor: depthDescriptor) else { return nil }
         self.device = device
         normalPipeline = normal; samplePipeline = sample; compositePipeline = composite
@@ -146,17 +131,12 @@ final class StudioAmbientOcclusion {
         return built
     }
 
-    private func colorPass(_ texture: MTLTexture, action: MTLLoadAction) -> MTLRenderPassDescriptor {
-        let pass = MTLRenderPassDescriptor()
-        let color = pass.colorAttachments[0]!
-        color.texture = texture; color.loadAction = action; color.storeAction = .store
-        color.clearColor = MTLClearColorMake(0, 0, 0, 0)
-        return pass
-    }
-
     private func encodeNormals(_ targets: Targets, on command: MTLCommandBuffer,
                                drawing: (MTLRenderCommandEncoder) -> Void) -> Bool {
-        let pass = colorPass(targets.normals, action: .clear)
+        let pass = MTLRenderPassDescriptor()
+        let color = pass.colorAttachments[0]!
+        color.texture = targets.normals; color.loadAction = .clear; color.storeAction = .store
+        color.clearColor = MTLClearColorMake(0, 0, 0, 0)
         pass.depthAttachment.texture = targets.depth
         pass.depthAttachment.loadAction = .clear; pass.depthAttachment.storeAction = .store
         pass.depthAttachment.clearDepth = 1
@@ -168,31 +148,23 @@ final class StudioAmbientOcclusion {
         return true
     }
 
-    private func encodeSampling(_ targets: Targets, frame: Frame, on command: MTLCommandBuffer) -> Bool {
-        guard let encoder = command.makeRenderCommandEncoder(descriptor: colorPass(targets.occlusion, action: .dontCare)) else { return false }
-        encoder.setRenderPipelineState(samplePipeline)
+    private func bind(_ targets: Targets, _ frame: Frame, to encoder: MTLRenderCommandEncoder) {
         encoder.setFragmentTexture(targets.normals, index: 0)
         encoder.setFragmentTexture(targets.depth, index: 1)
-        var inverse = frame.inverseProjection, radius = frame.radius
-        encoder.setFragmentBytes(&inverse, length: MemoryLayout<simd_float4x4>.stride, index: 0)
-        encoder.setFragmentBytes(&radius, length: MemoryLayout<Float>.stride, index: 1)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        return true
+        encoder.fragmentValue(frame.inverseProjection, at: 0)
+        encoder.fragmentValue(frame.radius, at: 1)
+    }
+
+    private func encodeSampling(_ targets: Targets, frame: Frame, on command: MTLCommandBuffer) -> Bool {
+        command.drawScreen(samplePipeline, into: targets.occlusion) { bind(targets, frame, to: $0) }
     }
 
     func composite(_ frame: Frame, into color: MTLTexture, solidDepth: MTLTexture, on command: MTLCommandBuffer) -> Bool {
-        guard let targets, let encoder = command.makeRenderCommandEncoder(descriptor: colorPass(color, action: .load)) else { return false }
-        encoder.setRenderPipelineState(compositePipeline)
-        encoder.setFragmentTexture(targets.normals, index: 0)
-        encoder.setFragmentTexture(targets.depth, index: 1)
-        encoder.setFragmentTexture(targets.occlusion, index: 2)
-        encoder.setFragmentTexture(solidDepth, index: 3)
-        var inverse = frame.inverseProjection, radius = frame.radius
-        encoder.setFragmentBytes(&inverse, length: MemoryLayout<simd_float4x4>.stride, index: 0)
-        encoder.setFragmentBytes(&radius, length: MemoryLayout<Float>.stride, index: 1)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        return true
+        guard let targets else { return false }
+        return command.drawScreen(compositePipeline, into: color, load: .load) { encoder in
+            bind(targets, frame, to: encoder)
+            encoder.setFragmentTexture(targets.occlusion, index: 2)
+            encoder.setFragmentTexture(solidDepth, index: 3)
+        }
     }
 }

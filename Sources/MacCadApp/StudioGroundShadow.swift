@@ -94,46 +94,26 @@ final class StudioGroundShadow {
     private var cached: Cached?
     private(set) var maskPassCount = 0
 
-    init?(device: MTLDevice) {
-        guard let library = try? device.makeDefaultLibrary(bundle: .main) else { return nil }
-        func makePipeline(_ vertex: String, _ fragment: String, output: MTLPixelFormat,
-                          keepsMaximum: Bool = false, blendsOverScene: Bool = false, samples: Int = 1) -> MTLRenderPipelineState? {
-            let descriptor = MTLRenderPipelineDescriptor()
-            guard let vertex = library.makeFunction(name: vertex), let fragment = library.makeFunction(name: fragment) else { return nil }
-            descriptor.rasterSampleCount = samples
-            descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
-            let color = descriptor.colorAttachments[0]!
-            color.pixelFormat = output
-            if keepsMaximum {
-                // The lowest visible surface wins even if a higher face is drawn last.
-                color.isBlendingEnabled = true
-                color.rgbBlendOperation = .max
-            }
-            if blendsOverScene {
-                descriptor.depthAttachmentPixelFormat = .depth32Float
-                color.isBlendingEnabled = true
-                color.sourceRGBBlendFactor = .one; color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-                color.sourceAlphaBlendFactor = .one; color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-            }
-            return try? device.makeRenderPipelineState(descriptor: descriptor)
-        }
+    init?(_ programs: ViewportPrograms) {
+        let device = programs.device
         let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: Self.maskSize,
                                                                height: Self.maskSize, mipmapped: false)
         texture.storageMode = .private; texture.usage = [.renderTarget, .shaderRead]
         let depthDescriptor = MTLDepthStencilDescriptor()
         depthDescriptor.depthCompareFunction = .lessEqual
         depthDescriptor.isDepthWriteEnabled = false
-        guard let pipeline = makePipeline("studioShadowCasterVertex", "studioShadowCasterFragment",
-                                          output: .rgba8Unorm, keepsMaximum: true),
-              let blurPipeline = makePipeline("blueprintContourVertex", "studioShadowBlurFragment", output: .rgba8Unorm),
-              let groundPipeline = makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
-                                                blendsOverScene: true),
+        func receiver(_ samples: Int) -> MTLRenderPipelineState? {
+            try? programs.render("studioShadowReceiverVertex", "studioShadowReceiverFragment",
+                                 samples: samples, depth: true, blend: .premultiplied)
+        }
+        guard let pipeline = try? programs.render("studioShadowCasterVertex", "studioShadowCasterFragment",
+                                                  format: .rgba8Unorm, blend: .maximum),
+              let blurPipeline = try? programs.render("blueprintContourVertex", "studioShadowBlurFragment", format: .rgba8Unorm),
+              let groundPipeline = receiver(1),
               let depth = device.makeDepthStencilState(descriptor: depthDescriptor),
               let mask = device.makeTexture(descriptor: texture), let blur = device.makeTexture(descriptor: texture) else { return nil }
         let samples = ViewportRenderer.coverageSamples
-        multisampledReceiver = device.supportsTextureSampleCount(samples)
-            ? makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
-                           blendsOverScene: true, samples: samples) : nil
+        multisampledReceiver = device.supportsTextureSampleCount(samples) ? receiver(samples) : nil
         self.device = device; self.pipeline = pipeline; self.blurPipeline = blurPipeline
         self.groundPipeline = groundPipeline; self.depth = depth; self.mask = mask; self.blur = blur
     }
@@ -186,12 +166,12 @@ final class StudioGroundShadow {
         return Receiver(center: SIMD3((lower + upper) / 2, floor), size: size)
     }
 
-    private func pass(for texture: MTLTexture, clear: Bool) -> MTLRenderPassDescriptor {
+    private func maskPass(for texture: MTLTexture) -> MTLRenderPassDescriptor {
         let pass = MTLRenderPassDescriptor()
         let target = pass.colorAttachments[0]!
         target.texture = texture
         target.clearColor = MTLClearColorMake(0, 0, 0, 0)
-        target.loadAction = clear ? .clear : .dontCare; target.storeAction = .store
+        target.loadAction = .clear; target.storeAction = .store
         return pass
     }
 
@@ -214,20 +194,27 @@ final class StudioGroundShadow {
         let buffer = origins.withUnsafeBytes { bytes in
             bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
         }
-        guard let buffer, let encoder = command.makeRenderCommandEncoder(descriptor: pass(for: mask, clear: true)) else { return false }
+        guard let buffer, let encoder = command.makeRenderCommandEncoder(descriptor: maskPass(for: mask)) else { return false }
         encoder.setRenderPipelineState(pipeline)
         encoder.setCullMode(.none)
         encoder.setVertexBuffer(buffer, offset: 0, index: 1)
-        var footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction))
-        encoder.setVertexBytes(&footprint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        let footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction))
+        encoder.vertexValue(footprint, at: 2)
         let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
+        var previousRotation: SIMD4<Float>?, previousPlane: SIMD4<Float>?
         for (index, caster) in casters.enumerated() {
-            var start = starts[index], plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
-            var rotation = caster.rotation.map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
-            encoder.setVertexBytes(&rotation, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
+            let start = starts[index], plane = caster.bounds == nil ? .zero : (clipping ?? .zero)
+            let rotation = caster.rotation.map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
+            if rotation != previousRotation {
+                encoder.vertexValue(rotation, at: 4)
+                previousRotation = rotation
+            }
+            if plane != previousPlane {
+                encoder.fragmentValue(plane, at: 0)
+                previousPlane = plane
+            }
             encoder.setVertexBuffer(caster.vertices, offset: 0, index: 0)
-            encoder.setVertexBytes(&start, length: MemoryLayout<UInt32>.stride, index: 3)
-            encoder.setFragmentBytes(&plane, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.vertexValue(start, at: 3)
             if let indices = caster.indices {
                 encoder.drawIndexedPrimitives(type: .triangle, indexCount: caster.count, indexType: .uint32, indexBuffer: indices,
                                               indexBufferOffset: 0)
@@ -241,14 +228,10 @@ final class StudioGroundShadow {
 
     private func encodeBlur(_ source: MTLTexture, writingTo target: MTLTexture, direction: SIMD2<Float>,
                             on command: MTLCommandBuffer) -> Bool {
-        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass(for: target, clear: false)) else { return false }
-        encoder.setRenderPipelineState(blurPipeline)
-        encoder.setFragmentTexture(source, index: 0)
-        var direction = direction
-        encoder.setFragmentBytes(&direction, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        return true
+        command.drawScreen(blurPipeline, into: target) { encoder in
+            encoder.setFragmentTexture(source, index: 0)
+            encoder.fragmentValue(direction, at: 0)
+        }
     }
 
     func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4,
@@ -256,11 +239,11 @@ final class StudioGroundShadow {
         encoder.setRenderPipelineState(pipeline ?? groundPipeline)
         encoder.setDepthStencilState(depth)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-        var center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)
-        var size = SIMD2<Float>(receiver.size), projection = projection
-        encoder.setVertexBytes(&center, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.setVertexBytes(&size, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
-        encoder.setVertexBytes(&projection, length: MemoryLayout<simd_float4x4>.stride, index: 2)
+        let center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)
+        let size = SIMD2<Float>(receiver.size)
+        encoder.vertexValue(center, at: 0)
+        encoder.vertexValue(size, at: 1)
+        encoder.vertexValue(projection, at: 2)
         encoder.setFragmentTexture(mask, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }

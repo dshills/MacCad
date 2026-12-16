@@ -136,7 +136,7 @@ final class AssemblyGPU: XCTestCase {
                 .write(to: URL(fileURLWithPath: path), options: .atomic)
         }
         var results = [[String: Any]]()
-        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph"] {
+        for name in ["204 Monarch Toolroom Lathe", "218 Aurelia Chronograph", "247 Regent Automatic"] {
             let file = name + ".maccad"
             let url = try temporaryFolder().appendingPathComponent(file)
             try FileManager.default.copyItem(at: fixtures.deletingLastPathComponent().deletingLastPathComponent()
@@ -205,6 +205,22 @@ final class AssemblyGPU: XCTestCase {
             report["batchFrames"] = renderer.batchDrawCount
             report["gpuAnchors"] = renderer.gpuAnchorPassCount
             report["signatures"] = signatures
+            // Exporting a still creates a separate renderer while the document
+            // remains visible. Include pipeline setup, uploads and the first frame.
+            var exports = [Double]()
+            for i in 0..<8 {
+                let start = clock.now
+                let exporter = try ViewportRenderer()
+                try exporter.setMeshes(meshes)
+                let image = try await exporter.captureViewport(width: 1920, height: 1080, camera: camera,
+                    framing: nil, blueprintSplit: nil, section: nil, clearColor: .init(red: 0, green: 0, blue: 0, alpha: 1),
+                    contourWidth: 1)
+                if i > 0 { exports.append(milliseconds(start.duration(to: clock.now))) }
+                let bytes = try XCTUnwrap(image.dataProvider?.data) as Data
+                XCTAssertEqual(Data(SHA256.hash(data: bytes)).base64EncodedString(), signatures[1])
+            }
+            withExtendedLifetime(renderer) {}
+            report["exportMS"] = exports
             results.append(report)
             try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
                 .write(to: URL(fileURLWithPath: path), options: .atomic)

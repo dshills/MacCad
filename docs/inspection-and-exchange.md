@@ -233,7 +233,7 @@ Open a duplicate of [210 Spica Bearing Showcase](../Examples/210%20Spica%20Beari
 
 | Interactive | Illustration |
 | --- | --- |
-| [![Spica with fine grinding marks, an amber film and frosted race](../Examples/screenshots/210-spica-interactive.png)](../Examples/screenshots/210-spica-interactive.png) | [![The same bearing with linework, stepped shading and hatching](../Examples/screenshots/210-spica-illustration.png)](../Examples/screenshots/210-spica-illustration.png) |
+| [![Spica with fine grinding marks, an amber film and frosted race](../Examples/screenshots/210-spica-interactive.webp)](../Examples/screenshots/210-spica-interactive.webp) | [![The same bearing with linework, stepped shading and hatching](../Examples/screenshots/210-spica-illustration.webp)](../Examples/screenshots/210-spica-illustration.webp) |
 
 - **Interactive** starts with Cinema lighting. On Macs that support ray tracing from render shaders, it also enables two bounces and shadows in reflections. During camera movement, Studio keeps direct ray shadows and one mirror reflection. After a short pause it restores the full quality. PNG and movie export always use the authored settings.
 - **Ground Steel** adds fine grinding marks. **Amber Grease** adds a rippled translucent film and **Frosted Glass** a pale granular surface. These finishes change the appearance of the assigned solid. They do not add fluid geometry, refract light or change physical density.
@@ -253,7 +253,7 @@ Through MCP, use `maccad_studio` with `action: "show"` and `preset: "interactive
 
 Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.maccad) and choose **Saved Views → Capella • North light**. Look at the broad highlight on the cobalt clearcoat, the rings on the turned steel spindle and the soft reflection on the textured nylon collar. They share one light setup.
 
-[![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.png)](../Examples/README.md#217-capella-bearing-carrier)
+[![Capella under an embedded HDR panorama with a white and gold face decal](../Examples/screenshots/217-capella-north-light.webp)](../Examples/README.md#217-capella-bearing-carrier)
 
 1. Open **HDR Environment**. With an imported panorama, **Match panorama brightness** balances the dome using its mean linear brightness, weighted by the sky area each pixel covers. Switch it off to compare the original intensity. The correction applies before **Dome brightness** and leaves the camera exposure and other lamps alone. Different skies can still produce very different highlights.
 2. Open **Face Decal**. Set **Vertical** to **22 mm** and **Rotation** to **180°** to move the 18 mm logo to the opposite side. Recall the saved view to discard those changes.
@@ -262,7 +262,7 @@ Open [Capella Bearing Carrier](../Examples/217%20Capella%20Bearing%20Carrier.mac
 
 ### Shoot Capella in Cinema
 
-[![Capella in the Atelier environment with a foil face decal](../Examples/screenshots/217-capella-cinema.png)](../Examples/README.md#217-capella-bearing-carrier)
+[![Capella in the Atelier environment with a foil face decal](../Examples/screenshots/217-capella-cinema.webp)](../Examples/README.md#217-capella-bearing-carrier)
 
 1. Recall **Capella • North light** as above, then choose **Preset → Cinema**. The lights change while the decal stays on its face.
 2. In **Face Decal**, change **Ink finish** from **Match body** to **Foil**. Try **Matte** for soft lettering, or **Enamel** for a glossy print. Reduce **Opacity** to 40% to see the cobalt underneath. Return to **Foil** at 95%.
@@ -390,7 +390,7 @@ Studio uses the first surface hit by each of the 32 ambient rays. It tests visib
 
 Open [Aurelia](../Examples/README.md#218-aurelia-chronograph) and recall **Nocturne**. Choose **Shot List & Compare…** in Photo Studio. Select **Nocturne** and **Porcelain light**. Click **Compare Two** and drag the divider to see the same case under both lights. Choose HD or 4K and export. The ZIP includes each PNG, a split **comparison.png** when comparing, and **shots.json** mapping the numbered frames to their saved views and configurations. Closing the sheet leaves your live camera and model in place.
 
-[![Two lighting setups on the same chronograph](../Examples/screenshots/218-aurelia-comparison.png)](../Examples/screenshots/218-aurelia-comparison.png)
+[![Two lighting setups on the same chronograph](../Examples/screenshots/218-aurelia-comparison.webp)](../Examples/screenshots/218-aurelia-comparison.webp)
 
 For your own model, save the views while Photo Studio is open. Use **Fill HD Frame** for repeatable 16∶9 framing. Each shot uses the model’s visible assembled solids, its finishes and the saved camera, lighting, transparency and exploded percentage. Temporary selections, section cuts and playback poses are omitted. Leave configurations empty for the current model or select up to eight. MacCad renders the selected views for each variant in order, up to 32 shots per archive. If a rebuild fails or a visible decal can no longer be placed, repair the model or update the saved view before exporting. A failed or canceled render leaves a previous archive intact. [Automate a shot list with MCP](mcp.md#automate-the-aurelia-chronograph).
 
@@ -437,7 +437,7 @@ With a document open, choose **File → Inspect STL Reference…** and select [C
 
 At scale 1 the example spans **112 × 74 × 10 mm**. One missing triangle leaves three pink boundary edges. Step through them to read each length and both endpoints. The first edge measures **92.542 mm**. Choose **Show facets** to see every triangle. Orbit the mesh or switch to **Z section** at **5 mm** to trace its cut in gold. A cut along a shared edge counts it once. At a flat face, MacCad traces its boundary and omits internal triangle edges.
 
-![Chara STL inspection with a missing triangle outlined in pink and its 92.542 mm diagonal selected in gold](../Examples/screenshots/223-chara-inspection.png)
+![Chara STL inspection with a missing triangle outlined in pink and its 92.542 mm diagonal selected in gold](../Examples/screenshots/223-chara-inspection.webp)
 
 Inspection is temporary. Closing the panel leaves the document and the original STL unchanged. The inspector accepts single-solid ASCII and binary STL files up to 32 MB and 100,000 triangles. It matches exact vertex coordinates and counts open edges, edges shared by more than two facets and inconsistent winding. These checks do not certify a printable solid or test self-intersections.
 

@@ -112,7 +112,7 @@ GPU load also matters. A concurrent HD path trace pushed the unbounded Debug ove
 
 ### Benchmark Metal rendering
 
-The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe) and [Aurelia chronograph](../Examples/README.md#218-aurelia-chronograph). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.
+The offscreen benchmark opens disposable copies of the [Monarch lathe](../Examples/README.md#204-monarch-toolroom-lathe), [Aurelia chronograph](../Examples/README.md#218-aurelia-chronograph) and [Regent Automatic](../Examples/README.md#247-regent-automatic). Run it with the Mac idle. This command uses a local, testable Release build. Its signing options apply only to the test host.
 
 ```sh
 Scripts/build-occt.sh --ensure
@@ -128,6 +128,7 @@ Each run warms up twice per view and records eleven completed captures in millis
 
 - **Presentation** renders a 2200 × 2200 isometric view and finds visible leader targets. The GPU ranks interior pixels ahead of silhouette edges and sends back one 32-bit value per body. The CPU scan provides the reference result.
 - **Shaded** orbits the full-detail assembly at 1920 × 1080. **Studio** rotates all parts together under Gallery lights with ground shadows at the same resolution. These controlled motions isolate rendering from the joint solver.
+- **First export frame** (`exportMS`) keeps the original renderer alive and creates a second renderer for each 1920 × 1080 shaded capture. This timer includes renderer creation, mesh setup, rendering, GPU completion and readback. It excludes document opening and PNG encoding. Discard one warm-up and compare seven samples. Every capture must match the final shaded frame even though the original renderer has since rotated the parts for Studio.
 - **Verification** compares image hashes in Presentation, Shaded and Studio order. The first hash includes the projected leader coordinates. Check `gpuAnchors` and `batchFrames` for use of the accelerated paths.
 
 For repeated components, set `TEST_RUNNER_MACCAD_INSTANCE_REPORT="$PWD/.build/assembly-instances.json"` alongside `TEST_RUNNER_MACCAD_GPU_REPORT`. This adds a side-by-side 1080p run of 1,000 moving rings. Two renderers alternate order, each warming up twice and measuring sixteen captures with the same offsets. Every frame must match pixel for pixel. Compare medians of `originalMS` and `instancedMS`. A positive `packedFrames` means the original path fit the packed copy in memory.
@@ -142,6 +143,20 @@ On December 14, 2026, a 20-core GPU M4 Pro produced these median capture times. 
 | Aurelia, 389 visible bodies | 2.53 → 1.17 ms | 2.83 → 1.29 ms | 17.16 → 6.48 ms |
 
 The final frame hashes matched for every view and run, including 416 visible leader positions on Monarch and 376 on Aurelia. These measurements cover warm offscreen rendering. Interactive frame rates also depend on the display, event handling, scene updates and any active simulation.
+
+#### Shared Metal resources
+
+On December 15, 2026, the same benchmark on an M4 Pro compared the renderer at `da4bbec` with shared Metal resources. Both builds used the expanded test above. Each entry reports median elapsed milliseconds across one baseline run and three optimized runs. For example, the first export column compares 7 baseline samples with 21 optimized samples.
+
+| Model | First export frame | Presentation with leaders | Shaded orbit | Studio rotation |
+| --- | ---: | ---: | ---: | ---: |
+| Monarch, 567 bodies | 9.20 → 3.13 | 7.63 → 3.11 | 1.51 → 1.20 | 1.84 → 1.94 |
+| Aurelia, 389 bodies | 9.06 → 2.55 | 6.99 → 2.48 | 1.07 → 0.97 | 1.48 → 1.54 |
+| Regent, 659 bodies | 19.60 → 3.83 | 8.53 → 3.93 | 2.39 → 1.47 | 2.94 → 2.73 |
+
+The nine final image hashes matched in all three runs, including all 1,258 visible leader coordinates. Studio rotation took slightly longer on Monarch and Aurelia. Test Studio separately before extrapolating the export gains to animation.
+
+Renderers reuse immutable pipelines on the same device. An open model can lend its local-coordinate buffers and a completed assembly batch in the same mesh order. Each renderer retains its own camera, poses, materials and output textures. Weak references let the last owner release the geometry. Packed lines need 16 bytes per vertex instead of 48, which brings Regent under the existing 24 MiB budget. On Apple GPUs the transient Presentation depth and multisample targets use tile memory. The resolved image and picking data remain available for readback.
 
 ### Opening, navigation and selection
 

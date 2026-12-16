@@ -6,7 +6,7 @@
 
 [Atlas Rotary Indexer](../Examples/README.md#238-atlas-rotary-indexer) packages a single-start worm, 60-tooth wheel, hollow spindle and opposed bearings inside a split housing. The inspection window exposes the worm. The encoder is underneath the slotted table. The motor, adapter and coupling pull apart in the saved exploded view.
 
-[![Servo side of the Atlas Rotary Indexer](../Examples/screenshots/238-atlas-servo.png)](../Examples/drawings/238-atlas-exploded.pdf)
+[![Servo side of the Atlas Rotary Indexer](../Examples/screenshots/238-atlas-servo.webp)](../Examples/drawings/238-atlas-exploded.pdf)
 
 The drive models the kinematic ratio. The wheel is a helical gear and the worm is a trapezoidal screw. They illustrate a layout. Tooth contact, load capacity, backlash, bearing preload and brake performance require separate design work.
 
@@ -59,7 +59,7 @@ Open [Pyxis Motion Enclosure](../Examples/README.md#239-pyxis-motion-enclosure) 
 
 [Mintaka Travel Case](../Examples/README.md#240-mintaka-travel-case) houses two racks, a drive pinion and its followers. A check of the seven moving bodies covers both ends of travel and the positions in between.
 
-[![Mintaka in its ribbed travel case](../Examples/screenshots/240-mintaka.png)](../Examples/240%20Mintaka%20Travel%20Case.maccad)
+[![Mintaka in its ribbed travel case](../Examples/screenshots/240-mintaka.webp)](../Examples/240%20Mintaka%20Travel%20Case.maccad)
 
 To inspect the finished case, use [Motion → Edit Motor Drive → Space](assembly-motion.md#check-how-much-space-the-drive-needs). You can change the gap and save the new check there.
 
@@ -70,7 +70,7 @@ To inspect the finished case, use [Motion → Edit Motor Drive → Space](assemb
 3. Leave **Keep fit check** on and click **Preview Case**. Inspect the new body. **Cancel** discards the plan. **Apply Plan** adds the cobalt shell, five editable dimensions and a check linked to the new body. Undo once to remove all three.
 4. Choose **Model → Design Checks…**. Both ends and the top meet the 1 mm requirement exactly. Set `guard_width` in **Model → Parameters…** to **167 mm** to give each rack another 0.819 mm at its travel limit. The case keeps the dimensions you choose. Rerun its check when the mechanism changes.
 
-[![Mintaka in the cobalt case built from the motor panel](../Examples/screenshots/144-mintaka-guard.png)](../Examples/screenshots/144-mintaka-guard.png)
+[![Mintaka in the cobalt case built from the motor panel](../Examples/screenshots/144-mintaka-guard.webp)](../Examples/screenshots/144-mintaka-guard.webp)
 
 [See the Space tab before preview](screenshots/mintaka-case-preview.png)
 
@@ -84,7 +84,7 @@ Start with another uncased copy. Include the open document and revision in these
 
 Choose **Model → Design Checks…** to see the motor path in the native app. The solid line shows the allocated space. The dashed line includes the requested clearance. Red marks a face where a measured position falls short. Amber marks a face where the bound needs a closer check. A negative margin includes any reserved gap, so the parts may still be physically separate.
 
-[![The proposed 2 mm offset leaves both rack ends 1 mm short of the requested space](../Examples/screenshots/240-mintaka-stroke.png)](../Examples/screenshots/240-mintaka-stroke.png)
+[![The proposed 2 mm offset leaves both rack ends 1 mm short of the requested space](../Examples/screenshots/240-mintaka-stroke.webp)](../Examples/screenshots/240-mintaka-stroke.webp)
 
 Choose how to define `inside` in `maccad_drive_envelope` or `maccad_motion_envelope`. The same options work in saved `driveEnvelope` and `envelope` requirements.
 
@@ -93,7 +93,7 @@ Choose how to define `inside` in `maccad_drive_envelope` or `maccad_motion_envel
 
 Try repairing a case on a fresh copy of Mintaka. Leave `stroke` at zero and change `guard_width` to **165 mm**. The saved check follows the shell. Each end falls 0.1814 mm short of the requested gap. Ask `maccad_repair_design` for `requirements: "saved"` with `drivers: [{"name":"guard_width","step":0.1,"decrease":0,"increase":6}]`. The first passing width is **165.4 mm**, leaving 0.0186 mm beyond the requested 1 mm at each end. Preview the returned candidate with `maccad_preview_study` and repeat the saved checks on the plan before applying. Inspect the separate trim and feet before keeping the change.
 
-[![Mintaka's narrowed cavity with both limiting ends marked in red](../Examples/screenshots/240-mintaka-width.png)](../Examples/screenshots/240-mintaka-width.png)
+[![Mintaka's narrowed cavity with both limiting ends marked in red](../Examples/screenshots/240-mintaka-width.webp)](../Examples/screenshots/240-mintaka-width.webp)
 
 A slide uses its full stroke, including intermediate keys. For a turned part that stays unchanged around a fixed motor axis, the original solid bounds cover the turn. For other rotating parts MacCad measures solid bounds at successive angles and adds a curvature allowance for the travel between them. Orbiting parts include both spin and carrier motion. Only `contained` passes. An `outside` result includes a measured excursion. For `unresolved`, try more intervals or a smaller selection. The default adapts to the number of rotating bodies, with a limit of 4,096 rotated bounds. Check internal collisions separately with [adaptive pair checks](mcp.md#check-clearance-between-motor-positions).
 
@@ -101,7 +101,7 @@ A slide uses its full stroke, including intermediate keys. For a turned part tha
 
 Open [Hyperion](../Examples/README.md#229-hyperion-planetary-drive). Read the last planet stage with `maccad_motor` using `action: "status"`. Send the stage’s body ID and its three follower IDs as `bodyIDs` to `maccad_drive_envelope` with the document, revision, `clearanceMM: 1`, `projection: "xy"` and `includeImage: true`. The gear spins while its center follows the carrier. Blue silhouettes show intermediate positions. The last position in gold covers the starting position in this example.
 
-[![One brass gear orbiting Hyperion’s sun, traced in blue](../Examples/screenshots/229-hyperion-travel.png)](../Examples/screenshots/229-hyperion-travel.png)
+[![One brass gear orbiting Hyperion’s sun, traced in blue](../Examples/screenshots/229-hyperion-travel.webp)](../Examples/screenshots/229-hyperion-travel.webp)
 
 Choose `xy`, `xz` or `yz`, or omit the projection to include the limiting axis automatically. Read `fit.faceMarginsMM` for the conservative clearance on all six faces, including those outside the chosen projection, and `fit.sampledFaceMarginsMM` for the measurements. The image illustrates a selection of poses. For complex models, select fewer parts if the image exceeds the triangle budget. Use `includeFailureImage: true` on `maccad_verify_design` to illustrate a failed proposal without applying it.
 
@@ -130,7 +130,7 @@ Through MCP, call `maccad_assembly_lens` with `document`, `revision` and one of 
 
 ## Read a shaft stress map
 
-![Proxima with a stress maximum at the stepped section](../Examples/screenshots/231-shaft-stress.png)
+![Proxima with a stress maximum at the stepped section](../Examples/screenshots/231-shaft-stress.webp)
 
 Open [the Proxima STEP file](../Examples/exchange/231-proxima.step). Choose **Model → Assembly Lens → Shaft stress** and select the spindle. Enter **1,000 N** and **0 N·m**, with the load **40%** along the shaft. The 144 mm span places the load at 57.6 mm. The 38 mm outside diameter around the 20 mm bore makes the 65 mm shoulder the peak at **6.35 MPa**. Double the load for **12.71 MPa**. The scale resets to the peak for each case.
 
@@ -170,7 +170,7 @@ Use **On the bench** in each document's saved views to restore the Studio camera
 * [Argus Transmissions](../Examples/249%20Argus%20Transmissions.maccad) compares straight and spiral bevels, two couplings, belt and chain layouts. Set `takeup_position` to 42 mm to move the idler and its axle 10 mm together.
 * [Celeste Indexers](../Examples/250%20Celeste%20Indexers.maccad) pairs the cam with the ratchet, clutch and roller bearing. Choose **Motion → Play Drive**. The saved motor turns the cam and slides the roller using a sampled track for the original 10 mm lift. Stop playback. Change `cam_lift` to 16 mm to move the roller 3 mm outward. Recalculate the track before replaying an edited design.
 
-[![Argus transmission components](../Examples/screenshots/249-argus.png)](../Examples/249%20Argus%20Transmissions.maccad)
+[![Argus transmission components](../Examples/screenshots/249-argus.webp)](../Examples/249%20Argus%20Transmissions.maccad)
 
 ### Through MCP
 
@@ -247,7 +247,7 @@ These are MacCad layout parts. Nut bores are smooth. The rail runs along local Y
 
 [Atlas Bearing Cartridge](../Examples/README.md#236-atlas-bearing-cartridge) carries a hollow spindle on two opposed bearings. Open a copy, recall **Front bearing** and change `front_wall` from 7 to 8 mm. The larger carrier cuts into its neighbors. Run the assembly interference check to locate six intersections. Undo to restore the original fit.
 
-[![Native Atlas cartridge](../Examples/screenshots/236-atlas-cartridge.png)](../Examples/236%20Atlas%20Bearing%20Cartridge.maccad)
+[![Native Atlas cartridge](../Examples/screenshots/236-atlas-cartridge.webp)](../Examples/236%20Atlas%20Bearing%20Cartridge.maccad)
 
 ### Fit a bearing through MCP
 
@@ -289,7 +289,7 @@ This analytical model starts from rest with a linear motor torque–speed curve.
 
 See how a gear load bends a shaft and uses up clearance inside a warm sleeve. Open a copy of [Achernar Spindle](../Examples/README.md#225-achernar-spindle) and choose **Model → Mechanical Design… → Calculations → Loaded transmission**. The example supplies a journal and a liner. The two spur meshes, support span, load and temperatures below are illustrative inputs for a proposed drive.
 
-[![Native shaft diagram with bearing reactions, torque, deflection and remaining radial clearance](../Examples/screenshots/225-achernar-transmission.png)](../Examples/screenshots/225-achernar-transmission.png)
+[![Native shaft diagram with bearing reactions, torque, deflection and remaining radial clearance](../Examples/screenshots/225-achernar-transmission.webp)](../Examples/screenshots/225-achernar-transmission.webp)
 
 1. Start with **Reset inputs**. The two stages reduce 1,800 rpm to **150 rpm**. At 95% efficiency per mesh, 4 N·m becomes 11.4 N·m on the countershaft and **43.32 N·m** at the output.
 2. Choose **Cycle load**. The diagram ramps input torque up and down while speed, thrust and temperatures stay fixed. The displayed bending is exaggerated. Color shows local equivalent stress relative to the peak at full load. Pause and drag the slider to compare a lighter load with **Full load**.

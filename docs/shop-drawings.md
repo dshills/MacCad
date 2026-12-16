@@ -45,7 +45,7 @@ Read the printed dimensions at any print size. The drawing shows assembly envelo
 
 Open [Capella](../Examples/README.md#217-capella-bearing-carrier) and choose **Drawing → Assembly Drawing… → Auxiliary · 6**. The blue outline marks one flat inside the east screw’s hex socket, including edges hidden by the head. The angled view below shows where it sits on the screw. On the right, the view looks straight at the flat. Its width is **2.887 mm** and its depth is **3 mm**. The left projection uses 1:1 when it fits. Read the scale above each view before measuring on paper.
 
-[![Capella’s inclined socket flat and assembled position on sheet 6](../Examples/screenshots/217-capella-auxiliary.png)](../Examples/drawings/217-capella-assembly.pdf)
+[![Capella’s inclined socket flat and assembled position on sheet 6](../Examples/screenshots/217-capella-auxiliary.webp)](../Examples/drawings/217-capella-assembly.pdf)
 
 1. To make your own view, select a planar face on the model, open **Assembly Drawing…** and click **Use selected face**. Alternatively, choose a **Component** and **Planar face** in **Auxiliary view**. Check the blue outline in the preview.
 2. Click **Save Layout**, then save the document. The stored reference follows the face through assembly motion. The face center and normal use the current assembly coordinates. The dimensioned outline comes from the face boundary and includes interior loops. The assembly projection provides context.

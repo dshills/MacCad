@@ -136,7 +136,18 @@ final class AssemblyBufferTests: XCTestCase {
         let view = ViewportRenderer.PresentationView(origin: .zero, right: SIMD3(1, 0, 0), towardViewer: SIMD3(0, 0, 1),
                                                      bounds: CGRect(x: -100, y: -60, width: 440, height: 180),
                                                      depth: -10...10, width: 880, height: 360)
-        let frame = try await renderer.capturePresentation(meshes.map { .init(mesh: $0, offset: .zero, color: .one) }, view: view)
+        let parts = meshes.map { ViewportRenderer.PresentationBody(mesh: $0, offset: .zero, color: .one) }
+        let frame = try await renderer.capturePresentation(parts, view: view)
+        let exporter = try ViewportRenderer()
+        let exported = try await exporter.capturePresentation(parts, view: view)
+        XCTAssertEqual(exporter.meshBuildCount, 0)
+        XCTAssertEqual(frame.visibleAnchors, exported.visibleAnchors)
+        XCTAssertTrue(try XCTUnwrap(frame.image.dataProvider?.data) as Data == XCTUnwrap(exported.image.dataProvider?.data) as Data)
+        // Once both owners drop their caches, no global reference should pin the upload.
+        try renderer.setMeshes([])
+        try exporter.setMeshes([])
+        try exporter.setMeshes(meshes)
+        XCTAssertEqual(exporter.meshBuildCount, 1)
         XCTAssertEqual(renderer.meshBuildCount, 1)
         for (body, anchor) in zip(bodies, frame.visibleAnchors) {
             let p = try XCTUnwrap(anchor), bounds = body.scene.properties

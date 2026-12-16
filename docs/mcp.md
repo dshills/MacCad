@@ -79,7 +79,7 @@ Use [MacCad 0.16.0](https://github.com/dshills/MacCad/releases/download/v0.16.0/
 
 > Rebuild this imported plate in a fresh document. Keep the corner margins fixed, widen the blank to 200 mm and move the twelve countersinks onto an 84 mm circle at 12°. Verify the circle and the material change before saving.
 
-[![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.png)](../Examples/README.md#233-chertan-fixture-plate)
+[![Chertan’s 39 holes in Photo Studio](../Examples/screenshots/233-chertan.webp)](../Examples/README.md#233-chertan-fixture-plate)
 
 You can also inspect the groups in [Model → Recover Plate…](solid-modeling.md#recover-a-drilled-plate-from-step).
 
@@ -130,7 +130,7 @@ The solver checks the moving holes against each other, fixed holes and the four 
 
 **Inspect a failure.** Preview `pitch_diameter_1` at **79 mm** and request `includeFailureImage: true` on verification. For the first pin, about **12.19 mm³** of the plate occupies the pin and **13.26 mm³** is missing from its land. Gold and blue show the reference volumes. Red isolates the obstruction and copper isolates missing stock.
 
-[![Chertan’s pin, land and two solid differences at 79 mm](../Examples/screenshots/233-chertan-pins.png)](../Examples/screenshots/233-chertan-pins.png)
+[![Chertan’s pin, land and two solid differences at 79 mm](../Examples/screenshots/233-chertan-pins.webp)](../Examples/screenshots/233-chertan-pins.webp)
 
 To examine another pin, use the returned `fixtureInspection` with `maccad_inspect_fixture`, the same document, revision and preview or study identifiers. Change `pin` to a one-based index. Keep the supplied `variation` and any `configurationID` from `failureImage` to replay a failed tolerance limit or saved size. You can also supply the `fixture` from a saved requirement and a pin number directly. A passing pin shows just the two reference volumes.
 
@@ -153,7 +153,7 @@ Start with a separate copy of [Chertan](../Examples/README.md#233-chertan-fixtur
 | B | Corner bores Ø9 → 9.5 mm, dial bores Ø5.5 → 5.8 mm, center bore Ø45 → 46 mm | Both checks pass. About 1,588.67 mm³ is removed. |
 | C | Pitch diameter 78 → 84 mm and phase 15° → 12° | The dial pins fail. About 3,857.734 mm³ is removed and the same amount added, leaving total volume unchanged. |
 
-[![Revision C removes and adds twelve equal-volume regions at different positions](../Examples/screenshots/233-chertan-revision.png)](../Examples/screenshots/233-chertan-revision.png)
+[![Revision C removes and adds twelve equal-volume regions at different positions](../Examples/screenshots/233-chertan-revision.webp)](../Examples/screenshots/233-chertan-revision.webp)
 
 Match one fully rebuilt editable plate using its recovered parameter names and the same `linkMargins` and `inferCircles` settings. The matching tool expects corresponding groups, sides and driver order. A reoriented plate with reversed axes, new holes, a group that splits, renamed drivers or changed formulas can prevent a match. Locked and dependent dimensions stay protected. For a structural revision, recover the reference as a separate model.
 
@@ -192,7 +192,7 @@ The profile includes end chamfers and a central relief. The captured axis and en
 
 > Can we keep the original mounting holes and use revision C? Design a 12 mm thick adapter. Tell me how far the other part needs to turn, and keep both patterns as checks.
 
-[![Kraz with the two mounting patterns interleaved](../Examples/screenshots/234-kraz.png)](../Examples/README.md#234-kraz-adapter)
+[![Kraz with the two mounting patterns interleaved](../Examples/screenshots/234-kraz.webp)](../Examples/README.md#234-kraz-adapter)
 
 Open [Chertan](../Examples/233%20Chertan%20Fixture%20Plate.maccad) and import [revision C](../Examples/exchange/233-chertan-c.step) into a separate document with `maccad_import_step`. In the `plate` catalog, call `maccad_design_adapter` with the first document’s `document`, `revision` and `body`. Supply the second set of identifiers in `other`. When there are multiple patterns, use the one-based `circle` number from `maccad_recognize_plate` on the corresponding side.
 
@@ -286,7 +286,7 @@ Use a copy of [Shaula](../Examples/README.md#232-shaula-mandrel-family) and the 
 2. Read `maccad_list_configurations`. Use `maccad_edit_configuration` on Extended with two `overrides`. Use the returned `parameterID` for `station_35` with `formula: {"text":"108 mm","lengthUnit":"mm"}` and the ID for `land_diameter_8` with the value **24 mm**.
 3. Wait for the plan to be ready. Verify again with the same checks, `configurations: "all"` and `planId`. Expect every size to pass. Repeat the requirements and configuration selection on `maccad_apply_plan`. A failure leaves the preview open for inspection or cancellation.
 
-[![MacCad probe through Extended with the failed rear surface marked](../Examples/screenshots/232-shaula-seat.png)](../Examples/screenshots/232-shaula-seat.png)
+[![MacCad probe through Extended with the failed rear surface marked](../Examples/screenshots/232-shaula-seat.webp)](../Examples/screenshots/232-shaula-seat.webp)
 
 `primaryPassed` covers the current model, plan or study row. `passed` also requires all requested saved sizes to pass. Each entry in `configurations` identifies a size and any failed checks or rebuild error. Use `requirements: "saved"` for checks stored with the document. Omit `configurations` for the primary model alone. A plan that repairs a particular size always includes that size as well. The selection `"all"` uses the candidate’s saved sizes. To require particular configurations to still exist, supply their IDs as an array instead. Missing IDs, duplicates and empty selections fail.
 
@@ -322,7 +322,7 @@ Use the same [fixture checks](../Examples/requirements/232-shaula-fixture.json) 
 
 **Inspect the stock change.** Use `maccad_review_changes` or `maccad_material_difference` on either the study row or the ready plan. A repair automatically compares the selected configuration before and after. Shaula adds **3,073.525 mm³** and removes **1,132.021 mm³** in three regions each. The net increase alone hides the cuts.
 
-[![MacCad comparison of Extended, with removed material in red and added material in blue](../Examples/screenshots/232-shaula-material.png)](../Examples/screenshots/232-shaula-material.png)
+[![MacCad comparison of Extended, with removed material in red and added material in blue](../Examples/screenshots/232-shaula-material.webp)](../Examples/screenshots/232-shaula-material.webp)
 
 For an ordinary plan that edits a saved configuration, pass its `configurationID` on the two comparison tools. At Apply, repeat the requirements and include that ID in `configurations`. Body and material limits then cover the active design and each requested size. A configuration repair always includes its target in these checks. Comparing stock requires the same configuration to exist on both sides.
 
@@ -382,7 +382,7 @@ Call `maccad_design_indexer` without a document.
 }
 ```
 
-[![Five feasible roller sizes, housing spans and angular errors from the native comparison export](../Examples/screenshots/251-alternatives.png)](../Examples/screenshots/251-alternatives.png)
+[![Five feasible roller sizes, housing spans and angular errors from the native comparison export](../Examples/screenshots/251-alternatives.webp)](../Examples/screenshots/251-alternatives.webp)
 
 The search evaluates straight-slot external Geneva mechanisms with five roller sizes and center distances in 0.5 mm increments. It keeps at most one candidate per roller size. `precision` minimizes angular lag halfway through the index. `compact` minimizes span and `roller` favors a larger roller. Each alternative includes 61 angles. Add an absolute PNG `path` to export the comparison. An unavailable rank returns a reason without modeling steps.
 
@@ -415,7 +415,7 @@ Run [the Regent verification script](../Scripts/verify-regent.py) with the local
 
 > Build a 6:1 reduction with coaxial input and output, 54 mm between shafts and no gear larger than 84 mm. Show me the alternatives, check the fit, then run it at 60 RPM.
 
-[![Alrescha’s stacked steel and brass gears](../Examples/screenshots/228-alrescha.png)](../Examples/videos/228-alrescha.mp4)
+[![Alrescha’s stacked steel and brass gears](../Examples/screenshots/228-alrescha.webp)](../Examples/videos/228-alrescha.mp4)
 
 **Search.** Send this to `maccad_design_gear_train` in the full or `motion` catalog. No open document is needed.
 
@@ -528,7 +528,7 @@ Call `maccad_check_assembly` with the document and revision. It checks every act
 2. Pass the fields in `overlaps[0].inspection` to `maccad_inspect_clearance` with the document and revision. Keep any `planId` or study selection. The inspection includes the same temporary variation.
 3. Try **40 mm**. The faces touch. This check allows contact. Use [a clearance requirement](#reuse-design-requirements) when you need a positive running gap.
 
-[![The spindle assembled, the journal and liner separately, and their common volume in red](../Examples/screenshots/225-achernar-interference.png)](../Examples/screenshots/225-achernar-interference.png)
+[![The spindle assembled, the journal and liner separately, and their common volume in red](../Examples/screenshots/225-achernar-interference.webp)](../Examples/screenshots/225-achernar-interference.webp)
 
 - **Scope** — Add `bodyIDs` to check every pair involving at least one of those bodies, including unselected neighbors. Use `motorFraction` to pose a saved drive at a single instant. The result covers that pose only.
 - **Evidence** — Read `scopePairCount` for the number of pairs in scope and `solidProbes` for the ones that needed a solid intersection test after bounding checks. `overlaps` lists the largest volumes first. The default `limit` of 12, adjustable from 1 to 100, limits returned details. Counts cover the full scan unless `complete` is false. Kernel errors or exceeding 4,096 solid probes prevent a pass. Narrow the scope and investigate any issues.
@@ -594,7 +594,7 @@ On [Janus](../Examples/README.md#230-janus-captive-slide), send the document and
 
 Both guide lips obstruct the key after about **3.0045 mm**. Omit the variation and the 14 mm key travels the full **49 mm**. Change the target to the brass slide in **+X**. The pin limits travel to about **0.14 mm**.
 
-[![The key approaching a guide lip and a magnified section through their remaining gap](../Examples/screenshots/230-janus-stop.png)](../Examples/screenshots/230-janus-stop.png)
+[![The key approaching a guide lip and a magnified section through their remaining gap](../Examples/screenshots/230-janus-stop.webp)](../Examples/screenshots/230-janus-stop.webp)
 
 - **Read the bounds** — `clearThroughMM` measures a verified clear sweep. `hitByMM` confirms an obstruction somewhere along that much travel, even if the final position is clear. Only `localized: true` puts the onset inside the requested interval or confirms an initial overlap. The default resolution is 0.01 mm. Contact without overlapping material is allowed.
 - **Read the image** — For a localized stop, `inspection` replays one pair in `maccad_inspect_clearance`. It shifts the first body by `translationMM` and isolates the pair. The image shows the gap at `illustratedTravelMM`, up to 0.2 mm before the lower bound. The travel interval and the distance between the surfaces are different measurements.
@@ -625,7 +625,7 @@ Choose `remove` for just the pulls (default) or `install` to reverse their order
 
 Add `includeImage: true` to the removal request. For the sheet below, use `cameraAngles: {"azimuth":-58,"elevation":43}`. MacCad shows the start and up to three verified pulls per page. Each part disappears after its step. Request `page` 2 or 3 for longer sequences. A blocked or unverified route has no sequence image.
 
-[![Native Studio panels showing the key, pin and brass slide coming out in order](../Examples/screenshots/230-janus-sequence.png)](../Examples/screenshots/230-janus-sequence.png)
+[![Native Studio panels showing the key, pin and brass slide coming out in order](../Examples/screenshots/230-janus-sequence.webp)](../Examples/screenshots/230-janus-sequence.webp)
 
 1. Load [Janus’s requirement](../Examples/requirements/230-janus.json) into `maccad_verify_design`. It checks the nominal key width and both ±0.15 mm limits. The same parts may be set aside at each width. The path can differ at each limit.
 2. Pass the same `requirements` array to `maccad_design_study`. Use `axes: [{"name":"key_width","values":[14.3,14.4]}]`, `objective: "volumeMM3"` and `direction: "maximize"`. Select the red key in `bodyIDs`.
@@ -651,7 +651,7 @@ Open [228 Alrescha Reduction Drive](../Examples/README.md#228-alrescha-reduction
 
 The 48-tooth output wheel advances one tooth while the input turns **45°**. The smallest gap in this run was **0.07047 mm** at **39.375°**. A second pose gives nearly the same gap at **5.625°**. Send the returned `inspection` fields to `maccad_inspect_clearance` with the same document and revision. It isolates the pair at that `motorFraction`, cuts through the closest points and magnifies the gap. For an upper-limit failure it selects the widest sample.
 
-[![The native clearance sheet with the output gears, a section and a magnified tooth gap](../Examples/screenshots/228-alrescha-clearance.png)](../Examples/screenshots/228-alrescha-clearance.png)
+[![The native clearance sheet with the output gears, a section and a magnified tooth gap](../Examples/screenshots/228-alrescha-clearance.webp)](../Examples/screenshots/228-alrescha-clearance.webp)
 
 **Why one tooth?** Nine positions across the whole drive are six output teeth apart. They all measure the same phase. MacCad warns when a step advances a whole number of tooth pitches. Use `oneTooth` on two directly meshed native gears, or choose `startFraction` and `endFraction` between 0 and 1 for any pair with at least one motor-driven body. A one-tooth scan can start later in the drive if there is enough travel left. Use 2–61 samples including both endpoints. Three or more give an interior measurement.
 
@@ -698,7 +698,7 @@ Open [Pyxis Corner Gauge](../Examples/README.md#91-pyxis-corner-gauge). Run `mac
 }
 ```
 
-[![Magnified gap between the pin and the corner of the stop](../Examples/screenshots/91-pyxis-clearance.png)](../Examples/screenshots/91-pyxis-clearance.png)
+[![Magnified gap between the pin and the corner of the stop](../Examples/screenshots/91-pyxis-clearance.webp)](../Examples/screenshots/91-pyxis-clearance.webp)
 
 Nine evenly spaced measurements miss the close pass. The adaptive check finds a 0.12532 mm gap at 98.4375°. Replay the returned `inspection` in `maccad_inspect_clearance` with `detailWidthMM: 1` to see it. The minimum sampled gap is a measurement at a particular position. The actual minimum can be smaller.
 
@@ -788,7 +788,7 @@ Open [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your MCP c
 }
 ```
 
-[![Denebola with a numbered pin on the steel input pinion, a brass hub face and the cobalt wheel’s bore edge](../Examples/screenshots/213-denebola-picks.png)](../Examples/screenshots/213-denebola-picks.png)
+[![Denebola with a numbered pin on the steel input pinion, a brass hub face and the cobalt wheel’s bore edge](../Examples/screenshots/213-denebola-picks.webp)](../Examples/screenshots/213-denebola-picks.webp)
 
 3. Inspect `picks` in request order. Pass the second pick’s `selection.body` and `selection.reference` to `maccad_measure` with `kind: "area"`. The face measures about **293.926 mm²**. To highlight the third pick, send its `selection` fields and document handle to `maccad_select`. The visual picker itself leaves the live camera and selection unchanged.
 
@@ -812,7 +812,7 @@ On [199 Riverton](../Examples/README.md#199-riverton-lathe-spindle), capture a [
 }
 ```
 
-[![Riverton spindle with a line through both walls, the oil thrower and the jacket](../Examples/screenshots/199-riverton-probe.png)](../Examples/screenshots/199-riverton-probe.png)
+[![Riverton spindle with a line through both walls, the oil thrower and the jacket](../Examples/screenshots/199-riverton-probe.webp)](../Examples/screenshots/199-riverton-probe.webp)
 
 Use the actual document revision. The line crosses **11 mm** of spindle, a **36 mm** bore and the opposite **11 mm** wall. Two **0.05 mm** gaps separate the oil thrower from the spindle. Change `y` to **0.48**. The line now cuts a shorter chord of about **34.77 mm** through the same bore.
 
@@ -833,7 +833,7 @@ Open [Achernar](../Examples/README.md#225-achernar-spindle). Send the [two line 
 2. Try applying with those requirements. The failed check blocks the change. Cancel the plan and try **40.07 mm**. The surfaces move **0.005 mm**, right at the limit.
 3. For an automatic choice, run `maccad_design_study` on the original with the same requirements, `axes: [{"name":"bore","values":[40.06,40.07,40.08]}]`, `objective: "volumeMM3"`, `direction: "minimize"` and the journal and liner IDs in `bodyIDs`. Only rows **1 and 0** qualify, in that order.
 
-[![A probe through the liner and spindle with the shifted boundary marked in red](../Examples/screenshots/225-achernar-stack.png)](../Examples/screenshots/225-achernar-stack.png)
+[![A probe through the liner and spindle with the shifted boundary marked in red](../Examples/screenshots/225-achernar-stack.webp)](../Examples/screenshots/225-achernar-stack.webp)
 
 **Capture a check.** Add `toleranceMM` to a pixel or world probe. Save its returned `requirement` under a distinct name. For a clear passage, probe the empty line with `toleranceMM: 0` and confirm `expected` is empty. This checks the line alone. A larger object can still hit the walls.
 
@@ -851,7 +851,7 @@ Ask your client to “check whether a 19 mm round-ended gauge fits through Acher
 
 The **19.4 mm** lapped bore leaves **0.2 mm** per side. At **20 mm** the gauge is **0.3 mm** too large per side. Move both Y coordinates to **0.3 mm** and the largest diameter on that shifted line drops to **18.8 mm**.
 
-[![A 20 mm gauge falls short by 0.3 mm per side at the lapped bore](../Examples/screenshots/225-achernar-passage.png)](../Examples/screenshots/225-achernar-passage.png)
+[![A 20 mm gauge falls short by 0.3 mm per side at the lapped bore](../Examples/screenshots/225-achernar-passage.webp)](../Examples/screenshots/225-achernar-passage.webp)
 
 - With `diameterMM`, the tool measures the shortest distance from the finite segment to the selected solids. It returns `passage` in place of layer counts. The ends are hemispheres centered on the two points. Allow room for them beyond the endpoints.
 - Read `limitingDiameterMM`, `radialMarginMM` and the pair `axisPointMM` and `bodyPointMM` for one limiting location. Both `clear` and `touching` pass within 0.0000001 mm radial precision. `tooNarrow` and `blocked` fail. For **0.1 mm** running clearance per side on a 19 mm part, check **19.2 mm**. This checks geometry along the specified segment only.
@@ -869,7 +869,7 @@ Send the following fields to `maccad_probe_stack` on [Achernar](../Examples/READ
 
 MacCad moves both ends by **[0, −0.3, 0.4] mm**, recovering **19.4 mm**. Reduce `searchRadiusMM` to **0.2**. The best path now admits **18.8 mm** and the gauge fails. The model stays unchanged.
 
-[![The selected path gains one millimeter of available diameter from a half-millimeter shift](../Examples/screenshots/225-achernar-alignment.png)](../Examples/screenshots/225-achernar-alignment.png)
+[![The selected path gains one millimeter of available diameter from a half-millimeter shift](../Examples/screenshots/225-achernar-alignment.webp)](../Examples/screenshots/225-achernar-alignment.webp)
 
 - Search keeps the direction and length fixed. Each measured point on a solid limits the available radius everywhere in the perpendicular search disk. MacCad uses these points to choose up to 24 probes. It checks each proposed line against the solids.
 - Compare `alignment.initialPassage` with `passage`. Read `alignment.offsetMM` for the XYZ correction. If `alignment.converged` is true, the best measured diameter is within **0.001 mm** of `alignment.diameterUpperBoundMM`. Otherwise the measured path still has a fit result, but another path may be better.
@@ -992,7 +992,7 @@ Open [215 Saros Crank](../Examples/README.md#215-saros-crank) and find **Crank s
 }
 ```
 
-[![Saros crank and its projected half turn](../Examples/screenshots/215-saros-envelope.png)](../Examples/screenshots/215-saros-envelope.png)
+[![Saros crank and its projected half turn](../Examples/screenshots/215-saros-envelope.webp)](../Examples/screenshots/215-saros-envelope.webp)
 
 Compare the Y spans in `endpoints.sizeMM` (**54.93 mm**) and `sweptBounds.sizeMM` (**73.29 mm**). The end positions miss over 18 mm of travel. The rectangular `guardInterior` adds the requested clearance on each side. Its inside spans are about **91.70 × 79.29 × 26.80 mm**. Use the full-precision `minimumMM`, `maximumMM`, `centerMM` and `sizeMM` arrays in world X, Y, Z order for construction.
 
@@ -1003,7 +1003,7 @@ Compare the Y spans in `endpoints.sizeMM` (**54.93 mm**) and `sweptBounds.sizeMM
 
 For a complete turn, use `start: -3.141592653589793` and `target: 3.141592653589793`. The five moving bodies need **97.68 × 97.68 × 26.80 mm** with the 3 mm margin. [227 Saros Gallery](../Examples/README.md#227-saros-gallery) rounds this up to a **98 mm** square opening between Z = 47 and 74 mm.
 
-[![Saros Gallery and the full crank path inside the proposed frame](../Examples/screenshots/227-saros-motion.png)](../Examples/screenshots/227-saros-motion.png)
+[![Saros Gallery and the full crank path inside the proposed frame](../Examples/screenshots/227-saros-motion.webp)](../Examples/screenshots/227-saros-motion.webp)
 
 Open a copy of **227**. Pass the [two rail checks](../Examples/requirements/227-saros.json) to `maccad_verify_design` with the document and revision. Both pass. Preview changing `clear_opening` to **96 mm** with `maccad_edit_parameter`. Repeat the checks with the ready `planId`, `includeFailureImage: true` and `includeSamples: false`. At 148°, the handle comes within **2.757 mm** of the upper rail. The lower rail check is unresolved. Passing the same `requirements` to `maccad_apply_plan` blocks the edit. Cancel the plan to keep the original.
 
@@ -1019,7 +1019,7 @@ Open a copy of [224 Mirzam](../Examples/README.md#224-mirzam-slotted-crank). The
 2. Run the [four-option study](#run-a-design-study) and preview row **2**. Verify its ready `planId` with the same requirement and `includeFailureImage: true`. The long grip puts the upper cuff **5 mm** beyond the allowed limit. In the map, the solid rectangle marks the window. The dashed rectangle includes the clearance.
 3. Pass the requirement to `maccad_apply_plan` to see the refusal. Cancel the plan. Repeat the study with `requirements` in the study request. Only rows **0 and 1** qualify.
 
-[![MacCad shows the upper cuff exceeding the reserved space on the positive Z side](../Examples/screenshots/224-mirzam-limit.png)](../Examples/screenshots/224-mirzam-limit.png)
+[![MacCad shows the upper cuff exceeding the reserved space on the positive Z side](../Examples/screenshots/224-mirzam-limit.webp)](../Examples/screenshots/224-mirzam-limit.webp)
 
 To test a different window, pass the fields inside `envelope` directly to `maccad_motion_envelope` with the document and revision. Set `inside.minimumMM` and `inside.maximumMM` to world XYZ corners. Raise the top Z limit from **66 to 72 mm** to give the long grip the same extra 1 mm. For a known failure, replay `failureImage.envelopeInspection` on the same source.
 
@@ -1041,7 +1041,7 @@ Open a copy of [83 Sextans Limit Gauge](../Examples/README.md#83-sextans-limit-g
 2. Copy `smallestSampledShortfall.bodyIDs` and `smallestSampledShortfall.pose` into `maccad_inspect_clearance`. Include the document, revision and the same minimum. Keep any plan or study selection. MacCad solves that position privately and cuts a section through the closest points.
 3. Preview **Index wheel** at π radians with `maccad_set_motion`. Add the ready `planId` to your verification. Both checks give the same results because the specified path starts at zero. Use `requirements` on `maccad_apply_plan` to enforce the full path before applying.
 
-[![Sextans at the measured clearance shortfall](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png)
+[![Sextans at the measured clearance shortfall](../Examples/screenshots/83-sextans-clearance.webp)](../Examples/screenshots/83-sextans-clearance.webp)
 
 A travel entry has its own name and a `travel` object. Set `motionID`, `start`, `target` and `unit` using [the motion’s coordinates](#check-assembly-travel). You can specify a secondary `axis`, minimum clearance and a body for that clearance. Use up to four ranges per request. Only a complete adaptive check with every interval clear passes. The smallest sampled shortfall excludes overlaps and can be absent. It is not a continuous minimum.
 
@@ -1051,7 +1051,7 @@ A travel entry has its own name and a `travel` object. Set `motionID`, `start`, 
 
 Save [the Sextans motion study](../Examples/studies/83-sextans.html) locally and open it in a browser. Choose **Near minimum** and switch between **First violation** and **Smallest gap**. Click a plotted point, use the arrow keys or drag the slider. Each step shows a Studio render of a measured position. The steps are closer together near a possible violation.
 
-[![Sextans gap measurements near 123 degrees](../Examples/screenshots/83-sextans-travel.png)](../Examples/studies/83-sextans.html)
+[![Sextans gap measurements near 123 degrees](../Examples/screenshots/83-sextans-travel.webp)](../Examples/studies/83-sextans.html)
 
 To make your own with `maccad_export_travel` in the `motion` or `studies` catalog, use the current `document` and `revision`.
 
@@ -1067,7 +1067,7 @@ The badge and **First violation** cover the assembly travel check, including int
 
 Open [Spica](../Examples/README.md#210-spica-bearing-showcase) and pass [both bearing checks](../Examples/requirements/210-spica.json) to `maccad_verify_design` with `includeFailureImage: true`. The roller misses the **0.070–0.080 mm** range. The shaft passes. The returned PNG shows the original **0.060 mm** gap.
 
-[![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.png)](../Examples/screenshots/210-spica-failure.png)
+[![Spica running clearance below the requested minimum](../Examples/screenshots/210-spica-failure.webp)](../Examples/screenshots/210-spica-failure.webp)
 
 MacCad looks for an assembly overlap, a failed stack, a failed envelope or a positive gap outside its limits in requirement order, checking nominal size before its tolerance corners. Read `failureImage.requirement`, optional `failureImage.cornerIndex` and `failureImage.inspection`. For another magnification, send the inspection fields to `maccad_inspect_clearance` with the same source and a new `detailWidthMM`. When there is no suitable gap or the section cannot be rendered, read `imageUnavailable` and the numerical results. A passing design returns no failure image.
 
@@ -1167,7 +1167,7 @@ With `searchTrials`, each of one to three unlocked inputs takes exactly two incr
 
 | Original 6.00 mm pin | Selected 5.95 mm pin |
 | --- | --- |
-| [![Original pin with 0.125 mm clearance](../Examples/screenshots/83-sextans-clearance.png)](../Examples/screenshots/83-sextans-clearance.png) | [![Selected pin with 0.150 mm clearance](../Examples/screenshots/83-sextans-ranked.png)](../Examples/screenshots/83-sextans-ranked.png) |
+| [![Original pin with 0.125 mm clearance](../Examples/screenshots/83-sextans-clearance.webp)](../Examples/screenshots/83-sextans-clearance.webp) | [![Selected pin with 0.150 mm clearance](../Examples/screenshots/83-sextans-ranked.webp)](../Examples/screenshots/83-sextans-ranked.webp) |
 
 Each candidate runs the named checks independently of the objective’s measurement group. Use at most eight motion checks and 32 tolerance corners across the grid. Each requirement has its own dimensions and tolerances. A travel check without deviations tests the candidate’s nominal geometry. To check one of the study’s top-level tolerance corners separately, pass its `cornerIndex` with the study row to `maccad_check_travel`.
 
@@ -1181,7 +1181,7 @@ Start with the **6.00 mm** pin in Sextans. Run `maccad_verify_design` with [the 
 2. Both nominal pins pass. The 5.95 mm pin clears at **5.93** and **5.97 mm**. The 5.98 mm pin fails at **6.00 mm** with a measured gap of **0.125 mm**. [Open the saved comparison](../Examples/studies/83-sextans-limits.html) and choose **01** to see the failed check.
 3. Preview row 0 and pass the same requirements to `maccad_apply_plan`. MacCad blocks the edit if any corner fails to rebuild or any interval remains unresolved. Undo restores the original diameter.
 
-[![Sextans pin sizes compared after checking both endpoints](../Examples/screenshots/83-sextans-limits.png)](../Examples/studies/83-sextans-limits.html)
+[![Sextans pin sizes compared after checking both endpoints](../Examples/screenshots/83-sextans-limits.webp)](../Examples/studies/83-sextans-limits.html)
 
 Supply one or two unlocked parameters with signed deviations. Each travel requirement runs once at nominal size and at both endpoints or all four endpoint combinations. Two rows with one toleranced input cost six travel checks. Use at most four ranges and eight motion checks per request or study. The 32-corner budget includes these endpoints. These samples do not guarantee clearance at intermediate sizes.
 
@@ -1193,7 +1193,7 @@ Supply one or two unlocked parameters with signed deviations. Each travel requir
 2. Inspect the **6.02 mm** pin at **123.37°**. The gap is **0.115 mm**, below the **0.120 mm** limit. Repeat without `variation` to see **0.125 mm** at the original **6.00 mm** diameter.
 3. To replay the full turn, combine the original `travel` fields with `inspection.variation` in `maccad_check_travel`. For [an offline report](#share-a-motion-study), use `maccad_export_travel` with the same request plus `inspection.bodyIDs` and a new absolute HTML path.
 
-[![Upper diameter pin at 123.37 degrees, showing the measured clearance](../Examples/screenshots/83-sextans-upper-limit.png)](../Examples/screenshots/83-sextans-upper-limit.png)
+[![Upper diameter pin at 123.37 degrees, showing the measured clearance](../Examples/screenshots/83-sextans-upper-limit.webp)](../Examples/screenshots/83-sextans-upper-limit.webp)
 
 A variation temporarily sets up to five independent unlocked drivers. Use absolute values, such as `[{"name":"pin_diameter","value":6.02}]`, in millimeters, degrees or unitless numbers. MacCad rebuilds the selected revision, pending plan or measured study row with these values before positioning the assembly. It leaves the document, Undo history and pending proposal alone. For a failing study row, find the replay fields in `rows[i].requirements[j].corners[k].inspection`. A missing measurement or overlap alone cannot supply a positive gap for a magnified section.
 
@@ -1204,7 +1204,7 @@ Try [Denebola](../Examples/README.md#213-denebola-spoked-drive). Ask your client
 1. Call `maccad_design_study` with the current document and revision, `objective: "volumeMM3"` and `axes: [{"name":"arms","values":[4,8,10]}]`. Poll `maccad_study_status` until complete.
 2. Call `maccad_render_study` with the document, revision, returned `studyID` and `indices: [0,1,2]`. The image arrives as a PNG content block. The structured `panels` array gives the unrounded inputs and measurements in reading order.
 
-[![Native comparison of Denebola’s original six spokes and the four, eight and ten spoke variants](../Examples/screenshots/213-denebola-study.png)](../Examples/screenshots/213-denebola-study.png)
+[![Native comparison of Denebola’s original six spokes and the four, eight and ten spoke variants](../Examples/screenshots/213-denebola-study.webp)](../Examples/screenshots/213-denebola-study.webp)
 
 The four-spoke variant uses about **2,146 mm³** less material than the six-spoke baseline. The study measures volume. Check strength separately before choosing a production design.
 
@@ -1279,7 +1279,7 @@ The solver probes both inputs locally, measures a proposed step and reduces it i
 
 Before applying the [Porrima plan](#solve-for-mass-and-inertia-together), call `maccad_material_difference` with the current document, revision, the ready `planId` and the ID of **Inertia rim** in `body`. Keep **Balance** as the camera.
 
-[![The original and proposed rims above the two removed red rings and the added blue band](../Examples/screenshots/226-porrima-difference.png)](../Examples/screenshots/226-porrima-difference.png)
+[![The original and proposed rims above the two removed red rings and the added blue band](../Examples/screenshots/226-porrima-difference.webp)](../Examples/screenshots/226-porrima-difference.webp)
 
 The extra **42,166 mm³** around the circumference extends past the original stock. The existing rim is too small. The two red rings also show **25,227 mm³** removed from the faces. Reporting only the **16,939 mm³** net increase would hide that second operation.
 
@@ -1475,7 +1475,7 @@ On [Achernar](../Examples/README.md#225-achernar-spindle), recall **Headstock**.
 }
 ```
 
-[![Native clearance sheet locating the 0.030 mm radial gap at the end of the bronze liner](../Examples/screenshots/225-achernar-clearance.png)](../Examples/screenshots/225-achernar-clearance.png)
+[![Native clearance sheet locating the 0.030 mm radial gap at the end of the bronze liner](../Examples/screenshots/225-achernar-clearance.webp)](../Examples/screenshots/225-achernar-clearance.webp)
 
 The gap is **0.030 mm**, so the status is `belowMinimum`. Try **0.025 mm** for `clear`. The image block shows the assembly, the section through the measured pair and a detail **0.180 mm across**. The white circle locates one closest pair. Concentric surfaces can have many equally close points.
 
@@ -1505,7 +1505,7 @@ For a visual comparison, send `detailWidthMM: 0.18` and `minimumClearanceMM: 0.0
 
 | Tight corner of the original design | Nominal preview with a larger bore |
 | --- | --- |
-| [![Rejected study row at 0.010 mm](../Examples/screenshots/225-achernar-tight.png)](../Examples/screenshots/225-achernar-tight.png) | [![Uncommitted preview at 0.040 mm](../Examples/screenshots/225-achernar-proposed.png)](../Examples/screenshots/225-achernar-proposed.png) |
+| [![Rejected study row at 0.010 mm](../Examples/screenshots/225-achernar-tight.webp)](../Examples/screenshots/225-achernar-tight.webp) | [![Uncommitted preview at 0.040 mm](../Examples/screenshots/225-achernar-proposed.webp)](../Examples/screenshots/225-achernar-proposed.webp) |
 
 The preview checks the proposed nominal dimensions. The same ±0.020 mm deviations around that new design would allow **0.060 mm** at the loose end, exceeding the original upper bound. Recheck both limits before accepting a design.
 
@@ -1536,7 +1536,7 @@ Open a fresh copy of [Janus](../Examples/README.md#230-janus-captive-slide) and 
 2. Repeat both fields on `maccad_apply_plan` with the document, plan ID and `requirements: "saved"` to enforce the cut limits and [verify withdrawal](#carry-design-checks-with-the-model). Rejected plans stay ready for inspection or cancellation.
 3. From the original dimensions, try **13.8 mm**. Both cuts extend beyond their boxes and remove too much stock. At **14.1 mm**, the plan adds material. Both edits affect only the allowed body and fail the material checks.
 
-[![MacCad comparison of the original key, trimmed key and two removed strips](../Examples/screenshots/230-janus-trim.png)](../Examples/screenshots/230-janus-trim.png)
+[![MacCad comparison of the original key, trimmed key and two removed strips](../Examples/screenshots/230-janus-trim.webp)](../Examples/screenshots/230-janus-trim.webp)
 
 The limits apply to the listed bodies only. Supply `allowedBodyIDs` separately to restrict other changes. Choose up to eight bodies present in both designs. For each, set a volume cap, one to eight boxes, or both. Additions and removals are measured separately, including changes caused by moving a body. Each connected solid’s bounds must fit entirely within one box. Above 64 solids in either direction, MacCad checks the combined bounds for that direction. A cut spanning adjacent boxes can therefore fail even if their union covers it. A geometry comparison error blocks a guarded apply.
 
@@ -4141,7 +4141,7 @@ For a custom finish, omit `appearance` and send `customFinish` with an opaque sR
 
 Read the applied finish in `manifest.bodies[].appearance`. A custom finish returns the three fields together and a preset returns its name. Default appears as `"default"` in the plan step and omits the field in the manifest.
 
-Add `texture` to `customFinish` for `brushed`, `turned`, `textured`, `metallicFlake`, `polished`, `anodized` or `oxidized`. With a texture, optional `grainScale` ranges from 0.25 to 8 and defaults to 1. Omit both fields for smooth shading. For the [Antikythera barrel](../Examples/screenshots/241-patina.png), use `{"hex":"#BF7947","metallic":0.88,"roughness":0.35,"texture":"oxidized","grainScale":3.5}`. Check the saved values in `manifest.bodies[].appearance` after reopening.
+Add `texture` to `customFinish` for `brushed`, `turned`, `textured`, `metallicFlake`, `polished`, `anodized` or `oxidized`. With a texture, optional `grainScale` ranges from 0.25 to 8 and defaults to 1. Omit both fields for smooth shading. For the [Antikythera barrel](../Examples/screenshots/241-patina.webp), use `{"hex":"#BF7947","metallic":0.88,"roughness":0.35,"texture":"oxidized","grainScale":3.5}`. Check the saved values in `manifest.bodies[].appearance` after reopening.
 
 To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
 

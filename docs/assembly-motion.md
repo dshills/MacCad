@@ -78,7 +78,7 @@ Each coordinate has its own limits. **Move Joint** and **Check Travel** can driv
 
 Open [Mirzam Slotted Crank](../Examples/224%20Mirzam%20Slotted%20Crank.maccad). Recall **Mirzam • Crank throw**, return to **Model** and choose **Model → Move Joint**.
 
-[![Mirzam in Move Joint with the sleeve spin set to 90 degrees at a fixed lift](../Examples/screenshots/224-mirzam-spin.png)](../Examples/screenshots/224-mirzam-spin.png)
+[![Mirzam in Move Joint with the sleeve spin set to 90 degrees at a fixed lift](../Examples/screenshots/224-mirzam-spin.webp)](../Examples/screenshots/224-mirzam-spin.webp)
 
 1. Select **Crank throw**. Use **U** to move the brass shoe from **14** to **−14 mm**. The grip travels 28 mm along the slot. Choose **Apply** to keep it. Switching axes or joints discards the current preview.
 2. Reopen **Move Joint** and choose **Grip lift**. Set **Slide** to **6 mm** to lift the sleeve 4 mm. Switch to **Spin** and enter **90°**. The sleeve returns to its saved lift of 2 mm and turns on the shaft. The shoe stays put. Use **Cycle** to turn between the spin limits or **Apply** to commit the checked angle.
@@ -91,7 +91,7 @@ On the original example, choose **Adaptive** with **Minimum gap** at **0 mm**. T
 
 Give the red sleeve of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) a 4.8 mm lift. A harmonic cam brings the sleeve to rest at both ends. A linear spring pulls it back toward its neutral position.
 
-[![Mirzam’s sleeve at the 6 mm stop with a live cam trace, −24 N spring force and 0.0576 J stored energy](../Examples/screenshots/224-mirzam-follower.png)](../Examples/screenshots/224-mirzam-follower.png)
+[![Mirzam’s sleeve at the 6 mm stop with a live cam trace, −24 N spring force and 0.0576 J stored energy](../Examples/screenshots/224-mirzam-follower.webp)](../Examples/screenshots/224-mirzam-follower.webp)
 
 1. In **Model → Assembly Motion…** select **Grip lift**. Keep the stops at **1.2** and **6 mm**. Turn on **Cam follower**. Start with a 120° rise, a 60° high dwell and a 120° return. The remaining 60° hold the sleeve at the lower stop.
 2. Enable **Return spring**. Enter **5 N/mm** for the rate and **1.2 mm** for neutral. Enter **60°** under **Cam angle**, then choose **Set from angle**. The sleeve moves to **3.6 mm**. Preview and apply.
@@ -104,7 +104,7 @@ The cam drives the primary slide of a slider or cylindrical joint, or U on a pin
 
 Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.
 
-[![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.png)](../Examples/screenshots/215-saros-move-joint.png)
+[![The Saros crank after a quarter turn, with Move Joint controls in the inspector](../Examples/screenshots/215-saros-move-joint.webp)](../Examples/screenshots/215-saros-move-joint.webp)
 
 1. Choose **Model → Move Joint**. In the inspector, select **Crank swing** and choose **View → Swing plane**. You can also start from the **Motion** menu in the workspace. MacCad starts with the selected body’s saved motion when possible.
 2. Drag the cyan ring or a moving part. The white mark shows where you started. Drag the background to orbit and Shift-drag to pan. If the ring is edge-on, choose **View → Face the shaft** in the inspector. Choose **View → View from the side** to follow a slider. Use the slider or enter **90** in the angle field and press Return for a precise quarter turn.
@@ -408,7 +408,7 @@ Through MCP, use `maccad_motor` with `action: "status"`. Change the selected car
 
 ### Synchronize independent tracks
 
-[![Aurelia’s balance rim and pallet fork under the seconds hand](../Examples/screenshots/218-aurelia-escapement.png)](../Examples/videos/218-aurelia.mp4)
+[![Aurelia’s balance rim and pallet fork under the seconds hand](../Examples/screenshots/218-aurelia-escapement.webp)](../Examples/videos/218-aurelia.mp4)
 
 Open [Aurelia](../Examples/README.md#218-aurelia-chronograph), recall **Escapement** and press **Play Drive**. The wheel train runs continuously. The balance swings through 104° and back twice a second while the pallet fork alternates between two held positions. At the end of the six-second study, the elapsed counter advances one index.
 
@@ -431,7 +431,7 @@ With **Continuous**, enter a **Running gap (mm)** and press **Check for Collisio
 - **Blocked** pauses at an observed violation. **Show violation** returns to that pose. The displayed time range brackets the first violation in the selected scope. If refinement stopped early, the pair shown may be a later witness.
 - **Unresolved** means some travel remains unchecked. Increase **Pair probes** if MacCad exhausted the budget. The budget counts individual solid distance measurements, so a complex assembly may require many more probes than a two-body drive.
 
-[![The steel orbit pin reaches its running gap limit at the rounded stop](../Examples/screenshots/91-pyxis-sweep.png)](../Examples/screenshots/91-pyxis-sweep.png)
+[![The steel orbit pin reaches its running gap limit at the rounded stop](../Examples/screenshots/91-pyxis-sweep.webp)](../Examples/screenshots/91-pyxis-sweep.webp)
 
 Try [Pyxis](../Examples/README.md#91-pyxis-corner-gauge) with **Watch → Orbit pin**. A **0.10 mm** running gap clears the full turn. Raise it to **0.13 mm** to catch the first shortfall about **1.635 seconds** into the drive. The pin still has space to turn. The gap is smaller than requested. [Run the continuous check through MCP](mcp.md#check-a-continuous-drive).
 
@@ -499,7 +499,7 @@ Through MCP, call `maccad_saved_view` with action `list`, then `recall` with the
 
 Open copies of [Imperial Turret](../Examples/README.md#245-imperial-turret) and [Imperial Cartridge](../Examples/README.md#246-imperial-cartridge) in the same MacCad session. The turret has six stations, each with its own placement and the same source. Use MacCad 0.16.0 or later. Copy both packages from the [matching examples](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip).
 
-[![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.png)](../Examples/screenshots/245-imperial-exploded.png)
+[![Imperial with six lifted cartridges, the slotted Geneva wheel and the reduction gear](../Examples/screenshots/245-imperial-exploded.webp)](../Examples/screenshots/245-imperial-exploded.webp)
 
 1. In the cartridge, choose **Model → Parameters…**. Change `cap_height` from **5.6 mm** to **7.6 mm**, preview and apply. Save the cartridge.
 2. In the turret choose **Model → Linked Assemblies…**. Select **Cartridge 1** and leave **Refresh every occurrence of this source** on. Choose **Preview Refresh**. Check the translucent comparison, clearance and machining summary. Each of the six socket heads should grow 2 mm while the tool tips stay put.
@@ -535,7 +535,7 @@ Open [247 Regent Automatic](../Examples/247%20Regent%20Automatic.maccad) in MacC
 
 The input starts from rest with constant available torque. Enter the total resisting torque and rotational inertia referred to the input shaft. Acceleration is the torque difference divided by inertia, followed by governed speed. A blocked input holds the synchronized cycle at its start. With no load model the input runs at constant speed. Motor rpm, torque and force refer to the crank unless a spring follower is selected. Crank tangent force is shaft torque divided by throw or pitch radius. It does not measure the local normal force at the slot.
 
-In Regent the 6 rpm drive takes **10.047 seconds** including spin-up. At half time the star has moved **28.60° clockwise**. Compare Imperial’s constant-speed **29.43°**. The two share the same geometry but reach mid-travel at different times. [Read Regent’s graph](../Examples/screenshots/247-study.png). Saved drive targets are reevaluated when the model changes. A warning beside Motion indicates a failed target or broken reference.
+In Regent the 6 rpm drive takes **10.047 seconds** including spin-up. At half time the star has moved **28.60° clockwise**. Compare Imperial’s constant-speed **29.43°**. The two share the same geometry but reach mid-travel at different times. [Read Regent’s graph](../Examples/screenshots/247-study.webp). Saved drive targets are reevaluated when the model changes. A warning beside Motion indicates a failed target or broken reference.
 
 **Add another input.** On a rotation track enable **Independent motor** and enter a signed shaft speed. It shares the drive’s cycle and start. For a reversing input, use a single cycle of angle keys and enable **Backlash and pawl**. The forward flank starts engaged. Reversal takes up the specified angular play. A positive tooth count prevents return past the last tooth. Zero teeth leaves backlash alone.
 
@@ -545,7 +545,7 @@ In Regent the 6 rpm drive takes **10.047 seconds** including spin-up. At half ti
 
 Open [Vesta](../Examples/README.md#252-vesta-spring-bench). Choose **Motion → Edit Motor Drive → Stages**, then **Load carriage**. Its slide keys command an anchor. **Spring follower** integrates the resulting carriage movement with mass, stiffness, viscous damping, dry friction, signed gravity and two inelastic travel stops. Use a single cycle lasting at most 600 seconds. Gravity is a signed acceleration along the travel direction, for example −9.81 m/s² on an upward Z slide.
 
-[![Vesta spring force and stop response](../Examples/screenshots/252-vesta-load.png)](../Examples/screenshots/252-vesta-load.png)
+[![Vesta spring force and stop response](../Examples/screenshots/252-vesta-load.webp)](../Examples/screenshots/252-vesta-load.webp)
 
 Raise stiffness from **2** to **3 N/mm**. Scrub to 3 seconds under **Simulate**. With 10 mm of deflection the force rises from 20 to 30 N at the same stop. The solver integrates in substeps, retains 121 positions for playback and reuses unchanged strokes. Velocity is estimated from neighboring graph samples. The disc pack illustrates the travel with synchronized rigid bodies. No stress or elastic solid deformation is calculated.
 
