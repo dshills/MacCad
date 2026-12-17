@@ -4,6 +4,8 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
+**New in 0.18.0** · [Tune Ascari’s suspension](#270-ascari-front-suspension), [drag Rivola’s four-bar linkage](#271-rivola-four-bar) or [sculpt Mugello’s rear wing](#272-mugello-rear-wing). Examples **270–272** require MacCad 0.18.0 or later.
+
 **New in 0.17.0** · [Reshape Imola](#269-imola-front-wing), [route the copper lines in Bellini](#258-bellini-espresso-machine) or [move a bore pattern on Como](#265-como-index-plate). Examples **253–269** need MacCad 0.17.0 or later. [See the visual tour](../docs/whats-new.md#maccad-0170).
 
 **Mechanical simulation** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
@@ -25,8 +27,6 @@
 **New in 0.8.0** · [Explore the adaptive workspace](../docs/getting-started.md#navigate-the-adaptive-workspace) with Monarch. Try [three new gear models](../docs/whats-new.md#design-a-gear-around-its-shaft) to cut a keyway, extend a hub and compare spoke designs.
 
 **New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md#maccad-070). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
-
-**Development build** · Examples **270–272** need a build from this checkout. Try [Ascari](#270-ascari-front-suspension), [Rivola](#271-rivola-four-bar) or [Mugello](#272-mugello-rear-wing).
 
 ## Find an example by task
 
@@ -3575,7 +3575,7 @@ Edit **Stay 01**. In [Constraints](../docs/sketching.md#solve-a-3d-sketch), chan
 
 [![No. 27 on slicks with outboard brakes, carbon wishbones and inboard dampers](screenshots/270-ascari.webp)](screenshots/270-ascari.webp)
 
-Recall **Ascari** on a copy, then return to Model. Choose **Motion → Suspension Study**. Press **Cycle** and watch the two red springs move in opposite directions. Pause and reset. With **Rack** at zero, drag the [travel graph](../docs/assembly-motion.md#measure-bump-steer-on-ascari) to **+25 mm**. Both dampers compress about **14.46 mm**. In **Search**, compare 49 positions. The first candidate reduces peak toe change from **0.191°** to **0.069°** over those samples.
+Recall **Ascari** on a copy, then return to Model. Choose **Model → Suspension Study**. Press **Cycle** and watch the two red springs move in opposite directions. Pause and reset. With **Rack** at zero, drag the [travel graph](../docs/assembly-motion.md#measure-bump-steer-on-ascari) to **+25 mm**. Both dampers compress about **14.46 mm**. In **Search**, compare 49 positions. The first candidate reduces peak toe change from **0.191°** to **0.069°** over those samples.
 
 For a closer look at the [carbon weave](../docs/solid-modeling.md#finish-the-ascari-chassis), recall **Chicane**. **Parabolica** looks down on the steering linkage. **Paddock** separates the slicks, wheels, calipers and wing.
 

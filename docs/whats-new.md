@@ -1,6 +1,20 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.18.0
+
+**Ascari No. 27** · [Tune the steering](user-guide.md#tune-ascaris-steering) · [Three new models](../Examples/README.md#270-ascari-front-suspension) · [Repeat the study through MCP](mcp.md#study-bump-steer-through-mcp)
+
+[![Ascari in the Paddock view with the slicks, rims and brakes separated](../Examples/screenshots/270-paddock.webp)](../Examples/README.md#270-ascari-front-suspension)
+
+Open a copy of **270 Ascari Front Suspension**. Choose **Model → Suspension Study** and press **Cycle**. Pause and reset, then drag one wheel. Follow the pushrod to the rocker and watch how far the damper moves. Compare 49 steering rack positions to reduce bump steer.
+
+- **Assembly constraints** solve closed loops. [Drag Rivola’s bridge](assembly-motion.md#close-a-four-bar-linkage) and see how four hinges leave one degree of freedom.
+- **Freeform surfaces** support weighted NURBS control points, rim extensions and curvature blends. [Change Mugello’s flap](solid-modeling.md#shape-an-overhanging-wing) and inspect the bend with zebra stripes.
+- **Photo Studio** adds directional carbon twill, slick rubber and machined finishes. [Rotate the weave on Ascari](solid-modeling.md#finish-the-ascari-chassis) or recall **Chicane** to see it under low light.
+- **Large assemblies** build independent solids in parallel when opening. Suspension searches reuse intermediate calculations. Mirrored keep-out spheres now work from either side of the chassis.
+- **MCP** offers 234 tools. The [motion catalog](mcp.md#load-a-smaller-tool-catalog) includes assembly constraints and suspension studies. Large model responses skip redundant encoding, and numeric options enforce their declared bounds.
 
 ## MacCad 0.17.0
 

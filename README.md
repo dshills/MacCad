@@ -18,22 +18,29 @@
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">272&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0170">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0180">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-## Take the wheel
+## Take apart a race car’s front suspension
 
-[![Ascari No. 27 with its carbon wishbones, inboard dampers and gold center-lock wheels](Examples/screenshots/270-ascari.webp)](Examples/README.md#270-ascari-front-suspension)
+<a href="Examples/README.md#270-ascari-front-suspension">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/270-ascari.webp">
+    <img width="100%" src="docs/assets/ascari-paddock.webp" alt="Ascari No. 27 in MacCad Photo Studio. The tires slide off the rims, revealing the brake discs and carbon wishbones before the nose and wing reassemble.">
+  </picture>
+</a>
 
-**In development** · Drag a wheel on [Ascari](Examples/README.md#270-ascari-front-suspension) and watch the rocker compress its damper. Follow the change in toe on a [live graph](docs/assembly-motion.md#measure-bump-steer-on-ascari), then [ask your AI to try 49 steering-rack positions](docs/mcp.md#study-bump-steer-through-mcp). This example needs a build from this checkout.
+**New in 0.18.0** · Open [Ascari No. 27](Examples/README.md#270-ascari-front-suspension) and drag a wheel. Watch the pushrod turn the rocker and compress the damper. All 361 moving parts belong to the same editable assembly.
+
+**Can you keep the wheels pointing straight over a bump?** [Read the toe graph](docs/user-guide.md#tune-ascaris-steering) or [ask your AI to compare 49 rack positions](docs/mcp.md#study-bump-steer-through-mcp). On Ascari, moving the rack 15 mm forward and 5 mm down cuts the peak toe change from **0.191° to 0.069°** over the sampled travel.
 
 ## Shape the wing. Keep the stays attached.
 
 [![Imola No. 27 in Photo Studio, with four swept wing elements and a gold leading edge](Examples/screenshots/269-imola.webp)](Examples/README.md#269-imola-front-wing)
 
-**New in 0.17.0** · Pull the tips of [Imola’s front wing](Examples/README.md#269-imola-front-wing) forward. The gold trim follows the changing surface and the silver stays keep their mounting points. Shape it by hand or [give your AI the same job](docs/mcp.md#solve-and-release-a-flap-stay).
+Pull the tips of [Imola’s front wing](Examples/README.md#269-imola-front-wing) forward. The gold trim follows the changing surface and the silver stays keep their mounting points. Shape it by hand or [give your AI the same job](docs/mcp.md#solve-and-release-a-flap-stay).
 
 [![Bellini espresso machine with an emerald jacket, copper plumbing and raised brass lettering](Examples/screenshots/258-bellini.webp)](Examples/README.md#258-bellini-espresso-machine)
 

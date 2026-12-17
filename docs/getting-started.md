@@ -16,7 +16,7 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.webp) |
 
-The example models come separately. From [Releases](https://github.com/dshills/MacCad/releases), download the source ZIP for the version shown in **MacCad → About MacCad**. Unzip it and open **Examples**. If you have the checkout, use its **Examples** folder. MacCad 0.17.0 includes support for all 269 examples, including [Bellini](../Examples/README.md#258-bellini-espresso-machine) and [Imola](user-guide.md#reshape-a-racing-wing).
+The example models come separately. From [Releases](https://github.com/dshills/MacCad/releases), download the source ZIP for the version shown in **MacCad → About MacCad**. Unzip it and open **Examples**. If you have the checkout, use its **Examples** folder. MacCad 0.18.0 opens all 272 examples. [Tune Ascari’s suspension](user-guide.md#tune-ascaris-steering), [route Bellini’s copper pipes](../Examples/README.md#258-bellini-espresso-machine) or [reshape Imola’s wing](user-guide.md#reshape-a-racing-wing).
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.

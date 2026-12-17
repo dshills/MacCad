@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.17.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.18.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -8,7 +8,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Freeform wing](#reshape-a-racing-wing) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)
-- **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
+- **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Suspension](#tune-ascaris-steering) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
 - **Finish and share** · [Photo Studio](#light-a-bearing-carrier) · [MCP](#check-a-design-with-your-ai) · [Export](#choose-the-right-file) · [Troubleshooting](#get-unstuck)
 
 ## Set up your workbench
@@ -236,6 +236,22 @@ Open **215 Saros Crank**. A joint relates two parts while allowing specific move
 **On your own assembly**, choose **Add Joint → Smart Joint**. Choose the **Fixed Body** as a reference, then the **Moving Body**. Under **Automatic**, inspect the suggested anchors. Preview before applying. If an existing relationship already removes a movement, edit it before adding another one.
 
 **Check the fit.** A suggested rim clearance describes the rims. Use **Measure → Interference** on both bodies to check the entire pair at this pose. [Check motion across a range](solid-modeling.md#interpret-a-travel-check)
+
+## Tune Ascari’s steering
+
+When the wheels move up over a bump, the steering links can turn them slightly even with the steering wheel held straight. That change in toe is called **bump steer**. Try moving the steering rack to reduce it.
+
+[![Ascari front suspension seen from above, showing the dampers, pushrods and steering rack](../Examples/screenshots/270-parabolica.webp)](../Examples/README.md#270-ascari-front-suspension)
+
+1. Duplicate **270 Ascari Front Suspension** in Finder. Open the copy, recall **Parabolica** in Saved Views and return to Model. Choose **Model → Suspension Study**.
+2. Press **Cycle**. Watch the springs move in opposite directions. Pause and reset. Drag one wheel to move just that side.
+3. Under **Travel**, set **Rack** to **0 mm**. Drag the toe graph to **+25 mm**. Both wheels rise together. Each damper compresses about **14.46 mm**.
+4. Under **Search**, keep **±25 mm** of travel and both search bounds at **15 mm**. Compare 49 positions. Select the first result, then **Baseline**. Peak toe change over 21 samples drops from **0.191°** at the original location to **0.069°** at **Y 117, Z 310 mm**.
+5. Select the first result again and choose **Save Study**. Save and reopen the copy. Check the rack hardpoint under **Setup**.
+
+Saving the study changes the rack coordinates used in the analysis. The modeled rods retain their original lengths. Before changing the parts, [inspect the gaps at several poses](assembly-motion.md#measure-bump-steer-on-ascari). A sampled check can miss contact between positions.
+
+[Compare setups through MCP](mcp.md#study-bump-steer-through-mcp) · [Solve a four-bar linkage](assembly-motion.md#close-a-four-bar-linkage) · [Shape Mugello’s overhanging flap](solid-modeling.md#shape-an-overhanging-wing)
 
 ## Find out why a machine stalls
 

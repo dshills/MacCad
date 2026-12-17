@@ -102,7 +102,7 @@ The cam drives the primary slide of a slider or cylindrical joint, or U on a pin
 
 ## Solve a mechanism
 
-In a development build, use **Motion → Assembly Constraints** to connect rigid groups, including closed loops. For a pair of double wishbones with two travel inputs and a steering rack, choose **Motion → Suspension Study**.
+Choose **Model → Assembly Constraints** to connect rigid groups, including closed loops. For a pair of double wishbones with two travel inputs and a steering rack, choose **Model → Suspension Study**.
 
 ### Measure bump steer on Ascari
 
@@ -117,7 +117,7 @@ Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension) in Mo
 3. In **Setup**, edit a hardpoint on the +X side. The other wheel mirrors it across the YZ plane. X runs across the car, Y points aft and Z points up. Assign groups of neutral solids to a side and member. The cylinder pivots at the fixed mount and the piston follows the rocker eye. A single rack body only needs one assignment. These previews move rigid solids. Edited rack points move the rack and rod ends in preview. The neutral rod length change is shown under Travel. If you remodel the solids to match, click **Use current points as solid reference** before saving.
 4. Expand **Spring and damper** and change **Test speed**. Positive speed means upward wheel travel on the prescribed path. Motion ratio is damper compression per unit of wheel travel. The spring contributes preload plus rate times compression, clipped at zero. Damping adds the rate times shaft speed. The displayed wheel force is the combined force times the motion ratio. These are prescribed-motion estimates. The animation clock is independent of test speed.
 
-**Stop** tests a cylindrical tire envelope against chassis side planes and an optional mirrored keep-out sphere at the requested positions. To check real geometry, pause and choose two solids under **Measure solids at this pose**. The exact gap and shared volume apply only at that pose. A sampled sweep can miss contact between samples. [Run it through MCP](mcp.md#study-bump-steer-through-mcp).
+**Stop** tests a cylindrical tire envelope against chassis side planes and an optional mirrored keep-out sphere at the requested positions. Enter the center on either side of the car. Each tire is checked against both copies. To check real geometry, pause and choose two solids under **Measure solids at this pose**. The exact gap and shared volume apply only at that pose. A sampled sweep can miss contact between samples. [Run it through MCP](mcp.md#study-bump-steer-through-mcp).
 
 ### Close a four-bar linkage
 
