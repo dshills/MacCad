@@ -17,11 +17,24 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">274&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">275&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0200">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+## Take the helm of an 880-part marine drive
+
+<a href="docs/nautilus.md">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="Examples/screenshots/275-propeller.png">
+    <img width="100%" src="docs/assets/nautilus-motion.gif" alt="Nautilus steers while five bronze propeller blades change pitch in MacCad.">
+  </picture>
+</a>
+
+**[Try Nautilus in the 0.21 development build](docs/nautilus.md)**. Turn the pod through 360°, reverse the pitch of five bronze blades and lift the deck to see four planets orbit the sun gear. Ask an MCP client to find a lighter shaft that keeps both bearings loaded.
+
+[Build a right-angle drive](docs/advanced-gears.md) · [Follow the power](docs/drive-engineering.md) · [Inspect the hub and check cutter access](docs/precision-inspection.md)
 
 ## How much weight can you take out of a race car?
 
@@ -160,7 +173,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Take a guided tour](docs/getting-started.md#explore-at-your-own-pace)** · In the 0.20.0 development build, start with a blank sketch or jump straight into a race car. Change a gear, run a lathe or load a wing. Take a detour and MacCad can follow along. All [274 examples](Examples/README.md) are available offline.
+**[Take a guided tour](docs/getting-started.md#explore-at-your-own-pace)** · In the development build, start with a blank sketch or jump straight into a race car. Change a gear, run a lathe or load a wing. Take a detour and MacCad can follow along. All [275 examples](Examples/README.md) are available offline.
 
 ## Guides
 

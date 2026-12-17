@@ -6,6 +6,8 @@ On a disposable copy, edit **Input pinion**. Under **Teeth**, change **Spiral An
 
 ## Start with a complete pair
 
+![Nautilus spiral bevel pair](../Examples/screenshots/275-spiral.png)
+
 Choose **File → New**, then **Model → Right-Angle Drive…**. Pick **Bevel pair**, **Worm set** or **Differential**. The dialog shows the output speed as you change tooth counts or worm starts. With a 24-tooth driver, a 32-tooth wheel and a 30 rpm input, the bevel wheel turns at **−22.5 rpm**.
 
 Choose **Preview Drive**. Check both placements and keep the change to add the gears and a motor together. Each solid has its own editable gear definition in History. A fixed-carrier differential includes two side gears and two spiders. The opposite side gear turns at the negative of the input speed.

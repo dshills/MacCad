@@ -594,3 +594,7 @@ P16 reruns every row on the signed candidate. Begin with a local `xcodebuild` co
 | Serialized OCCT work queues make the app feel blocked | P02/P04 measure cancel acknowledgement under a deliberately delayed job. P13/P14 separate kernel, I/O, and presentation timings on the actual acceptance workload. | P16 requires AT-08 through AT-10 to pass without changing fixture complexity. |
 | STEP support varies across tools and imported assemblies | P11 validates supported instance transforms, colors, inches, and partial geometry before exposing file UI. Use handcrafted fixtures plus publicly licensed representative STEP samples. | Release claims match supported format fields and measured round-trip results. |
 | Required signing access, hardware, or license route is missing | P01 identifies the required owner and evidence. P14/P15 schedule reference access and verify the production credentials on an internal candidate. | Build and test development work continue. Publication requires the missing evidence. |
+
+## Next flagship after Nautilus
+
+Reserve **Leonardo da Vinci’s flying machine** for the v0.22.0 development cycle. Explore a Renaissance ornithopter with articulated wings, visible mechanical linkages and an animated flight stroke. Keep it separate from v0.21.0 and its marine drivetrain work.

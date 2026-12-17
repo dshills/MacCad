@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 239 tools in the MacCad 0.20.0 development build (236 in 0.19.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 244 tools in the MacCad 0.21.0 development build (236 in 0.19.0). For [structural checks and load optimization](#optimize-maranello-under-load), choose either `studies` or `motion`. Use `motion` to include [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp) in the same session. Change the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -48,7 +48,7 @@ These presets control the tools offered to the client. They do not isolate files
 
 ## Learn with MacCad
 
-All catalogs in the 0.20.0 development build include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
+All catalogs in the development build include three learning tools. The **inspect** catalog limits these tools to reading the articles, examples, tours and progress. Use the full catalog to run every modeling, drawing and export operation referenced in a tour.
 
 1. Call `maccad_help` with `{"action":"search","query":"hollow out a solid"}`, then `{"action":"read","article":"shell","image":true}`. The response includes steps, recovery tips and a PNG. For the current tool, use `{"action":"context","document":"<id>"}`.
 2. Call `maccad_examples` with `{"action":"list","query":"Maranello","difficulty":"Advanced","tag":"Suspension"}`. Page through results with `offset` and `limit`. Use `{"action":"read","example":273,"image":true}` to inspect the exercise. **open** and **teach** take a numeric `example` and return a new practice document in `model.id`. **copy** takes an existing absolute `directory` and writes a new project folder including linked designs.
@@ -57,6 +57,19 @@ All catalogs in the 0.20.0 development build include three learning tools. The *
 5. To run one offered action, send **perform** with the document and current numeric `revision`. Poll **status** after a preview or rebuild. When `status.useToolsDirectly` is true, use `status.tools` to edit parameters or surfaces, configure a drive, solve a structural study or export drawings and images with explicit paths. These steps need inputs that a person would normally enter in a panel. Check the results with the user before applying edits. **exit** hides the guide and leaves the window open. Save edits separately.
 
 To display the native welcome window, call `maccad_help` with `{"action":"show","page":"welcome"}`. Other pages are `help`, `gallery` and `tours`. Use **preferences** to read or set `showOnLaunch`, and **close** to dismiss the window. An MCP session never displays the welcome screen automatically.
+
+## Engineer a marine drive
+
+Use the [Nautilus walkthrough](nautilus.md#repeat-through-mcp) with the full catalog. Four read-only tools are also available in every focused catalog.
+
+| Tool | Exercise |
+| --- | --- |
+| `maccad_gear_drive` | [Generate a bevel pair, differential or worm drive](advanced-gears.md#generate-a-placed-drive-through-mcp). Use the motion or full catalog to preview and apply the plan. |
+| `maccad_drive_engineering` | [Compare preload, bearing life and shaft options](drive-engineering.md) at a specified speed and torque. |
+| `maccad_precision` | [Check a bore](precision-inspection.md) against a datum frame with measurements you supply. |
+| `maccad_cutter_access` | [Compare indexed and tilted approaches](precision-inspection.md#plan-a-propeller-setup) on a selected part or face. |
+
+The full, motion and studio catalogs also include `maccad_compound_motion`. Read and save joint definitions, play or pause a drive, or render an exact pose with independent steering and pitch.
 
 ## Design experiments
 

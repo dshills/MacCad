@@ -10,7 +10,7 @@
 
 ## Explore at your own pace
 
-In the 0.20.0 development build, open **Help → Welcome to MacCad**. A new installation offers this window once on an ordinary launch. Press **Esc**, click **Done** or choose **Start Designing** to go straight to your work. Turn on **Show on launch** if you want to see it again at startup.
+In the development build, open **Help → Welcome to MacCad**. A new installation offers this window once on an ordinary launch. Press **Esc**, click **Done** or choose **Start Designing** to go straight to your work. Turn on **Show on launch** if you want to see it again at startup.
 
 [![MacCad welcome window offering a tour, a first part or an example alongside the Maranello formula car](screenshots/learning-welcome.png)](screenshots/learning-welcome.png)
 
@@ -54,7 +54,7 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.webp) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.webp) |
 
-In 0.20.0, search for **Almach** in **Help → Example Gallery**. Earlier builds use the **Examples** folder in the matching [project archive](https://github.com/dshills/MacCad/releases).
+In 0.20.0 or later, search for **Almach** in **Help → Example Gallery**. Earlier builds use the **Examples** folder in the matching [project archive](https://github.com/dshills/MacCad/releases).
 
 1. Choose **Open a Copy**. With a downloaded example, duplicate **163 Almach Twin Helix.maccad** in Finder with **⌘D** and open the duplicate in MacCad.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
