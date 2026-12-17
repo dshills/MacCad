@@ -189,7 +189,7 @@ enum LoadOptimization {
             do {
                 let proposed = try s.adjust(m,values)
                 let part = proposed == m ? original : try await doc.prepareParameterCandidate(proposed).result
-                row.reading = try await analyze(part,s)
+                row.reading = proposed == m ? base : try await analyze(part,s)
             } catch is CancellationError { throw CancellationError() }
             catch { row.problem = error.localizedDescription }
             rows.append(row)
@@ -212,16 +212,16 @@ extension MacCadMCP {
         let driver = modelingObject(["name":string,"low":number,"high":number,"steps":integer],
                                     requiring:["name","low","high","steps"])
         let vector: Object = ["type":"array","minItems":3,"maxItems":3,"items":number]
-        return tool("optimize_loads","Evaluate a grid of length parameters against 1–4 end loads (N) on one clamped solid. Rank feasible mass/deflection tradeoffs. Optional previewIndex rechecks a row in a standard modeling plan. Use plan_status before apply_plan. Linear elastic estimates only.",
+        return tool("optimize_loads","Evaluate a grid of length parameters against 1–4 end loads (N) on one clamped solid. Rank feasible mass/deflection tradeoffs. Set image to include a comparison PNG. Optional previewIndex rechecks a row in a standard modeling plan. Use plan_status before apply_plan. Linear elastic estimates only.",
                     ["revision":integer,"body":string,"drivers":["type":"array","minItems":1,"maxItems":2,"items":driver] as Object,
                      "loadsN":["type":"array","minItems":1,"maxItems":4,"items":vector] as Object,
                      "axis":choice(["x","y","z"]),"fixed":choice(["min","max"]),
                      "material":choice(["aluminum","steel","titanium"]),"divisions":integer,
                      "maxDeflectionMM":number,"minSafetyFactor":number,"massWeight":range(0...1),
-                     "previewIndex":integer],requiring:["revision","body","drivers","loadsN"])
+                     "image":boolean,"previewIndex":integer],requiring:["revision","body","drivers","loadsN"])
     }()
 
-    func optimizeLoads(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+    func optimizeLoads(_ args: Arguments, in doc: SceneDocument, pngs: inout [Data]) async throws -> Object {
         try requireRevision(args,in:doc)
         var s = LoadOptimization.Settings(body:try args.required("body"),drivers:try args.required("drivers"))
         s.loads = try args.required("loadsN")
@@ -241,7 +241,12 @@ extension MacCadMCP {
                               "rows":try json(report.rows),"feasible":report.rows.filter { $0.score != nil }.count,
                               "loadsN":try json(s.loads),"analysis":"Linear elastic estimates on discretized geometry. Verify convergence."]
         if let best = report.best { output["bestIndex"] = best.id }
-        if let id: Int = try args.optional("previewIndex") {
+        let selected: Int? = try args.optional("previewIndex")
+        if try args.optional("image") ?? false {
+            let name = doc.bodyDisplayNames.label(for:s.body)
+            pngs.append(try LoadComparison(report:report, selection:selected ?? report.best?.id, name:name).png())
+        }
+        if let id = selected {
             output["planId"] = try report.preview(id,in:doc).uuidString.lowercased()
         }
         return output
@@ -337,9 +342,7 @@ private struct LoadDesignView: View {
     private var controls: some View {
         Form {
             Section("Clamped solid") {
-                Picker("Body",selection:$settings.body) {
-                    ForEach(document.part.bodies) { body in Text(document.bodyDisplayNames.label(for:body.id)).tag(body.id) }
-                }
+                StudyBodyPicker(document:document, selection:$settings.body)
                 Picker("Material",selection:$settings.alloy) {
                     ForEach(LoadOptimization.Alloy.allCases,id:\.self) { m in Text(m.rawValue.capitalized).tag(m) }
                 }
@@ -372,9 +375,22 @@ private struct LoadDesignView: View {
 
     private func results(_ r: LoadOptimization.Report) -> some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("Mass and deflection").font(.title2.bold())
+            HStack {
+                Text("Mass and deflection").font(.title2.bold())
+                Spacer()
+                Button("Export PNG…") {
+                    let panel = NSSavePanel()
+                    panel.allowedContentTypes = [.png]
+                    panel.nameFieldStringValue = "Load-comparison.png"
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    do {
+                        let name = document.bodyDisplayNames.label(for:r.settings.body)
+                        try LoadComparison(report:r, selection:selection, name:name).png().write(to:url, options:.atomic)
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
             Text(String(format:"Current   %.1f g    ·    %.4f mm    ·    %.2f× yield factor",r.baseline.massG,r.baseline.displacement,r.baseline.factor))
-            Text("Mint dots mark designs where improving one objective costs the other.")
+            Text("□ Current    ·    Mint Pareto frontier    ·    Blue feasible    ·    Orange outside limits")
                 .font(.caption).foregroundStyle(.secondary)
             LoadChart(report:r,selection:selection).frame(height:165)
             HStack { Text("Size · mm"); Spacer();Text("Mass · g");Text("Defl. · mm");Text("Factor") }.font(.caption)
@@ -433,6 +449,7 @@ private struct LoadDesignView: View {
             }.padding(12)
         }
         .onChange(of:settings) { report = nil;selection = nil;error = nil }
+        .onChange(of:document.part.evaluationID) { report = nil;selection = nil;error = nil }
         .onDisappear { job?.cancel() }
     }
 }
@@ -444,17 +461,25 @@ private struct LoadChart: View {
         Canvas { context,size in
             let points = report.rows.compactMap(\.reading) + [report.baseline]
             let mx = points.map(\.massG).max() ?? 1, my = points.map(\.displacement).max() ?? 1
-            let rect = CGRect(origin:.zero,size:size).insetBy(dx:17,dy:19)
+            let rect = CGRect(x:55, y:25, width:max(1,size.width-84), height:max(1,size.height-55))
             func pt(_ reading: LoadOptimization.Reading) -> CGPoint {
                 CGPoint(x:rect.minX+rect.width * reading.massG/mx, y:rect.maxY-rect.height * reading.displacement/my)
             }
             for i in 0...4 {
                 let y = rect.minY+rect.height*Double(i)/4
+                let x = rect.minX+rect.width*Double(i)/4
+                func tick(_ value:Double) -> Text {
+                    Text(String(format:"%.3g",value)).font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                }
+                context.draw(tick(my*Double(4-i)/4), at:CGPoint(x:rect.minX-9,y:y), anchor:.trailing)
+                context.draw(tick(mx*Double(i)/4), at:CGPoint(x:x,y:rect.maxY+15))
                 var path = Path(); path.move(to:CGPoint(x:rect.minX,y:y)); path.addLine(to:CGPoint(x:rect.maxX,y:y))
                 context.stroke(path,with:.color(.gray.opacity(0.23)),lineWidth:1)
             }
             context.draw(Text("Deflection · mm").font(.caption),at:CGPoint(x:17,y:8),anchor:.leading)
-            context.draw(Text("Mass · g").font(.caption),at:CGPoint(x:rect.maxX,y:size.height-8),anchor:.trailing)
+            context.draw(Text("Mass · g").font(.caption),at:CGPoint(x:rect.maxX,y:8),anchor:.trailing)
+            let base = pt(report.baseline)
+            context.stroke(Path(CGRect(x:base.x-6,y:base.y-6,width:12,height:12)),with:.color(.primary),lineWidth:1.5)
             for row in report.rows.reversed() {
                 guard let reading = row.reading else { continue }
                 let p = pt(reading)
@@ -465,5 +490,66 @@ private struct LoadChart: View {
                 }
             }
         }.background(.quaternary,in:RoundedRectangle(cornerRadius:10))
+    }
+}
+
+private struct LoadComparison: View {
+    let report: LoadOptimization.Report
+    let selection: Int?
+    let name: String
+
+    private func metrics(_ label:String, _ r: LoadOptimization.Reading) -> some View {
+        HStack {
+            Text(label).fontWeight(.medium).lineLimit(1)
+            Spacer()
+            Text(String(format:"%.1f g", r.massG)).frame(width:110,alignment:.trailing)
+            Text(String(format:"%.4f mm", r.displacement)).frame(width:124,alignment:.trailing)
+            Text(String(format:"%.2f× yield factor", r.factor)).frame(width:155,alignment:.trailing)
+        }.font(.system(size:16).monospacedDigit())
+    }
+
+    var body: some View {
+        let s = report.settings
+        let row = report.rows.first { $0.id == selection }
+        VStack(alignment:.leading, spacing:12) {
+            HStack {
+                Text(name).font(.title.bold()).lineLimit(1)
+                Spacer()
+                Text("\(report.rows.filter { $0.score != nil }.count) of \(report.rows.count) feasible")
+                    .font(.headline).foregroundStyle(.mint)
+            }
+            Text("\(s.alloy.rawValue.capitalized)   ·   \(s.loads.count) load cases   ·   \(s.divisions) divisions   ·   \(s.drivers.map(\.name).joined(separator:" × "))  (mm)")
+                .foregroundStyle(.secondary).lineLimit(1)
+            LoadChart(report:report,selection:selection)
+            HStack(spacing:20) {
+                Text("□  Current")
+                Text("◯  Selection")
+                Text("●  Pareto frontier").foregroundStyle(.mint)
+                Text("●  Feasible").foregroundStyle(.blue)
+                Text("●  Outside limits").foregroundStyle(.orange)
+            }.font(.callout)
+            Divider()
+            metrics("Current",report.baseline)
+            if let row, let reading = row.reading {
+                metrics(row.dimensions.map(StudySheet.number).joined(separator:" × ")+" mm",reading)
+                    .foregroundStyle(row.score == nil ? Color.orange : Color.mint)
+            } else {
+                Text(row?.problem ?? "No feasible candidate selected").lineLimit(1).foregroundStyle(.orange)
+            }
+            Text("MacCad   /   Linear elastic estimates   ·   Worst case per metric   ·   Check mesh convergence")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(28).frame(width:800,height:500)
+        .background(Color(red:0.048,green:0.077,blue:0.117))
+        .environment(\.colorScheme,.dark)
+    }
+
+    @MainActor func png() throws -> Data {
+        let renderer = ImageRenderer(content:self)
+        renderer.scale = 2
+        guard let cg = renderer.cgImage, let data = NSBitmapImageRep(cgImage:cg).representation(using:.png,properties:[:]) else {
+            throw MCPFailure("Could not render the comparison.")
+        }
+        return data
     }
 }

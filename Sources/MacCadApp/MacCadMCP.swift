@@ -876,7 +876,7 @@ struct MacCadMCP {
         case "maccad_spatial_loft": return try await spatialLoft(args, in: doc)
         case "maccad_assembly_mechanism": return try await mechanism(args, in: doc)
         case "maccad_structural": return try await structural(args, in: doc, pngs: &pngs)
-        case "maccad_optimize_loads": return try await optimizeLoads(args, in: doc)
+        case "maccad_optimize_loads": return try await optimizeLoads(args, in: doc, pngs: &pngs)
         case "maccad_suspension": return try await suspension(args, in: doc)
         case "maccad_sketch_3d": return try await sketch3D(args, in: doc)
         case "maccad_surface": return try await surface(args, in: doc)

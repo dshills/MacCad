@@ -313,11 +313,7 @@ private struct StructuralPanel: View {
         VStack(spacing:0) {
             HStack(spacing:0) {
                 Form {
-                    Picker("Body",selection:$choice) {
-                        ForEach(document.part.assembledBodies) { item in
-                            Text(document.bodyDisplayNames.label(for:item.id)).tag(item.id)
-                        }
-                    }
+                    StudyBodyPicker(document:document, selection:$choice)
                     Section("End clamp") {
                         Picker("Axis",selection:$load.axis) {
                             Text("X").tag(0)
@@ -489,5 +485,28 @@ extension MacCadMCP {
             report["fraction"] = fraction
         }
         return report
+    }
+}
+
+
+/// Keep selection stable while narrowing the list in large assemblies.
+struct StudyBodyPicker: View {
+    let document: SceneDocument
+    @Binding var selection: CADID
+    @State private var query = ""
+
+    var body: some View {
+        let names = document.bodyDisplayNames
+        let bodies = document.part.bodies
+        if bodies.count > 20 {
+            TextField("Filter bodies", text:$query)
+        }
+        Picker("Body", selection:$selection) {
+            ForEach(bodies.filter {
+                $0.id == selection || query.isEmpty || names.label(for:$0.id).localizedCaseInsensitiveContains(query)
+            }) { item in
+                Text(names.label(for:item.id)).tag(item.id)
+            }
+        }
     }
 }
