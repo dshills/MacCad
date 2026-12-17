@@ -100,6 +100,41 @@ Give the red sleeve of [Mirzam](../Examples/README.md#224-mirzam-slotted-crank) 
 
 The cam drives the primary slide of a slider or cylindrical joint, or U on a pin-slot joint. Spin stays independent. The cam prescribes lift between the entered stops without inferring contact from a solid. Dragging the slide freely resumes the next cycle on the rise. The saved settings are the profile, spring and joint position. Angle and external load are temporary inputs. Spring force is positive toward increasing travel and the static balance ignores inertia, friction and other bodies. Use **Check Travel** for interference and [MCP](mcp.md#drive-a-cam-and-check-a-spring) for repeatable loads.
 
+## Solve a mechanism
+
+In a development build, use **Motion → Assembly Constraints** to connect rigid groups, including closed loops. For a pair of double wishbones with two travel inputs and a steering rack, choose **Motion → Suspension Study**.
+
+### Measure bump steer on Ascari
+
+Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension) in Model. Choose **Model → Suspension Study**. Look down the length of the car and press **Cycle**. The front wheels travel in opposite directions. The wishbones rotate, the steering links follow the uprights and the pushrods turn the rockers. **Pause** freezes the pose. **Reset** returns to ride height with straight steering.
+
+[![Ascari in the Paddock exploded view](../Examples/screenshots/270-paddock.webp)](../Examples/screenshots/270-paddock.webp)
+
+[Open the inspector screenshot](../Examples/screenshots/270-study.png). Turn **Trails** on to follow the wheel centers, steering arms, rocker inputs and damper eyes. Each dot marks the current position on the corresponding path.
+
+1. Under **Travel**, keep **Rack** at 0. Drag the graph to its right edge. Both wheels move up 25 mm. Toe reaches about 0.191° and each damper compresses 14.46 mm. Switch the graph to **Camber** or **Motion ratio**. The mint +X and dashed orange −X curves coincide at straight steering. Drag a wheel in the viewport to move just that corner, or use the separate travel sliders. Move the rack to steer. Save or revert staged edits before dragging a wheel.
+2. Under **Search**, leave travel at ±25 mm and both search bounds at 15 mm. Compare 49 rack placements. The baseline is the largest absolute change in toe from each wheel’s ride-height toe across 21 sampled positions at the selected rack displacement. The best five qualifying results are listed in ascending order. The first shifts the rack to Y 117, Z 310 mm, reducing peak change to about 0.069°. Click a result to preview its graph, or **Baseline** to return. Use **Save Study** to retain hardpoints with the document.
+3. In **Setup**, edit a hardpoint on the +X side. The other wheel mirrors it across the YZ plane. X runs across the car, Y points aft and Z points up. Assign groups of neutral solids to a side and member. The cylinder pivots at the fixed mount and the piston follows the rocker eye. A single rack body only needs one assignment. These previews move rigid solids. Edited rack points move the rack and rod ends in preview. The neutral rod length change is shown under Travel. If you remodel the solids to match, click **Use current points as solid reference** before saving.
+4. Expand **Spring and damper** and change **Test speed**. Positive speed means upward wheel travel on the prescribed path. Motion ratio is damper compression per unit of wheel travel. The spring contributes preload plus rate times compression, clipped at zero. Damping adds the rate times shaft speed. The displayed wheel force is the combined force times the motion ratio. These are prescribed-motion estimates. The animation clock is independent of test speed.
+
+**Stop** tests a cylindrical tire envelope against chassis side planes and an optional mirrored keep-out sphere at the requested positions. To check real geometry, pause and choose two solids under **Measure solids at this pose**. The exact gap and shared volume apply only at that pose. A sampled sweep can miss contact between samples. [Run it through MCP](mcp.md#study-bump-steer-through-mcp).
+
+### Close a four-bar linkage
+
+Open a copy of [Rivola](../Examples/README.md#271-rivola-four-bar), recall **Rivola** and return to Model. Choose **Assembly Constraints…**. The diagram shows the two grounded pivots as squares and the three moving groups as numbered links. Each group can contain several bodies. Motion keeps the group's collars, pins and inlays together.
+
+![Four hinged joints and three moving rigid groups](../Examples/screenshots/271-linkage.png)
+
+1. In **XY**, drag the mint or cyan hinge between links 1 and 3 until link 1 stands straight up. The opposite arm swings by the same angle. The perforated bridge translates without rotating. The header still reads **1 degree of freedom**.
+2. Choose **Apply** and compare with the [upright pose](../Examples/screenshots/271-sweep.webp). Reopen the editor to drag farther, or choose **Reset pose** and **Apply** to return to the authored starting geometry.
+3. To build a new linkage, use **Rigid groups → New group from body…**, then **Attach another body…** for any hardware that moves with the same link. Leave the base outside all groups. Under **Constraints**, choose a type and click **Add**. Pick the endpoints and enter XYZ anchor coordinates in the original assembly, in millimeters. Choose **Ground** for an endpoint fixed in space.
+
+**Spherical** joins points with three rotations free. **Universal** also keeps two shaft axes perpendicular. **Hinge** aligns the two axes. **Parallel** aligns directions only. **Fixed** joins two points and locks the relative rotation at the authored orientation. **Slider** locks orientation while allowing travel along the first axis. **Distance** fixes the gap between anchors. **Offset** fixes the signed displacement along the first axis while leaving the other coordinates free.
+
+The solver works on all the links together. A drag requests a reachable position. If a handle cannot reach the pointer, the hard constraints take priority. The header counts independent motions near this pose. A group's own freedom count describes how it can move within the whole linkage. A redundant row adds no new restriction. If a loop cannot close, check the numbered rows and try a nearby starting pose. Use each moving body in only one group. Bodies already controlled by ordinary assembly joints, screw drives or following a fitted placement need their existing placement released first.
+
+[Repeat the exact movement through MCP](mcp.md#solve-a-closed-mechanism).
+
 ## Move a joint by hand
 
 Open a copy of [215 Saros Crank](../Examples/README.md#215-saros-crank). Turn the red grip through a quarter circle. The grip, its post and the crank move together around the small bore while the gear stack stays put.

@@ -26,10 +26,15 @@
 
 **New in 0.7.0** · [Explore 12 new models](../docs/whats-new.md#maccad-070). Run [Monarch’s power feed](#209-monarch-open-drive), open the [Riverton spindle](#199-riverton-lathe-spindle) or light an exploded [Spica bearing](#210-spica-bearing-showcase).
 
+**Development build** · Examples **270–272** need a build from this checkout. Try [Ascari](#270-ascari-front-suspension), [Rivola](#271-rivola-four-bar) or [Mugello](#272-mugello-rear-wing).
+
 ## Find an example by task
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Measure bump steer and compare rack heights | [Ascari Front Suspension](#270-ascari-front-suspension) | [Suspension Study](../docs/assembly-motion.md#measure-bump-steer-on-ascari) · [MCP](../docs/mcp.md#study-bump-steer-through-mcp) |
+| Drag a closed linkage | [Rivola Four Bar](#271-rivola-four-bar) | [Assembly Constraints](../docs/assembly-motion.md#close-a-four-bar-linkage) |
+| Shape an overhanging rear wing and bridge the center gap | [Mugello Rear Wing](#272-mugello-rear-wing) | [NURBS](../docs/solid-modeling.md#shape-an-overhanging-wing) · [MCP](../docs/mcp.md#inspect-and-adjust-mugello) |
 | Set a tube bend radius | [Savona Intercooler](#259-savona-intercooler) | [Read the bend schedule](../docs/sketching.md#dimension-a-tube-route) |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
 | Sweep a racing wing and constrain its flap stays | [Imola Front Wing](#269-imola-front-wing) | [Freeform](../docs/solid-modeling.md#shape-a-freeform-wing) · [3D constraints](../docs/sketching.md#solve-a-3d-sketch) |
@@ -3561,3 +3566,31 @@ Recall **Scirocco** and return to Model. Edit **Petal 01** and increase **Start 
 Recall **Imola** on a copy and return to Model. In History, edit the first **Surface**. In [Freeform](../docs/solid-modeling.md#shape-a-freeform-wing), reduce **Sweep** from **32 to 22 mm** and apply. Both tips shift 10 mm along the chord. The center stays put and the gold leading edge follows the panel.
 
 Edit **Stay 01**. In [Constraints](../docs/sketching.md#solve-a-3d-sketch), change **#1 Distance** from **18 to 20 mm**. Both chords lengthen together. The middle station rises about 2 mm while the two ends remain pinned to separate elements.
+
+## Engineering in motion
+
+### 270 Ascari Front Suspension
+
+[Open Ascari](270%20Ascari%20Front%20Suspension.maccad) · [Chicane](screenshots/270-chicane.webp) · [Parabolica](screenshots/270-parabolica.webp) · [Paddock exploded](screenshots/270-paddock.webp) · [Compare setups with MCP](../docs/mcp.md#study-bump-steer-through-mcp)
+
+[![No. 27 on slicks with outboard brakes, carbon wishbones and inboard dampers](screenshots/270-ascari.webp)](screenshots/270-ascari.webp)
+
+Recall **Ascari** on a copy, then return to Model. Choose **Motion → Suspension Study**. Press **Cycle** and watch the two red springs move in opposite directions. Pause and reset. With **Rack** at zero, drag the [travel graph](../docs/assembly-motion.md#measure-bump-steer-on-ascari) to **+25 mm**. Both dampers compress about **14.46 mm**. In **Search**, compare 49 positions. The first candidate reduces peak toe change from **0.191°** to **0.069°** over those samples.
+
+For a closer look at the [carbon weave](../docs/solid-modeling.md#finish-the-ascari-chassis), recall **Chicane**. **Parabolica** looks down on the steering linkage. **Paddock** separates the slicks, wheels, calipers and wing.
+
+### 271 Rivola Four Bar
+
+[Open Rivola](271%20Rivola%20Four%20Bar.maccad) · [Constraints editor](screenshots/271-linkage.png) · [Upright pose](screenshots/271-sweep.webp) · [How it works](../docs/assembly-motion.md#close-a-four-bar-linkage) · [Drive it through MCP](../docs/mcp.md#solve-a-closed-mechanism)
+
+[![A four-bar on two graduated pivots with a black perforated bridge and red links](screenshots/271-rivola.webp)](screenshots/271-rivola.webp)
+
+Recall **Rivola** and return to Model. In **Assembly Constraints…**, drag the left end of the black bridge toward the top of the diagram. Both red arms pivot together. The bridge stays horizontal. Choose **Apply** and orbit the mechanism. **Reset pose** in the editor returns it to the original angle.
+
+### 272 Mugello Rear Wing
+
+[Open Mugello](272%20Mugello%20Rear%20Wing.maccad) · [Podium](screenshots/272-podium.webp) · [Zebra reflections](screenshots/272-zebra.png) · [Run with MCP](../docs/mcp.md#inspect-and-adjust-mugello)
+
+[![Mugello's red return flap above a carbon wing with vented endplates](screenshots/272-mugello.webp)](screenshots/272-mugello.webp)
+
+Recall **Mugello** on a copy and return to Model. In History, edit **Overhanging flap**. In [Freeform](../docs/solid-modeling.md#shape-an-overhanging-wing), select column **2**, row **3**. Turn on **Zebra** and set **Z** to **174 mm** and **Weight** to **1.25**. The stripes bend toward that pole. Preview and apply. The center of the flap rises about **2.59 mm**. The decorative bands are separate bodies.

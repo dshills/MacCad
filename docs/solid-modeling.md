@@ -290,6 +290,14 @@ Choose **Custom Finish…** to fine-tune a preset or edit an existing custom fin
 
 Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
 
+### Finish the Ascari chassis
+
+[![Chicane view of the red nose, gold rim and woven suspension links](../Examples/screenshots/270-chicane.webp)](../Examples/README.md#270-ascari-front-suspension)
+
+On a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension), select **Survival cell** and open **Custom Finish…**. Leave **Surface** on **Twill**. Change **Weave angle** from **30°** to **−30°**, then zoom in under a reflection in [Photo Studio](inspection-and-exchange.md#photo-studio). Change **Grain size** to adjust the width of the bundles. **Milled** offers the same controls for the direction and spacing of machining marks.
+
+In the **Motorsport** group, compare **Carbon Twill**, **Slick Rubber**, **Anodized Titanium**, **Forged Magnesium**, **Aurora Pearl**, **Milled Aluminum** and **Rosso Metallic**. Finish changes leave mass and the suspension study unchanged.
+
 ### Custom surface textures
 
 In **Custom Finish**, change **Surface** from **Smooth** to **Brushed**, **Turned**, **Textured**, **Metallic flake**, **Polished**, **Anodized** or **Oxidized**. Grain size ranges from 0.25× to 8×. The pattern is anchored in part space. A polished finish tightens reflections, anodizing adds a satin film and oxide patches break up the reflection. The texture changes shading only. Stock, geometry and mass stay the same.
@@ -1793,6 +1801,20 @@ Compare the two views after [lengthening Stay 01](sketching.md#solve-a-3d-sketch
 Try a precise edit on [Monza](../Examples/README.md#264-monza-aerofoil). On a copy, return to Model and edit the first **Surface → Freeform**. Select patch **U 8 · V 4**, pole **Column 4 · Row 4**. Change **Span U / Chord V / Lift** from **272 / 58 / 3** to **269 / 57 / 4.5 mm**. Preview and apply. The right trailing corner moves inward 3 mm, forward 1 mm and up 1.5 mm. Coordinates are local to the working frame and include the wing deformation.
 
 MacCad maintains the selected seam continuity across all three coordinates. Use **Split all** for more controls without changing the shape. The panel must remain a single sheet over its working plane. Depth is measured along the frame normal. The curvature map uses the deformed surface derivatives, while the comb shows section curvature over the projected section.
+
+### Shape an overhanging wing
+
+Open [Mugello](../Examples/README.md#272-mugello-rear-wing) and edit **Overhanging flap**, or choose **Model → Surface… → NURBS cage** for a new wall. The control points can double back over one another in plan. The solid follows the local surface normal around the bend.
+
+![Zebra stripes and the curvature comb on Mugello's return flap](../Examples/screenshots/272-zebra.png)
+
+1. In **Freeform**, select an orange pole or choose a column and row. Drag along X, Y or Z. Choose **XY** to move in plan. Increase **Weight** to draw the surface closer to the pole. Try column **2**, row **3**, Z **159 → 174 mm** and Weight **1.1 → 1.25**.
+2. Turn on **Zebra** and follow the reflected stripes across the bend. Switch **Comb** to **V** for a section through the return lip. Use **Inspect** for curvature, slope and height maps. **Project** places the probe at the nearest point to a specified XYZ position, including the trim edges. **Other face → Intersect** displays crossing edges in pink.
+3. To add more local control, enter a knot inside 0–1 and click **+ U** or **+ V**. New controls preserve the shape. **Trim U** and **Trim V** retain a rectangular parameter range. **Normal depth** offsets opposite the U × V normal. Reduce depth if a tight bend folds the wall. **Preview** before **Apply**.
+
+To extend the lip, reopen the unchanged flap. In **Extend**, choose **V end**, set the fraction to **0.1**, then click **Grow** and **Preview**. The final span continues 10% beyond its original parameter range and wraps farther forward. Existing geometry stays put. The coordinates along the extended axis are rescaled to 0–1. Use a full edge on the chosen side. Cancel after this experiment to retain the original fit.
+
+To recreate the red center strip, edit **Left plane**, set **Other face** to **Right plane**, choose **Curvature**, set **Reach** to **0.3287671** and choose **New from rims**. Preview the new bridge, then cancel to avoid duplicating **Curvature bridge**. **Tangent** matches the rim directions. **Curvature** also matches the bend. **Stitch** combines coincident rims with matching derivatives, weights, depth and U degree (at least 2). All three join the first high-U rim to the second low-U rim. Use full U ranges and matching V basis and trims in one component. Applying creates a separate editable copy. The two source bodies stay in place and later edits to them do not change the result.
 
 ### Sculpt a surface and inspect its bends
 

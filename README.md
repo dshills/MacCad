@@ -17,11 +17,17 @@
   <strong><a href="https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip">Download&nbsp;MacCad</a></strong> &nbsp; · &nbsp;
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
-  <a href="Examples/README.md">269&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">272&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
   <a href="docs/whats-new.md#maccad-0170">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
+
+## Take the wheel
+
+[![Ascari No. 27 with its carbon wishbones, inboard dampers and gold center-lock wheels](Examples/screenshots/270-ascari.webp)](Examples/README.md#270-ascari-front-suspension)
+
+**In development** · Drag a wheel on [Ascari](Examples/README.md#270-ascari-front-suspension) and watch the rocker compress its damper. Follow the change in toe on a [live graph](docs/assembly-motion.md#measure-bump-steer-on-ascari), then [ask your AI to try 49 steering-rack positions](docs/mcp.md#study-bump-steer-through-mcp). This example needs a build from this checkout.
 
 ## Shape the wing. Keep the stays attached.
 
@@ -54,7 +60,7 @@
 
 ## Give your AI a CAD workbench
 
-MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [232 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
+MacCad runs a **Model Context Protocol (MCP)** server locally, right inside the app. With [more than 230 tools](docs/mcp.md#load-a-smaller-tool-catalog), your AI client can [pick a face from a picture](docs/mcp.md#pick-a-face-from-a-picture), [design a gear train from a ratio](docs/mcp.md#design-a-gear-train-from-a-ratio) and [find the smallest change that frees a jammed part](docs/mcp.md#find-the-smallest-permitted-repair). Preview the result in 3D before you apply it.
 
 Through [MCP](docs/mcp.md#run-regent-through-mcp), your AI can also [compare designs under load](docs/mechanical-design.md#rank-designs-across-operating-conditions), [simulate stock removal](docs/solid-modeling.md#simulate-stock-removal) and [direct a Studio movie](docs/inspection-and-exchange.md#animate-the-camera-and-exploded-groups).
 
@@ -128,7 +134,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 
 [Download the signed, notarized app](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip) for **Apple silicon with macOS 15 or later**. Unzip it, drag MacCad to Applications and choose **Help → Start MacCad Tutorial**. [Tabs and themes](docs/getting-started.md#choose-tabs-and-a-theme) · [Release notes](https://github.com/dshills/MacCad/releases/latest) · [Checksums](https://github.com/dshills/MacCad/releases/latest/download/SHA256SUMS)
 
-**[Browse all 269 editable examples](Examples/README.md)** · Open a copy from the **Examples** folder in the matching project archive. Start with [Regent](docs/assembly-motion.md#run-regent) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
+**[Browse the editable examples](Examples/README.md)** · Open a copy from the **Examples** folder in the matching project archive. Start with [Regent](docs/assembly-motion.md#run-regent) or [build your first bracket](docs/getting-started.md#build-an-editable-bracket).
 
 ## Guides
 

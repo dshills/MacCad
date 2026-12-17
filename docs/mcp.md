@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 ### Load a smaller tool catalog
 
-Leave `args` as `["--mcp"]` to load all 232 tools in MacCad 0.17.0. To help a client concentrate on a specific job, change only the arguments and reconnect.
+Leave `args` as `["--mcp"]` to load all 232 tools in MacCad 0.17.0. The development build has 234 tools, including [assembly constraints](#solve-a-closed-mechanism) and [suspension studies](#study-bump-steer-through-mcp). To help a client concentrate on a specific job, change only the arguments and reconnect.
 
 ```json
 {"args":["--mcp","--mcp-tools","studies"]}
@@ -40,7 +40,7 @@ Leave `args` as `["--mcp"]` to load all 232 tools in MacCad 0.17.0. To help a cl
 | `drawings` | Prepare shop sheets, exploded drawings, parts lists and sheet metal output |
 | `plate` | Rebuild drilled STEP stock, match a revision, fit a bolt circle or design an adapter |
 | `turning` | Import a STEP turning, reconstruct an editable shaft, check fits and export a drawing |
-| `motion` | Design indexers and gear trains, simulate drives under load, check travel and export animation |
+| `motion` | Solve linkages, study suspension, design indexers and gear trains, simulate drives under load, check travel and export animation |
 
 To combine the studies and Studio tools, use `["--mcp","--mcp-tools","studies,studio"]`. Each command appears once. A focused session accepts only listed tools and limits the commands inside `maccad_preview_plan` to that same catalog. Misspelled or empty names stop startup. To use the full range of CAD operations, reconnect with `["--mcp"]`.
 
@@ -2698,6 +2698,26 @@ On a copy of [Monza](../Examples/README.md#264-monza-aerofoil), preview the foll
 
 Patch, column and row start at 1. A pole delta moves an independent control along local U, V and the working-frame normal. It applies after optional subdivision and before sculpting. For multiple edits supply a replacement design. Each patch accepts `offsets`, an array of 16 `[U,V]` displacements in the same order as `heights`. `resolvedHeights` gives the seam-resolved camber before wing deformation. `resolvedPolesMM` includes all deformations. [Inspect the wing in the workspace](solid-modeling.md#shape-a-freeform-wing).
 
+### Inspect and adjust Mugello
+
+Open a copy of [Mugello](../Examples/README.md#272-mugello-rear-wing) and call `maccad_surface` with the document, current revision and **Overhanging flap** feature ID. Include these fields to preview the change.
+
+```json
+{
+  "pole": {"patch": 1, "column": 2, "row": 3, "deltaMM": [0, 0, 15], "weight": 1.25},
+  "zebra": "3D",
+  "preview": true
+}
+```
+
+The midpoint probe Z rises from **149.593 to 152.180 mm**. Repeat with `preview: false` to apply. Use `zebra: "3D"` or `"Plan"` for a 73 × 73 reflection grid in `zebraValues` (U fastest, stripe threshold 0.5). Send `projectMM: [[0, 60, 180]]` for closest-point probes in `projected`. Set `intersect` to another NURBS feature ID for `intersectionCurvesMM`, one sampled path per intersecting edge. Set `steps` to 4–128.
+
+To preview Mugello’s center strip, use **Left plane** as `featureID` and pass `join: {"kind":"curvature","featureID":"<Right plane ID>","reach":0.3287671232876712}` and `preview: true`. Expected volume is **19,569.93 mm³**. Applying a `stitch`, `tangent` or `curvature` join creates a new [independent surface](solid-modeling.md#shape-an-overhanging-wing). This example already contains the bridge.
+
+To create a NURBS wall, send `design` with `depth` and a `cage` instead of Bézier patches. Specify `degreeU`, `degreeV` (1–7), `columns` and `poles` as component XYZ millimeters, V varying fastest. Each axis takes 2–32 poles, more than its degree. Optional `weights` run from 0.0001 to 10,000. Optional `knotsU` and `knotsV` are expanded clamped vectors from 0 to 1 with interior multiplicity below the degree. Omit for open uniform knots. Set `design.trimU` and `design.trimV` inside 0–1. To refine the cage without moving the surface, use `insertKnot: {"axis":"U","value":0.4}` or `subdivide: "V"` on a degree 2–7 axis.
+
+To preview a longer return lip on the unchanged **Overhanging flap**, pass `extend: {"edge":"vEnd","fraction":0.1}` and `preview: true`. Choose `uStart`, `uEnd`, `vStart` or `vEnd`. The edge must be untrimmed. The fraction accepts 0.001–1 of the adjacent knot span. The existing span stays exact. At this V-end extension, compare the old midpoint with `atU: 0.5`, `atV: 0.45454545454545453` on the new domain. The flap volume rises from **122,211.58 to 136,846.45 mm³**. Reduce the fraction if the extension would invalidate a weight.
+
 ### Solve and release a flap stay
 
 On a copy of [Imola](../Examples/README.md#269-imola-front-wing), [reduce the sweep](#edit-freeform-poles-and-wing-planform) to 22 mm and apply. Inspect **Stay 01** with `maccad_sketch_3d` using its `featureID`, `document` and the new `revision`. Add the following fields to change the distance without modifying the file.
@@ -4388,6 +4408,12 @@ Read the applied finish in `manifest.bodies[].appearance`. A custom finish retur
 
 Add `texture` to `customFinish` for `brushed`, `turned`, `textured`, `metallicFlake`, `polished`, `anodized` or `oxidized`. With a texture, optional `grainScale` ranges from 0.25 to 8 and defaults to 1. Omit both fields for smooth shading. For the [Antikythera barrel](../Examples/screenshots/241-patina.webp), use `{"hex":"#BF7947","metallic":0.88,"roughness":0.35,"texture":"oxidized","grainScale":3.5}`. Check the saved values in `manifest.bodies[].appearance` after reopening.
 
+For the [Motorsport finishes](solid-modeling.md#finish-the-ascari-chassis), use `carbonTwill`, `slickRubber`, `anodizedTitanium`, `forgedMagnesium`, `auroraPearl`, `milledAluminum` or `rossoMetallic`. Custom textures also accept `pearl`, `twill` and `milled`. The last two take `grainAngleDegrees` from −180 to 180. Ascari’s chassis uses this custom finish.
+
+```json
+{"customFinish":{"hex":"#343C47","metallic":0.48,"roughness":0.38,"texture":"twill","grainScale":1.5,"grainAngleDegrees":30}}
+```
+
 To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
 
 ```json
@@ -4660,6 +4686,71 @@ Use `sourceID` and the current `revision` with `maccad_export_image` to export a
 Call `maccad_saved_view` with `document`, `action: "save"`, a unique `name` and the current `revision`. Saving in Studio stores lighting and image settings with the camera. Save the document to keep the result after closing it.
 
 Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `action: "recall"` to restore it. To capture the current composition in an existing view, use `action: "update"`. The `update`, `rename` and `delete` actions require both `viewID` and the latest `revision`. Include the new `name` for `rename`.
+
+### Solve a closed mechanism
+
+On a copy of [Rivola](../Examples/README.md#271-rivola-four-bar), call `maccad_assembly_mechanism` with the document ID and current revision. Read the first body ID in the **Crank** group. Pass the same document and revision with these fields, substituting that ID.
+
+```json
+{"drag":{"body":"CRANK_BODY_ID","point":[-30,12,19],"to":[-66,24,19]},"preview":true}
+```
+
+The point belongs to the left floating pin in the original assembly. The solution should report one degree of freedom, mobility `[1,1,1]` and `dragPoint` near `[-66,24,19]`. The opposite floating pin moves to `[66,24,19]`. Remove `preview` to apply. The returned mechanism stores each solved pose as XYZ translation in mm and a unit quaternion in XYZW order. Every anchor and drag handle uses the original assembly coordinates. The drag destination is in the current world frame.
+
+To replace the graph, supply `mechanism` with `groups` and `constraints`. Each group has a `name`, a list of `bodies` and an optional `pose`. Each constraint has a `kind` and two anchors, `a` and `b`. An anchor has a `point`, a member `body` (omit for ground) and when needed an `axis`. Use `spherical`, `fixed`, `hinge`, `universal`, `parallel`, `slider`, `distance` or `offset`. Hinge, universal and parallel need axes at both ends. Slider and offset use the first axis. Distance takes a positive `value`, offset a signed `value`, both in mm. Supply `constraintNumber` (starting at 1) and `constraint` to replace one row. Use `clear: true` to remove the entire graph and restore original placements. Preview before applying changes. The limit is 32 moving groups and 128 constraints. [See the editor](assembly-motion.md#close-a-four-bar-linkage).
+
+### Study bump steer through MCP
+
+Open a copy of [Ascari](../Examples/README.md#270-ascari-front-suspension). Use `maccad_suspension` in the full or motion catalog with `document`, the current `revision` and `action: "inspect"`. The response includes study points, settings and body assignments. Use `defaults` for a fresh starting setup.
+
+- Use `pose` with `positive: 25`, `negative: -25`, `rack: 20` (mm) and optional `speed` in mm/s. Read both corners and the per-body transforms. To measure an exact posed gap and overlap volume, add `pair` with two active body IDs.
+- Use `show` to preview a pose on the saved study, `play` to cycle opposing travel and `close` to return to neutral. Changes in the inspector should be saved or reverted before remote playback.
+- Use `sweep` with `travel: 25`, `rack: 0` and `count: 21`. The graph spans −25 to +25 mm of simultaneous travel. With `pair`, use at most 41 samples and inspect `pairClearance.worst`. A zero gap can indicate contact or overlap. Read `overlapMM3` to distinguish them. A sweep only reports the positions tested.
+
+Preview a rack placement search by adding these fields to the document and revision.
+
+```json
+{"action":"optimize","travel":25,"rack":0,"count":21,"rangeY":15,"rangeZ":15,"divisions":7,"keep":5,"setup":{"minimumGap":3}}
+```
+
+Compare `search.baseline` with `search.best`, `unreachable` and `clearanceRejected`. Each candidate changes the rack’s neutral Y and Z coordinates, recomputes the neutral tie-rod length and minimizes the larger wheel’s peak absolute toe change. The gap constraint is between the tire cylinder, chassis side planes and optional keep-out sphere. It excludes other solids. The default Ascari search evaluates 49 candidates, improving the sampled peak from 0.191° to 0.069° at rack [196,117,310].
+
+To preview that rack, use `{"action":"save","points":{"rack":[196,117,310]},"preview":true}`. Repeat without preview to commit. Points and setup are patches. Supplying `bindings` replaces the full assignment list. Each entry has `side` of 1 or −1, a `member` and a list of `bodies`. Each body can appear once. Use `clearObstacle: true` to remove the sphere or `action: "clear"` to remove the study. With a split tie rod use `tieRod` for the inner sleeve and `tieRodOuter` for the outer end. Read `tieRodLengthChangeMM` to check the length difference. Hardpoint changes do not resize the neutral solids. After remodeling them, send `rebase: true` with `save` to reset their reference points. [Read the measurement conventions](assembly-motion.md#measure-bump-steer-on-ascari).
+
+Use `trails: true` with `show` or `play` to draw the wheel, steering and damper paths. For each position, `sweep` returns both corners including `wheelCenter`, `steeringArm`, `rockerInput` and `damperEye`.
+
+#### Compare steering and spring changes together
+
+On an unchanged copy of Ascari, pass the following fields with the document and revision to `maccad_suspension`. The call leaves the document untouched.
+
+```json
+{
+  "action": "compare",
+  "travel": 25,
+  "count": 21,
+  "comparison": {
+    "racks": [-10, 0, 10],
+    "candidates": [
+      {"name": "Lower rack", "points": {"rack": [196, 117, 310]}},
+      {"name": "Too stiff", "springNPerMM": 5000}
+    ],
+    "goals": [
+      {"metric": "toeChangeDegrees", "target": 0, "scale": 0.1},
+      {"metric": "wheelForceN", "maximum": 2500}
+    ]
+  }
+}
+```
+
+Each of up to 32 candidates inherits the saved study. Override any hardpoints, `preloadN`, `springNPerMM` or `dampingNsPerMM`. Use 1–7 rack translations, 3–101 odd samples per sweep and optional `speed` in mm/s. For each rack translation the toe change is relative to that setup’s ride height at the same steering position.
+
+Read `ranked` for the original **Baseline** and the proposed setups. Each row reports limits over both wheels at all sampled positions. A failed solve, tire envelope shortfall or goal limit violation disqualifies a setup. **Too stiff** exceeds the wheel force limit. For each target the score uses the worst absolute deviation divided by its scale. Scores add, with the lowest total first. You can also set goals on `camberDegrees`, `casterDegrees`, `compressionMM`, `motionRatio` and `tireGapMM`. Apply a candidate separately with `save` and the same changes under `points` and `setup`.
+
+Run [verify-ascari.py](../Scripts/verify-ascari.py) from the repository to exercise the flap hinge, suspension, five exact solid measurements, ranking, cowl edit and persistence on a temporary copy.
+
+```sh
+python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-ascari.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
+```
 
 ### Suggest assembly joints
 
