@@ -1687,6 +1687,18 @@ For a bore or boss, pass an authored cylinder selector as `support` to `maccad_e
 
 On a copy of [Ferrara](../Examples/README.md#261-ferrara-angle-fixture), use `maccad_get_model` to find the second **Change Diameter** and **Tilt Face** feature IDs. Revise the bore with its `featureID` and `diameter: 24`, omitting `operation` and `support`. Refresh the revision, then supply the tilt’s `featureID` and `angleDegrees: 9`. The unchanged heading and pivot offset remain **0°** and **−14 mm**. Verify the bore with `maccad_measure_geometry` in diameter mode using a fresh cylindrical face selector centered near `[-22,0,11.5]`.
 
+### Reposition a counterbore
+
+To change [Como](../Examples/README.md#265-como-index-plate) on a disposable copy, read the **Bore Layout** feature ID from `maccad_get_model`. Call `maccad_edit_face` with only `document`, `revision` and that `featureID` to inspect its `layout`. Add `copies: 12` and `preview: true`, check the volume and repeat without preview. The existing pivot, offset and full sweep stay in effect.
+
+To create a layout, pass `operation: "boreLayout"` with an authored `support` selector from `maccad_get_topology` for one cylindrical bore wall. The tool finds its connected steps and floor automatically. Choose one of these argument sets, following the [placement conventions](inspection-and-exchange.md#lay-out-a-bore).
+
+- Move the entire bore with `"offsetMM": [2,-3,0]`.
+- Make three total positions along X with `"copies": 3, "pitchMM": [16,0,0]`.
+- Make a half circle through five positions with `"copies": 5, "pivotMM": [30,20,0], "sweepDegrees": -180`.
+
+When editing an existing array, sending a new pitch switches to linear placement. Sending a sweep switches to circular placement. Set `copies: 1` and a nonzero offset to move a single bore instead.
+
 ### Choose STL mesh quality
 
 Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.
@@ -2585,7 +2597,7 @@ Use `controls: []` to remove intermediate sections. For a new blade choose `prof
 
 ### Replay the modeling exercises
 
-From the repository root, run the [example check](../Scripts/verify-spatial-examples.py) against a local Debug build. It edits disposable copies of examples 259–263, checks the geometry and verifies that edits and body IDs survive saving and reopening. Append individual numbers such as `259 263` to run a subset.
+From the repository root, run the [example check](../Scripts/verify-spatial-examples.py) against a local Debug build. It edits disposable copies of examples 259–268, checks the geometry and verifies that edits and body IDs survive saving and reopening. Append individual numbers such as `259 263` to run a subset.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Scripts/verify-spatial-examples.py .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
@@ -2598,6 +2610,36 @@ On a copy of [Savona](../Examples/README.md#259-savona-intercooler), find **Prim
 1. Copy the second item in `sketch.stations`. Change only its `bendRadius` to **13**. Pass the resulting object as `station` and specify `stationNumber: 2`. Preview, check the new centerline length of **964.814 mm**, then apply without the preview flag.
 2. For related dimensions, use `reference` to select an earlier leg by the one-based station number at its end. Omit it for the preceding leg. Use `equalLength: true` in place of `length`. For a driven turn use `relation: "angle"` and `angleDegrees` strictly between 0 and 180.
 3. To make a new tube from an unconsumed route, call `maccad_spatial_loft` with `profile: "pipe"`, `sources` containing the route ID, `width: 12` and `wall: 1.2`. Use `smooth: false` on the route and set `bendRadius` at each turn. An open run gets annular end faces. A closed circuit has an internal cavity.
+
+### Drive a linked 3D station
+
+In [Volta](../Examples/README.md#267-volta-induction-coil), inspect **Winding** with `maccad_sketch_3d`. Station 2 has these fields.
+
+```json
+{"point":[0,0,4],"link":{"kind":"rotate","source":1,"axis":"z","degrees":90},"bendRadius":31}
+```
+
+A link uses earlier, one-based stations. `point` adds a translation in millimeters after the construction. Choose one of four kinds.
+
+| Kind | Required link fields | Placement |
+|---|---|---|
+| `offset` | `source` | Start at the solved source. |
+| `between` | `source`, `pivot`, `fraction` | Interpolate between two stations from 0 to 1. |
+| `mirror` | `source`, `axis` | Reflect in the plane normal to `x`, `y` or `z`. |
+| `rotate` | `source`, `axis`, `degrees` | Turn by up to ±360° around the axis. |
+
+For mirror and rotate, add `pivot` to place the construction through an earlier station instead of the origin. A linked point can carry a tangent or bend radius but cannot also constrain its incoming chord.
+
+Pass `stationNumber: 1` and `station: {"point":[49,-49,16]}` with the feature ID and `preview: true`. Check `stationsMM` ends at **49, −49, 96** and `schedule.lengthMM` is **1,709.809**. Inspect `layout.rows`, `layout.tailMM` and `layoutCSV` for the [tube layout](sketching.md#drive-a-winding-from-a-single-station). A sharp turn without a radius suppresses the layout.
+
+To insert before a station, send `stationAction: "insert"`, `stationNumber` and a complete `station`. Use the count plus one to append. For deletion use `stationAction: "remove"` and omit `station`. MacCad updates later reference numbers and rejects removal of a referenced point. Preview first to catch broken downstream sections.
+
+### Control a cubic loft and swept duct
+
+On a copy of [Scirocco](../Examples/README.md#268-scirocco-vector-nozzle), inspect **Petal 01** with `maccad_spatial_loft` using `document`, `revision` and `featureID`. Add `startNormal: 0.94` and `preview: true`. Expect **5,302.20 mm³**. Apply without preview. Use the resulting revision and the **Jacket 01** feature ID to preview `endHeightScale: 1.9`. Expect **1,388.93 mm³**.
+
+- For `profile: "sections"`, set `cubic: true` and leave `ruled` off. With no rails use `startNormal` and `endNormal` from 0 to 3. Zero selects automatic derivatives. With rails, leave both at zero and edit each rail's tangents to shape its exact cubic edge.
+- For variable sweeps, set `ease: true` to blend the controls. Add `heightScale` to a noncircular control or `endHeightScale` to override the uniform scale along section Y. Send `clearEndHeight: true` to relink the outlet. `offset: [x,y]` inside each control and `endOffset: [x,y]` shift the section in its twisted frame in millimeters. Supply the full `controls` array when editing intermediate sections.
 
 ### Reshape Bellini through MCP
 
@@ -2638,6 +2680,23 @@ Read [Ondine](../Examples/README.md#260-ondine-wave-panel) with `maccad_surface`
 
 Repeat with `subdivide: "V"` and `preview: true`. The 12 patches become 24 without changing the measured volume. Repeat without preview to commit. To change the taper on a copy, send the returned `design` with `endDepths: [5,7,13]` and the new revision. Omit `subdivide` this time. Midpoint depth rises from 6 to 7 mm.
 
+### Sculpt and scan a panel through MCP
+
+On a copy of [Monza](../Examples/README.md#264-monza-aerofoil), find the first Surface feature in the manifest. Supply its `featureID`, `document` and `revision` to `maccad_surface` with these fields.
+
+```json
+{
+  "atU": 0.24, "atV": 0.46,
+  "map": "bend", "intervals": 8,
+  "sculpt": {"liftMM": -6, "spreadMM": [11, 10], "border": "tangent", "mirrorU": true},
+  "preview": true
+}
+```
+
+Compare `probe.positionMM` and `analysis.maximumBendPerMM` with a read-only call omitting `sculpt` and `preview`. Repeat the preview request without `preview` to apply. The operation uses the center of the trimmed panel when U and V are omitted. If combined with `subdivide`, the brush runs after subdivision. The border choices are `free`, `position` (default) and `tangent`. Both `mirrorU` and `mirrorV` default to false.
+
+Map choices are `bend` (larger absolute principal curvature in /mm), `gaussian` (/mm²), `slope` (degrees) and `lift` (mm). Use 2–24 intervals per patch axis, default 8. Each `analysis.values` entry holds one patch’s grid with U varying fastest, sampled including both ends, so 8 intervals produce 81 values per patch. `minimum`, `maximum`, `maximumSlopeDegrees` and `maximumBendPerMM` include the value, normalized U and V and one-based patch number. `analysis.joins` gives the sampled peak normal turn and maximum change in either sorted principal curvature for each internal boundary. These are sampled extrema of analytic derivatives.
+
 ### Wrap on a cylinder
 
 Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass the outside wall’s returned `selector` as `support` to `maccad_wrap`. Supply the current `document` and `revision` on every call. Preview with `preview: true` and check `volumeChangeMM3` before repeating without the preview flag.
@@ -2653,6 +2712,16 @@ Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: 
 Set `zeroReference` to `automatic`, `x`, `y` or `z` and use `reverseAxis` to change the positive direction. Choose `scale` from 0.001 to 1,000, `mirrored` for horizontal reflection and `alignment` from `origin`, `left`, `center` or `right`. The original outline stays editable. Set `copies` from 1 to 120 for a full circular pattern. The result includes `pitchDegrees` and the total `volumeChangeMM3`.
 
 Open a copy of [Torino Crown](../Examples/262%20Torino%20Crown.maccad). Call `maccad_wrap` with the current `document`, `revision`, the final **Wrap** feature’s `featureID`, `copies: 12` and `preview: true`. Check the **30°** pitch, **237.026 mm³** volume increase and unchanged revision, then repeat without the preview flag. Saving and reopening retains the twelve copies. [See placement controls](solid-modeling.md#wrap-on-a-taper).
+
+### Program a wrapped pattern
+
+Read the final **Wrap** in [Orfeo](../Examples/README.md#266-orfeo-music-box) with `maccad_wrap`, passing just `document`, `revision` and `featureID`. The result reports 70 placed pins in `instanceCount`, with 50 cell numbers in `omitted`. Reading leaves the revision unchanged.
+
+Add `omitted: []`, `rowPhase: 0` and `preview: true`. Expect **120** pins, a **30°** pitch and **836.677 mm³** added to the blank barrel. Repeat without preview to apply. Save and reopen the copy to inspect the straight ranks.
+
+- Set `copies` around the wall and `rows` along it. Limit their product to 120. For partial arcs, supply a signed `pitchDegrees`. Send `fullTurn: true` without a pitch to return to even spacing.
+- Set `rowStep` for signed axial spacing in millimeters centered on `offset`. Set `rowPhase` for angular advance and `rowRotation` for progressive outline rotation, both in degrees per row. Use `stagger: true` for a half-pitch shift on even-numbered rows.
+- Supply the complete `omitted` array when changing empty positions. Cells count from 1 around each row, then along the axis. Keep at least one occupied cell. [See pattern placement](solid-modeling.md#program-a-wrapped-pattern).
 
 ### Round or bevel solid edges
 

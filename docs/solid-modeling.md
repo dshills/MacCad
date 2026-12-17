@@ -145,7 +145,19 @@ The tool supports up to 128 contours with 1,024 vertices in total. Curved source
 3. Use **Zero direction** to project +X, +Y or +Z onto the plane perpendicular to the shaft. Avoid a direction parallel to the shaft. **Reverse axis** swaps the ends and reverses the positive angle direction. This works on shafts outside the standard planes.
 4. Set **Scale** or **Mirror horizontally**. The **Origin** anchor preserves the source coordinates. **Left**, **Center** and **Right** align the corresponding point at the middle of the scaled outline’s height. **Rotate outline** then turns it around that anchor.
 5. Select **Measure depth normal to wall** for a constant depth perpendicular to the sloping surface. Leave it off for radial depth. Keep both the base and the top of the relief inside the rims and clear of the apex.
-6. Choose **Copies** from 1 to 120. Each motif must fit within one pitch. Stay within 1,024 source vertices and 2,048 repeated vertices. Choose **Preview**, orbit the result with the slider or choose **Top**, then **Apply**. Reopen the same feature to change the number of copies. [Try it through MCP](mcp.md#wrap-on-a-taper).
+6. Choose **Pattern → Copies per row** from 1 to 120. Keep the outlines clear of one another across the seam. Stay within 1,024 source vertices and 2,048 repeated vertices. Choose **Preview**, orbit the result with the slider or choose **Top**, then **Apply**. Reopen the same feature to change the number of copies. [Try it through MCP](mcp.md#wrap-on-a-taper).
+
+## Program a wrapped pattern
+
+Open [Orfeo](../Examples/README.md#266-orfeo-music-box). Its brass drum carries ten tracks of pins, one for each tine. A single **Wrap** controls all 120 possible pin positions. Fifty are deliberately empty.
+
+1. Select the final **Wrap** and choose **Model → Wrap on Cylinder or Cone… → Pattern**. Change **Copies per row** for the number around the wall and **Rows** for the number along its axis. Their product can be at most 120, including empty cells.
+2. Keep **Full turn** for equal spacing around the wall. Turn it off to set a signed **Pitch** for a partial arc. The first copy stays at the placement angle. The last must fall short of a full turn.
+3. Set **Axial step** in millimeters. Rows straddle the axial offset. A negative step reverses their order. Each row on a cone measures outline width at its own radius.
+4. Set **Phase per row** to advance each track around the wall. Try one copy per row and an increasing phase for a single spiral of marks. **Stagger alternate rows** adds half a pitch to every second track. **Rotate per row** progressively turns the outline itself in its own plane.
+5. Select a cell to leave it empty or restore it. Cell numbers count around each row from 1 before advancing to the next row. Use **Restore all** to fill every position. In Orfeo, restore all pins, set phase to zero and choose **Preview**. The pins line up across the barrel. Choose **Apply**.
+
+Keep the complete relief between the rims. Outlines can interlock, but neighboring reliefs cannot touch or overlap, even across the angular seam. Use at most 1,024 source vertices and 2,048 repeated vertices in the occupied cells.
 
 ## Dimensions and parameters
 
@@ -1723,11 +1735,25 @@ Edit **Riser** in [Lira](../Examples/README.md#253-lira-spatial-routes). Its thr
 1. Draw 2–12 separate 3D sketches. For each one, turn **Smooth** off and **Close loop** on. Keep each loop planar. For manual correspondence use the same corner count, first corner and winding direction for every section.
 2. Choose **Model → Spatial Sweep & Loft… → Loft sections**. Use **Add section or rail** to list the sections in order.
 3. Optionally append up to eight smooth open 3D sketches. Set **Trailing rails** to their count. Give each rail one station per section, coincident with the same corner each time. Use a distinct corner for each rail.
-4. Preview and apply. Guided lofts use a smooth connection. The loft samples each guide at six intervals per span and blends the offsets across the section. When editing a guided corner, update its guide station to match.
+4. Preview and apply. The default smooth loft samples each guide at six intervals per span and blends the offsets across the section. When editing a guided corner, update its guide station to match.
 
 Without rails, **Match corners** aligns the winding and chooses a starting corner that minimizes travel between centered sections. When corner counts differ, MacCad splits straight edges to retain each original corner. The common outline can have up to 64 vertices. For explicit control over a twist, match the vertices yourself and leave the option off.
 
 [Create routes and solids with MCP](mcp.md#build-a-spatial-sweep).
+
+### Shape a nozzle with cubic spans
+
+Open [Scirocco](../Examples/README.md#268-scirocco-vector-nozzle) and edit **Petal 01**. **Cubic spans** connects each corresponding pair of corners with a cubic curve. It keeps every section and the first derivative on each side of an interior section. Sharp corners around a section stay sharp.
+
+For an unguided loft, set **Start normal** or **End normal** to control how a petal meets its flange. With a positive weight the tangent follows the section normal. The weight multiplies the projected distance to the next section. Try **0.94** instead of **0.48** at the start to keep the skirt straighter for longer. Zero restores the automatic tangent. Keep weights within 0–3 and preview to check for folds.
+
+For an exact guide, add a smooth 3D rail through a corresponding corner of each section. In cubic mode that edge follows the rail's Hermite curve between stations, including its edited tangents. Other corners use automatic handles. Guide tangents take precedence, so adding rails clears the end weights. Use the original smooth mode to distribute the influence of a rail to other corners. **Ruled** connects stations with straight segments.
+
+### Flatten and shift a duct
+
+Edit **Jacket 01** on the same model. Expand **Section height and offset**, keep **Independent height** enabled at **End** and change the height scale from **1.14** to **1.9**. The outlet grows from 3.42 to 5.70 mm high and stays 5.74 mm wide. The wall remains inset by 0.55 mm at each section.
+
+Use **Scale** to size the entire section, then override the height for a noncircular profile. Enter X and Y offsets in millimeters in the twisted local section frame. **Ease between sections** blends the scale, offset and twist with a smooth ramp that slows near each control. This shapes the intermediate sections. The interpolated skin can still overshoot between them. Preview before applying.
 
 ## Sculpt a panel from boundary curves
 
@@ -1746,6 +1772,17 @@ To adjust the shape, reopen the feature and try these controls.
 A panel holds up to eight rows and eight columns of bicubic Bézier patches. Each patch has 16 heights over a rectangular grid. The trim limits run from 0 to 1 across the whole panel. You can extend the curve up to half an end span or trim while keeping part of every span. A split that would put an entire patch outside the trim limits requires a smaller trim first.
 
 Try [Ondine Wave Panel](../Examples/README.md#260-ondine-wave-panel) to see how a taper changes the back of a surface. The back follows the front along the negative frame normal. Depth measures that direction, so the thickness measured perpendicular to the skin varies with slope. Turn on **Vary corner depths** for a taper. **Depth** controls the start corner. **U end**, **V end** and **U + V end** control the three remaining corners. MacCad interpolates the four values along both directions. Check the extended corners too. Depth must stay between 0.05 mm and 10,000 mm. Preview stitches both skins and closes the outer edges into one solid. The surface stays editable in feature history.
+
+### Sculpt a surface and inspect its bends
+
+[Monza](../Examples/README.md#264-monza-aerofoil) uses three curved foils. The main plane has two raised shoulders and a flat mounting edge. Use **Map & Sculpt** in the Surface editor to lower both shoulders with one edit.
+
+1. Edit the first **Surface** in History. Select **Map & Sculpt**. Click or drag on the map to move the probe. U increases to the right, V upwards. The two combs and numeric probe follow that point.
+2. Choose **Bend** to find where the surface turns most sharply. Click **Tightest sampled radius** to move to the sample with the largest absolute principal curvature. **Min** and **Max** locate extrema of the selected map. Choose **Gaussian** to distinguish saddles (cyan) from dome or bowl regions (amber). Near-zero values appear dark. **Inclination** measures the angle from the working frame normal. **Height** measures signed distance from the working plane.
+3. Scroll to **Peak join differences**. Each row summarizes one internal boundary across all transverse spans. Click either value to visit the largest sampled normal turn or principal curvature jump. At an exact join the point probe uses the higher-index patch. The map and join scan include both sides. Increase **Intervals per patch** for finer sampling. Extrema and the reported radius are estimates, and stitching by itself does not guarantee a smooth join.
+4. Enter **U 0.24**, **V 0.46**, **Lift −6 mm** and **Spread 11, 10 mm**. Choose **Tangent** and turn on **Mirror U** only. Click **Sculpt**. Both shoulders drop by 6 mm along the frame normal while the perimeter positions and edge tangents stay fixed. Try **Undo stroke** to compare. Use **Preview** and **Apply** to commit the edited solid.
+
+The brush distributes displacement across a smooth cubic spline grid. Spread controls the Gaussian weight of nearby spline controls in each direction. Its influence tapers gradually. A narrower brush cannot resolve detail below the local grid spacing. Use **Split all** for finer control. **Position** locks the trimmed edges, **Tangent** also preserves their slopes and requires at least two spans in each direction. **Off** allows the edges to move. Mirroring reflects only the displacement across the middle of the chosen axis. Use symmetric trim limits on mirrored multi-span axes. Both skins move together, preserving depth. A stroke converts filled patches to explicit editable heights and retains all join settings.
 
 ## Compare curvature across a join
 

@@ -4,7 +4,7 @@
 
 ## Draw a 3D sketch
 
-Open [Bellini](../Examples/README.md#258-bellini-espresso-machine) and edit **Walnut grip · Spine** in History. The white points mark stations. The orange point is the one you are editing. Set station 3 to **[121, −99, 145] mm**. Apply to see the handle bow upward between its ferrules.
+Open [Bellini](../Examples/README.md#258-bellini-espresso-machine) and edit **Walnut grip · Spine** in History. Each number marks a station. The orange marker shows which station you are editing. Set station 3 to **[121, −99, 145] mm**. Apply to see the handle bow upward between its ferrules.
 
 To make a route from scratch, choose **Model → 3D Sketch…** in the Solid workspace.
 
@@ -24,6 +24,20 @@ To make a route from scratch, choose **Model → 3D Sketch…** in the Solid wor
 5. Choose **Apply**, select the route and open **Model → Spatial Sweep & Loft…**. Choose **Pipe**, enter **Outside diameter** and **Wall**, then preview and apply. Zero wall makes a solid rod. If the route fails, check for missing radii, overlapping turns, legs too short for both tangent setbacks, or tube runs crossing one another.
 
 [Inspect and change a bend through MCP](mcp.md#inspect-a-bent-tube).
+
+### Drive a winding from a single station
+
+Open [Volta](../Examples/README.md#267-volta-induction-coil), recall **Volta** and return to Model. Edit **Winding**. Station 2 rotates station 1 by 90° around Z and rises 4 mm. Each following station repeats the construction from its predecessor. Change station 1 from **46, −46, 16** to **49, −49, 16**. All five turns widen while the top end stays 96 mm high.
+
+The [numbered markers](../Examples/screenshots/267-route.png) show sharp station positions. The selected station is orange and its source is mint. When stations line up in **Face plane**, click repeatedly to cycle through them. Drag to move the selected one. Use the **Station** picker to reach any point shown as a small dot.
+
+Choose a station after the first and change **Position**. Each link reads solved positions from earlier stations, so it follows their edits without forming a cycle.
+
+- **Offset** adds XYZ distances to a source point. **Between** starts a fraction of the way from the source to a second point. Use 0.5 for the midpoint.
+- **Mirror** reflects through a plane normal to X, Y or Z. **Rotate** turns about an axis using the right-hand rule. Place the plane or axis through the origin or another station.
+- The XYZ fields and canvas drag change the offset after construction. **Zero offset** restores the exact construction. **Coordinates** detaches a station at its current position. Use this before adding an incoming chord constraint.
+
+Expand **Tube layout** on a straight-leg route with all turns radiused. Click a station number to inspect its bend. **Feed** measures straight travel between tangent points and combines collinear legs. **Roll** measures the signed change of bending plane around the direction of travel. The first bend sets zero. **Bend** is the turn angle. **Copy layout as CSV** includes the centerline radius (CLR), cumulative developed length and final straight tail. Use these geometric values for layout. They exclude tooling offsets, material stretch and springback.
 
 ## Choose a precision profile
 

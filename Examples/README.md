@@ -4,7 +4,7 @@
 
 [Download the 252 models for 0.16.0 with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.16.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–263**. The release archive above covers examples 1–252.
+**In the local development build** · [Bellini Espresso Machine](#258-bellini-espresso-machine) brings together the new modeling tools. Use the same build to open examples **253–268**. The release archive above covers examples 1–252.
 
 **New in 0.16.0** · [Run Regent](#247-regent-automatic), explore [16 mechanisms](#248-solara-actuators), [build an indexer](#251-lyra-indexer) or [tune a spring](#252-vesta-spring-bench). [See what changed](../docs/whats-new.md#maccad-0160).
 
@@ -32,6 +32,11 @@
 | --- | --- | --- |
 | Set a tube bend radius | [Savona Intercooler](#259-savona-intercooler) | [Read the bend schedule](../docs/sketching.md#dimension-a-tube-route) |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
+| Sculpt a wing and measure the sharpest bend | [Monza Aerofoil](#264-monza-aerofoil) | [Read a surface map](../docs/solid-modeling.md#sculpt-a-surface-and-inspect-its-bends) |
+| Pattern a stepped bore | [Como Index Plate](#265-como-index-plate) | [Lay out a bore](../docs/inspection-and-exchange.md#lay-out-a-bore) |
+| Program a pinned drum | [Orfeo Music Box](#266-orfeo-music-box) | [Wrap a pattern](../docs/solid-modeling.md#program-a-wrapped-pattern) |
+| Drive a coil from one station | [Volta Induction Coil](#267-volta-induction-coil) | [Read a tube layout](../docs/sketching.md#drive-a-winding-from-a-single-station) |
+| Shape nozzle petals and cooling ducts | [Scirocco Vector Nozzle](#268-scirocco-vector-nozzle) | [Use cubic spans](../docs/solid-modeling.md#shape-a-nozzle-with-cubic-spans) |
 | Vary the chord of one impeller blade | [Vento Impeller](#263-vento-impeller) | [Control a sweep](../docs/solid-modeling.md#vary-the-chord-and-twist-of-a-blade) |
 | Shape a grip around two fixed ends | [Bellini Espresso Machine](#258-bellini-espresso-machine) | [Edit the drive path](../docs/sketching.md#draw-a-3d-sketch) |
 | Refine a panel and vary corner depths | [Ondine Wave Panel](#260-ondine-wave-panel) | [Split a surface grid](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
@@ -3496,7 +3501,7 @@ On a copy, recall **Ferrara** and return to Model. Select the **second Change Di
 
 [![Torino’s tapered brass crown with repeated reliefs and a garnet cap](screenshots/262-torino.webp)](screenshots/262-torino.webp)
 
-Choose the final **Wrap** feature and open **Model → Wrap on Cylinder or Cone…**. Change **Copies** from **18** to **12**. Choose **Preview** and **Apply**. The brass motifs spread from 20° to 30° apart and now line up with the twelve studs. The lettering on the blue band stays put.
+Choose the final **Wrap** feature and open **Model → Wrap on Cylinder or Cone…**. Change **Pattern → Copies per row** from **18** to **12**. Choose **Preview** and **Apply**. The brass motifs spread from 20° to 30° apart and now line up with the twelve studs. The lettering on the blue band stays put.
 
 ### 263 Vento Impeller
 
@@ -3505,3 +3510,43 @@ Choose the final **Wrap** feature and open **Model → Wrap on Cylinder or Cone�
 [![Vento impeller with twelve swept blades around a machined hub](screenshots/263-vento.webp)](screenshots/263-vento.webp)
 
 Recall **Vento** or **Crown** on a copy, then return to Model. All twelve blades share the **Blade section** sketch. To change just one, edit **Blade 01** in History. Under **Intermediate sections**, reduce **Scale** at fraction **0.26** from **2.15** to **1.45**. Preview and apply. The blade narrows near the hub and its volume drops from **3,676.79 to 2,754.48 mm³**. The other eleven blades keep their shape.
+
+### 264 Monza Aerofoil
+
+[Open Monza](264%20Monza%20Aerofoil.maccad) · [Surface map](screenshots/264-map.png) · [Sculpt and inspect](../docs/solid-modeling.md#sculpt-a-surface-and-inspect-its-bends) · [Run with MCP](../docs/mcp.md#sculpt-and-scan-a-panel-through-mcp)
+
+[![Three sculpted foils on the Monza wing](screenshots/264-monza.webp)](screenshots/264-monza.webp)
+
+Recall **Monza** on a copy and return to Model. Edit the first **Surface**, choose **Map & Sculpt** and set **U 0.24**, **V 0.46**, **Lift −6 mm** and **Spread 11, 10 mm**. Lock **Tangent** and enable only **Mirror U**. Click **Sculpt**, then **Preview** and **Apply**. The two shoulders of the main plane drop by 6 mm. Its mounting edges and their slopes stay fixed.
+
+### 265 Como Index Plate
+
+[Open Como](265%20Como%20Index%20Plate.maccad) · [Lay out a bore](../docs/inspection-and-exchange.md#lay-out-a-bore) · [Change the spacing with MCP](../docs/mcp.md#reposition-a-counterbore)
+
+[![Como index plate with a turned steel register and gold division marks](screenshots/265-como.webp)](screenshots/265-como.webp)
+
+On a copy, recall **Dial** to look down on the plate. Return to Model, select **Bore Layout** in History and choose **Edit Feature**. Reduce **Positions** from **24** to **12**. Preview and apply. The spacing changes from **15° to 30°** and each remaining shoulder lines up with every second long gold mark. The holes keep their **5.5 mm** pilots and **10 mm** counterbores.
+
+### 266 Orfeo Music Box
+
+[Open Orfeo](266%20Orfeo%20Music%20Box.maccad) · [Tines view](screenshots/266-tines.webp) · [Program the barrel](../docs/solid-modeling.md#program-a-wrapped-pattern) · [Edit through MCP](../docs/mcp.md#program-a-wrapped-pattern)
+
+[![Orfeo’s pinned brass drum above the steel comb, with a hand crank and a lacquered case](screenshots/266-orfeo.webp)](screenshots/266-orfeo.webp)
+
+Recall **Orfeo** on a copy. Return to Model, select the final **Wrap** and choose **Model → Wrap on Cylinder or Cone… → Pattern**. Choose **Restore all** and change **Phase per row** from **9° to 0°**. Preview and apply. The 70 staggered pins become 120 pins in straight ranks. This is an editable mechanical study, with no audio playback.
+
+### 267 Volta Induction Coil
+
+[Open Volta](267%20Volta%20Induction%20Coil.maccad) · [3D sketch view](screenshots/267-route.png) · [Drive a winding](../docs/sketching.md#drive-a-winding-from-a-single-station) · [Run with MCP](../docs/mcp.md#drive-a-linked-3d-station)
+
+[![Volta's continuous hollow copper winding around a ceramic core](screenshots/267-volta.webp)](screenshots/267-volta.webp)
+
+On a copy, edit **Winding**. Change station 1 from **46, −46, 16** to **49, −49, 16**. The next 20 stations follow and the tube grows from **1,590.05 to 1,709.81 mm**. Open **Tube layout** and click the third station to see where the roll changes. Apply and recall **Coil** to see all five turns from above.
+
+### 268 Scirocco Vector Nozzle
+
+[Open Scirocco](268%20Scirocco%20Vector%20Nozzle.maccad) · [Intake view](screenshots/268-intake.webp) · [Shape a petal](../docs/solid-modeling.md#shape-a-nozzle-with-cubic-spans) · [Adjust the jacket](../docs/solid-modeling.md#flatten-and-shift-a-duct) · [Run with MCP](../docs/mcp.md#control-a-cubic-loft-and-swept-duct)
+
+[![Sixteen cubic petals and hollow cooling ducts on the Scirocco nozzle](screenshots/268-scirocco.webp)](screenshots/268-scirocco.webp)
+
+Recall **Scirocco** and return to Model. Edit **Petal 01** and increase **Start normal** from **0.48** to **0.94**. Its skirt stays straighter near the flange. Now edit **Jacket 01**. Under **Section height and offset**, change the independent end height scale from **1.14** to **1.9**. The duct outlet grows from **3.42 to 5.70 mm** high without growing wider. Preview and apply each change on a copy.

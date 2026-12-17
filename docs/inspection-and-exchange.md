@@ -426,7 +426,7 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
 
 1. Select the broad top face. Choose **Model → Move, Tilt or Delete Face…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
-2. Select the cylindrical wall of the small center hole. Choose **Model → Change Diameter, Heal Hole or Delete…**. Select **Heal Hole** and preview. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
+2. Select the cylindrical wall of the small center hole. Choose **Model → Change Diameter, Lay Out Bores or Heal…**. Select **Heal Hole** and preview. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
 3. Save as a new MacCad document. Reopen it and change the **Move Face** offset to **4 mm**. The 14 mm plate keeps its healed center. [Verify the STEP export](#verify-a-step-export) before sending it out.
 
 Try the other operations on the [Siena espresso diffuser](../Examples/README.md#256-siena-diffuser). Its imported solid has a stepped rim, a hub and curved slots. The same commands also work on native solids.
@@ -440,10 +440,22 @@ Import [Counterbore.step](../Examples/exchange/Counterbore.step). Select either 
 
 Try a new shaft size or machine a different seating angle directly on the imported stock in [Ferrara](../Examples/README.md#261-ferrara-angle-fixture).
 
-- Select a cylindrical wall to change its size. Choose **Model → Change Diameter, Heal Hole or Delete…**. Select **Change Diameter** and enter the desired diameter or radius. Preview the proposed outline in gold and check the volume change. The axis, axial limits and other concentric features stay fixed. This requires a complete cylindrical face between circular rims with perpendicular flat shoulders. A split wall, blend or change that crosses another feature can prevent the edit.
+- Select a cylindrical wall to change its size. Choose **Model → Change Diameter, Lay Out Bores or Heal…**. Select **Diameter** and enter the desired diameter or radius. Preview the proposed outline in gold and check the volume change. The axis, axial limits and other concentric features stay fixed. This requires a complete cylindrical face between circular rims with perpendicular flat shoulders. A split wall, blend or change that crosses another feature can prevent the edit.
 - To change an angle, select a plane, choose **Model → Move, Tilt or Delete Face…** and pick **Tilt Face**. A positive tilt lowers the surface along the heading. Heading starts at projected +X, or +Y for a face nearly normal to X. It turns around the outward normal by the right-hand rule. **Pivot offset** moves the hinge along that heading from the face’s area centroid. On Ferrara’s 28 mm seat, heading **0°** and offset **−14 mm** hold the left edge fixed. Use a nonzero tilt up to **60°** in either direction. The adjacent walls must still bound a single valid solid.
 
 [Rework Chara, Siena and Ferrara through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
+
+### Lay out a bore
+
+The entire indexing ring on [Como](../Examples/README.md#265-como-index-plate) comes from one counterbore. You can also do this on an imported STEP solid with no drilling history.
+
+1. Select any complete cylindrical **inside** wall of the bore. Choose **Model → Change Diameter, Lay Out Bores or Heal… → Bore Layout**.
+2. Enter **Offset** for the first location in the body's authored XYZ coordinates, in millimeters. Leave it zero to keep the original bore when adding more positions. The offset and any linear pitch must be perpendicular to the bore axis.
+3. Choose **Move** for one location, **Linear** for a row or **Circular** for a bolt circle or arc. A row uses a pitch vector from one center to the next. A circle turns about an axis parallel to the bore through **Pivot**. Positive angles follow the right-hand rule around the bore direction with its largest component positive. Ties prefer X then Y. Use a negative angle to reverse an arc.
+4. **Positions** includes the first bore and accepts up to **32**. A sweep of **360°** closes the circle without duplicating the first location. A shorter sweep includes both endpoints.
+5. Preview the gold outline and check the volume difference. Moving one bore preserves the volume. Apply to keep the layout editable.
+
+The selected wall, coaxial steps and flat bottom travel together. To protect adjacent features, use uninterrupted circular walls between flat shoulders. Keep enough room for the widest step at each location. An edit stops if a referenced step disappears, overlaps another bore or cuts through an edge.
 
 ### Inspect an STL reference
 
