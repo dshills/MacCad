@@ -147,6 +147,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         await settle(host)
 
         let surface = try XCTUnwrap(eventSurface(in: host))
+        surface.spaceIsHeld = { false }
         let paper = Paper.Framing.fitted(try XCTUnwrap(Paper.Bounds(draft: before.draft))).paper(in: surface.bounds.size)
         let marks = SketchDimensionMark.canvasLayout(for: before.draft, in: paper, unit: .mm, active: nil).marks
         func pointer(_ type: NSEvent.EventType, at point: CGPoint, in surface: SketchNavigationInput.EventSurface) throws {
@@ -184,12 +185,23 @@ final class SketchLabelPlacementTests: XCTestCase {
 
         document.switchWorkspace(to: .solid)
         XCTAssertFalse(document.showsSketchCanvas)
-        await settle(host)
+        // A workspace change replaces the AppKit event surface. SwiftUI can
+        // temporarily size the new one for the solid workspace's navigator.
+        _ = try await waitForObservation("solid workspace without sketch input", timeout: .seconds(10)) {
+            host.layoutSubtreeIfNeeded()
+            return self.eventSurface(in: host) == nil ? true : nil
+        }
         document.switchWorkspace(to: .sketch)
         XCTAssertTrue(document.showsSketchCanvas)
+        let returned = try await waitForObservation("sketch label canvas at its original size", timeout: .seconds(10)) {
+            host.layoutSubtreeIfNeeded()
+            guard let view = self.eventSurface(in: host), view.window === window,
+                  view.bounds.size == paper.size, document.canChooseSketchTool, !document.isSolvingSketchDraft
+            else { return nil as SketchNavigationInput.EventSurface? }
+            return view
+        }
+        returned.spaceIsHeld = { false }
         await settle(host)
-
-        let returned = try XCTUnwrap(eventSurface(in: host))
         try pointer(.leftMouseDown, at: newRadiusPosition, in: returned)
         try pointer(.leftMouseUp, at: newRadiusPosition, in: returned)
         XCTAssertEqual(document.sketchTools.focusedConstraint, radius.id)
