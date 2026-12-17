@@ -420,6 +420,18 @@ MCGStatus mcg_local_face(const MCGShape *target, const char *key, double distanc
                          const char *seed, MCGShape **out);
 MCGStatus mcg_spatial_loft(const MCGPoint *points, size_t count, size_t stride, int32_t circular,
                            double boreWall, int32_t ruled, const char *seed, MCGShape **out);
+// Nonperiodic NURBS in component millimeters. U columns of V controls.
+// Coordinates and positive weights are interleaved x,y,z,w. Knots are expanded.
+typedef struct {
+    int32_t columns, rows, degreeU, degreeV;
+    const double *xyzw, *knotsU, *knotsV;
+    double u0,u1,v0,v1;
+} MCGNurbs;
+typedef struct { MCGPoint position, u, v, uu, uv, vv; } MCGDifferential;
+MCGStatus mcg_nurbs_solid(MCGNurbs cage, double distance, const char *seed, MCGShape **result);
+MCGStatus mcg_nurbs_sample(MCGNurbs cage, const double *uv, size_t count, MCGDifferential *samples);
+MCGStatus mcg_nurbs_project(MCGNurbs cage, const MCGPoint *points, size_t count, double *uv);
+MCGStatus mcg_nurbs_section(MCGNurbs first, MCGNurbs second, int32_t steps, MCGPoint *points, int32_t capacity, int32_t *count);
 MCGStatus mcg_surface_design(const MCGPoint *net, const MCGPoint *rear, size_t count, size_t columns, const char *seed, MCGShape **result);
 // Placement on a round or tapered wall. Zero reference projects automatic,
 // +X, +Y or +Z into its normal plane. Angles in degrees.

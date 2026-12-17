@@ -46,9 +46,10 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     public var width, height, depth: Double
     public var patches: [Patch]
     public var wing: Wing?
+    public var cage: Cage?
     /// Row-major patch order, U first. Default to legacy single-row panels.
     public var rows: Int
-    public var columns: Int { rows > 0 ? patches.count / rows : 0 }
+    public var columns: Int { cage != nil ? 1 : (rows > 0 ? patches.count / rows : 0) }
     public var continuity: Continuity
     public var seamsU, seamsV: [Continuity]?
     /// U end, V end, opposite corner. The base depth is at U = V = 0.
@@ -77,17 +78,18 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         self.trimV = trimV
     }
 
-    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing }
+    private enum CodingKeys: CodingKey { case origin, axisU, axisV, width, height, depth, patches, continuity, trimU, trimV, rows, seamsU, seamsV, endDepths, wing, cage }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let cage = try c.decodeIfPresent(Cage.self,forKey:.cage)
         self.init(origin: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .origin) ?? .zero,
                   axisU: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .axisU) ?? [1,0,0],
                   axisV: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .axisV) ?? [0,1,0],
                   width: try c.decodeIfPresent(Double.self, forKey: .width) ?? 120,
                   height: try c.decodeIfPresent(Double.self, forKey: .height) ?? 80,
                   depth: try c.decodeIfPresent(Double.self, forKey: .depth) ?? 4,
-                  patches: try c.decode([Patch].self, forKey: .patches),
+                  patches: try c.decodeIfPresent([Patch].self, forKey: .patches) ?? [],
                   continuity: try c.decodeIfPresent(Continuity.self, forKey: .continuity) ?? .G2,
                   trimU: try c.decodeIfPresent(SIMD2<Double>.self, forKey: .trimU) ?? [0,1],
                   trimV: try c.decodeIfPresent(SIMD2<Double>.self, forKey: .trimV) ?? [0,1],
@@ -96,10 +98,21 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
                   seamsV: try c.decodeIfPresent([Continuity].self, forKey: .seamsV),
                   endDepths: try c.decodeIfPresent(SIMD3<Double>.self, forKey: .endDepths),
                   wing: try c.decodeIfPresent(Wing.self, forKey:.wing))
+        self.cage=cage
         try validate()
     }
 
     public func validate() throws {
+        if let cage {
+            try cage.validate()
+            guard rows == 1, patches.isEmpty, origin == .zero, axisU == [1,0,0], axisV == [0,1,0],
+                  width == 120, height == 80, wing == nil, endDepths == nil, seamsU == nil, seamsV == nil,
+                  (0.05...10000).contains(depth),
+                  [trimU,trimV].allSatisfy({$0.x >= 0 && $0.y <= 1 && $0.y-$0.x >= 0.0001}) else {
+                throw SketchError.invalid("Use component XYZ poles, a single normal depth and ascending U,V trims inside 0–1. Omit Bézier patch settings.")
+            }
+            return
+        }
         guard (1...8).contains(rows), (1...8).contains(columns), columns*rows == patches.count,
               patches.allSatisfy({ $0.heights.count == 16 && $0.heights.allSatisfy { abs($0) <= 10000 } }) else {
             throw SketchError.invalid("Use 1–8 rows and columns with 16 heights per patch within ±10,000 mm.")
@@ -176,6 +189,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     }
 
     public func isDriven(patch: Int, column: Int, row: Int) -> Bool {
+        if cage != nil { return false }
         guard columns > 0, patches.indices.contains(patch) else { return true }
         if column < driven(patch % columns, alongU:true) || row < driven(patch / columns, alongU:false) { return true }
         return patches[patch].fill && (1...2).contains(column) && (1...2).contains(row)
@@ -183,7 +197,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
 
     /// Each boundary constraint spans the entire grid. At intersections the
     /// U and V extensions commute because they act on separate tensor axes.
-    public func controlHeights() -> [[Double]] { resolve { $0.heights } }
+    public func controlHeights() -> [[Double]] { cage.map { [$0.poles.map(\.z)] } ?? resolve { $0.heights } }
 
     private func resolve(_ values: (Patch) -> [Double]) -> [[Double]] {
         guard columns > 0, patches.allSatisfy({ $0.heights.count == 16 }) else { return [] }
@@ -223,6 +237,15 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     public func subdividing(alongU: Bool) throws -> Self {
         try validate()
         let count = alongU ? columns : rows
+        if var c = cage {
+            let knots=c.knots(alongU:alongU)
+            for (a,b) in zip(knots,knots.dropFirst()) where a < b {
+                c=try c.inserting((a+b)/2,alongU:alongU)
+            }
+            var result=self
+            result.cage=c
+            return result
+        }
         guard count <= 4 else { throw SketchError.invalid("Subdivision would exceed eight spans on this axis.") }
         let controls = controlHeights()
         let offset = resolvedOffsets()
@@ -309,6 +332,7 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     /// cubic Bernstein basis. Sampling the wing at the pole abscissas would
     /// alter both the center section and the shape after splitting a span.
     public func localPoles() -> [[SIMD3<Double>]] {
+        if let cage { return [cage.poles] }
         let offsets = resolvedOffsets()
         let angle = (wing?.twistDegrees ?? 0) * .pi / 180
         let scale = wing?.tipScale ?? 1
@@ -333,6 +357,16 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
     /// Update an independent pole in local XYZ. Derived seam and Coons
     /// controls must be edited at their sources.
     public mutating func movePole(patch k:Int, column:Int, row:Int, by delta:SIMD3<Double>) throws {
+        if var c=cage {
+            try validate()
+            guard k == 0, (0..<c.columns).contains(column), (0..<c.rows).contains(row) else {
+                throw SketchError.invalid("Choose a pole inside the NURBS cage.")
+            }
+            c.poles[column*c.rows+row] += delta
+            try c.validate()
+            cage=c
+            return
+        }
         guard patches.indices.contains(k), (0..<4).contains(column), (0..<4).contains(row),
               !isDriven(patch:k,column:column,row:row) else {
             throw SketchError.invalid("Select an independent pole. Filled or joined poles follow their source controls.")
@@ -355,6 +389,12 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
         try validate()
         guard (1...32).contains(intervalsU), (1...32).contains(intervalsV) else {
             throw SketchError.invalid("Choose 1–32 intervals per direction.")
+        }
+        if cage != nil {
+            let samples = try differentials(grid(intervalsU,intervalsV))
+            return (0...intervalsV).map { j in
+                (0...intervalsU).map { i in samples[j*(intervalsU+1)+i].position }
+            }
         }
         let controls = localPoles().map(Net.init)
         func basis(count:Int, steps:Int, alongU:Bool) -> [(Int,SIMD4<Double>)] {
@@ -448,7 +488,11 @@ public struct SurfaceDesign: Equatable, Codable, Sendable {
 extension GeometryService {
     public func surfaceDesign(_ p: SurfaceDesign, id: CADID) async throws -> Solid {
         try p.validate()
+        try p.checkNormalDepth()
         return try await runSolid { result in
+            if let cage=p.cage {
+                return cage.bound(p) { mcg_nurbs_solid($0,p.depth,id.description,result) }
+            }
             let nets = p.nets()
             return nets.front.withUnsafeBufferPointer { front in
                 nets.rear.withUnsafeBufferPointer { rear in
@@ -505,6 +549,7 @@ extension SurfaceDesign {
         guard (trimU.x...trimU.y).contains(u), (trimV.x...trimV.y).contains(v) else {
             throw SketchError.invalid("Choose a probe inside the trimmed panel.")
         }
+        if cage != nil { return try probe(u,v,differentials([[u,v]])[0]) }
         let x = locate(u,count:columns), y = locate(v,count:rows)
         let net = Net(localPoles()[y.index*columns+x.index])
         return probe(u,v,x,y,net)
@@ -525,7 +570,11 @@ extension SurfaceDesign {
 
     private func probe(_ u: Double, _ v: Double, _ x: (index:Int,local:Double),
                        _ y: (index:Int,local:Double), _ net: Net) -> Probe {
-        let p = sample(x.local,y.local,net), n = p.normal
+        probe(u,v,sample(x.local,y.local,net))
+    }
+
+    private func probe(_ u:Double, _ v:Double, _ p:Sample) -> Probe {
+        let n = p.normal
         // Both fundamental forms for a general parametric surface. No
         // assumption that the tangent vectors are orthogonal or unit.
         let E = simd_dot(p.u,p.u), F = simd_dot(p.u,p.v), G = simd_dot(p.v,p.v)
@@ -552,6 +601,23 @@ extension SurfaceDesign {
         let trim = alongU ? trimV : trimU
         guard (trim.x...trim.y).contains(value), (4...128).contains(steps) else {
             throw SketchError.invalid("Choose a section inside the trimmed panel and 4–128 intervals per span.")
+        }
+        if cage != nil {
+            let range = alongU ? trimU : trimV
+            let pairs = (0...steps).map { j -> SIMD2<Double> in
+                let t = range.x + (range.y-range.x)*Double(j)/Double(steps)
+                return alongU ? [t,value] : [value,t]
+            }
+            var arc=0.0, last:Point?
+            let stations=try differentials(pairs).map { p in
+                let d=alongU ? p.u:p.v, dd=alongU ? p.uu:p.vv
+                let whereNormal=simd_dot(dd,p.normal)/simd_length_squared(d)
+                if let last { arc+=simd_distance(last,p.position) }
+                last=p.position
+                return Station(alongMM:arc,liftMM:p.position.z,slope:d.z/simd_length(d),
+                               curvaturePerMM:whereNormal,localMM:p.position)
+            }
+            return Section(atV:alongU ? value:nil,atU:alongU ? nil:value,spans:[stations],seams:[])
         }
         let n = alongU ? columns : rows
         let transverse = alongU ? rows : columns
@@ -598,6 +664,7 @@ extension SurfaceDesign {
     /// visible interval, so edge locks hold even after trimming or extending.
     public func sculpted(atU u: Double, atV v: Double, liftMM: Double, spreadMM: SIMD2<Double>,
                          border: Border = .position, mirrorU: Bool = false, mirrorV: Bool = false) throws -> Self {
+        guard cage == nil else { throw SketchError.invalid("Use pole deltas or weights to shape a NURBS surface.") }
         let start = try probe(atU:u, atV:v)
         guard abs(liftMM) <= 10000, liftMM != 0, (0.01...10000).contains(spreadMM.x),
               (0.01...10000).contains(spreadMM.y) else {
@@ -713,11 +780,12 @@ extension SurfaceDesign {
                                       normalTurnDegrees:high,principalJumpPerMM:high))
             }
         }
+        let rational = cage == nil ? nil : try differentials(grid(intervals,intervals))
         var grids = [[Double]]()
         var top = Array(repeating:[Probe](),count:columns)
         var right = [Probe]()
         for (k,poles) in localPoles().enumerated() {
-            let z = Net(poles)
+            let z = cage == nil ? Net(poles) : nil
             let c = k%columns, r = k/columns
             let a = bounds(c), b = bounds(r,alongU:false)
             var grid = [Double](), nextRight = [Probe](), nextTop = [Probe]()
@@ -726,7 +794,10 @@ extension SurfaceDesign {
                 for i in 0...intervals {
                     let x = i == intervals ? a.y : a.x+(a.y-a.x)*Double(i)/Double(intervals)
                     let u = (Double(c)+x)/Double(columns), v = (Double(r)+y)/Double(rows)
-                    let p = probe(u,v,(c,x),(r,y),z)
+                    let p:Probe
+                    if let rational { p=probe(u,v,rational[grid.count]) }
+                    else if let z { p=probe(u,v,(c,x),(r,y),z) }
+                    else { throw SketchError.invalid("Cannot sample this surface.") }
                     func peak(_ value: Double) -> Peak { Peak(value:value,atU:u,atV:v,patch:k+1) }
                     let bend = max(abs(p.minimumCurvaturePerMM),abs(p.maximumCurvaturePerMM))
                     let slope = atan2(simd_length(simd_cross(p.normal,normal)),simd_dot(p.normal,normal))*180 / .pi
@@ -761,5 +832,298 @@ extension SurfaceDesign {
         }
         return Analysis(field:field,intervals:intervals,minimum:low,maximum:high,
                         maximumBendPerMM:sharpest,maximumSlopeDegrees:steepest,joins:joins,values:grids)
+    }
+}
+
+extension SurfaceDesign {
+    /// A nonperiodic tensor product in component coordinates. Knots include
+    /// endpoint multiplicities. The V index varies fastest, as for patches.
+    public struct Cage: Equatable, Codable, Sendable {
+        public var degreeU, degreeV, columns: Int
+        public var poles: [SIMD3<Double>]
+        public var weights, knotsU, knotsV: [Double]?
+        public var rows: Int { columns > 0 ? poles.count/columns : 0 }
+        public init(degreeU:Int, degreeV:Int, columns:Int, poles:[SIMD3<Double>],
+                    weights:[Double]? = nil, knotsU:[Double]? = nil, knotsV:[Double]? = nil) {
+            self.degreeU=degreeU; self.degreeV=degreeV; self.columns=columns
+            self.poles=poles; self.weights=weights; self.knotsU=knotsU; self.knotsV=knotsV
+        }
+
+        public func knots(alongU:Bool) -> [Double] {
+            if let list = alongU ? knotsU : knotsV { return list }
+            let d = alongU ? degreeU : degreeV
+            let n = alongU ? columns : rows
+            guard (1...7).contains(d), n > d, n <= 32 else { return [] }
+            return (0...n+d).map { min(1,max(0,Double($0-d)/Double(n-d))) }
+        }
+
+        fileprivate func validate() throws {
+            guard (2...32).contains(columns), (2...32).contains(rows), columns*rows == poles.count,
+                  poles.allSatisfy({simd_length($0)<1e6}), weights == nil || weights?.count == poles.count,
+                  (weights ?? []).allSatisfy({ (0.0001...10000).contains($0) }) else {
+                throw SketchError.invalid("Use 2–32 columns and rows of finite XYZ poles. Each weight must be between 0.0001 and 10,000.")
+            }
+            for axis in [true,false] {
+                let k = knots(alongU:axis), d = axis ? degreeU : degreeV, n = axis ? columns : rows
+                guard (1...7).contains(d), d<n, k.count == n+d+1,
+                      k.prefix(d+1).allSatisfy({$0 == 0}), k.suffix(d+1).allSatisfy({$0 == 1}) else {
+                    throw SketchError.invalid("Use degree 1–7 below the pole count, with clamped knots from 0 to 1.")
+                }
+                for i in (d+1)...n {
+                    let gap = k[i]-k[i-1]
+                    guard gap >= 1e-7 || (gap == 0 && i<n && k[i] > 0 && k[i] < 1 && k[i] > k[i-d+1]) else {
+                        throw SketchError.invalid("Use ascending knots at least 0.0000001 apart. Keep interior multiplicity below the degree for a smooth offset.")
+                    }
+                }
+            }
+        }
+
+        fileprivate func bound<T>(_ p: SurfaceDesign, _ body: (MCGNurbs) throws -> T) rethrows -> T {
+            var values = [Double]()
+            for (i,a) in poles.enumerated() { values += [a.x,a.y,a.z,weights?[i] ?? 1] }
+            return try values.withUnsafeBufferPointer { data in
+                try knots(alongU:true).withUnsafeBufferPointer { u in
+                    try knots(alongU:false).withUnsafeBufferPointer { v in
+                        try body(MCGNurbs(columns:Int32(columns),rows:Int32(rows),degreeU:Int32(degreeU),
+                            degreeV:Int32(degreeV),xyzw:data.baseAddress,knotsU:u.baseAddress,knotsV:v.baseAddress,
+                            u0:p.trimU.x,u1:p.trimU.y,v0:p.trimV.x,v1:p.trimV.y))
+                    }
+                }
+            }
+        }
+
+        /// Boehm insertion in homogeneous coordinates keeps the same rational
+        /// surface, even if the weights vary along both parameter axes.
+        public func inserting(_ t:Double, alongU:Bool) throws -> Cage {
+            try validate()
+            let k = knots(alongU:alongU), d = alongU ? degreeU : degreeV
+            let n = alongU ? columns : rows, m = alongU ? rows : columns
+            guard n < 32, t>0, t<1, d>1, let end=k.firstIndex(where:{$0>t}) else {
+                throw SketchError.invalid("Insert an interior knot on a degree 2–7 axis with fewer than 32 poles.")
+            }
+            var list=k
+            list.insert(t,at:end)
+            var c=self
+            if alongU { c.columns += 1; c.knotsU=list } else { c.knotsV=list }
+            c.poles=Array(repeating:.zero,count:(n+1)*m)
+            var w=Array(repeating:1.0,count:c.poles.count)
+            func point(_ i:Int,_ j:Int) -> SIMD4<Double> {
+                let index = alongU ? i*m+j : j*n+i
+                return SIMD4(poles[index],1)*(weights?[index] ?? 1)
+            }
+            for j in 0..<m {
+                for i in 0...n {
+                    let a:SIMD4<Double>
+                    if i < end-d { a=point(i,j) }
+                    else if i>=end { a=point(i-1,j) }
+                    else {
+                        let f=(t-k[i])/(k[i+d]-k[i])
+                        a=point(i-1,j)*(1-f)+point(i,j)*f
+                    }
+                    let index = alongU ? i*m+j : j*(n+1)+i
+                    w[index]=a.w
+                    c.poles[index]=SIMD3(a.x,a.y,a.z)/a.w
+                }
+            }
+            c.weights = weights == nil ? nil : w
+            try c.validate()
+            return c
+        }
+    }
+
+    public init(cage: Cage, depth: Double, trimU:SIMD2<Double> = [0,1], trimV:SIMD2<Double> = [0,1]) {
+        self.init(depth:depth,patches:[],trimU:trimU,trimV:trimV)
+        self.cage=cage
+    }
+
+    private func requireCage() throws -> Cage {
+        try validate()
+        guard let cage else { throw SketchError.invalid("Select a NURBS surface.") }
+        return cage
+    }
+
+    /// A negative normal offset becomes singular at a negative principal
+    /// radius. A folded wall can still have a closed shell, so sample every
+    /// visible span before the kernel checks for self-intersecting faces.
+    fileprivate func checkNormalDepth() throws {
+        guard let cage else { return }
+        func stations(_ u:Bool) -> [Double] {
+            let trim=u ? trimU:trimV
+            var values=[trim.x]
+            let knots=cage.knots(alongU:u)
+            for (a,b) in zip(knots,knots.dropFirst()) {
+                let start=max(a,trim.x), end=min(b,trim.y)
+                guard start < end else {continue}
+                let steps=max(4,Int(ceil(16*(end-start))))
+                for i in 1...steps {values.append(start+(end-start)*Double(i)/Double(steps))}
+            }
+            return values
+        }
+        let u=stations(true), v=stations(false)
+        let points=u.flatMap { x in v.map { SIMD2(x,$0) } }
+        for (uv,p) in zip(points,try differentials(points)) {
+            let k=probe(uv.x,uv.y,p).minimumCurvaturePerMM
+            guard 1+depth*k > 1e-7 else {
+                throw SketchError.invalid("The normal depth reaches a local radius of curvature. Reduce the depth or soften the bend.")
+            }
+        }
+    }
+
+    private func differentials(_ pairs:[SIMD2<Double>]) throws -> [Sample] {
+        let cage = try requireCage()
+        let uv=pairs.flatMap { [$0.x,$0.y] }
+        var results=Array(repeating:MCGDifferential(),count:pairs.count)
+        let status=cage.bound(self) { mcg_nurbs_sample($0,uv,pairs.count,&results) }
+        guard status.code == MCG_OK else { throw GeometryFailure(status) }
+        func xyz(_ p:MCGPoint) -> Point { [p.x,p.y,p.z] }
+        return results.map { Sample(position:xyz($0.position),u:xyz($0.u),v:xyz($0.v),
+                                    uu:xyz($0.uu),uv:xyz($0.uv),vv:xyz($0.vv)) }
+    }
+
+    /// Project a point or sampled path, accounting for the parameter trims.
+    public func projecting(_ points:[SIMD3<Double>]) throws -> [Probe] {
+        let cage = try requireCage()
+        guard (1...1024).contains(points.count), points.allSatisfy({simd_length($0)<1e6}) else {
+            throw SketchError.invalid("Project 1–1,024 points within the modeling envelope.")
+        }
+        var result=Array(repeating:0.0,count:2*points.count)
+        let xyz=points.map { MCGPoint(x:$0.x,y:$0.y,z:$0.z) }
+        let status=cage.bound(self) { mcg_nurbs_project($0,xyz,points.count,&result) }
+        guard status.code == MCG_OK else { throw GeometryFailure(status) }
+        let pairs=points.indices.map { SIMD2(result[2*$0],result[2*$0+1]) }
+        return try zip(pairs,differentials(pairs)).map { probe($0.x,$0.y,$1) }
+    }
+
+    /// Sample each OCCT section edge independently. Tangencies producing only
+    /// a vertex do not yield a curve.
+    public func intersections(with other:Self, steps:Int = 32) throws -> [[SIMD3<Double>]] {
+        let a = try requireCage(), b = try other.requireCage()
+        guard (4...128).contains(steps) else { throw SketchError.invalid("Choose 4–128 steps per edge.") }
+        var count:Int32=0
+        var result=Array(repeating:MCGPoint(),count:128*(steps+1))
+        let status=a.bound(self) { first in
+            b.bound(other) { mcg_nurbs_section(first,$0,Int32(steps),&result,128,&count) }
+        }
+        guard status.code == MCG_OK else { throw GeometryFailure(status) }
+        return (0..<Int(count)).map { i in
+            (0...steps).map { j in
+                let p=result[i*(steps+1)+j]
+                return Point(p.x,p.y,p.z)
+            }
+        }
+    }
+
+    private func grid(_ x:Int,_ y:Int) -> [SIMD2<Double>] {
+        var uv=[SIMD2<Double>]()
+        for j in 0...y {
+            let v=j == y ? trimV.y : trimV.x + (trimV.y-trimV.x)*Double(j)/Double(y)
+            for i in 0...x {
+                let u=i == x ? trimU.y : trimU.x + (trimU.y-trimU.x)*Double(i)/Double(x)
+                uv.append([u,v])
+            }
+        }
+        return uv
+    }
+}
+
+extension SurfaceDesign {
+    public enum Join: String, Codable, CaseIterable, Sendable { case stitch, tangent, curvature }
+
+    /// The two U rims share the same V basis. Match in homogeneous space
+    /// before dividing by the weights. This preserves the rational rims
+    /// exactly and agrees in the mixed derivative along their full width.
+    public func joined(to other: Self, using join: Join, reach:Double = 0.4) throws -> Self {
+        let a = try requireCage(), b = try other.requireCage()
+        guard trimU == [0,1], other.trimU == [0,1], trimV == other.trimV,
+              a.rows == b.rows, a.degreeV == b.degreeV, a.knots(alongU:false) == b.knots(alongU:false),
+              (0.001...10).contains(reach) else {
+            throw SketchError.invalid("Use full U ranges, identical V trims and V knots, and reach from 0.001 to 10.")
+        }
+        typealias H = SIMD4<Double>
+        func point(_ c:Cage,_ i:Int,_ j:Int) -> H {
+            let k=i*c.rows+j
+            return H(c.poles[k],1)*(c.weights?[k] ?? 1)
+        }
+        let n=a.columns, m=a.rows
+        var output=[H]()
+        var knots:[Double]?
+        let degree:Int
+        if join == .stitch {
+            // Undo one knot insertion at a tangent seam. This turns two
+            // independent end tangents into one C1 knot, without refitting.
+            guard a.degreeU == b.degreeU, a.degreeU >= 2, n+b.columns-2 <= 32, depth == other.depth else {
+                throw SketchError.invalid("Stitch matching depths and U degrees (at least 2) into at most 32 columns.")
+            }
+            degree=a.degreeU
+            let left=a.knots(alongU:true), right=b.knots(alongU:true)
+            let sizeA=1-left[n-1], sizeB=right[degree+1]
+            let scale=point(a,n-1,0).w/point(b,0,0).w
+            for j in 0..<m {
+                let edge=point(a,n-1,j)
+                let limit=(point(a,n-2,j)*sizeB+point(b,1,j)*(scale*sizeA))/(sizeA+sizeB)
+                guard simd_length(edge-point(b,0,j)*scale)<1e-7, simd_length(edge-limit)<1e-7 else {
+                    throw SketchError.invalid("Stitch needs coincident U rims with matching first derivatives and weights. Use a bridge across a gap.")
+                }
+            }
+            for i in 0..<(n-1) { for j in 0..<m { output.append(point(a,i,j)) } }
+            for i in 1..<b.columns { for j in 0..<m { output.append(point(b,i,j)*scale) } }
+            knots=left.dropLast(degree+1).map { $0*0.5 } + Array(repeating:0.5,count:degree-1)
+                + right.dropFirst(degree+1).map { 0.5+$0*0.5 }
+        } else {
+            degree=join == .curvature ? 5:3
+            output=Array(repeating:.zero,count:(degree+1)*m)
+            for start in [true,false] {
+                let c=start ? a:b
+                let k=c.knots(alongU:true), d=c.degreeU
+                let edge=start ? c.columns-1:0, direction=start ? -1:1
+                let i=start ? 0:degree, step=start ? 1:-1
+                let span=start ? 1-k[c.columns-1]:k[d+1]
+                for j in 0..<m {
+                    let end=point(c,edge,j), near=point(c,edge+direction,j)
+                    let velocity=(end-near)*(Double(d)/span)
+                    let arm=velocity*(reach/Double(degree))
+                    output[i*m+j]=end
+                    output[(i+step)*m+j]=end+arm
+                    if degree == 5 {
+                        var acceleration=H.zero
+                        if d>1 {
+                            let p=point(c,edge+2*direction,j)
+                            let span2=start ? 1-k[c.columns-2]:k[d+2]
+                            let adjacent=(near-p)*(Double(d)/span2)
+                            acceleration=(velocity-adjacent)*(Double(d-1)/span)
+                        }
+                        output[(i+2*step)*m+j]=end+2*arm+acceleration*(reach*reach/20)
+                    }
+                }
+            }
+        }
+        let points=output.map { Point($0.x,$0.y,$0.z)/$0.w }
+        let result=Cage(degreeU:degree,degreeV:a.degreeV,columns:points.count/m,poles:points,
+                        weights:output.map(\.w),knotsU:knots,knotsV:a.knotsV)
+        try result.validate()
+        return Self(cage:result,depth:depth,trimV:trimV)
+    }
+}
+
+extension SurfaceDesign {
+    /// Reflect the analytic surface normals at each vertex toward the
+    /// orthographic eye. Contour the result at 0.5 for zebra stripes.
+    public func zebraGrid(intervals n:Int, plan:Bool) throws -> (points:[[SIMD3<Double>]],bands:[[Double]]) {
+        guard (4...96).contains(n) else {throw SketchError.invalid("Use 4–96 zebra intervals.")}
+        let surface=try differentials(grid(n,n))
+        let eye=plan ? Point(0,0,1) : simd_normalize(Point(0.52,-1,0.4988))
+        var points=[[Point]](), bands=[[Double]]()
+        for j in 0...n {
+            let k=j*(n+1)
+            points.append(surface[k...k+n].map(\.position))
+            var row=[Double]()
+            for i in 0...n {
+                let r=surface[k+i].normal
+                let ray=2*simd_dot(eye,r)*r-eye
+                row.append(0.5+0.5*sin(24*ray.x+11*ray.z))
+            }
+            bands.append(row)
+        }
+        return (points,bands)
     }
 }

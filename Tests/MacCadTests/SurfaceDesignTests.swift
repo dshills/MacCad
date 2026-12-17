@@ -271,3 +271,124 @@ extension SurfaceDesignTests {
         XCTAssertThrowsError(try p.validate())
     }
 }
+
+extension SurfaceDesignTests {
+    private var quarter:SurfaceDesign {
+        let poles:[SIMD3<Double>] = [[20,0,0],[20,0,50],[20,20,0],[20,20,50],[0,20,0],[0,20,50]]
+        let w=sqrt(0.5)
+        return SurfaceDesign(cage:.init(degreeU:2,degreeV:1,columns:3,poles:poles,weights:[1,1,w,w,1,1]),depth:2)
+    }
+
+    func testRationalCylinderOffsetIntersectionsAndSubdivision() async throws {
+        let panel=quarter
+        let probe=try panel.probe(atU:0.5,atV:0.4)
+        XCTAssertEqual(probe.positionMM.x,sqrt(200),accuracy:1e-9)
+        XCTAssertEqual(probe.positionMM.z,20,accuracy:1e-9)
+        XCTAssertEqual(probe.minimumCurvaturePerMM,-0.05,accuracy:1e-10)
+        XCTAssertEqual(probe.maximumCurvaturePerMM,0,accuracy:1e-10)
+        let solid=try await geometry.surfaceDesign(panel,id:CADID())
+        let props=try await geometry.properties(of:solid)
+        assertSolid(props,volume:.pi*0.25*(400-324)*50,volumeAccuracy:0.02)
+        var folded=panel
+        folded.depth=22
+        do {
+            _ = try await geometry.surfaceDesign(folded,id:CADID())
+            XCTFail("An offset beyond the radius would fold through the cylinder axis.")
+        } catch SketchError.invalid(let reason) {
+            XCTAssertFalse(reason.isEmpty)
+        }
+        let split=try panel.subdividing(alongU:true)
+        XCTAssertEqual(split.cage?.columns,4)
+        XCTAssertEqual(try JSONDecoder().decode(SurfaceDesign.self,from:JSONEncoder().encode(split)),split)
+        let report=try split.analysis(field:.bend)
+        XCTAssertEqual(report.minimum.value,0.05,accuracy:1e-10)
+        XCTAssertEqual(report.maximum.value,0.05,accuracy:1e-10)
+        for t in [0,0.14,0.5,0.88,1] {
+            XCTAssertEqual(simd_distance(try split.probe(atU:t,atV:0.6).positionMM,
+                                         try panel.probe(atU:t,atV:0.6).positionMM),0,accuracy:1e-9)
+        }
+        let plane=SurfaceDesign(cage:.init(degreeU:1,degreeV:1,columns:2,
+             poles:[[-2,-2,25],[-2,22,25],[22,-2,25],[22,22,25]]),depth:2)
+        let curves=try panel.intersections(with:plane)
+        XCTAssertEqual(curves.count,1)
+        for p in curves.flatMap({$0}) {
+            XCTAssertEqual(p.z,25,accuracy:1e-5)
+            XCTAssertEqual(hypot(p.x,p.y),20,accuracy:1e-5)
+        }
+        var trimmed=panel
+        trimmed.trimU=[0.25,0.75]; trimmed.trimV=[0.1,0.7]
+        let matches=try trimmed.projecting([[24,24,20],[20,0,-5]])
+        XCTAssertEqual(matches[0].atU,0.5,accuracy:1e-7)
+        XCTAssertEqual(matches[0].atV,0.4,accuracy:1e-7)
+        XCTAssertEqual(matches[1].atU,0.25,accuracy:1e-7)
+        XCTAssertEqual(matches[1].atV,0.1,accuracy:1e-7)
+        let cropped=try await geometry.surfaceDesign(trimmed,id:CADID())
+        let rim=try panel.probe(atU:0.25,atV:0).positionMM
+        let angle=Double.pi/2-2*atan2(rim.y,rim.x)
+        assertSolid(try await geometry.properties(of:cropped),volume:angle*38*30,volumeAccuracy:0.02)
+    }
+
+    func testNURBSOverhangValidationAndNormalWall() async throws {
+        var panel=SurfaceDesign(cage:.init(degreeU:3,degreeV:1,columns:4,
+            poles:[[0,0,0],[0,40,0],[40,0,0],[40,40,0],[40,0,55],[40,40,55],[15,0,55],[15,40,55]]),depth:2)
+        XCTAssertLessThan(try panel.probe(atU:1,atV:0.5).normal.z,-0.99)
+        let solid=try await geometry.surfaceDesign(panel,id:CADID())
+        let mesh=try await geometry.mesh(for:solid)
+        XCTAssertEqual(mesh.faceReferences.count,6)
+        let original=panel
+        try panel.movePole(patch:0,column:2,row:1,by:[-6,1,4])
+        XCTAssertNotEqual(panel,original)
+        panel.cage?.knotsU=[0,0,0,0,1,1,1,1]
+        try panel.validate()
+        panel.cage?.knotsU=[0,1]
+        XCTAssertThrowsError(try panel.validate())
+        panel.cage?.knotsU=nil
+        panel.cage?.weights=[1,1,1,1,1,1,1,0]
+        XCTAssertThrowsError(try panel.validate())
+        panel=original
+        panel.trimV=[-0.2,1]
+        XCTAssertThrowsError(try panel.validate())
+        panel=original
+        panel.cage?.degreeU=Int.max
+        XCTAssertThrowsError(try panel.validate())
+    }
+}
+
+extension SurfaceDesignTests {
+    func testMatchingCageStitchAndG2BridgeMatchRims() async throws {
+        func strip(_ offset:Double) -> SurfaceDesign {
+            var points=[SIMD3<Double>]()
+            for j in 0..<4 {
+                let x=Double(j)*10+offset
+                let z=x*x/100-(j==1 || j==2 ? 1:0)
+                points += [[x,0,z],[x,20,z]]
+            }
+            return .init(cage:.init(degreeU:3,degreeV:1,columns:4,poles:points),depth:1)
+        }
+        let a=strip(0), b=strip(30), c=strip(45)
+        XCTAssertThrowsError(try a.joined(to:c,using:.stitch))
+        let joined=try a.joined(to:b,using:.stitch)
+        XCTAssertEqual(joined.cage?.columns,6)
+        XCTAssertEqual(joined.cage?.knotsU,[0,0,0,0,0.5,0.5,1,1,1,1])
+        for u in [0,0.24,0.5,0.71,1] {
+            let sample=try joined.probe(atU:u,atV:0.3)
+            XCTAssertEqual(sample.positionMM.x,60*u,accuracy:1e-9)
+            XCTAssertEqual(sample.positionMM.z,36*u*u,accuracy:1e-9)
+        }
+        let bridge=try a.joined(to:c,using:.curvature,reach:0.5)
+        for v in [0.0,0.5,1.0] {
+            for start in [true,false] {
+                let side=try (start ? a:c).probe(atU:start ? 1:0,atV:v)
+                let join=try bridge.probe(atU:start ? 0:1,atV:v)
+                XCTAssertEqual(simd_distance(side.positionMM,join.positionMM),0,accuracy:1e-9)
+                XCTAssertEqual(simd_distance(side.normal,join.normal),0,accuracy:1e-9)
+                XCTAssertEqual(side.maximumCurvaturePerMM,join.maximumCurvaturePerMM,accuracy:1e-10)
+            }
+        }
+        _ = try await geometry.surfaceDesign(bridge,id:CADID())
+        _ = try await geometry.surfaceDesign(joined,id:CADID())
+        let pattern=try bridge.zebraGrid(intervals:24,plan:false)
+        XCTAssertEqual(pattern.bands.count,25)
+        XCTAssertTrue(pattern.bands.flatMap{$0}.allSatisfy{(0...1).contains($0)})
+    }
+}

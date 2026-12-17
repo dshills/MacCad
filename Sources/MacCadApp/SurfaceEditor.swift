@@ -52,6 +52,13 @@ extension SurfaceEdit {
     }
 }
 
+private extension SurfaceDesign.Cage {
+    mutating func setWeight(_ weight:Double,at index:Int) {
+        if weights == nil { weights=Array(repeating:1,count:poles.count) }
+        weights?[index]=weight
+    }
+}
+
 extension MacCadMCP {
     static let surfaceTool: Tool = {
         @MainActor func vector(_ count: Int) -> Object {
@@ -61,19 +68,37 @@ extension MacCadMCP {
         let wing = modelingObject(["sweepMM":number,"riseMM":number,"tipScale":number,
                                    "twistDegrees":number,"symmetric":boolean],
                                   requiring:["sweepMM","riseMM","tipScale","twistDegrees","symmetric"])
-        let pole = modelingObject(["patch":integer,"column":integer,"row":integer,"deltaMM":vector(3)],
+        let pole = modelingObject(["weight":number,"patch":integer,"column":integer,"row":integer,"deltaMM":vector(3)],
                                   requiring:["patch","column","row","deltaMM"])
         let patch = modelingObject(["heights":vector(16), "fill":boolean,"offsets":offsets], requiring:["heights"])
-        let patches: Object = ["type":"array","minItems":1,"maxItems":64,"items":patch]
+        let patches: Object = ["type":"array","maxItems":64,"items":patch]
+        let list: Object = ["type":"array","items":number,"maxItems":1024]
+        let points: Object = ["type":"array","items":vector(3),"minItems":1,"maxItems":1024]
+        let cage=modelingObject(["columns":integer,"degreeU":integer,"degreeV":integer,"poles":points,
+                                 "weights":list,"knotsU":list,"knotsV":list],
+                                requiring:["columns","degreeU","degreeV","poles"])
+        let knot=modelingObject(["axis":choice(["U","V"]),"value":number],requiring:["axis","value"])
+        let join=modelingObject(["featureID":string,"kind":choice(SurfaceDesign.Join.allCases.map(\.rawValue)),
+                                 "reach":number],requiring:["featureID","kind"])
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
-        let design = modelingObject(["origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
+        let design = modelingObject(["cage":cage,"origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
                                      "depth":number,"patches":patches,"wing":wing,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
-                                     "rows":integer,"seamsU":seams,"seamsV":seams], requiring:["patches"])
+                                     "rows":integer,"seamsU":seams,"seamsV":seams], requiring:[])
         let sculpt = modelingObject(["liftMM":number, "spreadMM":vector(2),
                                      "border":choice(SurfaceDesign.Border.allCases.map(\.rawValue)),
                                      "mirrorU":boolean,"mirrorV":boolean], requiring:["liftMM","spreadMM"])
         return tool("surface", """
+            Create a NURBS wall using design.cage instead of patches. Supply degreeU, degreeV (1–7),
+            columns and poles in component XYZ mm, V fastest. 2–32 poles per axis, optional positive
+            weights and clamped expanded knotsU, knotsV (default open uniform). depth is offset opposite
+            the local normal. Set zebra to 3D or Plan for analytic reflection values (contour at 0.5).
+            Trim within 0–1. Set pole.patch=1 for component XYZ deltaMM and optional
+            weight. insertKnot splits locally on U or V. projectMM projects a point array onto the trimmed
+            front. intersect returns sampled intersection edges with another NURBS surface feature ID.
+            join creates a new snapshot from this feature's high U rim to another's low U rim, same
+            V basis. Choose stitch for matching tangent rims, tangent or curvature for a bridge over a
+            gap with reach 0.001–10 (default 0.4). Use preview to check joins without creating a body.
             Stitch a rectangular grid of bicubic patches into one solid. Supply design to create,
             featureID and design to replace, or featureID alone to inspect. Use subdivide (U or V)
             to split each span exactly before building, including on an existing feature. Preview first.
@@ -96,6 +121,7 @@ extension MacCadMCP {
             contains one grid per patch, U fastest. Sampled peaks and join scans use 1-based indices.
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
                   "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
+                  "zebra":choice(["3D","Plan"]),"insertKnot":knot,"join":join,"projectMM":points,"intersect":string,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
 
@@ -111,6 +137,41 @@ extension MacCadMCP {
         } else if let design {
             edit = SurfaceEdit(design:design)
         } else { throw MCPFailure("Supply design or featureID.") }
+        func other(_ id:CADID) throws -> SurfaceDesign {
+            let p=doc.part
+            guard id != edit.id, let feature=p.package.manifest.features.first(where:{$0.id==id}), p.states[id] == .valid,
+                  let target=SurfaceEdit.existing(id,in:p) else {
+                throw MCPFailure("Choose a different, valid NURBS surface feature.")
+            }
+            let root=p.package.manifest.components.first?.id
+            let first=edit.editing ? p.package.manifest.features.first(where:{$0.id==edit.id})?.componentID : doc.activeComponentID
+            guard (feature.componentID ?? root) == (first ?? root) else {
+                throw MCPFailure("Use NURBS surfaces in the same component.")
+            }
+            return target.design
+        }
+        struct Join:Decodable {
+            let featureID:CADID
+            let kind:SurfaceDesign.Join
+            let reach:Double?
+        }
+        let join:Join? = try args.optional("join")
+        if let join {
+            guard design == nil, (doc.part.package.manifest.features.first(where:{$0.id==edit.id})?.componentID ?? doc.part.package.manifest.components.first?.id)
+                    == (doc.activeComponentID ?? doc.part.package.manifest.components.first?.id) else {
+                throw MCPFailure("To join, choose a source feature in the active component without a replacement design.")
+            }
+            let result=try edit.design.joined(to:other(join.featureID),using:join.kind,reach:join.reach ?? 0.4)
+            edit=SurfaceEdit(design:result)
+        }
+        struct Knot:Decodable { let axis:String; let value:Double }
+        let knot:Knot? = try args.optional("insertKnot")
+        if let knot {
+            guard let cage=edit.design.cage, ["U","V"].contains(knot.axis) else {
+                throw MCPFailure("Insert a U or V knot on a NURBS surface.")
+            }
+            edit.design.cage=try cage.inserting(knot.value,alongU:knot.axis=="U")
+        }
         let wing: SurfaceDesign.Wing? = try args.optional("wing")
         let clear: Bool = try args.optional("clearWing") ?? false
         guard design?.wing == nil || (wing == nil && !clear), wing == nil || !clear else {
@@ -125,6 +186,7 @@ extension MacCadMCP {
         struct Pole: Decodable {
             let patch, column, row: Int
             let deltaMM: SIMD3<Double>
+            let weight: Double?
         }
         let pole: Pole? = try args.optional("pole")
         if let pole {
@@ -132,6 +194,11 @@ extension MacCadMCP {
                 throw MCPFailure("Use 1-based patch, column and row numbers.")
             }
             try edit.design.movePole(patch:pole.patch-1,column:pole.column-1,row:pole.row-1,by:pole.deltaMM)
+            if let weight=pole.weight {
+                guard var c=edit.design.cage else { throw MCPFailure("Weights require a NURBS cage.") }
+                c.setWeight(weight,at:(pole.column-1)*c.rows+pole.row-1)
+                edit.design.cage=c
+            }
         }
         let u = try args.optional("atU") ?? (edit.design.trimU.x+edit.design.trimU.y)/2
         let v = try args.optional("atV") ?? (edit.design.trimV.x+edit.design.trimV.y)/2
@@ -156,8 +223,17 @@ extension MacCadMCP {
         let crossSection = try edit.design.section(atU:u,steps:steps)
         let probe = try edit.design.probe(atU:u,atV:v)
         let preview = try args.optional("preview") ?? false
+        let projection:[SIMD3<Double>]? = try args.optional("projectMM")
+        let intersect:CADID? = try args.optional("intersect")
+        let projected=try projection.map { try edit.design.projecting($0) }
+        let curves=try intersect.map { try edit.design.intersections(with:other($0),steps:steps) }
+        let stripes:String? = try args.optional("zebra")
+        let reflections=try stripes.map { view in
+            guard ["3D","Plan"].contains(view) else {throw MCPFailure("Choose 3D or Plan.")}
+            return try edit.design.zebraGrid(intervals:72,plan:view=="Plan").bands
+        }
         let body: EvaluatedBody
-        if design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
+        if join == nil && knot == nil && design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -171,6 +247,9 @@ extension MacCadMCP {
                 "design":try json(edit.design),"resolvedHeights":edit.design.controlHeights(),"section":try json(section),
                 "crossSection":try json(crossSection),"probe":try json(probe)]
         if let analysis { response["analysis"] = try json(analysis) }
+        if let reflections { response["zebraValues"] = reflections }
+        if let projected { response["projected"] = try json(projected) }
+        if let curves { response["intersectionCurvesMM"] = try json(curves) }
         return response
     }
 }
@@ -204,9 +283,199 @@ struct SurfaceEditor: View {
     @State private var task: Task<Void,Never>?
     @Environment(\.dismiss) var dismiss
 
+    @State private var storedPanel: SurfaceDesign?
+    @State private var storedCage: SurfaceDesign?
+    @State private var knot = 0.5
+    @State private var reference: CADID?
+    @State private var reach = 0.4
+    @State private var project = SIMD3<Double>(45,30,40)
+    @State private var curves = [[SIMD3<Double>]]()
+    @State private var zebra = false
+    @State private var join = SurfaceDesign.Join.curvature
+
+    private var isNURBS:Bool { item.design.cage != nil }
+    private var poleRows:Int { item.design.cage?.rows ?? 4 }
+
+    private func changeMode() {
+        if isNURBS {
+            storedCage = item.design
+            item.design = storedPanel ?? SurfaceEdit.starter.design
+            tool = .poles
+        } else {
+            storedPanel = item.design
+            var poles = [SIMD3<Double>]()
+            for i in 0..<4 {
+                for j in 0..<4 {
+                    let z = [0.0,28.0,34.0,6.0][i] + [0.0,5.0,5.0,0.0][j]
+                    poles.append([Double(i)*40,Double(j)*26,z])
+                }
+            }
+            item.design = storedCage ?? .init(cage:.init(degreeU:3,degreeV:3,columns:4,poles:poles),depth:3)
+            tool = .freeform
+        }
+        patch=0; pole=0; direction=2; zebra=false
+    }
+
+    private func setWeight(_ weight:Double) {
+        guard var cage=item.design.cage, cage.poles.indices.contains(pole) else {return}
+        cage.setWeight(weight,at:pole)
+        var p=item.design
+        p.cage=cage
+        do {try p.validate(); item.design=p}
+        catch {message=error.localizedDescription}
+    }
+
+    private var nurbsSources:[Feature] {
+        let p=document.part
+        let root=p.package.manifest.components.first?.id
+        return p.package.manifest.features.filter { f in
+            guard f.id != item.id, (f.componentID ?? root) == (document.activeComponentID ?? root),
+                  p.states[f.id] == .valid, case .spatial(.surface(let other))=f.parameters else {return false}
+            return other.cage != nil
+        }
+    }
+
+    private func insertKnot(_ u:Bool) {
+        do {
+            guard let c=item.design.cage else {return}
+            let i=pole/c.rows, j=pole%c.rows
+            let updated=try c.inserting(knot,alongU:u)
+            item.design.cage=updated
+            pole=i*updated.rows+j
+        } catch {message=error.localizedDescription}
+    }
+
+    private var nurbsInspector:some View {
+        ScrollView {
+            if let c=item.design.cage {
+                VStack(alignment:.leading,spacing:9) {
+                    HStack {
+                        Text("\(c.columns) × \(c.rows) poles    ·    Degree \(c.degreeU) × \(c.degreeV)").font(.headline)
+                        Spacer()
+                        Toggle("Zebra",isOn:$zebra).toggleStyle(.button)
+                        Picker("View",selection:$plan) {
+                            Text("3D").tag(false)
+                            Text("Plan").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:100)
+                    }
+                    Picker("Drag",selection:$direction) {
+                        Text("X").tag(0)
+                        Text("Y").tag(1)
+                        Text("Z").tag(2).disabled(plan)
+                        Text("XY").tag(3)
+                    }.pickerStyle(.segmented)
+                    .onChange(of:direction) { _,d in if d==3 {plan=true} }
+                    .onChange(of:plan) { _,on in
+                        if on && direction==2 {direction=3}
+                        if !on && direction==3 {direction=2}
+                    }
+                    HStack {
+                        Picker("Column",selection:Binding(get:{pole/c.rows},set:{pole=$0*c.rows+pole%c.rows})) {
+                            ForEach(0..<c.columns,id:\.self) { i in Text(String(i+1)).tag(i) }
+                        }
+                        Picker("Row",selection:Binding(get:{pole%c.rows},set:{pole=(pole/c.rows)*c.rows+$0})) {
+                            ForEach(0..<c.rows,id:\.self) { i in Text(String(i+1)).tag(i) }
+                        }
+                    }
+                    HStack {
+                        ForEach(0..<3,id:\.self) { i in
+                            let name = ["X","Y","Z"][i]
+                            VStack(alignment:.leading) { Text(name).font(.caption); field(name,coordinate(i)) }
+                        }
+                        VStack(alignment:.leading) {
+                            Text("Weight").font(.caption)
+                            field("Weight",Binding(get:{ c.poles.indices.contains(pole) ? c.weights?[pole] ?? 1 : 1 },
+                                                   set:{ value in setWeight(value) }))
+                        }
+                    }
+                    Divider()
+                    HStack { Text("Normal depth"); field("Normal depth",$item.design.depth); Text("mm") }
+                    HStack {
+                        Text("Trim U")
+                        field("U start",$item.design.trimU.x)
+                        field("U end",$item.design.trimU.y)
+                    }
+                    HStack {
+                        Text("Trim V")
+                        field("V start",$item.design.trimV.x)
+                        field("V end",$item.design.trimV.y)
+                    }
+                    HStack {
+                        Text("Insert knot")
+                        field("Knot", $knot)
+                        Button("+ U") {insertKnot(true)}
+                        Button("+ V") {insertKnot(false)}
+                    }
+                    Text("A knot adds control points without reshaping the wall.").font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                    nurbsQueries
+                }.padding(.trailing,6)
+            }
+        }
+    }
+
+    @ViewBuilder private var nurbsQueries:some View {
+        Text("Project XYZ onto the trimmed face").bold()
+        HStack {
+            field("X",$project.x)
+            field("Y",$project.y)
+            field("Z",$project.z)
+            Button("Project") {
+                do {
+                    let p=try item.design.projecting([project])[0]
+                    probeBinding(true).wrappedValue=p.atU
+                    probeBinding(false).wrappedValue=p.atV
+                    preview=nil
+                    curves=[[project,p.positionMM]]
+                    message=String(format:"Closest point  (%.3f, %.3f, %.3f)    ·    Gap %.3f mm",
+                                   p.positionMM.x,p.positionMM.y,p.positionMM.z,simd_distance(project,p.positionMM))
+                } catch { message=error.localizedDescription }
+            }
+        }
+        if !nurbsSources.isEmpty {
+            Divider()
+            Picker("Other face",selection:$reference) {
+                Text("Select a NURBS surface").tag(CADID?.none)
+                ForEach(nurbsSources,id:\.id) { f in
+                    Text("\(f.name) · \(f.id.description.prefix(6))").tag(Optional(f.id))
+                }
+            }
+            if let id=reference, let f=nurbsSources.first(where:{$0.id==id}),
+               case .spatial(.surface(let target))=f.parameters {
+                HStack {
+                    Button("Intersect") {
+                        do {
+                            curves=try item.design.intersections(with:target,steps:64)
+                            preview=nil
+                            message="\(curves.count) intersection edge(s) in pink"
+                        } catch {message=error.localizedDescription}
+                    }
+                    Picker("Join",selection:$join) {
+                        Text("Stitch").tag(SurfaceDesign.Join.stitch)
+                        Text("Tangent").tag(SurfaceDesign.Join.tangent)
+                        Text("Curvature").tag(SurfaceDesign.Join.curvature)
+                    }
+                }
+                HStack {
+                    if join != .stitch {Text("Reach");field("Reach",$reach)}
+                    Button("New from rims") {
+                        do {
+                            let merged=try item.design.joined(to:target,using:join,reach:reach)
+                            item=SurfaceEdit(design:merged)
+                            storedCage=merged
+                            pole=0; patch=0; reference=nil
+                        } catch {message=error.localizedDescription}
+                    }
+                }
+                Text("Uses this U end and the other U start. Apply creates a separate surface.").font(.caption)
+            }
+        }
+    }
+
     init(document: SceneDocument, item: SurfaceEdit) {
         self.document = document
         _item = State(initialValue:item)
+        _tool = State(initialValue:item.design.cage == nil ? .poles : .freeform)
         _alongU = State(initialValue:item.design.columns > 1 || item.design.rows == 1)
         _revision = State(initialValue:document.part.package.manifest.revision)
     }
@@ -216,12 +485,15 @@ struct SurfaceEditor: View {
             HStack {
                 Label("Surface", systemImage:"point.3.filled.connected.trianglepath.dotted").font(.title2.bold())
                 Spacer()
+                if !item.editing {
+                    Button(isNURBS ? "Bézier grid" : "NURBS cage",action:changeMode).disabled(task != nil)
+                }
                 Picker("Surface tools",selection:$tool) {
-                    Text("Poles").tag(Tool.poles)
+                    if !isNURBS { Text("Poles").tag(Tool.poles) }
                     Text("Freeform").tag(Tool.freeform)
-                    Text("Map & Sculpt").tag(Tool.map)
+                    Text(isNURBS ? "Inspect" : "Map & Sculpt").tag(Tool.map)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:300).disabled(task != nil)
-                Text("Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
+                Text(isNURBS ? "NURBS   ·   mm" : "Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
             }
             HStack(spacing:18) {
                 VStack(alignment:.leading,spacing:9) {
@@ -239,7 +511,8 @@ struct SurfaceEditor: View {
                     } else {
                         SurfaceNet(item:$item, patch:patch, atU:atU, atV:atV, alongU:alongU,
                                    freeform:tool == .freeform,plan:tool == .freeform && plan,
-                                   fitPatch:tool == .freeform && fitPatch,
+                                   fitPatch:!isNURBS && tool == .freeform && fitPatch,
+                                   curves:curves,zebra:zebra && isNURBS,
                                    direction:tool == .freeform ? direction : 2, selected:$pole, message:$message)
                     }
                     HStack {
@@ -253,10 +526,16 @@ struct SurfaceEditor: View {
                     comb.frame(height:110)
                     Text(inspection).font(.caption.monospacedDigit()).lineLimit(3).frame(minHeight:46,alignment:.top)
                 }.frame(width:462)
-                Group { if mapping { mapInspector } else if tool == .freeform { freeformInspector } else { inspector } }.frame(width:326)
+                Group {
+                    if mapping { mapInspector }
+                    else if isNURBS { nurbsInspector }
+                    else if tool == .freeform { freeformInspector }
+                    else { inspector }
+                }.frame(width:326)
             }.disabled(task != nil).frame(height:510)
             HStack {
-                let hint = mapping ? "Click the map to probe. Sculpt moves both skins along the frame normal." :
+                let hint = isNURBS ? (mapping ? "Click to probe the NURBS parameter map." :
+                     "Drag orange poles in component space. Depth follows the negative normal.") : mapping ? "Click the map to probe. Sculpt moves both skins along the frame normal." :
                                      "Drag an orange pole. Cyan poles follow the fill or a seam."
                 Text(message.isEmpty ? hint : message)
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
@@ -271,6 +550,7 @@ struct SurfaceEditor: View {
         // Commit the two columns' width before the footer measures wrapped text.
         .frame(width:846)
         .onChange(of:item.design) { _,_ in
+            curves=[]
             if !mapping { strokes.removeAll() }
             preview = nil
             message = ""
@@ -380,40 +660,18 @@ struct SurfaceEditor: View {
                     }
                 }
                 Divider()
-                Text("Sculpt at probe").bold()
-                HStack(spacing:5) {
-                    VStack(alignment:.leading) { Text("U"); field("Probe U",probeBinding(true)) }
-                    VStack(alignment:.leading) { Text("V"); field("Probe V",probeBinding(false)) }
-                    VStack(alignment:.leading) { Text("Lift · mm"); field("Lift",$lift) }
+                if isNURBS {
+                    Text("Probe the NURBS surface").bold()
+                    HStack {
+                        Text("U")
+                        field("Probe U",probeBinding(true))
+                        Text("V")
+                        field("Probe V",probeBinding(false))
+                    }
+                    Text("The comb shows signed normal curvature along the selected section. Height is component Z.").font(.caption)
+                } else {
+                    sculptInspector
                 }
-                HStack {
-                    Text("Spread · mm")
-                    field("U spread",$spread.x)
-                    field("V spread",$spread.y)
-                }
-                Picker("Lock edges",selection:$border) {
-                    Text("Off").tag(SurfaceDesign.Border.free)
-                    Text("Position").tag(SurfaceDesign.Border.position)
-                    Text("Tangent").tag(SurfaceDesign.Border.tangent)
-                }.pickerStyle(.segmented)
-                HStack {
-                    Toggle("Mirror U",isOn:$mirrorU)
-                    Toggle("Mirror V",isOn:$mirrorV)
-                }
-                HStack {
-                    Button("Sculpt") {
-                        do {
-                            let next = try item.design.sculpted(atU:atU,atV:atV,liftMM:lift,spreadMM:spread,
-                                                                border:border,mirrorU:mirrorU,mirrorV:mirrorV)
-                            strokes.append(item.design)
-                            item.design = next
-                        } catch { message = error.localizedDescription }
-                    }.disabled(report == nil)
-                    Button("Undo stroke") {
-                        if let previous = strokes.popLast() { item.design = previous }
-                    }.disabled(strokes.isEmpty)
-                }
-                Text("Sculpt turns fills into editable heights. Split spans for finer control.").font(.caption).foregroundStyle(.secondary)
                 if let report, !report.joins.isEmpty {
                     Divider()
                     Text("Peak join differences").bold()
@@ -431,6 +689,43 @@ struct SurfaceEditor: View {
                 }
             }.padding(.trailing,6)
         }
+    }
+
+    @ViewBuilder private var sculptInspector: some View {
+        Text("Sculpt at probe").bold()
+        HStack(spacing:5) {
+            VStack(alignment:.leading) { Text("U"); field("Probe U",probeBinding(true)) }
+            VStack(alignment:.leading) { Text("V"); field("Probe V",probeBinding(false)) }
+            VStack(alignment:.leading) { Text("Lift · mm"); field("Lift",$lift) }
+        }
+        HStack {
+            Text("Spread · mm")
+            field("U spread",$spread.x)
+            field("V spread",$spread.y)
+        }
+        Picker("Lock edges",selection:$border) {
+            Text("Off").tag(SurfaceDesign.Border.free)
+            Text("Position").tag(SurfaceDesign.Border.position)
+            Text("Tangent").tag(SurfaceDesign.Border.tangent)
+        }.pickerStyle(.segmented)
+        HStack {
+            Toggle("Mirror U",isOn:$mirrorU)
+            Toggle("Mirror V",isOn:$mirrorV)
+        }
+        HStack {
+            Button("Sculpt") {
+                do {
+                    let next = try item.design.sculpted(atU:atU,atV:atV,liftMM:lift,spreadMM:spread,
+                                                        border:border,mirrorU:mirrorU,mirrorV:mirrorV)
+                    strokes.append(item.design)
+                    item.design = next
+                } catch { message = error.localizedDescription }
+            }.disabled(report == nil)
+            Button("Undo stroke") {
+                if let previous = strokes.popLast() { item.design = previous }
+            }.disabled(strokes.isEmpty)
+        }
+        Text("Sculpt turns fills into editable heights. Split spans for finer control.").font(.caption).foregroundStyle(.secondary)
     }
 
     private func probeBinding(_ axis: Bool) -> Binding<Double> {
@@ -463,14 +758,16 @@ struct SurfaceEditor: View {
     }
 
     private var selectedPole: SIMD3<Double> {
-        item.design.localPoles()[patch][pole]
+        let controls=item.design.localPoles()
+        guard controls.indices.contains(patch), controls[patch].indices.contains(pole) else {return .zero}
+        return controls[patch][pole]
     }
 
     private func coordinate(_ axis:Int) -> Binding<Double> {
         Binding(get:{ selectedPole[axis] },set:{ value in
             var d = SIMD3<Double>.zero
             d[axis] = value-selectedPole[axis]
-            do { try item.design.movePole(patch:patch,column:pole/4,row:pole%4,by:d) }
+            do { try item.design.movePole(patch:patch,column:pole/poleRows,row:pole%poleRows,by:d) }
             catch { message = error.localizedDescription }
         })
     }
@@ -712,6 +1009,8 @@ private struct SurfaceNet: View {
     let atU, atV: Double
     let alongU: Bool
     let freeform,plan,fitPatch: Bool
+    let curves:[[SIMD3<Double>]]
+    let zebra:Bool
     let direction: Int
     @Binding var selected: Int
     @Binding var message: String
@@ -730,6 +1029,46 @@ private struct SurfaceNet: View {
         let point: SIMD2<Double>
         let movable: Bool
     }
+    /// Clip the reflected-light field at its half level. Paint the interior
+    /// strips without antialiasing to avoid hairlines along shared edges,
+    /// then smooth only the contour crossing each cell.
+    private static func stripes(_ ctx:inout GraphicsContext, _ xy:[[SIMD2<Double>]],
+                                _ values:[[Double]], _ projection: Projection) {
+        for i in (1..<xy.count).reversed() {
+            var fill=Path(), bands=Path(), border=Path()
+            let white=Color(red:0.88,green:0.95,blue:1)
+            let flat=FillStyle(antialiased:false)
+            fill.addLines((xy[i]+xy[i-1].reversed()).map(projection.point))
+            ctx.fill(fill,with:.color(Color(red:0.10,green:0.18,blue:0.28)),style:flat)
+            for j in 1..<xy[i].count {
+                let corners=[(i-1,j-1),(i-1,j),(i,j),(i,j-1)]
+                var started=false
+                var cross:CGPoint?
+                for k in 0..<4 {
+                    let (a,b)=corners[k], (c,d)=corners[(k+1)%4]
+                    let p=xy[a][b], t=values[a][b], u=values[c][d]
+                    func add(_ coord:SIMD2<Double>) {
+                        if started {bands.addLine(to:projection.point(coord))}
+                        else {bands.move(to:projection.point(coord));started=true}
+                    }
+                    if t>=0.5 {add(p)}
+                    if (u>=0.5) != (t>=0.5) {
+                        let cut=p+(xy[c][d]-p)*((0.5-t)/(u-t))
+                        add(cut)
+                        let q=projection.point(cut)
+                        if let anchor=cross {
+                            border.move(to:anchor)
+                            border.addLine(to:q)
+                            cross=nil
+                        } else {cross=q}
+                    }
+                }
+                if started {bands.closeSubpath()}
+            }
+            ctx.fill(bands,with:.color(white),style:flat)
+            ctx.stroke(border,with:.color(white),lineWidth:0.55)
+        }
+    }
     private func project(_ point: SIMD3<Double>) -> SIMD2<Double> {
         if plan { return [point.x,point.y] }
         return [point.x+0.52*point.y,point.z+0.40*point.y-0.19*point.x]
@@ -737,11 +1076,20 @@ private struct SurfaceNet: View {
     private func net(size:CGSize) -> some View {
         let p = item.design
         let grid: [[SIMD3<Double>]]
-        do { grid = try p.lattice() }
+        let m = p.cage?.rows ?? 4, n = p.cage?.columns ?? 4
+        let bands:[[Double]]
+        do {
+            if zebra {
+                let result = try p.zebraGrid(intervals:72,plan:plan)
+                grid=result.points;bands=result.bands
+            } else if p.cage != nil {
+                grid=try p.lattice(intervalsU:18,intervalsV:16); bands=[]
+            } else { grid=try p.lattice(); bands=[] }
+        }
         catch { return AnyView(Text(error.localizedDescription).foregroundStyle(.secondary)) }
         let poles = p.localPoles()[patch]
         let knots = poles.indices.map { index in
-            Knot(point:project(poles[index]),movable:!p.isDriven(patch:patch,column:index/4,row:index%4))
+            Knot(point:project(poles[index]),movable:!p.isDriven(patch:patch,column:index/m,row:index%m))
         }
         func section(_ v:Double) -> [SIMD2<Double>] {
             guard let section = try? p.section(atV:v,steps:10) else { return [] }
@@ -761,20 +1109,27 @@ private struct SurfaceNet: View {
         let factor = min((size.width-40)/max(0.01, high.x-low.x), (size.height-48)/max(0.01, high.y-low.y))
         let projection = drag?.projection ?? Projection(size:size,mid:(high+low)/2,scale:max(0.00001,factor))
         let coords = knots.map { projection.point($0.point) }
+        let links=(0..<n).map { i in (0..<m).map { i*m+$0 } } +
+            (0..<m).map { j in (0..<n).map { $0*m+j } }
         let scene = Canvas { ctx,_ in
             func path(_ points:[SIMD2<Double>]) -> Path {
                 var line = Path()
                 line.addLines(points.map(projection.point))
                 return line
             }
-            for (i,line) in rows.enumerated().reversed() where i>0 {
-                ctx.fill(path(line + rows[i-1].reversed()),with:.color(.blue.opacity(0.23+0.27*Double(i)/Double(rows.count))))
+            if zebra {
+                Self.stripes(&ctx,rows,bands,projection)
+            } else {
+                for (i,line) in rows.enumerated().reversed() where i>0 {
+                    ctx.fill(path(line + rows[i-1].reversed()),with:.color(.blue.opacity(0.23+0.27*Double(i)/Double(rows.count))))
+                }
+                for line in rows + slices { ctx.stroke(path(line),with:.color(.cyan.opacity(0.58)),lineWidth:0.9) }
+                for i in 1..<p.rows { ctx.stroke(path(rows[i*8]),with:.color(.white),lineWidth:1.3) }
+                for i in 1..<p.columns where i*10 < slices.count {
+                    ctx.stroke(path(slices[i*10]),with:.color(.white),lineWidth:1.3)
+                }
             }
-            for line in rows + slices { ctx.stroke(path(line),with:.color(.cyan.opacity(0.58)),lineWidth:0.9) }
-            for i in 1..<p.rows { ctx.stroke(path(rows[i*8]),with:.color(.white),lineWidth:1.3) }
-            for i in 1..<p.columns where i*10 < slices.count {
-                ctx.stroke(path(slices[i*10]),with:.color(.white),lineWidth:1.3)
-            }
+            for line in curves { ctx.stroke(path(line.map(project)),with:.color(.pink),lineWidth:2.8) }
             ctx.stroke(path(cut),with:.color(alongU ? .mint : .yellow),lineWidth:alongU ? 2.6 : 1.4)
             ctx.stroke(path(cross),with:.color(alongU ? .yellow : .mint),lineWidth:alongU ? 1.4 : 2.6)
             if let probe {
@@ -787,8 +1142,8 @@ private struct SurfaceNet: View {
                 let q = projection.point(a)
                 ctx.fill(Path(ellipseIn:CGRect(x:q.x-4,y:q.y-4,width:8,height:8)),with:.color(.white))
             }
-            for i in 0..<4 {
-                for indices in [(0..<4).map { i*4+$0 },(0..<4).map { $0*4+i }] {
+            if !zebra {
+                for indices in links {
                     var wire = Path()
                     wire.addLines(indices.map { coords[$0] })
                     ctx.stroke(wire,with:.color(.white.opacity(0.42)),style:StrokeStyle(lineWidth:1,dash:[3,3]))
@@ -830,7 +1185,7 @@ private struct SurfaceNet: View {
                 }
                 do {
                     var design = drag.design
-                    try design.movePole(patch:patch,column:drag.index/4,row:drag.index%4,by:delta)
+                    try design.movePole(patch:patch,column:drag.index/m,row:drag.index%m,by:delta)
                     item.design = design
                     message = ""
                 } catch { message = error.localizedDescription }
