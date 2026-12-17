@@ -342,7 +342,11 @@ extension SurfaceDesign {
             throw SketchError.invalid("Choose a probe inside the trimmed panel.")
         }
         let x = locate(u,count:columns), y = locate(v,count:rows)
-        let z = controlHeights()[y.index*columns+x.index]
+        return probe(u, v, x, y, controlHeights()[y.index*columns+x.index])
+    }
+
+    private func probe(_ u: Double, _ v: Double, _ x: (index:Int,local:Double),
+                       _ y: (index:Int,local:Double), _ z: [Double]) -> Probe {
         let du = Self.gradients(x.local,length:width/Double(columns))
         let dv = Self.gradients(y.local,length:height/Double(rows))
         let wu = Self.weights(x.local), wv = Self.weights(y.local)
@@ -414,5 +418,175 @@ extension SurfaceDesign {
             spans.append(stations)
         }
         return Section(atV:alongU ? value : nil, atU:alongU ? nil : value, spans:spans, seams:seams)
+    }
+}
+
+extension SurfaceDesign {
+    public enum Border: String, Codable, CaseIterable, Sendable { case free, position, tangent }
+
+    /// Add a separable, C² displacement. Its clamped cubic basis lives on the
+    /// visible interval, so edge locks hold even after trimming or extending.
+    public func sculpted(atU u: Double, atV v: Double, liftMM: Double, spreadMM: SIMD2<Double>,
+                         border: Border = .position, mirrorU: Bool = false, mirrorV: Bool = false) throws -> Self {
+        let start = try probe(atU:u, atV:v)
+        guard abs(liftMM) <= 10000, liftMM != 0, (0.01...10000).contains(spreadMM.x),
+              (0.01...10000).contains(spreadMM.y) else {
+            throw SketchError.invalid("Use a nonzero lift within ±10,000 mm and two spreads from 0.01 to 10,000 mm.")
+        }
+        let a = try brush(axisU:true, center:u, sigma:spreadMM.x/width, border:border, mirror:mirrorU)
+        let b = try brush(axisU:false, center:v, sigma:spreadMM.y/height, border:border, mirror:mirrorV)
+        var result = self
+        // Materialize fills just as subdivision does. Preserve the join settings.
+        result.patches = controlHeights().enumerated().map { k, net in
+            var values = net
+            for i in 0..<16 {
+                values[i] += liftMM * a[k % columns][i/4] * b[k / columns][i%4]
+            }
+            return Patch(heights:values)
+        }
+        let end = try result.probe(atU:u,atV:v)
+        guard simd_distance(end.positionMM, start.positionMM + liftMM*normal) < 1e-5 else {
+            throw SketchError.invalid("The lift is unstable on this grid. Reduce it or move farther from a locked edge.")
+        }
+        return result
+    }
+
+    private func brush(axisU: Bool, center: Double, sigma: Double, border: Border,
+                       mirror: Bool) throws -> [SIMD4<Double>] {
+        let trim = axisU ? trimU : trimV, count = axisU ? columns : rows
+        if mirror && count > 1 && abs(trim.x+trim.y-1) > 1e-12 {
+            throw SketchError.invalid("Use symmetric trim limits on the mirrored axis.")
+        }
+        let edge = border == .free ? 0 : (border == .position ? 1 : 2)
+        let n = count+3
+        guard n > 2*edge else {
+            throw SketchError.invalid("Split both axes into at least two spans to lock border tangents.")
+        }
+        var knots = Array(repeating:trim.x,count:4)
+        for i in 1..<count { knots.append(Double(i)/Double(count)) }
+        knots += Array(repeating:trim.y,count:4)
+        // Gaussian weights on Greville abscissae. Subtract the smallest
+        // exponent so a narrow brush still picks out the closest control.
+        var exponents = [Double]()
+        for i in edge..<(n-edge) {
+            let t = (knots[i+1]+knots[i+2]+knots[i+3])/3
+            let d = (t-center)/sigma
+            exponents.append(0.5*d*d)
+        }
+        let nearest = exponents.min() ?? 0
+        var coefficients = Array(repeating:0.0,count:n)
+        for (i,e) in exponents.enumerated() {
+            coefficients[i+edge] += exp(nearest-e)
+            if mirror { coefficients[n-i-edge-1] += exp(nearest-e) }
+        }
+        // De Boor on a specified span. Evaluate its polynomial continuation
+        // back to the untrimmed ends to obtain the model's Bernstein controls.
+        func value(_ t: Double, span: Int) -> Double {
+            var d = SIMD4<Double>(coefficients[span...span+3])
+            for r in 1...3 {
+                for j in stride(from:3,through:r,by:-1) {
+                    let i = span+j
+                    let alpha = (t-knots[i])/(knots[i+4-r]-knots[i])
+                    d[j] = (1-alpha)*d[j-1] + alpha*d[j]
+                }
+            }
+            return d[3]
+        }
+        let norm = value(center,span:locate(center,count:count).index)
+        guard norm >= 1e-5 else {
+            throw SketchError.invalid("Move the brush away from the locked border or release the border lock.")
+        }
+        return (0..<count).map { k in
+            func sample(_ x: Double) -> Double { value((Double(k)+x)/Double(count),span:k)/norm }
+            let a = sample(0), b = sample(1)
+            let left = 27*sample(1/3)-8*a-b, right = 27*sample(2/3)-a-8*b
+            return [a,(2*left-right)/18,(2*right-left)/18,b]
+        }
+    }
+
+    public enum Field: String, Codable, CaseIterable, Sendable { case bend, gaussian, slope, lift }
+    public struct Peak: Encodable, Sendable {
+        public let value, atU, atV: Double
+        public let patch: Int
+    }
+    public struct JoinScan: Encodable, Sendable {
+        public let axis: String
+        public let afterSpan: Int
+        public let continuity: Continuity
+        public fileprivate(set) var normalTurnDegrees, principalJumpPerMM: Peak
+    }
+    public struct Analysis: Encodable, Sendable {
+        public let field: Field
+        public let intervals: Int
+        public let minimum, maximum, maximumBendPerMM, maximumSlopeDegrees: Peak
+        public let joins: [JoinScan]
+        /// One (intervals + 1)² grid per patch, U varying fastest.
+        public let values: [[Double]]
+    }
+
+    /// Sample both sides of every seam, including four limits at crossings.
+    /// Extrema are sampled, derivatives at each point are analytic.
+    public func analysis(field: Field, intervals: Int = 8) throws -> Analysis {
+        try validate()
+        guard (2...24).contains(intervals) else {
+            throw SketchError.invalid("Use 2–24 analysis intervals per patch direction.")
+        }
+        var low = Peak(value:.infinity,atU:0,atV:0,patch:1)
+        var high = Peak(value:-.infinity,atU:0,atV:0,patch:1)
+        var sharpest = high, steepest = high
+        var joins = [JoinScan]()
+        for axis in [true,false] {
+            for i in 1..<(axis ? columns : rows) {
+                joins.append(JoinScan(axis:axis ? "U" : "V",afterSpan:i,continuity:seam(alongU:axis,after:i-1),
+                                      normalTurnDegrees:high,principalJumpPerMM:high))
+            }
+        }
+        var grids = [[Double]]()
+        var top = Array(repeating:[Probe](),count:columns)
+        var right = [Probe]()
+        for (k,z) in controlHeights().enumerated() {
+            let c = k%columns, r = k/columns
+            let a = bounds(c), b = bounds(r,alongU:false)
+            var grid = [Double](), nextRight = [Probe](), nextTop = [Probe]()
+            for j in 0...intervals {
+                let y = j == intervals ? b.y : b.x+(b.y-b.x)*Double(j)/Double(intervals)
+                for i in 0...intervals {
+                    let x = i == intervals ? a.y : a.x+(a.y-a.x)*Double(i)/Double(intervals)
+                    let u = (Double(c)+x)/Double(columns), v = (Double(r)+y)/Double(rows)
+                    let p = probe(u,v,(c,x),(r,y),z)
+                    func peak(_ value: Double) -> Peak { Peak(value:value,atU:u,atV:v,patch:k+1) }
+                    let bend = max(abs(p.minimumCurvaturePerMM),abs(p.maximumCurvaturePerMM))
+                    let slope = atan2(simd_length(simd_cross(p.normal,normal)),simd_dot(p.normal,normal))*180 / .pi
+                    let value: Double
+                    switch field {
+                    case .bend: value = bend
+                    case .gaussian: value = p.gaussianPerMM2
+                    case .slope: value = slope
+                    case .lift: value = simd_dot(p.positionMM-origin,normal)
+                    }
+                    if value < low.value { low = peak(value) }
+                    if value > high.value { high = peak(value) }
+                    if bend > sharpest.value { sharpest = peak(bend) }
+                    if slope > steepest.value { steepest = peak(slope) }
+                    grid.append(value)
+                    func compare(_ q: Probe, _ index: Int) {
+                        let angle = atan2(simd_length(simd_cross(q.normal,p.normal)),simd_dot(q.normal,p.normal))*180 / .pi
+                        let jump = max(abs(q.minimumCurvaturePerMM-p.minimumCurvaturePerMM),
+                                       abs(q.maximumCurvaturePerMM-p.maximumCurvaturePerMM))
+                        if angle > joins[index].normalTurnDegrees.value { joins[index].normalTurnDegrees = peak(angle) }
+                        if jump > joins[index].principalJumpPerMM.value { joins[index].principalJumpPerMM = peak(jump) }
+                    }
+                    if i == 0 && c > 0 { compare(right[j],c-1) }
+                    if j == 0 && r > 0 { compare(top[c][i],columns-1+r-1) }
+                    if i == intervals { nextRight.append(p) }
+                    if j == intervals { nextTop.append(p) }
+                }
+            }
+            right = nextRight
+            top[c] = nextTop
+            grids.append(grid)
+        }
+        return Analysis(field:field,intervals:intervals,minimum:low,maximum:high,
+                        maximumBendPerMM:sharpest,maximumSlopeDegrees:steepest,joins:joins,values:grids)
     }
 }

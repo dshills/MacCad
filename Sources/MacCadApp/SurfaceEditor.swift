@@ -64,6 +64,9 @@ extension MacCadMCP {
                                      "depth":number,"patches":patches,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
                                      "rows":integer,"seamsU":seams,"seamsV":seams], requiring:["patches"])
+        let sculpt = modelingObject(["liftMM":number, "spreadMM":vector(2),
+                                     "border":choice(SurfaceDesign.Border.allCases.map(\.rawValue)),
+                                     "mirrorU":boolean,"mirrorV":boolean], requiring:["liftMM","spreadMM"])
         return tool("surface", """
             Stitch a rectangular grid of bicubic patches into one solid. Supply design to create,
             featureID and design to replace, or featureID alone to inspect. Use subdivide (U or V)
@@ -75,7 +78,13 @@ extension MacCadMCP {
             Depth follows negative U cross V. Optional endDepths [10,01,11] specify the three other
             corners (depth at 00). Returns resolved heights, U section at atV, V crossSection at atU
             and exact position, normal and curvature probe at that point (trimmed midpoint by default).
+            sculpt adds a smooth displacement at atU/atV after subdivision. Specify signed liftMM,
+            spreadMM [U,V] and border (free/position/tangent, default position). Optional mirrorU,
+            mirrorV reflect this displacement only. Fill becomes explicit. Inspect with map (bend,
+            gaussian, slope, lift) and intervals (2–24 per patch axis, default 8). analysis.values
+            contains one grid per patch, U fastest. Sampled peaks and join scans use 1-based indices.
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
+                  "sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
 
@@ -98,13 +107,29 @@ extension MacCadMCP {
         }
         let u = try args.optional("atU") ?? (edit.design.trimU.x+edit.design.trimU.y)/2
         let v = try args.optional("atV") ?? (edit.design.trimV.x+edit.design.trimV.y)/2
+        struct Brush: Decodable {
+            let liftMM: Double
+            let spreadMM: SIMD2<Double>
+            let border: SurfaceDesign.Border?
+            let mirrorU, mirrorV: Bool?
+        }
+        let brush: Brush? = try args.optional("sculpt")
+        if let brush {
+            edit.design = try edit.design.sculpted(atU:u,atV:v,liftMM:brush.liftMM,spreadMM:brush.spreadMM,
+                                                   border:brush.border ?? .position,mirrorU:brush.mirrorU ?? false,
+                                                   mirrorV:brush.mirrorV ?? false)
+        }
+        let field: SurfaceDesign.Field? = try args.optional("map")
+        let intervals: Int? = try args.optional("intervals")
+        if intervals != nil && field == nil { throw MCPFailure("Choose a map for the analysis intervals.") }
+        let analysis = try field.map { try edit.design.analysis(field:$0,intervals:intervals ?? 8) }
         let steps = try args.optional("steps") ?? 32
         let section = try edit.design.section(atV:v,steps:steps)
         let crossSection = try edit.design.section(atU:u,steps:steps)
         let probe = try edit.design.probe(atU:u,atV:v)
         let preview = try args.optional("preview") ?? false
         let body: EvaluatedBody
-        if design == nil && subdivide == nil {
+        if design == nil && subdivide == nil && brush == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -112,10 +137,12 @@ extension MacCadMCP {
         } else {
             body = try await edit.run(in:doc, revision:revision, preview:preview)
         }
-        return ["revision":doc.part.package.manifest.revision,"preview":preview, "featureID":edit.id.description,
+        var response: Object = ["revision":doc.part.package.manifest.revision,"preview":preview, "featureID":edit.id.description,
                 "bodyID":body.version.bodyId.description,"volumeMM3":body.scene.properties.volume,
                 "design":try json(edit.design),"resolvedHeights":edit.design.controlHeights(),"section":try json(section),
                 "crossSection":try json(crossSection),"probe":try json(probe)]
+        if let analysis { response["analysis"] = try json(analysis) }
+        return response
     }
 }
 
@@ -127,6 +154,16 @@ struct SurfaceEditor: View {
     @State private var uStation = 0.5
     @State private var vStation = 0.5
     @State private var alongU = true
+    @State private var mapping = false
+    @State private var report: SurfaceDesign.Analysis?
+    @State private var mapField = SurfaceDesign.Field.bend
+    @State private var intervals = 8
+    @State private var lift = 2.0
+    @State private var spread = SIMD2<Double>(12,12)
+    @State private var mirrorU = false
+    @State private var mirrorV = false
+    @State private var border = SurfaceDesign.Border.position
+    @State private var strokes = [SurfaceDesign]()
     @State private var preview: DisplayMesh?
     @State private var message = ""
     @State private var task: Task<Void,Never>?
@@ -144,6 +181,10 @@ struct SurfaceEditor: View {
             HStack {
                 Label("Surface", systemImage:"point.3.filled.connected.trianglepath.dotted").font(.title2.bold())
                 Spacer()
+                Picker("Surface tools",selection:$mapping) {
+                    Text("Poles").tag(false)
+                    Text("Map & Sculpt").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:220).disabled(task != nil)
                 Text("Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
             }
             HStack(spacing:18) {
@@ -151,8 +192,14 @@ struct SurfaceEditor: View {
                     if let preview {
                         ReferencePlot(lines:InspectionLine.outline(preview),overlay:[])
                             .overlay(alignment:.topLeading) {
-                                Button("Back to poles") { self.preview = nil }.padding(8)
+                                Button("Back to editing") { self.preview = nil }.padding(8)
                             }
+                    } else if mapping {
+                        if let report {
+                            SurfaceMap(design:item.design,report:report,u:$uStation,v:$vStation)
+                        } else {
+                            Text("Check the surface dimensions and U/V limits.").frame(maxHeight:.infinity)
+                        }
                     } else {
                         SurfaceNet(item:$item, patch:patch, atU:atU, atV:atV, alongU:alongU)
                     }
@@ -167,10 +214,12 @@ struct SurfaceEditor: View {
                     comb.frame(height:110)
                     Text(inspection).font(.caption.monospacedDigit()).lineLimit(3).frame(minHeight:46,alignment:.top)
                 }.frame(width:462)
-                inspector.frame(width:326)
+                Group { if mapping { mapInspector } else { inspector } }.frame(width:326)
             }.disabled(task != nil).frame(height:510)
             HStack {
-                Text(message.isEmpty ? "Drag an orange pole. Cyan poles follow the fill or a seam." : message)
+                let hint = mapping ? "Click the map to probe. Sculpt moves both skins along the frame normal." :
+                                     "Drag an orange pole. Cyan poles follow the fill or a seam."
+                Text(message.isEmpty ? hint : message)
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
                 Spacer()
                 if task != nil { ProgressView().controlSize(.small) }
@@ -180,7 +229,15 @@ struct SurfaceEditor: View {
             }
         }
         .padding(20)
-        .onChange(of:item.design) { _,_ in preview = nil; message = "" }
+        .onChange(of:item.design) { _,_ in
+            if !mapping { strokes.removeAll() }
+            preview = nil
+            message = ""
+            refreshMap()
+        }
+        .onChange(of:mapping) { _,_ in preview = nil; message = ""; refreshMap() }
+        .onChange(of:mapField) { _,_ in preview = nil; refreshMap() }
+        .onChange(of:intervals) { _,_ in preview = nil; refreshMap() }
         .onDisappear { task?.cancel() }
     }
 
@@ -255,6 +312,113 @@ struct SurfaceEditor: View {
     private func field(_ label: String, _ binding: Binding<Double>) -> some View {
         TextField(label,value:binding,format:.number.precision(.fractionLength(0...7)))
             .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(label)
+    }
+
+    private var mapInspector: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:10) {
+                Picker("Map",selection:$mapField) {
+                    Text("Bend · |κ|max /mm").tag(SurfaceDesign.Field.bend)
+                    Text("Gaussian · /mm²").tag(SurfaceDesign.Field.gaussian)
+                    Text("Inclination · °").tag(SurfaceDesign.Field.slope)
+                    Text("Height · mm").tag(SurfaceDesign.Field.lift)
+                }
+                Picker("Intervals per patch",selection:$intervals) {
+                    ForEach([4,8,16,24],id:\.self) { n in Text(String(n)).tag(n) }
+                }.pickerStyle(.segmented)
+                if let report {
+                    HStack {
+                        jump("Min",report.minimum)
+                        jump("Max",report.maximum)
+                        Spacer()
+                    }
+                    let bend = report.maximumBendPerMM
+                    if bend.value > 1e-12 {
+                        Button(String(format:"Tightest sampled radius   %.4g mm", 1/bend.value)) { go(to:bend) }
+                            .buttonStyle(.link)
+                    }
+                }
+                Divider()
+                Text("Sculpt at probe").bold()
+                HStack(spacing:5) {
+                    VStack(alignment:.leading) { Text("U"); field("Probe U",probeBinding(true)) }
+                    VStack(alignment:.leading) { Text("V"); field("Probe V",probeBinding(false)) }
+                    VStack(alignment:.leading) { Text("Lift · mm"); field("Lift",$lift) }
+                }
+                HStack {
+                    Text("Spread · mm")
+                    field("U spread",$spread.x)
+                    field("V spread",$spread.y)
+                }
+                Picker("Lock edges",selection:$border) {
+                    Text("Off").tag(SurfaceDesign.Border.free)
+                    Text("Position").tag(SurfaceDesign.Border.position)
+                    Text("Tangent").tag(SurfaceDesign.Border.tangent)
+                }.pickerStyle(.segmented)
+                HStack {
+                    Toggle("Mirror U",isOn:$mirrorU)
+                    Toggle("Mirror V",isOn:$mirrorV)
+                }
+                HStack {
+                    Button("Sculpt") {
+                        do {
+                            let next = try item.design.sculpted(atU:atU,atV:atV,liftMM:lift,spreadMM:spread,
+                                                                border:border,mirrorU:mirrorU,mirrorV:mirrorV)
+                            strokes.append(item.design)
+                            item.design = next
+                        } catch { message = error.localizedDescription }
+                    }.disabled(report == nil)
+                    Button("Undo stroke") {
+                        if let previous = strokes.popLast() { item.design = previous }
+                    }.disabled(strokes.isEmpty)
+                }
+                Text("Sculpt turns fills into editable heights. Split spans for finer control.").font(.caption).foregroundStyle(.secondary)
+                if let report, !report.joins.isEmpty {
+                    Divider()
+                    Text("Peak join differences").bold()
+                    Text("Normal angle and principal curvature. Select any value to locate it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(report.joins.indices,id:\.self) { i in
+                        let j = report.joins[i]
+                        HStack {
+                            Text("\(j.axis)\(j.afterSpan) · \(j.continuity.rawValue)")
+                            Spacer()
+                            jump("°",j.normalTurnDegrees)
+                            jump("/mm",j.principalJumpPerMM)
+                        }
+                    }
+                }
+            }.padding(.trailing,6)
+        }
+    }
+
+    private func probeBinding(_ axis: Bool) -> Binding<Double> {
+        Binding(get:{ axis ? atU : atV },set:{ x in
+            let limits = axis ? item.design.trimU : item.design.trimV
+            guard limits.y > limits.x, x.isFinite else { return }
+            let fraction = min(1,max(0,(x-limits.x)/(limits.y-limits.x)))
+            if axis { uStation = fraction } else { vStation = fraction }
+        })
+    }
+
+    private func go(to point: SurfaceDesign.Peak) {
+        patch = point.patch-1
+        probeBinding(true).wrappedValue = point.atU
+        probeBinding(false).wrappedValue = point.atV
+        preview = nil
+        message = String(format:"Patch %d   ·   U %.5g   V %.5g",point.patch,point.atU,point.atV)
+    }
+
+    private func jump(_ label: String, _ point: SurfaceDesign.Peak) -> some View {
+        let value = abs(point.value) < 1e-12 ? 0 : point.value
+        return Button(label+"  "+String(format:"%.4g",value)) { go(to:point) }
+            .monospacedDigit().help(String(format:"Go to U %.6g, V %.6g, patch %d",point.atU,point.atV,point.patch))
+    }
+
+    private func refreshMap() {
+        guard mapping else { report = nil; return }
+        do { report = try item.design.analysis(field:mapField,intervals:intervals) }
+        catch { report = nil; message = error.localizedDescription }
     }
 
     private var inspector: some View {
@@ -524,4 +688,95 @@ private struct SurfaceNet: View {
     }
 
     var body: some View { GeometryReader { net(size:$0.size) } }
+}
+
+private struct SurfaceMap: View {
+    let design: SurfaceDesign
+    let report: SurfaceDesign.Analysis
+    @Binding var u: Double
+    @Binding var v: Double
+
+    private func plot(_ size: CGSize) -> CGRect {
+        let w = design.width*(design.trimU.y-design.trimU.x)
+        let h = design.height*(design.trimV.y-design.trimV.x)
+        let scale = max(0,min((size.width-24)/w,(size.height-24)/h))
+        return CGRect(x:(size.width-w*scale)/2,y:(size.height-h*scale)/2,width:w*scale,height:h*scale)
+    }
+
+    private var domain: SIMD2<Double> {
+        let a = report.minimum.value, b = report.maximum.value
+        if report.field == .gaussian {
+            let bound = max(abs(a),abs(b))
+            return [-bound,bound]
+        }
+        return [a,b]
+    }
+
+    // Monotone blue to amber for scalar data. For signed Gaussian curvature
+    // the dark center is zero, blue saddles and amber domes or bowls.
+    private func color(_ t: Double) -> Color {
+        let cold = SIMD3<Double>(0.14,0.78,1)
+        let warm = SIMD3<Double>(1,0.56,0.18)
+        let mid = SIMD3<Double>(0.10,0.15,0.25)
+        let rgb: SIMD3<Double>
+        if report.field == .gaussian {
+            rgb = mid + abs(2*t-1)*((t < 0.5 ? cold : warm)-mid)
+        } else {
+            rgb = t < 0.5 ? mid+2*t*(cold-mid) : cold+(2*t-1)*(warm-cold)
+        }
+        return Color(red:rgb.x,green:rgb.y,blue:rgb.z)
+    }
+
+    var body: some View {
+        VStack(spacing:6) {
+            GeometryReader { geo in
+                let box = plot(geo.size)
+                Canvas { ctx,_ in draw(&ctx,in:box) }
+                    .background(Color(red:0.04,green:0.065,blue:0.105),in:RoundedRectangle(cornerRadius:10))
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:0).onChanged { event in
+                        guard box.width > 0, box.height > 0 else { return }
+                        u = min(1,max(0,(event.location.x-box.minX)/box.width))
+                        v = min(1,max(0,(box.maxY-event.location.y)/box.height))
+                    })
+                    .accessibilityLabel("Parameter map, U right and V up")
+            }
+            HStack {
+                Text(String(format:"%.4g",domain.x))
+                LinearGradient(colors:[color(0),color(0.5),color(1)],startPoint:.leading,endPoint:.trailing)
+                    .frame(height:7).clipShape(Capsule())
+                Text(String(format:"%.4g",domain.y))
+            }.font(.caption.monospacedDigit())
+        }
+    }
+
+    private func draw(_ ctx: inout GraphicsContext, in box: CGRect) {
+        let n = report.intervals, range = domain
+        let du = design.trimU.y-design.trimU.x, dv = design.trimV.y-design.trimV.x
+        for (k,grid) in report.values.enumerated() {
+            let col = k%design.columns, row = k/design.columns
+            let a = max(design.trimU.x, col == 0 ? design.trimU.x : Double(col)/Double(design.columns))
+            let b = col+1 == design.columns ? design.trimU.y : Double(col+1)/Double(design.columns)
+            let c = row == 0 ? design.trimV.x : Double(row)/Double(design.rows)
+            let d = row+1 == design.rows ? design.trimV.y : Double(row+1)/Double(design.rows)
+            let rect = CGRect(x:box.minX+box.width*(a-design.trimU.x)/du,
+                              y:box.maxY-box.height*(d-design.trimV.x)/dv,
+                              width:box.width*(b-a)/du,height:box.height*(d-c)/dv)
+            let dx = rect.width/Double(n), dy = rect.height/Double(n)
+            for j in 0...n {
+                for i in 0...n {
+                    let x = rect.minX+Double(i)*dx, y = rect.maxY-Double(j)*dy
+                    let value = grid[j*(n+1)+i]
+                    let t = range.y > range.x ? (value-range.x)/(range.y-range.x) : 0.5
+                    let cell = CGRect(x:x-dx/2,y:y-dy/2,width:dx,height:dy).intersection(rect)
+                    ctx.fill(Path(cell),with:.color(color(t)),style:FillStyle(antialiased:false))
+                }
+            }
+            ctx.stroke(Path(rect),with:.color(.white.opacity(0.55)),lineWidth:0.8)
+        }
+        let point = CGPoint(x:box.minX+u*box.width,y:box.maxY-v*box.height)
+        let dot = Path(ellipseIn:CGRect(x:point.x-5,y:point.y-5,width:10,height:10))
+        ctx.stroke(dot,with:.color(.black),lineWidth:4)
+        ctx.stroke(dot,with:.color(.white),lineWidth:2)
+    }
 }

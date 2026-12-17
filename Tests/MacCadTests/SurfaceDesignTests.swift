@@ -136,3 +136,60 @@ final class SurfaceDesignTests: XCTestCase {
         XCTAssertThrowsError(try panel.subdividing(alongU:true).subdividing(alongU:true))
     }
 }
+
+extension SurfaceDesignTests {
+    func testSculptLocksTrimmedEdgesAndTangentsWhileChangingTheProbe() async throws {
+        var filled = crest
+        filled.fill = true
+        let base = SurfaceDesign(axisU:[0,1,0], axisV:[0,0,1], patches:[filled,end],
+                                 trimU:[0.08,1.02], trimV:[-0.03,0.87])
+        let grid = try base.subdividing(alongU:true).subdividing(alongU:false)
+        let lifted = try grid.sculpted(atU:0.36,atV:0.3,liftMM:7,spreadMM:[14,18],border:.tangent)
+        for (u,v) in [(0.08,0.5),(1.02,0.45),(0.39,-0.03),(0.28,0.87),(0.36,0.3)] {
+            let a = try grid.probe(atU:u, atV:v), b = try lifted.probe(atU:u, atV:v)
+            XCTAssertEqual(simd_distance(a.positionMM,b.positionMM), u == 0.36 ? 7 : 0,accuracy:1e-8)
+            if u == 0.36 { XCTAssertEqual(b.positionMM.x-a.positionMM.x,7,accuracy:1e-8) }
+            else { XCTAssertEqual(simd_distance(a.normal,b.normal),0,accuracy:1e-8) }
+        }
+        let solid = try await geometry.surfaceDesign(lifted,id:CADID())
+        assertSolid(try await geometry.properties(of:solid),volume:120*80*4*0.94*0.90,volumeAccuracy:1e-4)
+        let report = try lifted.analysis(field:.slope)
+        XCTAssertEqual(report.joins.count,4)
+        for join in report.joins {
+            XCTAssertLessThan(join.normalTurnDegrees.value,1e-8)
+            XCTAssertLessThan(join.principalJumpPerMM.value,1e-8)
+        }
+        XCTAssertThrowsError(try grid.sculpted(atU:0.08,atV:0.5,liftMM:5,spreadMM:[4,8]))
+        XCTAssertThrowsError(try grid.sculpted(atU:0.4,atV:0.5,liftMM:5,spreadMM:[4,8],mirrorU:true))
+        XCTAssertThrowsError(try base.sculpted(atU:0.4,atV:0.5,liftMM:5,spreadMM:[4,8],border:.tangent))
+    }
+
+    func testSculptMirrorAndMapOneSidedSeamExtrema() throws {
+        let flat = SurfaceDesign.Patch(heights:Array(repeating:0,count:16))
+        let grid = SurfaceDesign(patches:Array(repeating:flat,count:12),rows:3)
+        let dent = try grid.sculpted(atU:0.21,atV:0.25,liftMM:-4,spreadMM:[9,12],mirrorU:true,mirrorV:true)
+        for u in [0.21,0.79] {
+            for v in [0.25,0.75] {
+                XCTAssertEqual(try dent.probe(atU:u,atV:v).positionMM.z,-4,accuracy:1e-9)
+            }
+        }
+        XCTAssertThrowsError(try dent.analysis(field:.bend,intervals:0))
+        var crease = SurfaceDesign(patches:[flat,flat,flat,flat],continuity:.G0,rows:2)
+        // Only the low-U, low-V patch rises, approaching both seams from below.
+        crease.patches[0].heights[10] = 10
+        let scan = try crease.analysis(field:.bend,intervals:8)
+        XCTAssertEqual(scan.values.count,4)
+        XCTAssertEqual(scan.values[0].count,81)
+        XCTAssertEqual(scan.maximum.patch,1)
+        XCTAssertEqual(scan.minimum.value,0)
+        XCTAssertGreaterThan(scan.maximum.value,0.001)
+        XCTAssertGreaterThan(scan.joins[0].normalTurnDegrees.value,1)
+        XCTAssertGreaterThan(scan.joins[1].principalJumpPerMM.value,0.001)
+        XCTAssertEqual(scan.joins[0].normalTurnDegrees.atU,0.5)
+        XCTAssertEqual(scan.joins[1].normalTurnDegrees.atV,0.5)
+        XCTAssertLessThan(scan.joins[1].normalTurnDegrees.atU,0.5)
+        let gaussian = try crease.analysis(field:.gaussian)
+        XCTAssertLessThan(gaussian.minimum.value,0)
+        XCTAssertGreaterThan(gaussian.maximum.value,0)
+    }
+}
