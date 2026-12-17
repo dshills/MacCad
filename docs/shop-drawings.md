@@ -20,6 +20,8 @@ In the [adaptive workspace](getting-started.md#navigate-the-adaptive-workspace),
 
 [Open the eight-sheet Capella PDF](../Examples/drawings/217-capella-assembly.pdf) and compare the two cuts. The first passes through both screw seats. The second passes between them to reveal the bearing sleeve.
 
+**Try a full car.** Open a fresh copy of [Maranello](../Examples/README.md#273-maranello-grand-prix) and choose **Drawing → Assembly Drawing…**. Keep the default layout. The preview covers 47 sheets with 16 bodies intersecting the section. Move the cut to see which components cross the plane, then restore the original position before exporting. For a shorter parts list, hide the bodies you want to omit before opening the drawing.
+
 **Hold a cut on a centerline.** Turn on **Fixed** beside the section position. Enter a world coordinate in millimeters or choose **Zero**. Section A–A and each additional cut can use different settings. A fixed cut stays at that coordinate when the assembly grows. Clear **Fixed** to follow a percentage of the visible bounds again. If a changed assembly no longer reaches a fixed cut, move the station before exporting.
 
 MacCad stores up to 13 sections in one assembly layout. Each has its own plane, position, optional enlarged detail and dimension offsets. Add one [auxiliary view](#show-an-inclined-face-at-true-shape) after the last section or detail. MacCad 0.9.0 supports the first section and detail only. Keep a copy before using an earlier build.

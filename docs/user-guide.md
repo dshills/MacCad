@@ -1,6 +1,6 @@
 # MacCad User’s Guide
 
-**Make Beautiful Things** · MacCad 0.18.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
+**Make Beautiful Things** · MacCad 0.19.0 · [Printable PDF](../output/pdf/MacCad-Users-Guide.pdf) · [Project home](../README.md) · [Example gallery](../Examples/README.md)
 
 ![Regent Automatic with the housings opened up to reveal the spindle, feed and turret drive](assets/maccad-regent-cutaway.png)
 
@@ -8,7 +8,7 @@ Start with a plate and one hole. Widen the plate and the hole follows its center
 
 - **First project** · [Set up](#set-up-your-workbench) · [Navigate](#find-your-way-around) · [Sketch](#sketch-a-centered-hole) · [Make a solid](#turn-the-sketch-into-a-part) · [Draw it](#make-a-shop-drawing)
 - **Part design** · [Constraints](#control-what-can-move) · [Parameters](#link-width-and-thickness) · [Tools](#choose-a-modeling-tool) · [Direct edits](#edit-a-face) · [Freeform wing](#reshape-a-racing-wing) · [Gears](#drive-two-gears-with-one-dimension) · [Sheet metal](#unfold-a-tray) · [Inspection](#look-inside-an-engine)
-- **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Suspension](#tune-ascaris-steering) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
+- **Machines** · [Components](#reuse-a-part-in-six-places) · [Joints](#give-a-crank-one-rotation) · [Suspension](#tune-ascaris-steering) · [Structural analysis](#lighten-maranellos-rear-wing) · [Simulation](#find-out-why-a-machine-stalls) · [Assembly drawings](#draw-an-assembly) · [Exploded views](#separate-the-parts)
 - **Finish and share** · [Photo Studio](#light-a-bearing-carrier) · [MCP](#check-a-design-with-your-ai) · [Export](#choose-the-right-file) · [Troubleshooting](#get-unstuck)
 
 ## Set up your workbench
@@ -252,6 +252,21 @@ When the wheels move up over a bump, the steering links can turn them slightly e
 Saving the study changes the rack coordinates used in the analysis. The modeled rods retain their original lengths. Before changing the parts, [inspect the gaps at several poses](assembly-motion.md#measure-bump-steer-on-ascari). A sampled check can miss contact between positions.
 
 [Compare setups through MCP](mcp.md#study-bump-steer-through-mcp) · [Solve a four-bar linkage](assembly-motion.md#close-a-four-bar-linkage) · [Shape Mugello’s overhanging flap](solid-modeling.md#shape-an-overhanging-wing)
+
+## Lighten Maranello’s rear wing
+
+Open a duplicate of [273 Maranello Grand Prix](../Examples/README.md#273-maranello-grand-prix). Recall **Officina** in Saved Views to separate the bodywork. Find the gold spar across the rear wing. Return to Model to test the spar on its own.
+
+[![The separated bodywork reveals the chassis and the gold spar at the rear of Maranello](../Examples/screenshots/273-officina.webp)](../Examples/screenshots/273-maranello.webp)
+
+1. Choose **Model → Structural Study**. Filter for **spar** and select **DRS spar**. Choose **Aluminum**, axis **X**, fixed end **Min** and **24 divisions**. Enter **0, 0, −500 N** and click **Solve**. Look for **0.347 mm** maximum displacement at the free end. Double the downward load and solve again. The displacement doubles in this linear model.
+2. Close the study. Choose **Model → Optimize Under Load**. Select the same spar, material, axis, fixed end and grid. Set **spar_width** to **30–50 mm** and add **spar_height** at **22.5–37.5 mm**. Use five sizes each.
+3. Compare **0, 0, −500 N** and **0, 250, 0 N** as separate cases. Choose **0.5 mm** maximum deflection, **2** minimum yield factor and **80%** mass weighting. Click **Compare**. Seventeen of the 25 designs meet both limits.
+4. Select **30 × 33.75 mm** and click **Preview**. The spar gets narrower and taller. Mass drops from **777.6 to 656.1 g** and maximum deflection drops to **0.330 mm**. The minimum yield factor also drops, from **18.38 to 17.15**. Review that tradeoff before applying the edit.
+
+[![The 25 spar sizes plotted by mass and worst deflection](../Examples/screenshots/273-comparison.png)](../Examples/screenshots/273-comparison.png)
+
+These results describe one clamped spar at the selected grid resolution. The model omits joints, vibration and the rest of the wing. [Check the mesh and assumptions](inspection-and-exchange.md#solve-a-static-load) or [repeat the study through MCP](mcp.md#optimize-maranello-under-load).
 
 ## Find out why a machine stalls
 

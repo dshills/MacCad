@@ -1,6 +1,19 @@
 # What’s new in MacCad
 
-[MacCad README](../README.md) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+[MacCad README](../README.md) · [0.19.0](#maccad-0190) · [0.18.0](#maccad-0180) · [0.17.0](#maccad-0170) · [0.16.0](#maccad-0160) · [0.15.0](#maccad-0150) · [0.14.0](#maccad-0140) · [0.13.0](#maccad-0130) · [0.12.0](#maccad-0120) · [0.11.0](#maccad-0110) · [0.10.0](#maccad-0100) · [0.9.0](#maccad-090) · [0.8.0](#maccad-080) · [0.7.0](#maccad-070) · [0.6.0](#maccad-060) · [All examples](../Examples/README.md)
+
+## MacCad 0.19.0
+
+**Maranello Grand Prix** · [Explore the car](../Examples/README.md#273-maranello-grand-prix) · [Lighten the rear wing](user-guide.md#lighten-maranellos-rear-wing) · [Run the comparison through MCP](mcp.md#optimize-maranello-under-load)
+
+[![Maranello from above, showing the cockpit, wheel positions and aerodynamic surfaces](../Examples/screenshots/273-scuderia.webp)](../Examples/screenshots/273-maranello.webp)
+
+- **Structural analysis** maps stress, displacement and yield factor on a single clamped solid. [Apply a 500 N load](inspection-and-exchange.md#solve-a-static-load) to Maranello’s DRS spar and inspect the deformed shape.
+- **Optimize Under Load** compares rebuilt designs across independent load cases. [Compare 25 spar sizes](inspection-and-exchange.md#optimize-the-drs-spar), preview a lighter option and export the chart.
+- **Suspension** shows [roll center, wheel rate and anti-dive](assembly-motion.md#read-roll-center-wheel-rate-and-anti-dive). [Check the gap between poses](assembly-motion.md#check-the-gap-between-suspension-poses) to investigate a close pass between the tire and front wing.
+- **Freeform modeling** lets you [trim a NURBS blade on Lesmo](solid-modeling.md#trim-a-blade-at-an-intersection) and [blend rims across different axes](solid-modeling.md#blend-across-different-axes).
+- **Large assemblies** build independent lofts in parallel and reuse drawing projections. [Export Maranello’s 47-sheet assembly drawing](shop-drawings.md#draw-an-assembly) with all 895 bodies visible.
+- **MCP** adds `maccad_structural` and `maccad_optimize_loads`, bringing the full catalog to 236 tools. Both are also available in the [motion and studies catalogs](mcp.md#load-a-smaller-tool-catalog).
 
 ## MacCad 0.18.0
 

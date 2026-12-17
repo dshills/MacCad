@@ -18,12 +18,18 @@
   <a href="docs/user-guide.md">User’s&nbsp;guide</a> &nbsp; · &nbsp;
   <a href="docs/mcp.md#connect-a-client">Connect&nbsp;your&nbsp;AI</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">274&nbsp;editable&nbsp;models</a> &nbsp; · &nbsp;
-  <a href="docs/whats-new.md#maccad-0180">What’s&nbsp;new</a>
+  <a href="docs/whats-new.md#maccad-0190">What’s&nbsp;new</a>
 </p>
 
 **MacCad is free, open-source parametric CAD for macOS.** Design a watch movement, a toolroom lathe or a machine nobody’s built yet. Drag a face yourself, then ask your AI to fit the parts around it. You share one editable model, one native Mac window and one undo history.
 
-**In development** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) brings 895 bodies together in one open-wheel racer. [Test a lighter rear wing spar](docs/inspection-and-exchange.md#optimize-the-drs-spar) or [reshape the Lesmo aero cascade](Examples/README.md#274-lesmo-aero-cascade) in a local build.
+## How much weight can you take out of a race car?
+
+[![Maranello No. 27 with its swept front wing, exposed pushrods and carbon halo in MacCad Photo Studio](Examples/screenshots/273-maranello.webp)](Examples/README.md#273-maranello-grand-prix)
+
+**New in 0.19.0** · [Maranello Grand Prix](Examples/README.md#273-maranello-grand-prix) puts **895 editable bodies** in your hands. [Lift off the bodywork](Examples/screenshots/273-officina.webp), cycle the front suspension or follow the load through the rear wing spar.
+
+We tried **25 spar sizes under two loads**. Seventeen met both limits. One took **121.5 g** off the original and brought peak deflection down from **0.347 to 0.330 mm** in the study. [Try it in MacCad](docs/user-guide.md#lighten-maranellos-rear-wing) or [ask your AI to run the comparison through MCP](docs/mcp.md#optimize-maranello-under-load).
 
 ## Take apart a race car’s front suspension
 
@@ -34,7 +40,7 @@
   </picture>
 </a>
 
-**New in 0.18.0** · Open [Ascari No. 27](Examples/README.md#270-ascari-front-suspension) and drag a wheel. Watch the pushrod turn the rocker and compress the damper. All 361 moving parts belong to the same editable assembly.
+Open [Ascari No. 27](Examples/README.md#270-ascari-front-suspension) and drag a wheel. Watch the pushrod turn the rocker and compress the damper. All 361 moving parts belong to the same editable assembly.
 
 **Can you keep the wheels pointing straight over a bump?** [Read the toe graph](docs/user-guide.md#tune-ascaris-steering) or [ask your AI to compare 49 rack positions](docs/mcp.md#study-bump-steer-through-mcp). On Ascari, moving the rack 15 mm forward and 5 mm down cuts the peak toe change from **0.191° to 0.069°** over the sampled travel.
 
@@ -150,7 +156,7 @@ The same model drives [associative shop drawings](docs/shop-drawings.md), [secti
 | Task | Start here |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>**Model** | [First part](docs/getting-started.md) · [Sketching](docs/sketching.md) · [Solid modeling](docs/solid-modeling.md) · [Direct editing](docs/solid-modeling.md#edit-a-face-on-the-model) · [Guided lofts](docs/solid-modeling.md#loft-between-sketches) · [Threads](docs/solid-modeling.md#model-a-thread) |
-| <a name="model-inspect-and-exchange"></a>**Engineer** | [Mechanical design](docs/mechanical-design.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Joints and motion](docs/assembly-motion.md) · [Tolerances](docs/mcp.md#size-the-tolerances) · [Inspection and exchange](docs/inspection-and-exchange.md) |
+| <a name="model-inspect-and-exchange"></a>**Engineer** | [Structural analysis](docs/inspection-and-exchange.md#solve-a-static-load) · [Mechanical design](docs/mechanical-design.md) · [Gears](docs/solid-modeling.md#build-a-spur-gear) · [Joints and motion](docs/assembly-motion.md) · [Tolerances](docs/mcp.md#size-the-tolerances) · [Inspection and exchange](docs/inspection-and-exchange.md) |
 | **Automate** | [MCP guide](docs/mcp.md) · [Design studies](docs/mcp.md#design-experiments) · [Compare revisions](docs/mcp.md#match-a-revised-step-plate) · [Check a design before applying](docs/mcp.md#require-a-design-check-before-applying-edits) |
 | **Present** | [Photo Studio](docs/inspection-and-exchange.md#photo-studio) · [Blueprint and section](docs/inspection-and-exchange.md#blueprint-and-section) · [Exploded views](docs/inspection-and-exchange.md#exploded-views) · [Shop drawings](docs/shop-drawings.md) · [Movies](docs/assembly-motion.md#export-a-movie) |
 | <a name="build-and-test"></a><a name="release-qualification"></a>**Develop** | [Build and test](docs/development.md) · [Specification](SPEC.md) · [Plan](PLAN.md) · [MIT license](LICENSE) |

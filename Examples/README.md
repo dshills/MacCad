@@ -4,7 +4,7 @@
 
 [Get the source ZIP matching your version](https://github.com/dshills/MacCad/releases) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**Development build** · [Load the wing spar on Maranello](#273-maranello-grand-prix) or [trim a blade on Lesmo](#274-lesmo-aero-cascade). For **273–274**, build from this checkout. The 0.18.0 download predates these studies and trims.
+**New in 0.19.0** · [Load the wing spar on Maranello](#273-maranello-grand-prix) or [trim a blade on Lesmo](#274-lesmo-aero-cascade). Examples **273–274** require MacCad 0.19.0 or later. [Follow the spar study](../docs/user-guide.md#lighten-maranellos-rear-wing).
 
 **New in 0.18.0** · [Tune Ascari’s suspension](#270-ascari-front-suspension), [drag Rivola’s four-bar linkage](#271-rivola-four-bar) or [sculpt Mugello’s rear wing](#272-mugello-rear-wing). Examples **270–272** require MacCad 0.18.0 or later.
 
