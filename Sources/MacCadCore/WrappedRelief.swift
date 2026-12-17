@@ -15,11 +15,27 @@ public struct WrappedRelief: Codable, Equatable, Sendable {
         public enum Alignment: String, Codable, CaseIterable, Sendable {
             case origin, left, center, right
         }
+        // Optional so files authored before pattern controls retain their full-turn layout.
+        public struct Pattern: Codable, Equatable, Sendable {
+            public var rows = 1
+            public var rowStep = 4.0
+            public var rowPhase = 0.0
+            public var rowRotation = 0.0
+            public var stagger = false
+            public var pitchDegrees: Double?
+            /// One-based cell numbers, in angular order across each row.
+            public var omitted: [Int] = []
+            public init() {}
+        }
+        public var pattern: Pattern?
         public var zeroReference = Reference.automatic
         public var alignment = Alignment.origin
         public var mirrored = false, reverseAxis = false, normalDepth = false
         public var copies = 1
         public var scale = 1.0
+        public var pitchDegrees: Double { pattern?.pitchDegrees ?? 360 / Double(copies) }
+        public var cellCount: Int { copies * (pattern?.rows ?? 1) }
+        public var instanceCount: Int { cellCount - (pattern?.omitted.count ?? 0) }
         public init() {}
     }
     public var layout: Layout?
@@ -58,6 +74,20 @@ public struct WrappedRelief: Codable, Equatable, Sendable {
         if let layout {
             guard (0.001...1000).contains(layout.scale), (1...120).contains(layout.copies) else {
                 throw SketchError.invalid("Use a scale of 0.001–1,000 and 1–120 copies.")
+            }
+            if let p = layout.pattern {
+                guard (1...120).contains(p.rows), layout.cellCount <= 120 else {
+                    throw SketchError.invalid("Use at most 120 cells across all rows.")
+                }
+                guard (0.001...100_000).contains(abs(p.rowStep)), abs(p.rowPhase) <= 360,
+                      abs(p.rowRotation) <= 360, (0.001...360).contains(abs(layout.pitchDegrees)),
+                      abs(layout.pitchDegrees) * Double(layout.copies - 1) < 360 else {
+                    throw SketchError.invalid("Use a nonzero axial step, angles within ±360° and a pitch that keeps all copies within one turn.")
+                }
+                guard layout.instanceCount > 0, Set(p.omitted).count == p.omitted.count,
+                      p.omitted.allSatisfy({ (1...layout.cellCount).contains($0) }) else {
+                    throw SketchError.invalid("Omit each cell number only once, starting at 1. Keep at least one cell.")
+                }
             }
         }
         guard abs(angle) <= 360, abs(rotation) <= 360, abs(offset) <= 100_000,

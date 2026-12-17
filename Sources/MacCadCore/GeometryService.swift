@@ -2588,9 +2588,18 @@ public final class GeometryService: Sendable {
                         let layout = relief.layout ?? .init()
                         let lengths = relief.loops.map { UInt32($0.count) }
                         let points = relief.positioned.joined().map { MCGPoint2(x: $0.x, y: $0.y) }
+                        let pattern = layout.pattern ?? .init()
+                        var mask = [UInt64](repeating: 0, count: 2)
+                        for cell in pattern.omitted where (1...120).contains(cell) {
+                            mask[(cell - 1) / 64] |= 1 << ((cell - 1) % 64)
+                        }
                         let options = MCGWrapLayout(zeroReference: layout.zeroReference.axis,
                                                     reverseAxis: layout.reverseAxis ? 1 : 0,
-                                                    normalDepth: layout.normalDepth ? 1 : 0, copies: Int32(layout.copies))
+                                                    normalDepth: layout.normalDepth ? 1 : 0, copies: Int32(layout.copies),
+                                                    rows: Int32(pattern.rows), stagger: pattern.stagger ? 1 : 0,
+                                                    rowStep: pattern.rowStep, rowPhase: pattern.rowPhase,
+                                                    rowRotation: pattern.rowRotation, pitchDegrees: layout.pitchDegrees,
+                                                    omitted: (mask[0], mask[1]))
                         return mcg_wrap(solid.pointer, reference, points, points.count, lengths, lengths.count,
                                         relief.angle, relief.offset, relief.rotation, relief.depth, options, seed, $0)
                     }
