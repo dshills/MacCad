@@ -57,11 +57,17 @@ extension MacCadMCP {
         @MainActor func vector(_ count: Int) -> Object {
             ["type":"array", "items": number, "minItems":count, "maxItems":count]
         }
-        let patch = modelingObject(["heights":vector(16), "fill":boolean], requiring:["heights"])
+        let offsets: Object = ["type":"array","minItems":16,"maxItems":16,"items":vector(2)]
+        let wing = modelingObject(["sweepMM":number,"riseMM":number,"tipScale":number,
+                                   "twistDegrees":number,"symmetric":boolean],
+                                  requiring:["sweepMM","riseMM","tipScale","twistDegrees","symmetric"])
+        let pole = modelingObject(["patch":integer,"column":integer,"row":integer,"deltaMM":vector(3)],
+                                  requiring:["patch","column","row","deltaMM"])
+        let patch = modelingObject(["heights":vector(16), "fill":boolean,"offsets":offsets], requiring:["heights"])
         let patches: Object = ["type":"array","minItems":1,"maxItems":64,"items":patch]
         let seams: Object = ["type":"array", "maxItems":7, "items":choice(["G0","G1","G2"])]
         let design = modelingObject(["origin":vector(3),"axisU":vector(3),"axisV":vector(3),"width":number,"height":number,
-                                     "depth":number,"patches":patches,"continuity":choice(["G0","G1","G2"]),
+                                     "depth":number,"patches":patches,"wing":wing,"continuity":choice(["G0","G1","G2"]),
                                      "trimU":vector(2),"trimV":vector(2),"endDepths":vector(3),
                                      "rows":integer,"seamsU":seams,"seamsV":seams], requiring:["patches"])
         let sculpt = modelingObject(["liftMM":number, "spreadMM":vector(2),
@@ -73,6 +79,11 @@ extension MacCadMCP {
             to split each span exactly before building, including on an existing feature. Preview first.
             Supply up to 8 rows (default 1) and 8 columns of patches, U increasing first. Heights are
             four U columns of four V heights in mm. Fill blends four borders. continuity defaults to G2.
+            Optional patch offsets are 16 local [U,V] mm in heights order. Optional wing tapers, sweeps,
+            raises and twists the tip chord around its midpoint. Use symmetric true for both ends of U.
+            Supply wing alone to replace this modifier on featureID, or clearWing:true to remove it.
+            pole moves one independent control by local deltaMM [U,V,normal], after optional subdivision.
+            Use 1-based patch, column, row. resolvedPolesMM gives 16 local XYZ coordinates per patch.
             seamsU and seamsV override each internal join along its axis. G0/G1/G2 drive 1/2/3 controls.
             Trim in normalized U and V or extend beyond [0,1]. Perpendicular unit axes default to X,Y.
             Depth follows negative U cross V. Optional endDepths [10,01,11] specify the three other
@@ -84,7 +95,7 @@ extension MacCadMCP {
             gaussian, slope, lift) and intervals (2–24 per patch axis, default 8). analysis.values
             contains one grid per patch, U fastest. Sampled peaks and join scans use 1-based indices.
             """, ["revision":integer, "design":design, "featureID":string, "preview":boolean,
-                  "sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
+                  "wing":wing,"clearWing":boolean,"pole":pole,"sculpt":sculpt,"map":choice(SurfaceDesign.Field.allCases.map(\.rawValue)),"intervals":integer,
                   "atV":number,"atU":number,"steps":integer,"subdivide":choice(["U","V"])], requiring:["revision"])
     }()
 
@@ -100,10 +111,27 @@ extension MacCadMCP {
         } else if let design {
             edit = SurfaceEdit(design:design)
         } else { throw MCPFailure("Supply design or featureID.") }
+        let wing: SurfaceDesign.Wing? = try args.optional("wing")
+        let clear: Bool = try args.optional("clearWing") ?? false
+        guard design?.wing == nil || (wing == nil && !clear), wing == nil || !clear else {
+            throw MCPFailure("Supply only one wing setting or clearWing.")
+        }
+        if clear || wing != nil { edit.design.wing = wing }
         let subdivide: String? = try args.optional("subdivide")
         if let subdivide {
             guard ["U","V"].contains(subdivide) else { throw MCPFailure("Choose U or V for subdivision.") }
             edit.design = try edit.design.subdividing(alongU:subdivide == "U")
+        }
+        struct Pole: Decodable {
+            let patch, column, row: Int
+            let deltaMM: SIMD3<Double>
+        }
+        let pole: Pole? = try args.optional("pole")
+        if let pole {
+            guard pole.patch >= 1, pole.column >= 1, pole.row >= 1 else {
+                throw MCPFailure("Use 1-based patch, column and row numbers.")
+            }
+            try edit.design.movePole(patch:pole.patch-1,column:pole.column-1,row:pole.row-1,by:pole.deltaMM)
         }
         let u = try args.optional("atU") ?? (edit.design.trimU.x+edit.design.trimU.y)/2
         let v = try args.optional("atV") ?? (edit.design.trimV.x+edit.design.trimV.y)/2
@@ -129,7 +157,7 @@ extension MacCadMCP {
         let probe = try edit.design.probe(atU:u,atV:v)
         let preview = try args.optional("preview") ?? false
         let body: EvaluatedBody
-        if design == nil && subdivide == nil && brush == nil {
+        if design == nil && subdivide == nil && brush == nil && wing == nil && !clear && pole == nil {
             guard let existing = doc.part.versions.first(where: { $0.key.featureId == edit.id })?.value else {
                 throw MCPFailure("The Surface is unavailable.")
             }
@@ -139,6 +167,7 @@ extension MacCadMCP {
         }
         var response: Object = ["revision":doc.part.package.manifest.revision,"preview":preview, "featureID":edit.id.description,
                 "bodyID":body.version.bodyId.description,"volumeMM3":body.scene.properties.volume,
+                "resolvedPolesMM":try json(edit.design.localPoles()),
                 "design":try json(edit.design),"resolvedHeights":edit.design.controlHeights(),"section":try json(section),
                 "crossSection":try json(crossSection),"probe":try json(probe)]
         if let analysis { response["analysis"] = try json(analysis) }
@@ -154,7 +183,13 @@ struct SurfaceEditor: View {
     @State private var uStation = 0.5
     @State private var vStation = 0.5
     @State private var alongU = true
-    @State private var mapping = false
+    private enum Tool { case poles, freeform, map }
+    @State private var tool = Tool.poles
+    @State private var pole = 0
+    @State private var direction = 2
+    @State private var plan = false
+    @State private var fitPatch = false
+    private var mapping: Bool { tool == .map }
     @State private var report: SurfaceDesign.Analysis?
     @State private var mapField = SurfaceDesign.Field.bend
     @State private var intervals = 8
@@ -181,10 +216,11 @@ struct SurfaceEditor: View {
             HStack {
                 Label("Surface", systemImage:"point.3.filled.connected.trianglepath.dotted").font(.title2.bold())
                 Spacer()
-                Picker("Surface tools",selection:$mapping) {
-                    Text("Poles").tag(false)
-                    Text("Map & Sculpt").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width:220).disabled(task != nil)
+                Picker("Surface tools",selection:$tool) {
+                    Text("Poles").tag(Tool.poles)
+                    Text("Freeform").tag(Tool.freeform)
+                    Text("Map & Sculpt").tag(Tool.map)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:300).disabled(task != nil)
                 Text("Bicubic Bézier   ·   mm").foregroundStyle(.secondary)
             }
             HStack(spacing:18) {
@@ -201,7 +237,10 @@ struct SurfaceEditor: View {
                             Text("Check the surface dimensions and U/V limits.").frame(maxHeight:.infinity)
                         }
                     } else {
-                        SurfaceNet(item:$item, patch:patch, atU:atU, atV:atV, alongU:alongU)
+                        SurfaceNet(item:$item, patch:patch, atU:atU, atV:atV, alongU:alongU,
+                                   freeform:tool == .freeform,plan:tool == .freeform && plan,
+                                   fitPatch:tool == .freeform && fitPatch,
+                                   direction:tool == .freeform ? direction : 2, selected:$pole, message:$message)
                     }
                     HStack {
                         Picker("Comb", selection:$alongU) {
@@ -214,7 +253,7 @@ struct SurfaceEditor: View {
                     comb.frame(height:110)
                     Text(inspection).font(.caption.monospacedDigit()).lineLimit(3).frame(minHeight:46,alignment:.top)
                 }.frame(width:462)
-                Group { if mapping { mapInspector } else { inspector } }.frame(width:326)
+                Group { if mapping { mapInspector } else if tool == .freeform { freeformInspector } else { inspector } }.frame(width:326)
             }.disabled(task != nil).frame(height:510)
             HStack {
                 let hint = mapping ? "Click the map to probe. Sculpt moves both skins along the frame normal." :
@@ -237,7 +276,7 @@ struct SurfaceEditor: View {
             message = ""
             refreshMap()
         }
-        .onChange(of:mapping) { _,_ in preview = nil; message = ""; refreshMap() }
+        .onChange(of:tool) { _,_ in preview = nil; message = ""; refreshMap() }
         .onChange(of:mapField) { _,_ in preview = nil; refreshMap() }
         .onChange(of:intervals) { _,_ in preview = nil; refreshMap() }
         .onDisappear { task?.cancel() }
@@ -423,6 +462,103 @@ struct SurfaceEditor: View {
         catch { report = nil; message = error.localizedDescription }
     }
 
+    private var selectedPole: SIMD3<Double> {
+        item.design.localPoles()[patch][pole]
+    }
+
+    private func coordinate(_ axis:Int) -> Binding<Double> {
+        Binding(get:{ selectedPole[axis] },set:{ value in
+            var d = SIMD3<Double>.zero
+            d[axis] = value-selectedPole[axis]
+            do { try item.design.movePole(patch:patch,column:pole/4,row:pole%4,by:d) }
+            catch { message = error.localizedDescription }
+        })
+    }
+
+    private func wingValue<T>(_ key:WritableKeyPath<SurfaceDesign.Wing,T>) -> Binding<T> {
+        Binding(get:{ (item.design.wing ?? .init())[keyPath:key] },set:{ value in
+            item.design.wing?[keyPath:key] = value
+        })
+    }
+
+    private var freeformInspector: some View {
+        let locked = item.design.isDriven(patch:patch,column:pole/4,row:pole%4)
+        return ScrollView {
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text("Control cage").font(.headline)
+                    Spacer()
+                    Toggle("Fit patch",isOn:$fitPatch).toggleStyle(.button)
+                        .help("Fit the current cage for precise pole editing")
+                    Picker("View",selection:$plan) {
+                        Text("3D").tag(false)
+                        Text("Plan").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:115)
+                }
+                Picker("Drag",selection:$direction) {
+                    Text("Span").tag(0)
+                    Text("Chord").tag(1)
+                    Text("Lift").tag(2)
+                    Text("Plane").tag(3)
+                }.pickerStyle(.segmented)
+                .onChange(of:direction) { _,value in
+                    if value == 2 { plan = false }
+                    if value == 3 { plan = true }
+                }
+                .onChange(of:plan) { _,value in
+                    if value && direction == 2 { direction = 3 }
+                    if !value && direction == 3 { direction = 2 }
+                }
+                Picker("Patch",selection:$patch) {
+                    ForEach(item.design.patches.indices,id:\.self) { i in
+                        Text("U \(i % item.design.columns+1)  ·  V \(i / item.design.columns+1)").tag(i)
+                    }
+                }
+                Picker("Pole",selection:$pole) {
+                    ForEach(0..<16,id:\.self) { i in
+                        let driven = item.design.isDriven(patch:patch,column:i/4,row:i%4)
+                        Text("Column \(i/4+1)  ·  Row \(i%4+1)" + (driven ? "  ·  Driven" : "")).tag(i)
+                    }
+                }
+                HStack {
+                    ForEach(0..<3,id:\.self) { axis in
+                        let label = ["Span U", "Chord V", "Lift"][axis]
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(label).font(.caption)
+                            field(label,coordinate(axis))
+                        }
+                    }
+                }.disabled(locked)
+                Text(locked ? "This pole follows a seam or a boundary fill." :
+                     "Local coordinates include the wing deformation.").font(.caption).foregroundStyle(.secondary)
+                Divider()
+                Toggle("Wing planform",isOn:Binding(get:{item.design.wing != nil},set:{ on in
+                    item.design.wing = on ? SurfaceDesign.Wing() : nil
+                })).font(.headline)
+                if item.design.wing != nil {
+                    Toggle("Symmetric tips",isOn:wingValue(\.symmetric))
+                    Grid(alignment:.leading,verticalSpacing:6) {
+                        GridRow {
+                            Text("Sweep")
+                            field("Sweep mm",wingValue(\.sweepMM))
+                            Text("Rise")
+                            field("Rise mm",wingValue(\.riseMM))
+                        }
+                        GridRow {
+                            Text("Tip scale")
+                            field("Tip chord scale",wingValue(\.tipScale))
+                            Text("Twist °")
+                            field("Twist degrees",wingValue(\.twistDegrees))
+                        }
+                    }
+                    Text("Sweep follows V. Twist rotates the tip chord about U at mid-chord. Use Plan to inspect taper.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Taper, sweep, raise and twist the chord at one or both ends.").font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(.trailing,6)
+        }
+    }
+
     private var inspector: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:9) {
@@ -575,7 +711,11 @@ private struct SurfaceNet: View {
     let patch: Int
     let atU, atV: Double
     let alongU: Bool
-    @State private var drag: (index:Int,height:Double,projection:Projection)?
+    let freeform,plan,fitPatch: Bool
+    let direction: Int
+    @Binding var selected: Int
+    @Binding var message: String
+    @State private var drag: (index:Int,design:SurfaceDesign,projection:Projection)?
 
     private struct Projection {
         let size: CGSize
@@ -590,39 +730,32 @@ private struct SurfaceNet: View {
         let point: SIMD2<Double>
         let movable: Bool
     }
-    private static func uv(_ u:Double, _ v:Double, _ z:Double) -> SIMD2<Double> {
-        [u+0.52*v,z+0.40*v-0.19*u]
+    private func project(_ point: SIMD3<Double>) -> SIMD2<Double> {
+        if plan { return [point.x,point.y] }
+        return [point.x+0.52*point.y,point.z+0.40*point.y-0.19*point.x]
     }
     private func net(size:CGSize) -> some View {
         let p = item.design
-        guard (try? p.validate()) != nil else { return AnyView(Text("Check patch dimensions, trim and frame").foregroundStyle(.secondary)) }
-        let poles = p.controlHeights()[patch]
-        let knots = (0..<16).map { index -> Knot in
-            let i = index/4, j = index%4
-            let x = p.width*(Double(patch % p.columns)+Double(i)/3)/Double(p.columns)
-            let y = p.height*(Double(patch / p.columns)+Double(j)/3)/Double(p.rows)
-            return Knot(point:Self.uv(x,y,poles[index]),movable:!p.isDriven(patch:patch,column:i,row:j))
+        let grid: [[SIMD3<Double>]]
+        do { grid = try p.lattice() }
+        catch { return AnyView(Text(error.localizedDescription).foregroundStyle(.secondary)) }
+        let poles = p.localPoles()[patch]
+        let knots = poles.indices.map { index in
+            Knot(point:project(poles[index]),movable:!p.isDriven(patch:patch,column:index/4,row:index%4))
         }
         func section(_ v:Double) -> [SIMD2<Double>] {
             guard let section = try? p.section(atV:v,steps:10) else { return [] }
-            return section.spans.joined().map { Self.uv($0.alongMM, v*p.height, $0.liftMM) }
+            return section.spans.joined().map { project($0.localMM) }
         }
         func transverse(_ u:Double) -> [SIMD2<Double>] {
             guard let section = try? p.section(atU:u,steps:10) else { return [] }
-            return section.spans.joined().map { Self.uv(u*p.width, $0.alongMM, $0.liftMM) }
+            return section.spans.joined().map { project($0.localMM) }
         }
-        var rows = [[SIMD2<Double>]]()
-        for r in 0..<p.rows {
-            let a = r == 0 ? p.trimV.x : Double(r)/Double(p.rows)
-            let b = r == p.rows-1 ? p.trimV.y : Double(r+1)/Double(p.rows)
-            for j in 0..<8 { rows.append(section(a+(b-a)*Double(j)/8)) }
-        }
-        rows.append(section(p.trimV.y))
-        let columnCount = rows.map(\.count).min() ?? 0
-        let slices = (0..<columnCount).map { i in rows.map { $0[i] } }
+        let rows = grid.map { $0.map(project) }
+        let slices = rows[0].indices.map { i in rows.map { $0[i] } }
         let cut = section(atV), cross = transverse(atU)
         let probe = try? p.probe(atU:atU,atV:atV)
-        let all = rows.flatMap { $0 } + knots.map(\.point)
+        let all = (fitPatch ? [] : rows.flatMap { $0 }) + knots.map(\.point)
         let low = all.reduce(knots[0].point, simd_min)
         let high = all.reduce(knots[0].point, simd_max)
         let factor = min((size.width-40)/max(0.01, high.x-low.x), (size.height-48)/max(0.01, high.y-low.y))
@@ -635,20 +768,20 @@ private struct SurfaceNet: View {
                 return line
             }
             for (i,line) in rows.enumerated().reversed() where i>0 {
-                ctx.fill(path(line + rows[i-1].reversed()),with:.color(.blue.opacity(0.23+0.27*Double(i)/14)))
+                ctx.fill(path(line + rows[i-1].reversed()),with:.color(.blue.opacity(0.23+0.27*Double(i)/Double(rows.count))))
             }
             for line in rows + slices { ctx.stroke(path(line),with:.color(.cyan.opacity(0.58)),lineWidth:0.9) }
             for i in 1..<p.rows { ctx.stroke(path(rows[i*8]),with:.color(.white),lineWidth:1.3) }
-            for i in 1..<p.columns where i*11 < slices.count {
-                ctx.stroke(path(slices[i*11]),with:.color(.white),lineWidth:1.3)
+            for i in 1..<p.columns where i*10 < slices.count {
+                ctx.stroke(path(slices[i*10]),with:.color(.white),lineWidth:1.3)
             }
             ctx.stroke(path(cut),with:.color(alongU ? .mint : .yellow),lineWidth:alongU ? 2.6 : 1.4)
             ctx.stroke(path(cross),with:.color(alongU ? .yellow : .mint),lineWidth:alongU ? 1.4 : 2.6)
             if let probe {
                 let local = probe.positionMM-p.origin
-                let a = Self.uv(atU*p.width,atV*p.height,simd_dot(local,simd_cross(p.axisU,p.axisV)))
+                let a = project([simd_dot(local,p.axisU),simd_dot(local,p.axisV),simd_dot(local,simd_cross(p.axisU,p.axisV))])
                 let n = probe.normal
-                let direction = Self.uv(simd_dot(n,p.axisU),simd_dot(n,p.axisV),simd_dot(n,simd_cross(p.axisU,p.axisV)))
+                let direction = project([simd_dot(n,p.axisU),simd_dot(n,p.axisV),simd_dot(n,simd_cross(p.axisU,p.axisV))])
                 let b = a+direction*(32/projection.scale)
                 ctx.stroke(path([a,b]),with:.color(.pink),lineWidth:2)
                 let q = projection.point(a)
@@ -662,28 +795,45 @@ private struct SurfaceNet: View {
                 }
             }
             for (i,knot) in knots.enumerated() {
-                let r:Double = knot.movable ? 5 : 3
+                let active = freeform && i == selected
+                let r:Double = active ? 7 : (knot.movable ? 5 : 3)
                 let point = coords[i]
                 let dot = Path(ellipseIn:CGRect(x:point.x-r,y:point.y-r,width:r*2,height:r*2))
                 ctx.fill(dot,with:.color(knot.movable ? .orange : .cyan))
-                ctx.stroke(dot,with:.color(.black.opacity(0.6)),lineWidth:1)
+                ctx.stroke(dot,with:.color(active ? .white : .black.opacity(0.6)),lineWidth:active ? 2 : 1)
             }
         }
         .background(Color(red:0.045,green:0.08,blue:0.14))
         .clipShape(RoundedRectangle(cornerRadius:10))
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance:1).onChanged { value in
+        .gesture(DragGesture(minimumDistance:0).onChanged { value in
             if drag == nil {
                 func distance(_ i:Int) -> Double {
                     hypot(value.startLocation.x-coords[i].x,value.startLocation.y-coords[i].y)
                 }
                 guard let i = knots.indices.filter({ knots[$0].movable }).min(by:{ distance($0)<distance($1) }),
                       distance(i) < 12 else { return }
-                drag = (i,poles[i],projection)
+                selected = i
+                drag = (i,p,projection)
             }
             if let drag {
-                let z = drag.height - value.translation.height/drag.projection.scale
-                item.design.patches[patch].heights[drag.index] = min(10000,max(-10000,z))
+                let move = SIMD2<Double>(value.translation.width,-value.translation.height)/drag.projection.scale
+                var delta = SIMD3<Double>.zero
+                if plan && direction == 3 {
+                    delta = [move.x,move.y,0]
+                } else {
+                    let axis = min(direction,2)
+                    var unit = SIMD3<Double>.zero
+                    unit[axis] = 1
+                    let vector = project(unit)
+                    delta[axis] = simd_dot(move,vector)/max(simd_length_squared(vector),1e-9)
+                }
+                do {
+                    var design = drag.design
+                    try design.movePole(patch:patch,column:drag.index/4,row:drag.index%4,by:delta)
+                    item.design = design
+                    message = ""
+                } catch { message = error.localizedDescription }
             }
         }.onEnded { _ in drag = nil })
         return AnyView(scene)
