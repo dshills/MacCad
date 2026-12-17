@@ -1170,29 +1170,36 @@ public final class GeometryService: Sendable {
     /// Occlusion-aware sampled linework for an assembly with transient display offsets in millimeters.
     public func assemblyDrawingProjection(of bodies: [(solid: Solid, offset: SIMD3<Double>)], origin: SIMD3<Double>,
                                           right: SIMD3<Double>, towardViewer: SIMD3<Double>) async throws -> AssemblyDrawingProjection {
-        try await runCancellable { checkCancellation in
-            var output: OpaquePointer?
+        try await assemblyDrawingProjections(of: bodies, origin: origin, views: [(right, towardViewer)])[0]
+    }
+
+    /// Resolve each view independently on a single private triangulation. Keep it inside this worker job.
+    public func assemblyDrawingProjections(of bodies: [(solid: Solid, offset: SIMD3<Double>)], origin: SIMD3<Double>,
+                                           views: [(right: SIMD3<Double>, towardViewer: SIMD3<Double>)]) async throws -> [AssemblyDrawingProjection] {
+        guard !views.isEmpty else { return [] }
+        return try await runCancellable { checkCancellation in
+            var prepared: OpaquePointer?
             let pointers: [OpaquePointer?] = bodies.map(\.solid.pointer)
             let offsets = bodies.map { MCGPoint($0.offset) }
-            var anchors = Array(repeating: MCGPoint2(x: .nan, y: .nan), count: bodies.count)
-            try pointers.withUnsafeBufferPointer { shapes in
-                try offsets.withUnsafeBufferPointer { offsets in
-                    try anchors.withUnsafeMutableBufferPointer { anchors in
-                        try Self.check(mcg_assembly_drawing_lines(shapes.baseAddress, offsets.baseAddress, shapes.count,
-                                                                  MCGPoint(origin), MCGPoint(right), MCGPoint(towardViewer),
-                                                                  anchors.baseAddress, &output))
-                    }
-                }
+            try Self.check(mcg_prepare_assembly_drawing(pointers, offsets, bodies.count, &prepared))
+            guard let prepared else { throw GeometryFailure(.kernel, "OCCT returned no assembly drawing mesh.") }
+            defer { mcg_release_drawing_mesh(prepared) }
+            return try views.map { view in
+                try checkCancellation()
+                var output: OpaquePointer?
+                var anchors = Array(repeating: MCGPoint2(x: .nan, y: .nan), count: bodies.count)
+                try Self.check(mcg_assembly_drawing_lines(prepared, bodies.count, MCGPoint(origin), MCGPoint(view.right),
+                                                           MCGPoint(view.towardViewer), &anchors, &output))
+                guard let output else { throw GeometryFailure(.kernel, "OCCT returned no assembly drawing linework.") }
+                defer { mcg_release_drawing(output) }
+                try checkCancellation()
+                let drawing = mcg_drawing_view(output)
+                let lines = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
+                                              spans: .init(start: drawing.spans, count: drawing.spanCount))
+                return AssemblyDrawingProjection(lines: lines, visibleAnchors: anchors.map {
+                    $0.x.isFinite && $0.y.isFinite ? SIMD2($0.x, $0.y) : nil
+                })
             }
-            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no assembly drawing linework.") }
-            defer { mcg_release_drawing(output) }
-            try checkCancellation()
-            let drawing = mcg_drawing_view(output)
-            let lines = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
-                                          spans: .init(start: drawing.spans, count: drawing.spanCount))
-            return AssemblyDrawingProjection(lines: lines, visibleAnchors: anchors.map {
-                $0.x.isFinite && $0.y.isFinite ? SIMD2($0.x, $0.y) : nil
-            })
         }
     }
 

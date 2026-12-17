@@ -5579,7 +5579,15 @@ final class CutWorkflowTests: XCTestCase {
         let nearPlaced = (solid: near, offset: SIMD3<Double>(0, 0, 8))
         let farPlaced = (solid: far, offset: SIMD3<Double>(10, 10, 0))
         let opaque = try await service.assemblyDrawingProjection(of: [nearPlaced], origin: .zero, right: right, towardViewer: view)
-        let stacked = try await service.assemblyDrawingProjection(of: [nearPlaced, farPlaced], origin: .zero, right: right, towardViewer: view)
+        // The rear block is visible from the side, then completely hidden from above.
+        // Batch reuse must recompute both visibility and leader anchors for each view.
+        let batch = try await service.assemblyDrawingProjections(of: [nearPlaced, farPlaced], origin: .zero,
+                                                                 views: [(right, SIMD3(0, -1, 0)), (right, view)])
+        XCTAssertEqual(batch.count, 2)
+        let side = try XCTUnwrap(batch.first)
+        let sideAnchor = try XCTUnwrap(try XCTUnwrap(side.visibleAnchors.last))
+        XCTAssertTrue(side.lines.contains { $0.contains(sideAnchor) })
+        let stacked = try XCTUnwrap(batch.last)
         let separated = try await service.assemblyDrawingProjection(of: [nearPlaced, (far, SIMD3(70, 10, 0))],
                                                                    origin: .zero, right: right, towardViewer: view)
         XCTAssertFalse(opaque.lines.isEmpty)

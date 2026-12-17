@@ -11,6 +11,7 @@ extern "C" {
 typedef struct MCGShape MCGShape;
 typedef struct MCGMesh MCGMesh;
 typedef struct MCGDrawing MCGDrawing;
+typedef struct MCGDrawingMesh MCGDrawingMesh;
 typedef struct MCGSTLMesh MCGSTLMesh;
 typedef struct MCGBytes MCGBytes;
 typedef struct MCGSolids MCGSolids;
@@ -801,9 +802,13 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
 #define MCG_MAX_ASSEMBLY_BODIES 1000
 
+// One private drawing mesh per batch. Release after projecting the last view.
+MCGStatus mcg_prepare_assembly_drawing(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+                                       MCGDrawingMesh **out);
+void mcg_release_drawing_mesh(MCGDrawingMesh *mesh);
 // Sampled assembly linework with visibility resolved across all translated bodies. Each visible
 // anchor lies on its body's linework; an unrepresented body's anchor is set to NaN.
-MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+MCGStatus mcg_assembly_drawing_lines(const MCGDrawingMesh *mesh, size_t count,
                                      MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
                                      MCGPoint2 *visibleAnchors, MCGDrawing **out);
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);

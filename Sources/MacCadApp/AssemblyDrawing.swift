@@ -230,10 +230,10 @@ struct AssemblyDrawing: Sendable {
             cuts.append(Cut(plane: plane, position: point[plane.axis.index], items: items))
         }
         var views = reusable?.views ?? [:]
-        for view in View.orthographic + [.isometric] where views[view] == nil {
-            try Task.checkCancellation()
-            let result = try await geometry.assemblyDrawingProjection(of: bodies.map { ($0.scene.solid, .zero) },
-                                                                      origin: origin, right: view.right, towardViewer: view.towardViewer)
+        let missing = (View.orthographic + [.isometric]).filter { views[$0] == nil }
+        let projections = try await geometry.assemblyDrawingProjections(of: bodies.map { ($0.scene.solid, .zero) },
+                                                                        origin: origin, views: missing.map { ($0.right, $0.towardViewer) })
+        for (view, result) in zip(missing, projections) {
             guard !result.lines.isEmpty else { throw ShopDrawingError.message("Could not project the \(view.title) view.") }
             views[view] = result.lines
         }
@@ -298,7 +298,7 @@ private extension AssemblyDrawing {
         let white = CGColor(gray: 1, alpha: 1)
 
         func text(_ value: String, _ x: Double, _ y: Double, _ size: Double = 11, _ width: Double = 1050,
-                  bold: Bool = false, color: CGColor? = nil, centered: Bool = false) {
+                  bold: Bool = false, color: CGColor? = nil, centered: Bool = false, dimensionSpan: Double? = nil) {
             let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
             let attributes: [NSAttributedString.Key: Any] = [.init(kCTFontAttributeName as String): font,
                                                              .init(kCTForegroundColorAttributeName as String): color ?? ink]
@@ -306,7 +306,13 @@ private extension AssemblyDrawing {
             let length = CTLineGetTypographicBounds(line, nil, nil, nil)
             let scale = min(1, width / max(length, 1))
             c.saveGState()
-            c.translateBy(x: centered ? x - length * scale / 2 : x, y: y)
+            // At small drawing scales the label can be longer than the measured span.
+            // Move it past the far extension line in the dimension's local frame.
+            var start = centered ? x - length * scale / 2 : x
+            if let span = dimensionSpan, length * scale + 6 > span {
+                start = x + span / 2 + 5
+            }
+            c.translateBy(x: start, y: y)
             c.scaleBy(x: scale, y: scale)
             c.textMatrix = .identity
             c.textPosition = .zero
@@ -503,7 +509,7 @@ private extension AssemblyDrawing {
                 c.fillPath()
             }
             line(-half - (outside ? 14 : 0), d, half + (outside ? 14 : 0), d, blue)
-            text(number(length), 0, d + 4, 12, 104, bold: true, color: blue, centered: true)
+            text(number(length), 0, d + 4, 12, 104, bold: true, color: blue, centered: true, dimensionSpan: 2 * half)
         }
 
         func drawAuxiliary(_ view: Auxiliary, scale: Double) throws {

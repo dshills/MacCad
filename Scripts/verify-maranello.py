@@ -15,6 +15,36 @@ from maccad_mcp import Client
 SOURCE = Path(__file__).resolve().parents[1] / "Examples/273 Maranello Grand Prix.maccad"
 
 
+def verify_drawings(client, path, folder):
+    """Exercise the dense-mesh retry with the entire car, including all exploded groups."""
+    client.initialize("Maranello drawings")
+    doc = client.call("open_document", path=str(path), compact=True)
+    assert not doc["rebuildIssues"] and doc["activeBodyCount"] == 895
+    ref = dict(document=doc["id"], revision=doc["revision"])
+    status = client.call("assembly_drawing", **ref, action="status")
+    preview = client.call("assembly_drawing", **ref, action="preview", layout=status["layout"])
+    assert not preview["issues"] and preview["sheets"] == 47, preview
+    assert len(set(preview["cutBodyIDs"])) == 16
+    assert math.isclose(preview["cutPositionMM"], 1328.9, abs_tol=0.001)
+    print("Preview", preview["sheets"], "sheets,", len(preview["cutBodyIDs"]), "components cut", flush=True)
+    folder = folder.resolve()
+    for style in ("assembly", "engineering", "presentation", "partsList", "figure"):
+        start = time.monotonic()
+        pdf = folder / f"maranello-{style}.pdf"
+        if style == "assembly":
+            report = client.call("assembly_drawing", **ref, action="export", path=str(pdf))
+            assert not report["issues"] and report["sheets"] == preview["sheets"]
+            assert report["sections"] == preview["sections"]
+        else:
+            report = client.call("export_exploded_pdf", **ref, style=style, path=str(pdf))
+            assert report["style"] == style
+        assert report["revision"] == doc["revision"]
+        with pdf.open("rb") as stream:
+            assert stream.read(5) == b"%PDF-"
+        print(style, pdf.stat().st_size, "bytes", round(time.monotonic() - start, 2), "s", flush=True)
+    client.call("close_document", document=doc["id"])
+
+
 def verify(client, path, images):
     client.initialize("Maranello")
     tools = {t["name"] for t in client.request("tools/list")["result"]["tools"]}
@@ -108,10 +138,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--model", type=Path, default=SOURCE)
-    parser.add_argument("--images", type=Path, help="Existing folder for the load maps and comparison PNG")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--drawings", type=Path, help="Check assembly exports instead of loads and write PDFs to an empty folder")
+    mode.add_argument("--images", type=Path, help="Existing folder for the load maps and comparison PNG")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         copy = shutil.copytree(args.model, Path(temp) / args.model.name)
         env = dict(os.environ, HOME=temp, CFFIXED_USER_HOME=temp, MACCAD_BACKGROUND_TESTS="1")
-        with Client(str(args.executable.resolve()), sys.stderr, "--mcp-tools", "motion", env=env, timeout=420) as client:
-            verify(client, copy, args.images)
+        catalog = "drawings" if args.drawings else "motion"
+        with Client(str(args.executable.resolve()), sys.stderr, "--mcp-tools", catalog, env=env, timeout=420) as client:
+            if args.drawings:
+                verify_drawings(client, copy, args.drawings)
+            else:
+                verify(client, copy, args.images)

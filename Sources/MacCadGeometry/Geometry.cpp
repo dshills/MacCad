@@ -164,6 +164,12 @@ struct MCGMesh {
     std::vector<MCGEdgeRole> cornerRoles;
 };
 struct MCGSTLMesh { std::vector<MCGSTLFacet> facets; };
+struct MCGDrawingMesh {
+    TopoDS_Shape input;
+    NCollection_DataMap<TopoDS_Shape, size_t, TopTools_ShapeMapHasher> owners;
+    size_t bodyCount = 0;
+    double diagonal = 0, deflection = 0;
+};
 struct MCGDrawing {
     std::vector<MCGPoint2> points, hiddenPoints;
     std::vector<MCGDrawingSpan> spans, hiddenSpans;
@@ -2812,28 +2818,26 @@ bool visiblePocketSide(const PocketSide &side, const TopoDS_Face &floor, const T
     return false;
 }
 
-struct AssemblyDrawingSources {
-    const std::vector<TopoDS_Shape> &bodies;
-    MCGPoint2 *anchors;
-};
-
-MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double diagonal, bool includesHiddenEdges,
-                         MCGDrawing **out, const AssemblyDrawingSources *assembly = nullptr) {
+MCGStatus prepareDrawingMesh(const TopoDS_Shape &shape, double diagonal, MCGDrawingMesh &drawingMesh,
+                             const std::vector<TopoDS_Shape> *assembly = nullptr) {
     if (!std::isfinite(diagonal) || diagonal <= Precision::Confusion()) {
         return status(MCG_INVALID_SHAPE, "The drawing body needs finite bounds.");
     }
     // Work on a private triangulation. The drawing neither replaces the display
     // mesh nor changes the exact B-rep used for modeling and export.
     BRepBuilderAPI_Copy copy(shape, true, false);
-    auto input = copy.Shape();
-    NCollection_DataMap<TopoDS_Shape, size_t, TopTools_ShapeMapHasher> owners;
+    drawingMesh.input = copy.Shape();
+    drawingMesh.diagonal = diagonal;
+    auto &input = drawingMesh.input;
+    auto &owners = drawingMesh.owners;
     if (assembly) {
-        for (size_t index = 0; index < assembly->bodies.size(); ++index) {
-            const auto body = copy.ModifiedShape(assembly->bodies[index]);
+        drawingMesh.bodyCount = assembly->size();
+        for (size_t index = 0; index < assembly->size(); ++index) {
+            const auto body = copy.ModifiedShape((*assembly)[index]);
             for (const auto kind : {TopAbs_EDGE, TopAbs_FACE}) {
                 for (const auto &primitive : mapShapes(body, kind)) {
                     if (auto existing = owners.ChangeSeek(primitive)) {
-                        if (*existing != index) { *existing = assembly->bodies.size(); }
+                        if (*existing != index) { *existing = assembly->size(); }
                     } else { owners.Bind(primitive, index); }
                 }
             }
@@ -2842,13 +2846,18 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     // Keep a bounded occlusion pass even for assemblies with many small curved
     // parts. Retry only their private drawing mesh at a coarser angular tolerance.
     // Neither model dimensions nor the kernel's section surfaces use this mesh.
-    double deflection = std::max(0.005, diagonal * 0.00005);
+    auto &deflection = drawingMesh.deflection;
+    deflection = std::max(0.005, diagonal * 0.00005);
     double angle = 0.18;
     const auto faces = mapShapes(input, TopAbs_FACE);
     for (int attempt = 0; ; ++attempt) {
-        BRepMesh_IncrementalMesh mesh(input, deflection, false, angle);
+        BRepMesh_IncrementalMesh mesh(input, deflection, false, angle, assembly && faces.Extent() >= 1000);
         if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
-        size_t remainingTriangles = assembly ? 300000 : 150000;
+        // Preserve the existing detail choices for assemblies that already fit.
+        // Only the final mesh can use the reserve for dense assemblies (Maranello
+        // needs about 411k triangles). Never relax the vector output limits.
+        constexpr int lastAttempt = 2;
+        size_t remainingTriangles = !assembly ? 150000 : (attempt == lastAttempt ? 500000 : 300000);
         bool fits = true;
         for (const auto &item : faces) {
             TopLoc_Location location;
@@ -2862,14 +2871,22 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
         }
         if (fits) { break; }
         if (!assembly) { return drawingDetailLimit(); }
-        if (attempt == 2) {
+        if (attempt == lastAttempt) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "The assembly drawing mesh is too detailed. Hide some bodies or simplify their geometry.");
         }
         BRepTools::Clean(input);
         angle *= 1.5;
         deflection *= 2;
     }
+    return status();
+}
 
+MCGStatus projectDrawingMesh(const MCGDrawingMesh &mesh, const gp_Ax2 &frame, bool includesHiddenEdges,
+                             MCGDrawing **out, MCGPoint2 *anchors = nullptr) {
+    const auto &input = mesh.input;
+    const auto &owners = mesh.owners;
+    const auto diagonal = mesh.diagonal, deflection = mesh.deflection;
+    const bool assembly = mesh.bodyCount != 0;
     HLRBRep_PolyAlgo algorithm;
     algorithm.Projector(HLRAlgo_Projector(frame));
     algorithm.Load(input);
@@ -2925,10 +2942,10 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans,
                                             assembly ? maxDrawingPoints / 2 : maxDrawingSpans);
             if (result.code != MCG_OK) { return result; }
-            if (owner && *owner < assembly->bodies.size() && std::abs(last - first) * delta.Modulus() > Precision::Confusion()) {
+            if (owner && *owner < mesh.bodyCount && std::abs(last - first) * delta.Modulus() > Precision::Confusion()) {
                 const double rightmost = delta.X() >= 0 ? last : first;
                 const auto point = start + rightmost * delta;
-                auto &anchor = assembly->anchors[*owner];
+                auto &anchor = anchors[*owner];
                 if (!std::isfinite(anchor.x) || point.X() > anchor.x) { anchor = {point.X(), point.Y()}; }
             }
             if (!remainingRays || smooth || internalOutline || source.IsNull() || source.ShapeType() != TopAbs_EDGE
@@ -3108,7 +3125,10 @@ MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint rig
         const auto deflection = std::max(Precision::Confusion(), span * 0.00005);
         const gp_Ax2 frame(toPnt(origin), normal, x);
         if (usesFacetedVisibility || hasComplexDrawingSurfaces(faces)) {
-            return facetedDrawing(shape->solid, frame, span, includesHiddenEdges != 0, out);
+            MCGDrawingMesh mesh;
+            const auto prepared = prepareDrawingMesh(shape->solid, span, mesh);
+            if (prepared.code != MCG_OK) { return prepared; }
+            return projectDrawingMesh(mesh, frame, includesHiddenEdges != 0, out);
         }
 
         occ::handle<HLRBRep_Algo> algorithm = new HLRBRep_Algo();
@@ -3200,21 +3220,51 @@ MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
                                     drawing->usesFacetedVisibility ? 1 : 0} : MCGDrawingView{};
 }
 
-MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+MCGStatus mcg_prepare_assembly_drawing(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+                                       MCGDrawingMesh **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A mesh output is required."); }
+    *out = nullptr;
+    if (!shapes || !offsets || count == 0) { return status(MCG_INVALID_INPUT, "Visible solids are required."); }
+    if (count > MCG_MAX_ASSEMBLY_BODIES) {
+        const auto message = "An assembly drawing can show up to " + std::to_string(MCG_MAX_ASSEMBLY_BODIES) + " visible bodies.";
+        return status(MCG_UNSUPPORTED_TOPOLOGY, message.c_str());
+    }
+    return guarded([&] {
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+        std::vector<TopoDS_Shape> placed;
+        placed.reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+            if (!shapes[index] || shapes[index]->solid.IsNull() || !inEnvelope(offsets[index])) {
+                return status(MCG_INVALID_INPUT, "An assembly drawing body or its offset is unavailable.");
+            }
+            placed.push_back(shapes[index]->solid.Moved(translationLocation(toVec(offsets[index]))));
+            builder.Add(compound, placed.back());
+        }
+        Bnd_Box bounds;
+        BRepBndLib::Add(compound, bounds);
+        const auto diagonal = bounds.CornerMin().Distance(bounds.CornerMax());
+        auto mesh = std::make_unique<MCGDrawingMesh>();
+        const auto result = prepareDrawingMesh(compound, diagonal, *mesh, &placed);
+        if (result.code == MCG_OK) { *out = mesh.release(); }
+        return result;
+    });
+}
+
+void mcg_release_drawing_mesh(MCGDrawingMesh *mesh) { delete mesh; }
+
+MCGStatus mcg_assembly_drawing_lines(const MCGDrawingMesh *mesh, size_t count,
                                      MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
                                      MCGPoint2 *visibleAnchors, MCGDrawing **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
     *out = nullptr;
     const auto rightLength = std::hypot(right.x, right.y, right.z);
     const auto normalLength = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
-    if (!shapes || !offsets || !visibleAnchors || count == 0 || !inEnvelope(origin, 2 * kEnvelopeLimit) || !std::isfinite(rightLength)
+    if (!mesh || mesh->bodyCount != count || !visibleAnchors || count == 0 || !inEnvelope(origin, 2 * kEnvelopeLimit) || !std::isfinite(rightLength)
         || !std::isfinite(normalLength) || rightLength <= Precision::Confusion()
         || normalLength <= Precision::Confusion()) {
         return status(MCG_INVALID_INPUT, "Visible solids and a valid assembly drawing view are required.");
-    }
-    if (count > MCG_MAX_ASSEMBLY_BODIES) {
-        const auto message = "An assembly drawing can show up to " + std::to_string(MCG_MAX_ASSEMBLY_BODIES) + " visible bodies.";
-        return status(MCG_UNSUPPORTED_TOPOLOGY, message.c_str());
     }
     return guarded([&] {
         const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);
@@ -3222,25 +3272,9 @@ MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoi
         if (std::abs(x.Dot(normal)) > 1e-8) {
             return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions.");
         }
-        BRep_Builder builder;
-        TopoDS_Compound compound;
-        builder.MakeCompound(compound);
-        std::vector<TopoDS_Shape> placed;
-        placed.reserve(count);
         const auto missingAnchor = std::numeric_limits<double>::quiet_NaN();
-        for (size_t index = 0; index < count; ++index) {
-            if (!shapes[index] || shapes[index]->solid.IsNull() || !inEnvelope(offsets[index])) {
-                return status(MCG_INVALID_INPUT, "An assembly drawing body or its offset is unavailable.");
-            }
-            placed.push_back(shapes[index]->solid.Moved(translationLocation(toVec(offsets[index]))));
-            builder.Add(compound, placed.back());
-            visibleAnchors[index] = {missingAnchor, missingAnchor};
-        }
-        Bnd_Box bounds;
-        BRepBndLib::Add(compound, bounds);
-        const auto diagonal = bounds.CornerMin().Distance(bounds.CornerMax());
-        const AssemblyDrawingSources assembly{placed, visibleAnchors};
-        return facetedDrawing(compound, gp_Ax2(toPnt(origin), normal, x), diagonal, false, out, &assembly);
+        std::fill_n(visibleAnchors, count, MCGPoint2{missingAnchor, missingAnchor});
+        return projectDrawingMesh(*mesh, gp_Ax2(toPnt(origin), normal, x), false, out, visibleAnchors);
     });
 }
 
