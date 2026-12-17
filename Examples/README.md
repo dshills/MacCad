@@ -32,6 +32,9 @@
 | --- | --- | --- |
 | Route a hollow tube through space | [Lira Spatial Routes](#253-lira-spatial-routes) | [Twist a vane](../docs/solid-modeling.md#sweep-a-profile-along-a-3d-sketch) |
 | Shape a grip around two fixed ends | [Bellini Espresso Machine](#258-bellini-espresso-machine) | [Edit the drive path](../docs/sketching.md#draw-a-3d-sketch) |
+| Refine a panel and vary corner depths | [Ondine Wave Panel](#260-ondine-wave-panel) | [Split a surface grid](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
+| Resize a bore and tilt a seat | [Ferrara Angle Fixture](#261-ferrara-angle-fixture) | [Set a hinge on an imported face](../docs/inspection-and-exchange.md#rework-a-step-solid) |
+| Repeat a motif on a brass taper | [Torino Crown](#262-torino-crown) | [Set angular spacing](../docs/solid-modeling.md#wrap-on-a-taper) |
 | Extend the curved edge of a canopy | [Zephyr Canopy](#254-zephyr-canopy) | [Sculpt a panel](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) |
 | Remove a crease between two patches | [Maris Continuity Study](#255-maris-continuity-study) | [Check the curvature comb](../docs/solid-modeling.md#compare-curvature-across-a-join) |
 | Move a hub with its rim | [Siena Diffuser](#256-siena-diffuser) | [Link two faces](../docs/inspection-and-exchange.md#rework-a-step-solid) |
@@ -3460,3 +3463,27 @@ Recall **Torino** for the assembled machine, **Lungo** for the opposite side or 
 3. To reproduce the glass studies, recall **Torino**, return to Model and assign **Glass** to **Jacket**, **Left · fairing** and **Right · fairing**. Orbit to the right to see the heat exchanger. Add a section at **X = 2 mm** to look inside the vessel. These two images use temporary edits on a copy.
 
 Bellini is a design study with 232 editable bodies. Its pipes, vessel and fittings illustrate shape and placement. It has no pressure or thermal rating.
+
+### 260 Ondine Wave Panel
+
+[Open the wave panel](260%20Ondine%20Wave%20Panel.maccad) · [Refine a patch grid](../docs/solid-modeling.md#sculpt-a-panel-from-boundary-curves) · [Probe both directions through MCP](../docs/mcp.md#surface-design-through-mcp)
+
+[![Ondine’s green enamel waves, gold tracers and dark underside](screenshots/260-ondine.png)](screenshots/260-ondine.png)
+
+Recall **Swell** on a copy. Edit the first **Surface**. Beside **V rows**, click **Split all**, then **Preview**. The three rows become six, and the volume stays at **145,152 mm³**. Change **U + V end** from **9 to 13 mm** and preview again. Midpoint depth rises from **6 to 7 mm** and the volume reaches **169,344 mm³**. Undo after applying to keep the separate trim pieces aligned.
+
+### 261 Ferrara Angle Fixture
+
+[Open the angle fixture](261%20Ferrara%20Angle%20Fixture.maccad) · [Edit imported geometry](../docs/inspection-and-exchange.md#rework-a-step-solid) · [Edit faces with MCP](../docs/mcp.md#inspect-an-stl-and-rework-a-step-plate)
+
+[![Cobalt Ferrara fixture with a machined boss, inclined seat, steel socket heads and brass washers](screenshots/261-ferrara.webp)](screenshots/261-ferrara.webp)
+
+On a copy, recall **Ferrara** and return to Model. Select the **second Change Diameter** in the feature tree, choose **Edit Feature** and change the bore from **20 to 24 mm**. Preview and apply. The outer boss stays at 42 mm. Edit **Tilt Face** from **17° to 9°**. The high edge stays at 29 mm while the opposite edge rises from 20.44 to 24.57 mm.
+
+### 262 Torino Crown
+
+[Open the crown](262%20Torino%20Crown.maccad) · [Place a pattern on a taper](../docs/solid-modeling.md#wrap-on-a-taper) · [Edit through MCP](../docs/mcp.md#wrap-on-a-taper)
+
+[![Torino’s tapered brass crown with repeated reliefs and a garnet cap](screenshots/262-torino.webp)](screenshots/262-torino.webp)
+
+Choose the final **Wrap** feature and open **Model → Wrap on Cylinder or Cone…**. Change **Copies** from **18** to **12**. Choose **Preview** and **Apply**. The brass motifs spread from 20° to 30° apart and now line up with the twelve studs. The lettering on the blue band stays put.

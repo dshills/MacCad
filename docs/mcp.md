@@ -1681,6 +1681,10 @@ Use fresh authored selectors for each new `maccad_edit_face`. Preview with `prev
 - For `operation: "replace"`, supply the target plane as `support` and the guide plane as `replacement`. Optional `distance` offsets the guide along its outward normal in mm. Revise the feature later with just its `featureID` and new `distance` alongside the document and revision.
 - For `operation: "remove"`, supply the first face as `support` and optionally 1–31 distinct selectors in `additionalFaces` on the same body. Omit `distance`. Removing Siena’s eight original redundant bore walls in one edit restores 196.350 mm³.
 
+For a bore or boss, pass an authored cylinder selector as `support` to `maccad_edit_face` with `operation: "diameter"` and either `diameter` or `radius` in millimeters. For a plane, use `operation: "tilt"` with `angleDegrees`, optional `headingDegrees` and optional `pivotOffset` in millimeters. See [face editing](inspection-and-exchange.md#rework-a-step-solid) for the hinge convention. Check `preview: true` first. Both edits require the current document and revision.
+
+On a copy of [Ferrara](../Examples/README.md#261-ferrara-angle-fixture), use `maccad_get_model` to find the second **Change Diameter** and **Tilt Face** feature IDs. Revise the bore with its `featureID` and `diameter: 24`, omitting `operation` and `support`. Refresh the revision, then supply the tilt’s `featureID` and `angleDegrees: 9`. The unchanged heading and pivot offset remain **0°** and **−14 mm**. Verify the bore with `maccad_measure_geometry` in diameter mode using a fresh cylindrical face selector centered near `[-22,0,11.5]`.
+
 ### Choose STL mesh quality
 
 Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.
@@ -2594,6 +2598,12 @@ Heights run through each column from low to high V before advancing in U. Set `f
 
 Try the first **Surface** in [Maris](../Examples/README.md#255-maris-continuity-study). Keep `atV` at 0.5. Change `design.continuity` from `G0` to `G1` and then `G2` in two previews. The tangent angle falls from 49.44° to zero in the first preview. The curvature difference falls from 0.02082 mm⁻¹ to zero in the second. [Read the curvature comb](solid-modeling.md#compare-curvature-across-a-join).
 
+For a grid, set `design.rows` from 1 to 8 and supply up to eight patches per row, advancing U before V. Each patch still lists four columns of four heights. Optional `seamsU` and `seamsV` arrays override `continuity` along the corresponding direction. Supply one G0, G1 or G2 string per internal boundary. A four-column, three-row panel has three U joins and two V joins. For a tapered back, set `depth` at the start corner and `endDepths` to the three depths at (1,0), (0,1) and (1,1).
+
+Read [Ondine](../Examples/README.md#260-ondine-wave-panel) with `maccad_surface` using the first Surface’s `featureID`, `document`, `revision`, `atU: 0.5` and `atV: 0.5`. The response includes `section` along U, `crossSection` along V, and `probe` at their intersection. For each seam compare `normalTurnDegrees` and `curvatureJumpPerMM`. The probe gives `positionMM`, `normal`, `depthMM`, `minimumCurvaturePerMM`, `maximumCurvaturePerMM` and `gaussianPerMM2`. Leave out `design` and `subdivide` for a read-only call.
+
+Repeat with `subdivide: "V"` and `preview: true`. The 12 patches become 24 without changing the measured volume. Repeat without preview to commit. To change the taper on a copy, send the returned `design` with `endDepths: [5,7,13]` and the new revision. Omit `subdivide` this time. Midpoint depth rises from 6 to 7 mm.
+
 ### Wrap on a cylinder
 
 Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass the outside wall’s returned `selector` as `support` to `maccad_wrap`. Supply the current `document` and `revision` on every call. Preview with `preview: true` and check `volumeChangeMM3` before repeating without the preview flag.
@@ -2601,6 +2611,14 @@ Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: 
 Choose one source. Supply `text` with optional `font` and `height`, an earlier closed `sketch` ID, or `loops` of developed `[x, y]` points in millimeters. Omit the repeated closing vertex. The source sketch stays linked. Text keeps its resolved contours in the file. Use `angle` around the cylinder (default −90°), `offset` in mm from mid-height and `rotation` in degrees on the developed surface. The `mode` is `emboss` or `deboss` and `depth` is positive in mm.
 
 On a copy of [Verona Dial](../Examples/257%20Verona%20Dial.maccad), find the first **Wrap** feature. Pass its `featureID` in place of `support`, plus `mode: "deboss"` and `depth: 0.35`. Omit the source to preserve **VERONA**. The preview should report about **−35.976 mm³** relative to the unmarked ring. The original 0.65 mm emboss added **68.058 mm³**. [See the placement controls](solid-modeling.md#wrap-on-a-cylinder).
+
+### Wrap on a taper
+
+Use `maccad_get_topology` with `kind: "face"`, `space: "authored"` and `filter: {"surface":"cone"}`. Pass the outside face’s `selector` as `support` to `maccad_wrap`. Use the same source options as a cylindrical wrap. Choose `normalDepth: true` for perpendicular relief on a taper. The default measures radially. Width follows the circumference at the axial `offset`, and height follows the slant.
+
+Set `zeroReference` to `automatic`, `x`, `y` or `z` and use `reverseAxis` to change the positive direction. Choose `scale` from 0.001 to 1,000, `mirrored` for horizontal reflection and `alignment` from `origin`, `left`, `center` or `right`. The original outline stays editable. Set `copies` from 1 to 120 for a full circular pattern. The result includes `pitchDegrees` and the total `volumeChangeMM3`.
+
+Open a copy of [Torino Crown](../Examples/262%20Torino%20Crown.maccad). Call `maccad_wrap` with the current `document`, `revision`, the final **Wrap** feature’s `featureID`, `copies: 12` and `preview: true`. Check the **30°** pitch, **237.026 mm³** volume increase and unchanged revision, then repeat without the preview flag. Saving and reopening retains the twelve copies. [See placement controls](solid-modeling.md#wrap-on-a-taper).
 
 ### Round or bevel solid edges
 

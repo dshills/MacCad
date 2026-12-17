@@ -12,9 +12,9 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 | --- | --- | --- |
 | Bend a tube or twist a blade | [Spatial Sweep & Loft](#sweep-a-profile-along-a-3d-sketch) | Define a [3D route](sketching.md#draw-a-3d-sketch) and choose the starting orientation. |
 | Join sections on inclined planes | [Loft sections](#loft-between-tilted-sections) | Match corners and optionally guide two edges. |
-| Sculpt a curved panel | [Surface](#sculpt-a-panel-from-boundary-curves) | Fill from the edges or move individual controls. Check the [curvature at each join](#compare-curvature-across-a-join). |
-| Raise lettering on a dial | [Wrap on Cylinder](#wrap-on-a-cylinder) | Use text or link a sketch, then raise or recess it. |
-| Reshape a solid without its sketches | [Edit faces](inspection-and-exchange.md#rework-a-step-solid) | Move a plane, link it to a guide face, or heal a group of openings. |
+| Sculpt a curved panel | [Surface](#sculpt-a-panel-from-boundary-curves) | Control the edges, corner depths and [curvature at each join](#compare-curvature-across-a-join). |
+| Raise lettering on a dial or crown | [Wrap on Cylinder or Cone](#wrap-on-a-cylinder) | Use text or link a sketch. [Repeat the relief on a taper](#wrap-on-a-taper). |
+| Reshape a solid without its sketches | [Edit faces](inspection-and-exchange.md#rework-a-step-solid) | Move or tilt a plane, link it to a guide face, resize a bore or heal a group of openings. |
 | Rebuild drilled stock from STEP | [Recover Plate](#recover-a-drilled-plate-from-step) | Inspect the drilling on both faces and preserve bolt circles. |
 | Recover an editable spindle from STEP | [Recover Turning](#recover-a-turned-part-from-step) | Link equal diameters or give every seat its own control. |
 | Turn a hollow shaft or fit a roller bearing | [Stepped Shaft and Bearing Cartridge](#start-a-stepped-shaft-or-bearing-cartridge) | Change the journal diameter and length. Keep the through-bore independent and let the races follow the seat. |
@@ -122,19 +122,30 @@ Put a part number on a plate or sign a dial like [Aurelia](../Examples/README.md
 
 **Check Fit** evaluates the cut and reports the volume removed. If lettering misses the stock, crosses a hole or breaks through, move it or reduce the size or depth. **Engrave** adds a face-supported **Lettering** sketch and an **Engrave** cut in a single undo step. Select either feature and use **Edit Engraving…** to regenerate the text. The stored contours reopen without a font installation. Choose a replacement if the original font is unavailable when editing.
 
-The tool uses individual glyph outlines and straight segments for curves. Keep the inscription within 40 UTF-16 units and 1,024 segments. Choose lettering that needs no complex shaping. For a cylindrical wall, choose [Wrap on Cylinder](#wrap-on-a-cylinder). Offsets locate the original outline, which subsequently follows the face’s sketch frame. Use the engraving editor for changes to keep the outlines and text together.
+The tool uses individual glyph outlines and straight segments for curves. Keep the inscription within 40 UTF-16 units and 1,024 segments. Choose lettering that needs no complex shaping. For a cylindrical wall, choose [Wrap on Cylinder or Cone](#wrap-on-a-cylinder). Offsets locate the original outline, which subsequently follows the face’s sketch frame. Use the engraving editor for changes to keep the outlines and text together.
 
 ## Wrap on a cylinder
 
 [Verona Dial](../Examples/257%20Verona%20Dial.maccad) uses two wraps. The brass name ring carries raised letters and the green scale has recessed ticks. Each wrap changes the solid itself, so the detail travels with a STEP export.
 
-1. Select a smooth outside cylindrical face with two complete circular rims. Choose **Model → Wrap on Cylinder…**.
+1. Select a smooth outside cylindrical face with two complete circular rims. Choose **Model → Wrap on Cylinder or Cone…**.
 2. Choose **Text** for an inscription or **Sketch** to link an earlier closed profile. Set the typeface and cap height for text. For a sketch, draw in developed millimeters with the origin at the desired anchor. Horizontal distance follows the circumference and vertical distance follows the axis. Edits to the sketch rebuild the relief.
 3. Choose **Emboss** to raise the surface or **Deboss** to cut into it. Enter a positive radial depth. Keep the complete outline between the rims and narrower than a full turn. Avoid crossing or touching contours. A hole inside a letter stays open.
 4. Set **Around axis** to place the lettering. On an upright cylinder, −90° faces −Y and 0° faces +X. **From mid-height** slides it along the axis. **Rotate outline** tilts it on the unrolled surface.
-5. Choose **Preview** to check the outline and volume change. Choose **Apply**. To revise, select the **Wrap** feature in history and reopen **Model → Wrap on Cylinder…**.
+5. Choose **Preview** to check the outline and volume change. Choose **Apply**. To revise, select the **Wrap** feature in history and reopen **Model → Wrap on Cylinder or Cone…**.
 
 The tool supports up to 128 contours with 1,024 vertices in total. Curved source outlines are sampled before mapping to the cylinder. Use a separate uninterrupted wall for a second wrap, or combine the outlines in one sketch. [Drive the same edit through MCP](mcp.md#wrap-on-a-cylinder).
+
+## Wrap on a taper
+
+[Torino Crown](../Examples/262%20Torino%20Crown.maccad) uses two different walls. Raised letters follow the cylindrical blue band, and one outlined motif repeats around the brass frustum.
+
+1. Pick a complete, uninterrupted external conical or cylindrical face. Choose **Model → Wrap on Cylinder or Cone…**. Choose **Text** or link an earlier closed **Sketch**.
+2. Set **From mid-height** in millimeters along the axis. The horizontal size is measured around the circumference at this height. The vertical size follows the wall’s slant. The design narrows toward the small end of a taper.
+3. Use **Zero direction** to project +X, +Y or +Z onto the plane perpendicular to the shaft. Avoid a direction parallel to the shaft. **Reverse axis** swaps the ends and reverses the positive angle direction. This works on shafts outside the standard planes.
+4. Set **Scale** or **Mirror horizontally**. The **Origin** anchor preserves the source coordinates. **Left**, **Center** and **Right** align the corresponding point at the middle of the scaled outline’s height. **Rotate outline** then turns it around that anchor.
+5. Select **Measure depth normal to wall** for a constant depth perpendicular to the sloping surface. Leave it off for radial depth. Keep both the base and the top of the relief inside the rims and clear of the apex.
+6. Choose **Copies** from 1 to 120. Each motif must fit within one pitch. Stay within 1,024 source vertices and 2,048 repeated vertices. Choose **Preview**, orbit the result with the slider or choose **Top**, then **Apply**. Reopen the same feature to change the number of copies. [Try it through MCP](mcp.md#wrap-on-a-taper).
 
 ## Dimensions and parameters
 
@@ -1719,21 +1730,26 @@ To adjust the shape, reopen the feature and try these controls.
 1. Enter the overall width, height and depth in millimeters. Width follows U and height follows V. Expand **Working frame** to change the origin or aim the panel using two perpendicular unit vectors. The preview uses the local axes.
 2. Drag an orange control point up or down. The grid shows its elevation in millimeters. U increases to the right, V from bottom to top. The surface follows the control net and passes through its four corners. Cyan points follow the fill or seam settings.
 3. Enable **Fill from four boundary curves** to calculate the interior from the four cubic edges. This is a Coons fill. Turn it off to shape the interior points individually.
-4. **Add** divides the same width into more equal spans. Change the width if you intend to lengthen the entire panel. Patch numbers run from left to right. Choose **Remove** to delete the selected span.
+4. **U columns** and **V rows** each have a **+** and a **−** control. They add a copy of the last strip or remove it while keeping the overall width and height fixed. Choose a patch by its U and V numbers. The orange points belong to that patch.
+5. To add more controls without changing the shape, choose **Split all** for either direction. Each span splits in half. The original joins keep their settings, and the new joins have G2 continuity. MacCad converts filled patches to explicit heights so the new edges follow the original surface. Undo restores the original fill controls.
 
-A panel holds 1–8 bicubic Bézier patches. Each has 16 heights over a rectangular grid. Trim limits from 0 to 1 refer to the original overall width and height. You can extend the same polynomial up to half an end span or trim without dropping a whole patch. The back follows the front translated by the depth along the negative frame normal, so the wall thickness measured perpendicular to the skin varies with the slope. The editable surface stays inside the feature. The geometry kernel publishes only the closed solid.
+A panel holds up to eight rows and eight columns of bicubic Bézier patches. Each patch has 16 heights over a rectangular grid. The trim limits run from 0 to 1 across the whole panel. You can extend the curve up to half an end span or trim while keeping part of every span. A split that would put an entire patch outside the trim limits requires a smaller trim first.
+
+Try [Ondine Wave Panel](../Examples/README.md#260-ondine-wave-panel) to see how a taper changes the back of a surface. The back follows the front along the negative frame normal. Depth measures that direction, so the thickness measured perpendicular to the skin varies with slope. Turn on **Vary corner depths** for a taper. **Depth** controls the start corner. **U end**, **V end** and **U + V end** control the three remaining corners. MacCad interpolates the four values along both directions. Check the extended corners too. Depth must stay between 0.05 mm and 10,000 mm. Preview stitches both skins and closes the outer edges into one solid. The surface stays editable in feature history.
 
 ## Compare curvature across a join
 
 Open [Maris Continuity Study](../Examples/README.md#255-maris-continuity-study). The three ribbons demonstrate different constraints at the same join. Choose the first **Surface** in history and start **Edit Feature**.
 
-- **G0 Position** keeps the common edge. Look for a corner on the red ribbon.
-- **G1 Tangent** also aligns the tangent planes. The angle drops to zero, but the tips of the cyan comb can still jump.
-- **G2 Curvature** also matches the second derivative. On the blue ribbon the comb flows across the seam. Switch the red ribbon to G2, **Preview** and **Apply** to match the blue profile.
+- **G0** (position) keeps the common edge. Look for a corner on the red ribbon.
+- **G1** (tangent) also aligns the tangent planes. The angle drops to zero, but the tips of the cyan comb can still jump.
+- **G2** (curvature) also matches the second derivative. On the blue ribbon the comb flows across the seam. Switch the red ribbon to G2, **Preview** and **Apply** to match the blue profile.
 
-The selector applies to all joins. Each incoming span inherits one, two or three columns from its left neighbor. The join rules take precedence over a fill. Equal span lengths let MacCad enforce equal first and second derivatives in addition to the geometric continuity.
+Select a patch. **U join** adjusts the entire boundary to its left. **V join** adjusts the boundary below it. The first column or row controls the first internal join. G0, G1 and G2 drive the first one, two or three control columns or rows on the far side of each boundary. A seam constraint takes priority over a fill.
 
-Move the **V** slider. The mint line marks the active cross section. Comb teeth follow the section normal and show signed planar curvature. The display rescales for each section. Read **Δθ** for the change in tangent direction and **Δκ** for the absolute curvature difference in reciprocal millimeters. Selecting a patch examines the join to its left, or the first join for patch 1. The peak uses 32 intervals per span. The join measurements use exact one-sided derivatives.
+Choose **U** or **V** beside **Comb**. The mint line marks the active section, and the yellow line crosses it. Move the two sliders to reposition the white probe. Its pink vector shows the surface normal. The readout includes the unit normal in model coordinates, local depth, the two principal curvatures and their product, Gaussian curvature. A negative product indicates a saddle. On an exact seam the probe reads the side with the larger U or V coordinate.
+
+The cyan comb shows signed curvature in the active section plane. Its scale adapts to the current section. **Δθ** compares the two section tangents, **ΔN** compares the two surface normals, and **Δκ** measures the absolute curvature jump in reciprocal millimeters. The peak uses 32 intervals per span. Seam values use exact one-sided derivatives.
 
 [Measure the seam through MCP](mcp.md#surface-design-through-mcp).
 

@@ -425,8 +425,8 @@ Each choice opens its usual options or save panel. If MacCad reports that the do
 
 Open the original [Chara STEP plate](../Examples/exchange/Chara.step) with **File → Open STEP…**. The imported solid has no driving sketch. Two local edits turn it into the [brass selector plate](../Examples/README.md#223-chara-selector-plate).
 
-1. Select the broad top face. Choose **Model → Move Face or Delete and Heal…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
-2. Select the cylindrical wall of the small center hole. Choose **Model → Heal Hole or Delete and Heal…**. Preview **Heal Hole**. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
+1. Select the broad top face. Choose **Model → Move, Tilt or Delete Face…**. Leave **Move Face** selected and enter **2 mm**. Preview the new outline in gold over the original. Apply to extend the plate from 10 to 12 mm while keeping the bottom fixed. A negative offset shortens it.
+2. Select the cylindrical wall of the small center hole. Choose **Model → Change Diameter, Heal Hole or Delete…**. Select **Heal Hole** and preview. Filling the 6 mm bore adds about **339.292 mm³**. Apply, then try **Undo** and **Redo**.
 3. Save as a new MacCad document. Reopen it and change the **Move Face** offset to **4 mm**. The 14 mm plate keeps its healed center. [Verify the STEP export](#verify-a-step-export) before sending it out.
 
 Try the other operations on the [Siena espresso diffuser](../Examples/README.md#256-siena-diffuser). Its imported solid has a stepped rim, a hub and curved slots. The same commands also work on native solids.
@@ -436,7 +436,12 @@ Try the other operations on the [Siena espresso diffuser](../Examples/README.md#
 - **Delete and Heal** extends neighboring faces to remove a fillet, pocket or group of holes. Shift-click up to 32 faces on one solid, including the complete blend or the pocket walls and floor. Choose the face edit in **Model** and select **Delete and Heal** when offered. Preview first. If any face cannot be removed or the result is no longer one valid solid, the edit fails without changing the design.
 - **Heal Hole** fills one uninterrupted cylindrical through-hole between flat mouths spanning the stock. For more complex repairs, select all affected faces and try **Delete and Heal**.
 
-[Rework Chara and Siena through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
+Try a new shaft size or machine a different seating angle directly on the imported stock in [Ferrara](../Examples/README.md#261-ferrara-angle-fixture).
+
+- Select a cylindrical wall to change its size. Choose **Model → Change Diameter, Heal Hole or Delete…**. Select **Change Diameter** and enter the desired diameter or radius. Preview the proposed outline in gold and check the volume change. The axis, axial limits and other concentric features stay fixed. This requires a complete cylindrical face between circular rims with perpendicular flat shoulders. A split wall, blend or change that crosses another feature can prevent the edit.
+- To change an angle, select a plane, choose **Model → Move, Tilt or Delete Face…** and pick **Tilt Face**. A positive tilt lowers the surface along the heading. Heading starts at projected +X, or +Y for a face nearly normal to X. It turns around the outward normal by the right-hand rule. **Pivot offset** moves the hinge along that heading from the face’s area centroid. On Ferrara’s 28 mm seat, heading **0°** and offset **−14 mm** hold the left edge fixed. Use a nonzero tilt up to **60°** in either direction. The adjacent walls must still bound a single valid solid.
+
+[Rework Chara, Siena and Ferrara through MCP](mcp.md#inspect-an-stl-and-rework-a-step-plate).
 
 ### Inspect an STL reference
 
